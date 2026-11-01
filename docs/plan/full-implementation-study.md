@@ -271,3 +271,7 @@ comments, trace with 76 ids and 2 exemptions, assets) and `pnpm test` 25 files, 
 | **Done:** equations (OMML): fractions, scripts, radicals, n-ary operators, delimiters, functions, limits, accents, bars, boxes, group characters, equation arrays, matrices, phantoms; inline and display | F-WORD-26 | L | `word/math.ts` (reference layout without a math font); gaps in `issue/porting-follow-ups.md` |
 | **Done:** bidi (UAX #9, reduced) and right-to-left Word paragraphs | F-WORD-26 | M | `fonts/bidi.ts`; shaping (Arabic joining, Indic) needs `harfbuzzjs`: ADR 0019 **proposed**, **Owner**; see `issue/porting-follow-ups.md` |
 | **Done:** 3-D transitions from projected layers (flip, cube, box, rotate, orbit, gallery, conveyor, switch, doors, window, ferris, fly-through, fall over, drape, curtains, wind, prestige) and Morph (matched shapes move and resize) | F-SLIDES-12 | L | `slides/transition3d.ts`, `slides/morph.ts`; the other 3-D kinds and Morph's geometry/text morphing in `issue/porting-follow-ups.md` |
+
+Verification after §8.1 (2026-11-02): every backlog row is done, with its remaining gaps in
+`issue/porting-follow-ups.md`. `pnpm check` clean (trace: 82 ids, 1 exemption, F-SHEET-15) and `pnpm test`
+32 files, 334 tests.

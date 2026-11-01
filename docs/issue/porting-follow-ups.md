@@ -6,6 +6,25 @@ missing, why, and the suggested solution. Owner decisions are marked **Owner**.
 Status values: **open** (not done), **partial** (works, with a named gap), **verify** (done, but not checked
 against files produced by Microsoft Office).
 
+## Summary
+
+| § | Area | Status | Main gap | Blocked on |
+|---|---|---|---|---|
+| 1 | Legacy encryption (`.doc`, `.xls`) | verify + open | no Office-made samples; `.xls` XOR obfuscation refused | samples from someone with Office |
+| 2 | Embedded fonts | partial | MicroType Express and CFF outlines | work (CFF: M, MTX: M–L) |
+| 3 | Word page decorations | partial | VML shapes and picture watermarks, art borders | work (VML reader: M) |
+| 4 | EMF/WMF pictures | partial | dx advances, clipping, hatches, EMF+, sheet images | work (S–M each; EMF+: L) |
+| 5 | Legacy `.doc` drawing objects | open | floating 0x08 objects, list numbering | work (M each) |
+| 6 | Sheet comments and conditional formats | open (CF in `.xls`/`.xlsb`) | binary formula (rgce) decoder | work (M–L), no reference |
+| 7 | Slide animation details | partial | paragraph builds, easing, repeat | work (S–M) |
+| 8 | Shape effects | partial | text inside effects, inner shadows, theme effect styles | work (S–M) |
+| 9 | Word equations | partial | no OpenType MATH font, no display wrapping | **Owner**: an OFL math font asset |
+| 10 | Right-to-left text and complex scripts | partial | no shaping (Arabic joining, Indic) | **Owner**: ADR 0019 (harfbuzzjs, Noto fonts) |
+| 11 | 3-D transitions and Morph | partial | particle/curl transitions, Morph geometry | work (M–L) |
+
+Owner decisions needed: ADR 0019 (a WebAssembly shaper and new font assets), a math font for §9, and samples
+made with Microsoft Office for §1. Everything else is engineering work sized above.
+
 ---
 
 ## 1. Legacy encryption (`.doc`, `.xls`): **verify** + one **open** gap
