@@ -126,3 +126,28 @@ in the second pixel instead of clamping, which showed on every picture's left an
 3. Sheets: in `SheetHandle.objects`, convert EMF/WMF images into chart-like drawing primitives
    (`metafileItems` already produces scene items; map them to core `DrawItem`s). Size: S.
 4. EMF+: port only if a corpus file needs it; the record set is large (see [MS-EMFPLUS]). Size: L.
+
+---
+
+## 5. Legacy `.doc` drawing objects: **open**
+
+**What was done.** The `.doc` reader now resolves the style sheet (STSH base chains for paragraph and character
+properties, headings by style name), the font table (SttbfFfn, `sprmCRgFtc0`), and inline pictures (PICF in the
+Data stream; PNG, JPEG, DIB and compressed EMF/WMF BLIPs, crops), ported from `$WORDCRAFT docbin`.
+
+**Gaps and why.**
+
+- **Floating drawn objects** (character 0x08: pictures, text boxes and shapes anchored with FSPA in the PlcSpaMom
+  table, drawn from the OfficeArt drawing group in the Table stream) are still skipped with `image-skipped`. The
+  reference handles them in `docbin::drawing` (about 280 lines) plus the OfficeArt group parser.
+- **BLIP formats**: TIFF and PICT BLIPs are not decodable here (the reference shows a placeholder too); DIB BLIPs
+  draw only when the BMP decoder supports their depth (24 and 32 bit).
+- **List numbering** (LSTF/LVL in the Table stream) is not read, so `.doc` list paragraphs have no labels.
+
+**Suggested solution.**
+
+1. Port `docbin::drawing`: read PlcSpaMom (CP → FSPA: shape id, anchor rectangle, wrap), find each shape in the
+   OfficeArt DgContainer, and emit floating image/vector inlines with the existing wrap support. Size: M.
+2. Port `docbin::list` for numbering labels (the docx numbering formatter is reusable). Size: M.
+3. Extend the BMP decoder to 1/4/8-bit palettes and 16-bit masks (the metafile DIB decoder already handles them and
+   can be shared). Size: S.

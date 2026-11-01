@@ -211,7 +211,7 @@ three **out** ids (F-WORD-26, F-SLIDES-16, F-SHEET-15) are listed in `tools/trac
 
 | Group | Done | Reduced (what is missing) |
 |---|---|---|
-| Word | F-WORD-01…22, 25, 27 (§8) | F-WORD-14 (updated §8): tight and through wrapping behave like square. F-WORD-23 (`.doc`): text, paragraphs, tables, hyperlink fields and character formatting; no pictures, and styles only map heading levels. F-WORD-24 (`.rtf/.odt/.html/.md/.txt`): structure and basic formatting |
+| Word | F-WORD-01…22, 25, 27 (§8) | F-WORD-14 (updated §8): tight and through wrapping behave like square. F-WORD-23 (`.doc`): text, paragraphs, tables, hyperlink fields, the style sheet, fonts and inline pictures; floating drawn objects are not drawn. F-WORD-24 (`.rtf/.odt/.html/.md/.txt`): structure and basic formatting |
 | Slides | F-SLIDES-01…10, 13, 14, 17 (§8) | F-SLIDES-11 and F-SLIDES-12 (updated §8): colour emphases, motion paths, 3-D transitions and Morph are not drawn (3-D transitions cross-fade). F-SLIDES-15: embedded fonts load (plain or uncompressed EOT); MicroType Express-compressed ones do not. F-SLIDES-16: outer shadows only |
 | Sheets | F-SHEET-01…10, 12, 14 | F-SHEET-11: about 145 functions; array results spill (§8). F-SHEET-13 (`.ods/.xls/.xlsb`): values, strings, formulas (ODS), number formats (xlsb), merges, sizes, hidden lines, freeze (xls, xlsb); no conditional formats, charts or comments from these formats |
 | Core | F-CORE-01…17 | — |
@@ -262,7 +262,8 @@ comments, trace with 76 ids and 2 exemptions, assets) and `pnpm test` 25 files, 
 | **Done:** line numbers | F-WORD-29 | S | numbers body paragraph lines only (not table cells, headers or notes), like the reference |
 | **Done:** page borders | F-WORD-28 | S | `drawPageBorders`; offset from the text by default (schema), the reference always uses the page edge |
 | **Done:** EMF/WMF pictures in documents and slides | F-WORD-32, F-SLIDES-18 | M–L | `image/metafile.ts` (port of `$WORDCRAFT metafile`); gaps in `issue/porting-follow-ups.md` |
-| `.doc` pictures and style sheet; `.ods/.xls/.xlsb` comments and conditional formats | F-WORD-23, F-SHEET-13 | M | reader work |
+| **Done:** `.doc` style sheet, font table and inline pictures | F-WORD-23 | M | floating drawn objects still skipped; see `issue/porting-follow-ups.md` |
+| `.ods/.xls/.xlsb` comments and conditional formats | F-SHEET-13 | M | not in the reference either; written from the specifications |
 | Colour emphases (tint), motion paths | F-SLIDES-11 | M | scene items need a tint channel |
 | Glow, soft edges, reflection | F-SLIDES-16 | M | builds on the shadow mask code |
 | Equations (OMML) | F-WORD-26 | L | math layout |

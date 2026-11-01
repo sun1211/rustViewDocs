@@ -2,7 +2,12 @@
 import { describe, expect, it } from "vitest";
 import { NeedsPasswordError, UnsupportedFormatError, WrongPasswordError, type SheetHandle, type WordHandle } from "@viewdocs/core";
 import { docx, xlsx } from "./fixtures/ooxml.js";
-import { cfb, doc, encryptAgile } from "./fixtures/binary.js";
+import { cfb, doc, docStyled, docWithPicture, encryptAgile } from "./fixtures/binary.js";
+import { zlibSync } from "fflate";
+import { sampleEmf } from "./fixtures/metafile.js";
+import { pixel } from "./helpers.js";
+// @ts-expect-error tool script without type declarations
+import { encodePng } from "../../../tools/viewdocs-dev/png.mjs";
 import { html, md, odt, rtf, txt } from "./fixtures/text-formats.js";
 import { openBytes } from "./helpers.js";
 
@@ -65,5 +70,43 @@ describe("formats", () => {
   it("[F-CORE-01] legacy .ppt and encrypted .doc are refused with typed errors", async () => {
     // An OLE file with a "PowerPoint Document" stream
     await expect(openBytes("a.ppt", cfb({ "PowerPoint Document": new Uint8Array(16) }))).rejects.toBeInstanceOf(UnsupportedFormatError);
+  });
+
+  it("[F-WORD-23] legacy .doc: style sheet and font table drive headings and fonts", async () => {
+    const h = (await openBytes("s.doc", docStyled())) as WordHandle;
+    // "heading 1" by style name: bold 16 pt from the style's character properties, in the outline
+    const head = h.textRuns(0).find((r) => r.text === "Big heading")!;
+    const body = h.textRuns(0).find((r) => r.text === "Body text")!;
+    expect(h.outline()[0]?.title).toBe("Big heading");
+    expect(head.rect.h).toBeGreaterThan(body.rect.h);
+    // The body run's font index 1 resolves through the font table to Arial (reported as substituted)
+    expect(h.missingFonts).toContain("Arial");
+  });
+
+  it("[F-WORD-23] legacy .doc: inline pictures from the Data stream (PNG and compressed EMF BLIPs)", async () => {
+    // A red 2 × 2 PNG in a PNG BLIP (instance 0x6E0: one UID, then a tag byte)
+    const red = encodePng({ width: 2, height: 2, rgba: new Uint8Array(16).map((_, i) => (i % 4 === 1 || i % 4 === 2 ? 0 : 255)) }) as Uint8Array;
+    const png = Uint8Array.from([...new Uint8Array(8), ...new Uint8Array(16), 0xff, ...red]);
+    png.set([0x00, 0x6e, 0x1e, 0xf0], 0);
+    new DataView(png.buffer).setUint32(4, png.length - 8, true);
+    const h1 = (await openBytes("p.doc", docWithPicture(png))) as WordHandle;
+    const b1 = await h1.render({ page: 0, scale: 1 });
+    // 72 × 72 pt at the margin, red
+    expect(pixel(b1, 72 + 36, 72 + 36).slice(0, 3)).toEqual([255, 0, 0]);
+    expect(h1.warnings.find((w) => w.code === "image-skipped")).toBeUndefined();
+    // An EMF BLIP (instance 0x3D4): UID, 34-byte metafile header (compression 0 = deflate), then the zlib data
+    const emf = sampleEmf(), z = zlibSync(emf);
+    const head = new Uint8Array(34), dv = new DataView(head.buffer);
+    dv.setUint32(0, emf.length, true); dv.setUint32(28, z.length, true); head[32] = 0; head[33] = 0xfe;
+    const body = Uint8Array.from([...new Uint8Array(16), ...head, ...z]);
+    const rec = new Uint8Array(8 + body.length);
+    rec.set([0x40, 0x3d, 0x1a, 0xf0], 0);
+    new DataView(rec.buffer).setUint32(4, body.length, true);
+    rec.set(body, 8);
+    const h2 = (await openBytes("e.doc", docWithPicture(rec))) as WordHandle;
+    const b2 = await h2.render({ page: 0, scale: 1 });
+    // The EMF's red rectangle covers the picture's top-left quarter
+    const [r, g] = pixel(b2, 72 + 15, 72 + 15);
+    expect(r > 200 && g < 60).toBe(true);
   });
 });

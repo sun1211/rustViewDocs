@@ -245,3 +245,85 @@ export function xlsEncrypted(password: string, scheme: "rc4" | "cryptoapi"): Uin
   }
   return cfb({ Workbook: encryptRanges(stream, key, 1024, ranges) });
 }
+
+/**
+ * A .doc with a style sheet ("Normal", "heading 1" = bold 16 pt), a font table (Times New Roman, Arial) and two
+ * paragraphs: "Big heading" in heading 1, then "Body text" whose run uses font 1 (Arial).
+ */
+export function docStyled(): Uint8Array {
+  const text = "Big heading\rBody text\r", body = new TextEncoder().encode(text);
+  const utf16z = (s: string): Uint8Array => cat(...[...s].map((c) => le16(c.charCodeAt(0))), le16(0));
+  // STD: fixed part (sti, stk|base<<4, cupx, bchUpe, grfstd), name, then the UPXs padded to even lengths
+  const upx = (b: Uint8Array): Uint8Array => cat(le16(b.length), b, new Uint8Array(b.length & 1));
+  const std = (base: number, name: string, papx: Uint8Array, chpx: Uint8Array): Uint8Array => {
+    const s = cat(le16(0), le16(1 | (base << 4)), le16(2), le16(0), le16(0), le16(name.length), utf16z(name), upx(papx), upx(chpx));
+    return cat(le16(s.length), s);
+  };
+  const stsh = cat(le16(4), le16(2), le16(10), std(0xfff, "Normal", le16(0), new Uint8Array(0)), std(0, "heading 1", le16(1), cat(le16(0x0835), Uint8Array.of(1), le16(0x4a43), le16(32))));
+  // Font table (extended): two FFNs, each a 39-byte header then the UTF-16 name
+  const ffn = (name: string): Uint8Array => { const b = cat(new Uint8Array(39), utf16z(name)); const padded = cat(b, new Uint8Array(b.length & 1)); return cat(le16(padded.length / 2), padded); };
+  const fonts = cat(le16(0xffff), le16(2), le16(0), ffn("Times New Roman"), ffn("Arial"));
+  // FKP pages: CHPX at page 3 (font 1 on the second paragraph), PAPX at page 4 (istd 1, then istd 0)
+  const p1 = 0x400 + 12, end = 0x400 + body.length;
+  const chpxPage = new Uint8Array(512);
+  chpxPage.set(cat(le32(0x400), le32(p1), le32(end)), 0);
+  chpxPage[12] = 0; chpxPage[13] = 0x80; // run 0: no properties; run 1: grpprl at 0x100
+  chpxPage.set(cat(Uint8Array.of(4), le16(0x4a4f), le16(1)), 0x100);
+  chpxPage[511] = 2;
+  const papxPage = new Uint8Array(512);
+  papxPage.set(cat(le32(0x400), le32(p1), le32(end)), 0);
+  // BX entries (13 bytes): offsets/2 to PapxInFkp (cb byte, then istd + sprms)
+  papxPage[12] = 0x90; papxPage[25] = 0xa0;
+  papxPage.set(cat(Uint8Array.of(1), le16(1)), 0x120);
+  papxPage.set(cat(Uint8Array.of(1), le16(0)), 0x140);
+  papxPage[511] = 2;
+  // Piece table: one compressed piece at 0x400
+  const pcd = cat(le16(0), le32((0x400 * 2) | 0x40000000), le16(0));
+  const clx = cat(Uint8Array.of(0x02), le32(12 + pcd.length), le32(0), le32(body.length), pcd);
+  const plcChpx = cat(le32(0x400), le32(end), le32(3)), plcPapx = cat(le32(0x400), le32(end), le32(4));
+  const table = cat(clx, stsh, fonts, plcChpx, plcPapx);
+  const at = (part: Uint8Array): number => { let o = 0; for (const x of [clx, stsh, fonts, plcChpx, plcPapx]) { if (x === part) return o; o += x.length; } return 0; };
+  // FIB: pairs for the style sheet (0xA2), CHPX/PAPX bin tables (0xFA/0x102), fonts (0x112) and the CLX (0x1A2)
+  const fib = new Uint8Array(0x400);
+  fib.set(le16(0xa5ec), 0); fib.set(le16(0x00c1), 2); fib.set(le16(0x0200), 0x0a); fib.set(le32(body.length), 0x4c);
+  fib.set(cat(le32(at(stsh)), le32(stsh.length)), 0xa2);
+  fib.set(cat(le32(at(plcChpx)), le32(plcChpx.length)), 0xfa);
+  fib.set(cat(le32(at(plcPapx)), le32(plcPapx.length)), 0x102);
+  fib.set(cat(le32(at(fonts)), le32(fonts.length)), 0x112);
+  fib.set(cat(le32(0), le32(clx.length)), 0x1a2);
+  const word = cat(fib, body, new Uint8Array(0x600 - 0x400 - body.length), chpxPage, papxPage);
+  return cfb({ WordDocument: word, "1Table": table });
+}
+
+/**
+ * A .doc whose only paragraph holds one inline picture (a 0x01 character with sprmCPicLocation): a PICF in shape mode
+ * (72 × 72 pt goal) with an OfficeArt shape (pib = 1) and a BLIP store entry holding `blip` (an OfficeArt BLIP record).
+ */
+export function docWithPicture(blip: Uint8Array): Uint8Array {
+  const body = Uint8Array.of(0x01, 0x0d);
+  // OfficeArt records: header (ver/inst, type, length) then body
+  const oa = (verInst: number, type: number, b: Uint8Array): Uint8Array => cat(le16(verInst), le16(type), le32(b.length), b);
+  const fopt = oa(0x0013, 0xf00b, cat(le16(0x4104), le32(1))); // one property: pib = 1 (blip flag set)
+  const sp = oa(0x000f, 0xf004, fopt);
+  const fbse = oa(0x0002, 0xf007, cat(Uint8Array.of(6, 6), new Uint8Array(16), le16(0), le32(blip.length), le32(1), le32(0), Uint8Array.of(0, 0, 0, 0), blip));
+  const picf = new Uint8Array(0x44);
+  const shape = cat(sp, fbse);
+  picf.set(cat(le32(0x44 + shape.length), le16(0x44), le16(0x64)), 0);
+  picf.set(cat(le16(1440), le16(1440), le16(1000), le16(1000)), 28);
+  const data = cat(picf, shape);
+  // CHPX page: the picture character carries sprmCFSpec and sprmCPicLocation (fc 0 in the Data stream)
+  const chpxPage = new Uint8Array(512);
+  chpxPage.set(cat(le32(0x400), le32(0x401), le32(0x402)), 0);
+  chpxPage[12] = 0x80;
+  chpxPage.set(cat(Uint8Array.of(9), le16(0x0855), Uint8Array.of(1), le16(0x6a03), le32(0)), 0x100);
+  chpxPage[511] = 2;
+  const pcd = cat(le16(0), le32((0x400 * 2) | 0x40000000), le16(0));
+  const clx = cat(Uint8Array.of(0x02), le32(16), le32(0), le32(body.length), pcd);
+  const plcChpx = cat(le32(0x400), le32(0x402), le32(3));
+  const fib = new Uint8Array(0x400);
+  fib.set(le16(0xa5ec), 0); fib.set(le16(0x00c1), 2); fib.set(le16(0x0200), 0x0a); fib.set(le32(body.length), 0x4c);
+  fib.set(cat(le32(clx.length), le32(plcChpx.length)), 0xfa);
+  fib.set(cat(le32(0), le32(clx.length)), 0x1a2);
+  const word = cat(fib, body, new Uint8Array(0x600 - 0x400 - body.length), chpxPage);
+  return cfb({ WordDocument: word, "1Table": cat(clx, plcChpx), Data: data });
+}
