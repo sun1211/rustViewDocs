@@ -36,6 +36,8 @@ export interface FloatPos {
   readonly alignH?: "left" | "center" | "right";
   readonly alignV?: "top" | "center" | "bottom";
   readonly behind: boolean;
+  /** Text wraps around the object's box (square, tight and through wrapping); absent = text runs over or under it. */
+  readonly wrap?: { readonly left: number; readonly right: number; readonly top: number; readonly bottom: number };
 }
 
 /** Inline content of a paragraph. */

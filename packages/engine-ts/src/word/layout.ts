@@ -53,8 +53,16 @@ interface Unit {
   /** Splits a tall row so its first part fits `avail`; undefined when it cannot split. */
   split?: (avail: number) => [Unit, Unit] | undefined;
   floats?: readonly Inline[];
+  /** First line of a paragraph only: lays the paragraph out again with text kept out of wrap boxes. */
+  relayout?: (exclude: Exclusion) => Unit[];
   draw(sink: Sink, x: number, y: number): void;
 }
+
+/**
+ * Boxes text must avoid near a line that starts `yRel` below the paragraph's top and is about `h` tall, in
+ * coordinates relative to the paragraph's left edge and top (text wrapping around floating objects).
+ */
+export type Exclusion = (yRel: number, h: number) => readonly { readonly x: number; readonly y: number; readonly w: number; readonly h: number }[];
 
 type Atom =
   | { k: "word"; text: string; w: number; style: RunStyle; font: FontSpec; link?: string; field?: "page" | "pages" }
@@ -64,7 +72,11 @@ type Atom =
   | { k: "image"; w: number; h: number; mime: string; bytes: Uint8Array; link?: string; crop?: { l: number; t: number; r: number; b: number }; draw?: VectorDraw };
 
 interface Placed { x: number; atom: Atom; w: number }
-interface Line { placed: Placed[]; width: number; ascent: number; descent: number; gap: number; endsWithBreak: boolean; hasImage: boolean; breakAfter: "none" | "page" | "column"; maxSize: number }
+interface Line {
+  placed: Placed[]; width: number; ascent: number; descent: number; gap: number; endsWithBreak: boolean; hasImage: boolean; breakAfter: "none" | "page" | "column"; maxSize: number;
+  /** Extra left/right indent and space above the line, from text wrapping around floating objects. */
+  inL: number; inR: number; drop: number;
+}
 
 /** Builds layout for a Word model. Stateless: everything lives in the returned result. */
 export class WordLayout {
@@ -157,13 +169,36 @@ export class WordLayout {
   }
 
   /** Greedy line breaking with tab stops (left/center/right/decimal + leaders) and long-word splitting. */
-  private breakLines(p: Para, atoms: Atom[], width: number): Line[] {
+  private breakLines(p: Para, atoms: Atom[], width: number, exclude?: Exclusion): Line[] {
     // Line state: placed atoms of the current line and the running x (first line starts at the first-line indent)
     const props = p.props;
     const lines: Line[] = [];
     let cur: Placed[] = [];
     let x = props.left + props.firstLine;
-    const limit = width - props.right;
+    let limit = width - props.right;
+    // Wrapping state: where the next line starts below the paragraph top, and its indents from wrap boxes
+    let yRel = props.before + (props.borders?.top ? props.borders.top.width + 1 : 0);
+    const firstStyle = p.inlines.find((i): i is Extract<Inline, { t: "text" }> => i.t === "text")?.style ?? DEFAULT_RUN;
+    let estH = this.fontOf(firstStyle).size * 1.2;
+    let inL = 0, inR = 0, drop = 0;
+    const begin = (first: boolean): void => {
+      // Indents for the boxes beside this line; when too little room is left, move the line below the box
+      inL = 0; inR = 0; drop = 0;
+      for (let tries = 0; exclude && tries < 6; tries++) {
+        const textL = props.left, textR = width - props.right;
+        let l = 0, r = 0, below = 0;
+        for (const b of exclude(yRel + drop, estH)) {
+          // A box left of the text centre pushes the left edge, otherwise the right edge
+          if (b.x + b.w / 2 < (textL + textR) / 2) l = Math.max(l, b.x + b.w - textL); else r = Math.max(r, textR - b.x);
+          below = Math.max(below, b.y + b.h - (yRel + drop));
+        }
+        if (textR - textL - l - r >= 48 || below <= 0) { inL = Math.max(0, l); inR = Math.max(0, r); break; }
+        drop += below;
+      }
+      x = props.left + inL + (first ? props.firstLine : 0);
+      limit = width - props.right - inR;
+    };
+    begin(true);
     // A pending aligned tab: the following segment is shifted when the segment ends
     let pending: { idx: number; stop: TabStop } | undefined;
     const resolvePending = (): void => {
@@ -208,9 +243,13 @@ export class WordLayout {
         ascent = v.ascent; descent = v.descent; gap = v.lineGap; maxSize = this.fontOf(st).size;
       }
       // Store the finished line and start the next one at the left indent
-      lines.push({ placed: cur, width: last ? last.x + last.w : props.left, ascent: Math.max(ascent, imgH), descent, gap, endsWithBreak, hasImage: imgH > 0, breakAfter, maxSize });
+      const line: Line = { placed: cur, width: last ? last.x + last.w : props.left + inL, ascent: Math.max(ascent, imgH), descent, gap, endsWithBreak, hasImage: imgH > 0, breakAfter, maxSize, inL, inR, drop };
+      lines.push(line);
+      // The next line starts below this one; its height is the estimate for the next wrap query
+      estH = this.lineHeight(p, line);
+      yRel += drop + estH;
       cur = [];
-      x = props.left;
+      begin(false);
     };
     const put = (atom: Atom, w: number): void => { cur.push({ x, atom, w }); x += w; };
     // Tab stops: custom stops, the hanging indent, then defaults every 36 pt
@@ -270,12 +309,12 @@ export class WordLayout {
   }
 
   /** A paragraph as line units. */
-  private paraUnits(p: Para, width: number): Unit[] {
+  private paraUnits(p: Para, width: number, exclude?: Exclusion): Unit[] {
     // Unique id per paragraph lets the paginator recognise its lines (widow/orphan, keep lines)
     const props = p.props;
     const id = ++this.paraSeq;
     const { atoms, floats } = this.toAtoms(p, Math.max(24, width - props.left - props.right));
-    const lines = this.breakLines(p, atoms, width);
+    const lines = this.breakLines(p, atoms, width, exclude);
     // Heading text for the outline (whitespace collapsed)
     const text = p.inlines.map((i) => (i.t === "text" ? i.text : i.t === "tab" ? " " : "")).join("").replace(/\s+/g, " ").trim();
     // Footnote numbers referenced on a line: superscript digits that match a note reference of this paragraph
@@ -290,7 +329,7 @@ export class WordLayout {
       const before = isFirst ? props.before : 0, after = isLast ? props.after : 0;
       // One unit per line; keep-lines chains every line but the last to its successor
       const unit: Unit = {
-        h: before + bTop + lh + bBot + after,
+        h: before + bTop + line.drop + lh + bBot + after,
         keepNext: props.keepNext || (props.keepLines && !isLast),
         breakBefore: isFirst && props.pageBreakBefore,
         breakAfter: line.breakAfter,
@@ -299,8 +338,10 @@ export class WordLayout {
         para: { id, line: idx, lines: lines.length, widow: props.widowControl, keepLines: props.keepLines },
         ...(isFirst && props.heading && text ? { heading: { title: text, level: props.heading } } : {}),
         ...(isFirst && floats.length ? { floats } : {}),
+        // A paragraph laid out without wrap boxes can be laid out again around them (once)
+        ...(isFirst && !exclude ? { relayout: (ex: Exclusion) => this.paraUnits(p, width, ex) } : {}),
         // Drawing is deferred: the paginator decides where the line goes
-        draw: (sink, x0, y0) => this.drawLine(sink, p, line, width, x0, y0 + before + bTop, lh, { isFirst, isLast, before, after, bTop, bBot, y0 }),
+        draw: (sink, x0, y0) => this.drawLine(sink, p, line, width, x0, y0 + before + bTop + line.drop, lh, { isFirst, isLast, before, after, bTop, bBot, y0: y0 + line.drop }),
       };
       return unit;
     });
@@ -330,11 +371,13 @@ export class WordLayout {
     }
     // 2. Horizontal shift for alignment; justify spreads free space over inner spaces
     let shift = 0, extra = 0;
-    if (props.align === "center") shift = (avail - (line.width - props.left)) / 2;
-    else if (props.align === "right") shift = avail - (line.width - props.left);
+    // The line's own text area excludes the wrap indents
+    const lineAvail = avail - line.inL - line.inR, used = line.width - props.left - line.inL;
+    if (props.align === "center") shift = (lineAvail - used) / 2;
+    else if (props.align === "right") shift = lineAvail - used;
     else if (props.align === "justify" && !f.isLast && !line.endsWithBreak) {
       const spaces = line.placed.filter((pl, i) => pl.atom.k === "space" && i > 0 && i < line.placed.length - 1).length;
-      const free = width - props.right - line.width;
+      const free = width - props.right - line.inR - line.width;
       if (spaces > 0 && free > 0) extra = free / spaces;
     }
     // Final x of each atom: alignment shift plus, when justified, one share of extra space per preceding gap
@@ -542,7 +585,7 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
   }
   if (flat.length === 0) flat.push({ u: { h: 0, keepNext: false, breakBefore: false, breakAfter: "none", marks: [], footnotes: [], draw() {} }, sec: finalSec });
 
-  interface Pg { readonly sec: SectionProps; readonly sink: Sink; readonly foot: { nums: number[]; h: number }; col: number; floatsDone: number }
+  interface Pg { readonly sec: SectionProps; readonly sink: Sink; readonly foot: { nums: number[]; h: number }; col: number; floatsDone: number; readonly wraps: { x: number; y: number; w: number; h: number }[] }
   const pages: Pg[] = [];
   const headings: Heading[] = [];
   const anchors = new Map<string, number>();
@@ -557,7 +600,7 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
   const SEP = 10;
   const newPage = (sec: SectionProps): Pg => {
     // A new page starts at the section's top margin with an empty sink and no footnotes
-    const pg: Pg = { sec, sink: { items: [], behind: [], links: [], runs: [], marks: [], comments: [], page: pages.length, pages: 0 }, foot: { nums: [], h: 0 }, col: 0, floatsDone: 0 };
+    const pg: Pg = { sec, sink: { items: [], behind: [], links: [], runs: [], marks: [], comments: [], page: pages.length, pages: 0 }, foot: { nums: [], h: 0 }, col: 0, floatsDone: 0, wraps: [] };
     pages.push(pg);
     y = sec.top;
     return pg;
@@ -613,7 +656,24 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
       // Repeat the table's header rows at the top of the new page/column
       if (u.table && u.table.id === lastTable && !u.table.isHeader) for (const h of u.table.header) { h.draw(pg.sink, pg.sec.left + columnX(pg), y); y += h.h; }
     }
-    // e) Draw at the running position and record anchors, headings, footnotes and floats
+    // e) Text wrap: floats of this paragraph claim their boxes first, then a paragraph beside a box is laid out again
+    if (u.relayout && u.para?.line === 0 && !web) {
+      const x0 = pg.sec.left + columnX(pg);
+      for (const f of u.floats ?? []) { const r = wrapBox(pg.sec, f, x0, y); if (r) pg.wraps.push(r); }
+      const top = y, bottom = bottomOf(pg), page = pg;
+      // Boxes overlapping the queried line, relative to the paragraph; nothing below the page's text area
+      const exclude: Exclusion = (yRel, h) => (top + yRel >= bottom ? [] : page.wraps.filter((r) => r.y < top + yRel + h && r.y + r.h > top + yRel).map((r) => ({ x: r.x - x0, y: r.y - top, w: r.w, h: r.h })));
+      const own = queue.slice(i).findIndex((q) => q.u.para?.id !== u.para!.id);
+      const count = own < 0 ? queue.length - i : own;
+      const total = queue.slice(i, i + count).reduce((a, q) => a + q.u.h, 0);
+      if (pg.wraps.some((r) => r.y < top + total && r.y + r.h > top)) {
+        // Replace the paragraph's line units with wrapped ones and place them from the first again
+        queue.splice(i, count, ...u.relayout(exclude).map((nu) => ({ u: nu, sec })));
+        i--;
+        continue;
+      }
+    }
+    // f) Draw at the running position and record anchors, headings, footnotes and floats
     const ex = extraFor(pg, u);
     pg.foot.nums.push(...ex.fresh);
     pg.foot.h += ex.h;
@@ -720,6 +780,12 @@ function floatBox(sec: SectionProps, p: FloatPos, w: number, h: number, colX: nu
   return { x, y };
 }
 
+/** The box text must keep out of for a wrapping float (its position plus the wrap distances), if it wraps. */
+function wrapBox(sec: SectionProps, f: Inline, colX: number, paraY: number): { x: number; y: number; w: number; h: number } | undefined {
+  if ((f.t !== "image" && f.t !== "vector") || !f.float?.wrap || f.float.behind) return undefined;
+  const d = f.float.wrap, { x, y } = floatBox(sec, f.float, f.w, f.h, colX, paraY);
+  return { x: x - d.left, y: y - d.top, w: f.w + d.left + d.right, h: f.h + d.top + d.bottom };
+}
 
 /** Places a floating object by its anchor (wrapping text around it is handled by the paginator). */
 function drawFloat(pg: { readonly sec: SectionProps; readonly sink: Sink }, f: Inline, colX: number, paraY: number, m: Measurer): void {

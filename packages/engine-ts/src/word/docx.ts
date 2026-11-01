@@ -338,8 +338,12 @@ function floatPos(anchor: XNode): FloatPos {
   const relV: FloatPos["relV"] = rv === "page" ? "page" : rv === "margin" || rv === "topMargin" ? "margin" : rv === "line" ? "line" : "paragraph";
   // Absolute offsets are in EMU; named alignment overrides the offset when present
   const ah = textOf(kid(ph, "align")), av = textOf(kid(pv, "align"));
+  // Square, tight and through wrapping all keep text out of the box plus its distances (EMU; Word's default 1/8")
+  const wraps = !!(kid(anchor, "wrapSquare") ?? kid(anchor, "wrapTight") ?? kid(anchor, "wrapThrough"));
+  const dist = (n: string, d: number): number => Math.min(144, Math.max(0, emuToPt(numAttr(anchor, n) ?? d)));
   return {
     relH, relV, x: emuToPt(Number(textOf(kid(ph, "posOffset")) || 0)), y: emuToPt(Number(textOf(kid(pv, "posOffset")) || 0)), behind: attr(anchor, "behindDoc") === "1",
+    ...(wraps ? { wrap: { left: dist("distL", 114300), right: dist("distR", 114300), top: dist("distT", 0), bottom: dist("distB", 0) } } : {}),
     ...(ah === "left" || ah === "center" || ah === "right" ? { alignH: ah } : {}),
     ...(av === "top" || av === "center" || av === "bottom" ? { alignV: av } : {}),
   };

@@ -34,6 +34,21 @@ function vectorDoc(): Uint8Array {
   });
 }
 
+/** A chart anchored at the left margin (150 × 150 pt) with the given wrap element, then a long paragraph. */
+function wrapDoc(wrap: string): Uint8Array {
+  // One long paragraph of numbered words after the anchored chart
+  const words = Array.from({ length: 160 }, (_, i) => `word${i}`).join(" ");
+  const anchored = `<w:p><w:r><w:drawing><wp:anchor behindDoc="0" distL="0" distR="${9 * EMU}" distT="0" distB="0"><wp:positionH relativeFrom="margin"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx="${150 * EMU}" cy="${150 * EMU}"/>${wrap}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId5"/></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r><w:r><w:t xml:space="preserve">${words}</w:t></w:r></w:p>`;
+  // Package: the document and the chart part it references
+  return zip({
+    "[Content_Types].xml": `${X}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>`,
+    "_rels/.rels": rels([["rId1", "officeDocument", "word/document.xml"]]),
+    "word/document.xml": `${X}<w:document ${NS}><w:body>${anchored}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`,
+    "word/_rels/document.xml.rels": rels([["rId5", "chart", "charts/chart1.xml"]]),
+    "word/charts/chart1.xml": PIE,
+  });
+}
+
 /** Pixels in a box that are not white. */
 function coloured(b: Bitmap, x0: number, y0: number, x1: number, y1: number): number {
   let n = 0;
@@ -57,6 +72,27 @@ describe("word vector objects", () => {
     const [r, g, bl] = pixel(b, 310, 530);
     expect(g > 150 && r < 60 && bl < 60).toBe(true);
     expect(h.textRuns(0).map((t) => t.text)).toEqual(expect.arrayContaining(["Plan", "After the diagram"]));
+  });
+
+  it("[F-WORD-14] wraps text around a square-wrapped floating object", async () => {
+    const h = (await openBytes("w.docx", wrapDoc("<wp:wrapSquare wrapText=\"bothSides\"/>"))) as WordHandle;
+    const runs = h.textRuns(0).filter((r) => r.text.startsWith("word"));
+    // Lines beside the 150 pt box start after it and its 9 pt distance; lines below it start at the margin
+    const beside = runs.filter((r) => r.rect.y + r.rect.h <= 72 + 150);
+    const below = runs.filter((r) => r.rect.y >= 72 + 150);
+    expect(beside.length).toBeGreaterThan(3);
+    expect(beside.every((r) => r.rect.x >= 72 + 150 + 9 - 0.5)).toBe(true);
+    expect(below.length).toBeGreaterThan(3);
+    expect(below.every((r) => Math.abs(r.rect.x - 72) < 0.5)).toBe(true);
+    // The chart itself is drawn in the box
+    const b = await h.render({ page: 0, scale: 1 });
+    expect(coloured(b, 72 + 40, 72 + 40, 72 + 110, 72 + 110)).toBeGreaterThan(300);
+  });
+
+  it("[F-WORD-14] leaves text alone for objects that do not wrap", async () => {
+    const h = (await openBytes("w.docx", wrapDoc("<wp:wrapNone/>"))) as WordHandle;
+    // Without wrapping the first line starts at the margin, under the object
+    expect(h.textRuns(0)[0]?.rect.x).toBeCloseTo(72, 0);
   });
 
   it("[F-WORD-27] moves and scales path data without touching arc flags", () => {
