@@ -63,8 +63,8 @@ const rec = (type: number, data: Uint8Array): Uint8Array => cat(le16(type), le16
 /** Short Unicode string (compressed). */
 const short = (s: string): Uint8Array => cat(Uint8Array.of(s.length, 0), new TextEncoder().encode(s));
 
-/** BIFF8 .xls: one sheet with a shared string, a number, an RK and a boolean. */
-export function xls(): Uint8Array {
+/** BIFF8 .xls: one sheet with a shared string, a number, an RK and a boolean; `extra` records go before the sheet's EOF. */
+export function xls(extra: Uint8Array = new Uint8Array()): Uint8Array {
   // BIFF8 records: BOF, shared strings, one XF, one font, then the BOUNDSHEET pointing at the sheet
   const bof = (dt: number): Uint8Array => rec(0x809, cat(le16(0x600), le16(dt), new Uint8Array(12)));
   const sst = rec(0xfc, cat(le32(2), le32(2), le16(5), Uint8Array.of(0), new TextEncoder().encode("Hello"), le16(5), Uint8Array.of(0), new TextEncoder().encode("World")));
@@ -78,7 +78,7 @@ export function xls(): Uint8Array {
     rec(0xfd, cat(le16(0), le16(0), le16(0), le32(0))), rec(0xfd, cat(le16(0), le16(1), le16(0), le32(1))),
     rec(0x203, cat(le16(1), le16(0), le16(0), f64(3.25))), rec(0x27e, cat(le16(1), le16(1), le16(0), le32((42 << 2) | 2))),
     rec(0x205, cat(le16(2), le16(0), le16(0), Uint8Array.of(1, 0))), rec(0xe5, cat(le16(1), le16(3), le16(4), le16(0), le16(1))),
-    rec(0x0a, new Uint8Array()));
+    extra, rec(0x0a, new Uint8Array()));
   return cfb({ Workbook: cat(globalsNoSheet(pos), sheet) });
 }
 
@@ -91,8 +91,20 @@ function brec(type: number, data: Uint8Array): Uint8Array {
 /** XLWideString. */
 const wide = (s: string): Uint8Array => cat(le32(s.length), ...[...s].map((c) => le16(c.charCodeAt(0))));
 
-/** .xlsb: one sheet with a shared string and a number. */
-export function xlsb(): Uint8Array {
+/** The records of a cell comment in a BIFF8 sheet: OBJ (comment, id), TXO with its text in CONTINUE, then NOTE. */
+export function xlsNote(row: number, col: number, id: number, text: string, author: string): Uint8Array {
+  // OBJ: ftCmo sub-record (ft, cb, object type 0x19 = comment, id, flags), then ftEnd
+  const obj = rec(0x5d, cat(le16(0x15), le16(18), le16(0x19), le16(id), le16(0), new Uint8Array(12), le32(0)));
+  // TXO: options, rotation, reserved, then the text length; the text follows in CONTINUE (flags byte + chars)
+  const txo = rec(0x1b6, cat(le16(0), le16(0), new Uint8Array(6), le16(text.length), le16(16), le32(0)));
+  const cont = rec(0x3c, cat(Uint8Array.of(0), new TextEncoder().encode(text)));
+  // NOTE: row, column, flags, object id, then the author as an XLUnicodeString
+  const note = rec(0x1c, cat(le16(row), le16(col), le16(0), le16(id), le16(author.length), Uint8Array.of(0), new TextEncoder().encode(author), Uint8Array.of(0)));
+  return cat(obj, txo, cont, note);
+}
+
+/** .xlsb: one sheet with a shared string and a number; with `comments`, a comments part with one comment on B1. */
+export function xlsb(comments = false): Uint8Array {
   // BIFF12 records for workbook, shared strings and one sheet
   const f64 = (v: number): Uint8Array => { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, v, true); return b; };
   const wb = brec(0x9c, cat(le32(0), le32(1), wide("rId1"), wide("Binary")));
@@ -106,6 +118,13 @@ export function xlsb(): Uint8Array {
     "xl/_rels/workbook.bin.rels": rels('<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.bin"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.bin"/>'),
     "xl/worksheets/sheet1.bin": sheet,
     "xl/sharedStrings.bin": sst,
+    ...(comments ? {
+      "xl/worksheets/_rels/sheet1.bin.rels": rels('<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="../comments1.bin"/>'),
+      // BrtBeginComments, authors, then one comment (author 1, B1) with its text, and the closing records
+      "xl/comments1.bin": cat(brec(0x274, new Uint8Array()), brec(0x276, new Uint8Array()), brec(0x278, wide("Ann")), brec(0x278, wide("Bob")), brec(0x277, new Uint8Array()),
+        brec(0x279, new Uint8Array()), brec(0x27b, cat(le32(1), le32(0), le32(0), le32(1), le32(1), new Uint8Array(16))),
+        brec(0x27d, cat(Uint8Array.of(0), wide("Binary note"))), brec(0x27c, new Uint8Array()), brec(0x27a, new Uint8Array()), brec(0x275, new Uint8Array())),
+    } : {}),
   });
 }
 

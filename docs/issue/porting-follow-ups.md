@@ -151,3 +151,38 @@ Data stream; PNG, JPEG, DIB and compressed EMF/WMF BLIPs, crops), ported from `$
 2. Port `docbin::list` for numbering labels (the docx numbering formatter is reusable). Size: M.
 3. Extend the BMP decoder to 1/4/8-bit palettes and 16-bit masks (the metafile DIB decoder already handles them and
    can be shared). Size: S.
+
+---
+
+## 6. Conditional formats in `.xls` and `.xlsb`: **open**
+
+**What was done.** `.ods` files now show their annotations as comments and their `calcext:conditional-formats`
+(cell-value conditions such as `>5` or `between(2;3)` with their applied cell style, colour scales, data bars).
+`.xls` notes (OBJ + TXO + CONTINUE + NOTE records) and `.xlsb` comments (the sheet's comments part:
+BrtCommentAuthor, BrtBeginComment, BrtCommentText) are read too. None of this is in the reference (GridCraft reads
+these formats for values only); it is written from ODF 1.3 §9 (LibreOffice's calcext extension), [MS-XLS] 2.4.179/
+2.4.181/2.4.329 and [MS-XLSB] 2.4.
+
+**Gaps and why.**
+
+- **`.xls` CF/CF12 and `.xlsb` BrtBeginCFRule rules are not read.** Their conditions are stored as *parsed
+  formulas* (BIFF8 `rgce` / BIFF12 `CellParsedFormula` token arrays), not as text. Showing them needs a token
+  decoder (about 80 operand and operator tokens, relative references against the rule's first cell, shared and
+  name references) that turns tokens into formula text the existing evaluator can run. The reference has no such
+  decoder, and the engine's `.xls`/`.xlsb` readers today keep only the cached values of formula cells for the same
+  reason.
+- **ODS:** only `calcext` rules are read (what LibreOffice writes). The older `style:map` conditions on cell styles
+  and date conditions (`calcext:date-is`) are not drawn; formula conditions (`formula-is(...)`) use the
+  shared evaluator and may meet unsupported functions.
+- **`.xls` notes** use the CONTINUE record right after TXO only; long notes spread over several CONTINUE records are
+  cut at the first one, and rich-text formatting runs are dropped. Comment authors in `.xlsb` threaded comments
+  (Microsoft 365 `threadedComments` parts) are not read.
+
+**Suggested solution.**
+
+1. Write `sheet/rgce.ts`: a BIFF8/BIFF12 parsed-formula decoder (ptgInt/Num/Str/Bool/Err, ptgRef/Area and their
+   relative `N` forms, ptgFunc/FuncVar with the shared function table, operators, ptgName). Specification: [MS-XLS]
+   2.5.198 and [MS-XLSB] 2.5.97. It also lets `.xls`/`.xlsb` formulas be recalculated, not only shown. Size: M–L.
+2. With it, read CF (0x01B1), CF12 (0x087A) and CONDFMT/CONDFMT12 for `.xls`, BrtBeginConditionalFormatting/
+   BrtBeginCFRule (0x01CD/0x01CF) and the DXF records for `.xlsb`, and map them to the existing `CfRule`. Size: M.
+3. Join every CONTINUE after a TXO for long notes (S); read `style:map` conditions for older ODS files (S).

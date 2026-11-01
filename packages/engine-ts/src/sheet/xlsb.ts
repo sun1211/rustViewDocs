@@ -75,7 +75,12 @@ export function readXlsb(pkg: OpcPackage): WorkbookModel {
   for (const meta of sheetsMeta) {
     const bin = meta.part ? pkg.bytes(meta.part) : undefined;
     if (!bin) continue;
-    sheets.push({ meta: { name: meta.name, visibility: meta.visibility }, model: readSheet(bin, meta.name, strings) });
+    const model = readSheet(bin, meta.name, strings);
+    // Comments live in their own part, linked from the sheet
+    const cp = meta.part ? pkg.rels(meta.part).find((r) => r.type === "comments" && !r.external) : undefined;
+    const cbin = cp ? pkg.bytes(cp.target) : undefined;
+    if (cbin) model.comments.push(...readComments(cbin));
+    sheets.push({ meta: { name: meta.name, visibility: meta.visibility }, model });
   }
   if (sheets.length === 0) throw new CorruptDocumentError("no worksheets");
   return { sheets, styles, names: new Map(), date1904, warnings: new Map(), sourceFormat: "xlsb" };
@@ -108,6 +113,28 @@ function readStyles(bin: Uint8Array | undefined): StyleRecord[] {
 }
 
 /** A worksheet .bin part. */
+/**
+ * A comments part (BIFF12): authors (BrtCommentAuthor), then per comment its author index and cell
+ * (BrtBeginComment), its text (BrtCommentText, a RichStr) and BrtEndComment. Not in the reference; [MS-XLSB] 2.4.
+ */
+function readComments(bin: Uint8Array): { r: number; c: number; author?: string; text: string }[] {
+  const authors: string[] = [], out: { r: number; c: number; author?: string; text: string }[] = [];
+  let cur: { r: number; c: number; author: number; text: string } | undefined;
+  for (const r of records(bin)) {
+    if (r.type === 0x0278 && authors.length < 10_000) authors.push(wstr(r.d, 0).s);
+    // Begin: author index, then the cell range (first row and first column are the anchor)
+    else if (r.type === 0x027b) cur = { author: u32(r.d, 0), r: u32(r.d, 4), c: u32(r.d, 12), text: "" };
+    // Text: a flags byte, then the wide string
+    else if (r.type === 0x027d && cur) cur.text = wstr(r.d, 1).s;
+    else if (r.type === 0x027c && cur && out.length < 10_000) {
+      const author = authors[cur.author];
+      if (cur.r < 1_048_576 && cur.c < 16_384) out.push({ r: cur.r, c: cur.c, text: cur.text, ...(author ? { author } : {}) });
+      cur = undefined;
+    }
+  }
+  return out;
+}
+
 function readSheet(bin: Uint8Array, name: string, strings: readonly string[]): SheetModel {
   const m = emptySheet(name);
   let row = 0;

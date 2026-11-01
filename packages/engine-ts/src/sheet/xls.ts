@@ -195,6 +195,9 @@ function readSheet(stream: Uint8Array, pos: number, name: string, strings: reado
   let frozen = false;
   const put = (row: number, col: number, xf: number, raw: Raw): void => { if (row < 1_048_576 && col < 16_384) setCell(m, row, col, { raw, style: xf }); };
   const recs = records(stream, pos);
+  // Comment text by drawing-object id (OBJ → TXO → CONTINUE), joined to NOTE records by that id
+  const noteText = new Map<number, string>();
+  let objId = -1;
   // Cell records up to the sheet's EOF
   for (let i = 1; i < recs.length; i++) {
     const rec = recs[i]!, r = new R(rec.data);
@@ -243,6 +246,21 @@ function readSheet(stream: Uint8Array, pos: number, name: string, strings: reado
       }
       case 0x023e: { const f = r.u16(0); m.showGridlines = (f & 2) !== 0; frozen = (f & 8) !== 0; m.rtl = (f & 0x40) !== 0; break; }
       case 0x0041: if (frozen && (r.u16(0) || r.u16(2))) m.freeze = { cols: r.u16(0), rows: r.u16(2) }; break;
+      // OBJ: the common-object subrecord (ftCmo, 0x15) names the object id that a later TXO and NOTE refer to
+      case 0x005d: if (r.u16(0) === 0x15) objId = r.u16(6); break;
+      case 0x01b6: {
+        // TXO: the text (cchText at 10) is in the next CONTINUE record: a high-byte flag, then the characters
+        const cch = Math.min(r.u16(10), 32_767), next = recs[i + 1];
+        if (objId >= 0 && cch && next?.type === 0x003c && noteText.size < 10_000) noteText.set(objId, readChars(new R(next.data), 0, cch).s);
+        break;
+      }
+      case 0x001c: {
+        // NOTE: row, column, flags, object id, then the author as an XLUnicodeString
+        const row = r.u16(0), col = r.u16(2), id = r.u16(6), text = noteText.get(id);
+        const author = readChars(r, 10, Math.min(r.u16(8), 255)).s.replace(/\0+$/, "").trim();
+        if (text !== undefined && m.comments.length < 10_000) m.comments.push({ r: row, c: col, text, ...(author ? { author } : {}) });
+        break;
+      }
     }
   }
   for (const mg of m.merges) { m.maxRow = Math.max(m.maxRow, mg.r1); m.maxCol = Math.max(m.maxCol, mg.c1); }
