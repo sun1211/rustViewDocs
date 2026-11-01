@@ -114,6 +114,24 @@ describe("slide effects", () => {
     expect(pixel(b, 3, 67)[0]).toBeGreaterThan(200);
   });
 
+  it("[F-SLIDES-16] draws outer shadows offset, blurred and translucent", async () => {
+    // A white square with a 50 % black shadow 12 pt away towards the bottom-right, 6 pt blur
+    const sp = rectShape(3, 100 * EMU, 100 * EMU, 100 * EMU, 100 * EMU, "FFFFFF").replace("</a:solidFill></p:spPr>", `</a:solidFill><a:effectLst><a:outerShdw blurRad="${6 * EMU}" dist="${12 * EMU}" dir="2700000"><a:srgbClr val="000000"><a:alpha val="50000"/></a:srgbClr></a:outerShdw></a:effectLst></p:spPr>`);
+    const h = await deck(pptxOf([{ tree: sp }]));
+    const b = await h.render({ slide: 0, scale: 1 });
+    // Inside the shadow's core (below-right of the square): about half grey
+    const [r] = pixel(b, 190 + 8, 195 + 8);
+    expect(r).toBeGreaterThan(80);
+    expect(r).toBeLessThan(200);
+    // The square itself stays white on top; far away the slide is untouched
+    expect(pixel(b, 150, 150)[0]).toBe(255);
+    expect(pixel(b, 300, 300)[0]).toBe(255);
+    // The blur makes the shadow edge soft: grey fades out over several pixels
+    const edge = [0, 2, 4, 6].map((d) => pixel(b, 150, 100 + 100 + 12 + d - 3)[0]);
+    expect(edge[0]! < edge[3]!).toBe(true);
+    expect(h.warnings.find((w) => w.code === "effect-not-drawn")).toBeUndefined();
+  });
+
   it("[F-SLIDES-17] draws SmartArt from its saved drawing, as one shape", async () => {
     const frame = `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Diagram"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${100 * EMU}" y="${100 * EMU}"/><a:ext cx="${300 * EMU}" cy="${200 * EMU}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:relIds xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" r:dm="rId2" r:lo="rId3" r:qs="rId4" r:cs="rId5"/></a:graphicData></a:graphic></p:graphicFrame>`;
     const data = `<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" ${P_NS}><dgm:ptLst/><dgm:extLst><a:ext uri="x"><dsp:dataModelExt xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" relId="rId6"/></a:ext></dgm:extLst></dgm:dataModel>`;

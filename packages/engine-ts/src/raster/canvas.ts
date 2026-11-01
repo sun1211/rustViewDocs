@@ -49,6 +49,20 @@ export class Canvas {
     d[i + 3] = Math.round(oa * 255);
   }
 
+  /** Composites a colour through an 8-bit alpha mask (mw × mh) placed at (x0, y0) in device pixels (shadows). */
+  drawMask(mask: Uint8Array, mw: number, mh: number, x0: number, y0: number, c: Rgba): void {
+    for (let y = 0; y < mh; y++) {
+      // Rows outside the canvas are skipped; each covered pixel blends with the mask's coverage
+      const py = y0 + y;
+      if (py < 0 || py >= this.height) continue;
+      // Columns outside the canvas are skipped; zero coverage blends nothing
+      for (let x = 0; x < mw; x++) {
+        const a = mask[y * mw + x]!, px = x0 + x;
+        if (a && px >= 0 && px < this.width) this.blend((py * this.width + px) * 4, c, a / 255);
+      }
+    }
+  }
+
   /** Axis-aligned rectangle with fractional edges (fast path for backgrounds, cells, underlines). */
   fillRectFast(x0: number, y0: number, x1: number, y1: number, paint: PaintFn): void {
     // Clip the rectangle to the canvas

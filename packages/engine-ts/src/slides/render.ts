@@ -9,7 +9,7 @@ import type { FontDb } from "../fonts/font-db.js";
 import { mimeForPart } from "../package/opc.js";
 import { attr, kid, kids, numAttr, path, textOf, type XNode } from "../package/xml.js";
 import { offsetItem } from "../scene/offset.js";
-import type { FontSpec, Paint, Scene, SceneItem } from "../scene/scene.js";
+import type { FontSpec, Paint, Scene, SceneItem, Shadow } from "../scene/scene.js";
 import { allDesc, findDesc, phOf, type Deck } from "./deck.js";
 import { ELLIPSE, LINES, POLY, ROUND, ellipsePath, polyPath } from "./shapes.js";
 import { colorOf, fillOf, lineOf, parseTheme, type Fill, type Theme } from "./theme.js";
@@ -311,11 +311,26 @@ function paintOf(f: Fill): Paint | undefined {
   return undefined;
 }
 
+/**
+ * Outer shadow of a shape (a:effectLst/a:outerShdw): distance and direction give the offset, blurRad the softness,
+ * the colour child (with alpha) the paint. Engine: $DECKCRAFT model Effect::OuterShadow.
+ */
+function shadowOf(spPr: XNode | undefined, t: Theme): Shadow | undefined {
+  const sh = kid(kid(spPr, "effectLst"), "outerShdw");
+  if (!sh) return undefined;
+  // EMU distances, direction in 60000ths of a degree (0 = right, 90 = down)
+  const dist = Math.min(200, (numAttr(sh, "dist") ?? 0) / EMU_PER_PT), dir = ((numAttr(sh, "dir") ?? 0) / 60000) * (Math.PI / 180);
+  const blur = Math.min(100, Math.max(0, (numAttr(sh, "blurRad") ?? 0) / EMU_PER_PT));
+  const color = colorOf(sh, t) ?? "#00000066";
+  return { dx: Math.cos(dir) * dist, dy: Math.sin(dir) * dist, blur, color };
+}
+
 /** Draws a geometry with paint and outline. */
 function drawGeometry(c: Ctx, prst: string, spPr: XNode | undefined, xf: Xf, fill: Paint | undefined, stroke: string | undefined, sw: number, dash: boolean): void {
-  // Shared paint/outline properties, then the geometry by preset family
+  // Shared paint/outline properties (and the shape's shadow), then the geometry by preset family
   const rect = { x: xf.x, y: xf.y, w: xf.w, h: xf.h };
-  const stroked = stroke ? { stroke, strokeWidth: sw, ...(dash ? { dash } : {}) } : {};
+  const shadow = shadowOf(spPr, c.theme);
+  const stroked = stroke ? { stroke, strokeWidth: sw, ...(dash ? { dash } : {}), ...(shadow ? { shadow } : {}) } : shadow ? { shadow } : {};
   const filled = fill ? { fill } : {};
   if (!fill && !stroke) return;
   // Ellipses as SVG arcs, known presets as polygons, custom geometry as its own paths
@@ -356,8 +371,8 @@ function drawShape(c: Ctx, sp: XNode, g: GroupMap): void {
   const stroke = ln ? (ln.none ? undefined : ln.color ?? lnRefColor) : (numAttr(kid(style, "lnRef"), "idx") ?? 0) > 0 ? lnRefColor : undefined;
   const sw = ln?.width ?? 1;
   const prst = attr(kid(spPr, "prstGeom"), "prst") ?? (kid(spPr, "custGeom") ? "custGeom" : "rect");
-  // Effects (shadow, glow, soft edges, 3-D) are not drawn; reported once
-  if (kid(spPr, "effectLst") && kids(kid(spPr, "effectLst")).length) c.deck.warnings.set("effect-not-drawn", (c.deck.warnings.get("effect-not-drawn") ?? 0) + 1);
+  // Outer shadows are drawn; other effects (glow, soft edges, reflection, 3-D) are reported once
+  if (kids(kid(spPr, "effectLst")).some((e) => e.name !== "outerShdw")) c.deck.warnings.set("effect-not-drawn", (c.deck.warnings.get("effect-not-drawn") ?? 0) + 1);
   if (LINES.has(prst) || sp.name === "cxnSp") {
     // Lines go corner to corner honouring flips; arrowheads at either end
     const x1 = xf.flipH ? xf.x + xf.w : xf.x, x2 = xf.flipH ? xf.x : xf.x + xf.w, y1 = xf.flipV ? xf.y + xf.h : xf.y, y2 = xf.flipV ? xf.y : xf.y + xf.h;
@@ -433,7 +448,8 @@ function drawPic(c: Ctx, pic: XNode, g: GroupMap): void {
   // Picture crop (a:srcRect) in thousandths of a percent of each edge
   const sr = path(pic, "blipFill", "srcRect");
   const crop = sr ? { l: (numAttr(sr, "l") ?? 0) / 100000, t: (numAttr(sr, "t") ?? 0) / 100000, r: (numAttr(sr, "r") ?? 0) / 100000, b: (numAttr(sr, "b") ?? 0) / 100000 } : undefined;
-  if (bytes && mime && bytes.length < 32 * 1024 * 1024 && mime !== "image/svg+xml") emit(c, { type: "image", ...rect, mime, bytes, ...(crop ? { crop } : {}) });
+  const shadow = shadowOf(kid(pic, "spPr"), c.theme);
+  if (bytes && mime && bytes.length < 32 * 1024 * 1024 && mime !== "image/svg+xml") emit(c, { type: "image", ...rect, mime, bytes, ...(crop ? { crop } : {}), ...(shadow ? { shadow } : {}) });
   else { emit(c, { type: "rect", ...rect, fill: "#eeeeee", stroke: "#bbbbbb", strokeWidth: 0.5 }); c.deck.warnings.set("image-skipped", (c.deck.warnings.get("image-skipped") ?? 0) + 1); }
   // Embedded video/audio: a:videoFile/a:audioFile (link) or p14:media (embed) → bytes for the UI's player
   const nvPr = path(pic, "nvPicPr", "nvPr");

@@ -12,6 +12,9 @@ export interface Gradient { readonly angle: number; readonly stops: readonly { r
 /** A paint: a hex colour or a gradient. */
 export type Paint = string | Gradient;
 
+/** An outer shadow: offset and blur radius in points, colour with optional alpha (#rrggbbaa). */
+export interface Shadow { readonly dx: number; readonly dy: number; readonly blur: number; readonly color: string }
+
 /** One display-list item. `shape` groups items for per-shape animation state (slides). */
 export type SceneItem = (
   | { readonly type: "rect"; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly fill?: Paint; readonly stroke?: string; readonly strokeWidth?: number; readonly radius?: number; readonly dash?: boolean }
@@ -26,7 +29,7 @@ export type SceneItem = (
       /** Source crop as fractions of the image (0..1), default the whole image. */
       readonly crop?: { readonly l: number; readonly t: number; readonly r: number; readonly b: number };
     }
-) & { readonly shape?: number };
+) & { readonly shape?: number; readonly shadow?: Shadow };
 
 /** A page or slide. */
 export interface Scene { readonly width: number; readonly height: number; readonly background?: string; readonly items: readonly SceneItem[] }

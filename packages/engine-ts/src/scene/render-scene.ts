@@ -7,7 +7,7 @@ import { flattenPath, type Polyline, type Transform } from "../raster/path.js";
 import { decodeImage, type DecodedImage } from "../image/decode.js";
 import type { FontDb } from "../fonts/font-db.js";
 import type { GlyphOutline } from "../fonts/truetype.js";
-import type { BoxPt, Paint, Scene, SceneItem, ShapeMask, ShapeState } from "./scene.js";
+import type { BoxPt, Paint, Scene, SceneItem, ShapeMask, ShapeState, Shadow } from "./scene.js";
 import { PAPER_COLORS, mapColor } from "./paper.js";
 
 /** Rendering options. */
@@ -198,6 +198,64 @@ function paintOf(p: Paint, paper: PaperTheme, opacity: number, box: { x0: number
   });
 }
 
+/** Largest shadow mask in pixels; bigger shadows are drawn without blur (sharp) to bound memory. */
+const MAX_SHADOW_PIXELS = 8_000_000;
+
+/** Three-pass box blur of an alpha mask (≈ Gaussian), separable, radius r pixels. */
+function blurAlpha(a: Float32Array, w: number, h: number, r: number): void {
+  // Radius 0: nothing to blur
+  if (r <= 0) return;
+  const tmp = new Float32Array(Math.max(w, h));
+  const d = 2 * r + 1;
+  // Three passes of a box filter approximate a Gaussian of σ ≈ r
+  for (let pass = 0; pass < 3; pass++) {
+    // Horizontal running sums, then vertical, with clamped edges
+    for (let y = 0; y < h; y++) {
+      const o = y * w;
+      let sum = 0;
+      for (let k = -r; k <= r; k++) sum += a[o + Math.min(w - 1, Math.max(0, k))]!;
+      for (let x = 0; x < w; x++) { tmp[x] = sum / d; sum += a[o + Math.min(w - 1, x + r + 1)]! - a[o + Math.max(0, x - r)]!; }
+      for (let x = 0; x < w; x++) a[o + x] = tmp[x]!;
+    }
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      for (let k = -r; k <= r; k++) sum += a[Math.min(h - 1, Math.max(0, k)) * w + x]!;
+      for (let y = 0; y < h; y++) { tmp[y] = sum / d; sum += a[Math.min(h - 1, y + r + 1) * w + x]! - a[Math.max(0, y - r) * w + x]!; }
+      for (let y = 0; y < h; y++) a[y * w + x] = tmp[y]!;
+    }
+  }
+}
+
+/**
+ * Outer shadow: the shape's coverage, offset and blurred, composited in the shadow colour under the shape.
+ * Engine: $DECKCRAFT render effects (outer shadow); blur via three box passes instead of a true Gaussian.
+ */
+function drawShadow(c: Canvas, polys: readonly Polyline[], sh: Shadow, t: Transform, paper: PaperTheme, opacity: number): void {
+  if (!polys.length) return;
+  // Offset and blur in device pixels; three box passes of radius r spread about 1.5·r
+  const ox = t.a * sh.dx + t.c * sh.dy, oy = t.b * sh.dx + t.d * sh.dy;
+  let r = Math.max(0, Math.round((sh.blur * xScale(t)) / 3));
+  const bb = bboxOf(polys);
+  // The mask covers the shifted shape plus the blur margin, clipped to the canvas
+  const x0 = Math.max(0, Math.floor(bb.x0 + ox) - 3 * r - 1), y0 = Math.max(0, Math.floor(bb.y0 + oy) - 3 * r - 1);
+  const x1 = Math.min(c.width, Math.ceil(bb.x1 + ox) + 3 * r + 1), y1 = Math.min(c.height, Math.ceil(bb.y1 + oy) + 3 * r + 1);
+  const mw = x1 - x0, mh = y1 - y0;
+  if (mw <= 0 || mh <= 0) return;
+  if (mw * mh > MAX_SHADOW_PIXELS) r = 0;
+  // Coverage of the shifted shape in a scratch canvas
+  const scratch = new Canvas(mw, mh);
+  scratch.fillPolylines(polys.map((p) => ({ ...p, pts: p.pts.map((v, i) => (i % 2 === 0 ? v + ox - x0 : v + oy - y0)) })), () => SOLID);
+  const a = new Float32Array(mw * mh);
+  for (let i = 0; i < a.length; i++) a[i] = scratch.rgba[i * 4 + 3]!;
+  blurAlpha(a, mw, mh, r);
+  const mask = new Uint8Array(a.length);
+  for (let i = 0; i < a.length; i++) mask[i] = Math.min(255, Math.round(a[i]!));
+  c.drawMask(mask, mw, mh, x0, y0, parseColor(mapColor(sh.color, paper), opacity));
+}
+
+/** Opaque white used to paint shadow coverage. */
+const SOLID: Rgba = { r: 255, g: 255, b: 255, a: 1 };
+
 /** Device bounding box of polylines. */
 function bboxOf(polys: readonly Polyline[]): { x0: number; y0: number; x1: number; y1: number } {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -221,6 +279,7 @@ function drawItem(c: Canvas, it: SceneItem, t: Transform, paper: PaperTheme, opa
     // Rectangles: optional rounded corners, fill then stroke
     case "rect": {
       const polys = flattenPath(rectPath(it.x, it.y, it.w, it.h, it.radius), t);
+      if (it.shadow && (it.fill || it.stroke)) drawShadow(c, polys, it.shadow, t, paper, opacity);
       if (it.fill) c.fillPolylines(polys, paintOf(it.fill, paper, opacity, bboxOf(polys), clip));
       if (it.stroke) c.strokePolylines(polys.map((p) => ({ ...p, closed: true })), sw(it.strokeWidth), paintOf(it.stroke, paper, opacity, bboxOf(polys), clip), dash(it.dash, sw(it.strokeWidth)));
       return;
@@ -233,11 +292,14 @@ function drawItem(c: Canvas, it: SceneItem, t: Transform, paper: PaperTheme, opa
     }
     case "path": {
       const polys = flattenPath(it.d, t);
+      if (it.shadow && it.fill) drawShadow(c, polys.filter((p) => p.pts.length >= 6), it.shadow, t, paper, opacity);
       if (it.fill) c.fillPolylines(polys.filter((p) => p.pts.length >= 6), paintOf(it.fill, paper, opacity, bboxOf(polys), clip));
       if (it.stroke) c.strokePolylines(polys, sw(it.strokeWidth), paintOf(it.stroke, paper, opacity, bboxOf(polys), clip), dash(it.dash, sw(it.strokeWidth)));
       return;
     }
     case "image": {
+      // Picture shadows follow the picture's box
+      if (it.shadow) drawShadow(c, flattenPath(rectPath(it.x, it.y, it.w, it.h), t), it.shadow, t, paper, opacity);
       // Images: decoded once per byte array; undecodable ones show a grey placeholder
       const img = images.get(it.bytes);
       // Images stay axis-aligned: placed at their transformed centre with the transformed size
