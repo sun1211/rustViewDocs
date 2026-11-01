@@ -1,6 +1,9 @@
 {
   "exempt": [
-    { "id": "F-WORD-26", "reason": "Not ported yet (equations, WordArt, EMF/WMF, drop caps, line numbers, hyphenation, bidi, page borders, watermarks); backlog in plan/full-implementation-study.md §8.1 (ADR 0018).", "owner": "owner" },
-    { "id": "F-SHEET-15", "reason": "Pivot rendering, slicers and form controls are not drawn by the reference engine either (GridCraft §12.4).", "owner": "owner" }
+    {
+      "id": "F-SHEET-15",
+      "reason": "Pivot rendering, slicers and form controls are not drawn by the reference engine either (GridCraft §12.4).",
+      "owner": "owner"
+    }
   ]
 }

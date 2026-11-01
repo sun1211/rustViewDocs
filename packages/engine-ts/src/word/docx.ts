@@ -11,6 +11,7 @@ import { metafileItems, parseMetafile } from "../image/metafile.js";
 import { offsetItem } from "../scene/offset.js";
 import { diagramTree, drawDiagram } from "../slides/render.js";
 import { parseTheme } from "../slides/theme.js";
+import { equationInline } from "./math.js";
 import { DEFAULT_PARA, DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type FloatPos, type PageBorderEdge, type PageBorders, type Inline, type Measurer, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TableCell, type VectorDraw, type Watermark, type WordModel } from "./model.js";
 
 /** Largest picture accepted (bytes). */
@@ -455,6 +456,19 @@ function runsOf(ctx: Ctx, n: XNode, style: RunStyle, link: string | undefined, o
       case "commentRangeEnd": { const id = ctx.commentIds.get(attr(c, "id") ?? ""); const i = id === undefined ? -1 : ctx.openComments.lastIndexOf(id); if (i >= 0) ctx.openComments.splice(i, 1); break; }
       case "smartTag": case "sdt": case "sdtContent": case "customXml": runsOf(ctx, c, style, link, out, marks, revision); break;
       case "bookmarkStart": { const nm = attr(c, "name"); if (nm) marks.push(nm); break; }
+      // Equations: inline (m:oMath) in the run's flow, display (m:oMathPara) one per line with its justification
+      case "oMath": { const eq = equationInline(c, marked(ctx, style, revision)); if (eq) out.push(eq); break; }
+      case "oMathPara": {
+        const jc = attr(path(c, "oMathParaPr", "jc"), "val"), align = jc === "left" ? "left" : jc === "right" ? "right" : "center";
+        kids(c, "oMath").forEach((om, i) => {
+          // Empty equations are skipped; the second and later ones start a new line
+          const eq = equationInline(om, marked(ctx, style, revision), align);
+          if (!eq) return;
+          if (i) out.push({ t: "br", kind: "line", style });
+          out.push(eq);
+        });
+        break;
+      }
       // Proofing marks, permissions and other markers carry no visible content
       default: break;
     }

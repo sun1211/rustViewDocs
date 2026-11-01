@@ -71,7 +71,7 @@ type Atom =
   | { k: "space"; text: string; w: number; style: RunStyle; font: FontSpec; link?: string }
   | { k: "tab"; style: RunStyle; font: FontSpec; leader: string; w: number }
   | { k: "br"; kind: "line" | "page" | "column" }
-  | { k: "image"; w: number; h: number; mime: string; bytes: Uint8Array; link?: string; crop?: { l: number; t: number; r: number; b: number }; draw?: VectorDraw };
+  | { k: "image"; w: number; h: number; mime: string; bytes: Uint8Array; link?: string; crop?: { l: number; t: number; r: number; b: number }; draw?: VectorDraw; descent?: number };
 
 interface Placed { x: number; atom: Atom; w: number }
 interface Line {
@@ -166,8 +166,14 @@ export class WordLayout {
             floats.push(f ? { ...i, w: f.w, h: f.h, float: { ...i.float, x: i.float.x + (f.dx ?? 0) } } : i);
             break;
           }
-          const s = Math.min(1, maxWidth / i.w);
-          atoms.push({ k: "image", w: i.w * s, h: i.h * s, mime: "", bytes: EMPTY, draw: s < 1 ? scaled(i.draw, s) : i.draw, ...(i.link ? { link: i.link } : {}) });
+          // Objects sized by font metrics (equations) are measured now; wider than the text they scale down
+          const f = i.fit?.(this.m), w0 = f?.w ?? i.w, h0 = f?.h ?? i.h;
+          const s = Math.min(1, maxWidth / w0), w = w0 * s, desc = (f?.descent ?? 0) * s;
+          let draw = s < 1 ? scaled(i.draw, s) : i.draw;
+          // Display equations take the whole line, the drawing shifted to their alignment
+          const dx = i.display && w < maxWidth ? (i.display === "left" ? 0 : i.display === "right" ? maxWidth - w : (maxWidth - w) / 2) : 0;
+          if (dx) draw = shifted(draw, dx);
+          atoms.push({ k: "image", w: i.display ? Math.max(w, maxWidth) : w, h: h0 * s, mime: "", bytes: EMPTY, draw, ...(desc ? { descent: desc } : {}), ...(i.link ? { link: i.link } : {}) });
           break;
         }
       }
@@ -238,7 +244,8 @@ export class WordLayout {
       let ascent = 0, descent = 0, gap = 0, imgH = 0, maxSize = 0;
       for (const pl of cur) {
         const a = pl.atom;
-        if (a.k === "image") { imgH = Math.max(imgH, a.h); continue; }
+        // Pictures stand on the baseline; equations also reach below it by their descent
+        if (a.k === "image") { imgH = Math.max(imgH, a.h - (a.descent ?? 0)); descent = Math.max(descent, a.descent ?? 0); continue; }
         if (a.k === "br") continue;
         const v = this.m.vertical(a.font);
         ascent = Math.max(ascent, v.ascent); descent = Math.max(descent, v.descent); gap = Math.max(gap, v.lineGap); maxSize = Math.max(maxSize, a.font.size);
@@ -405,7 +412,7 @@ export class WordLayout {
       const px = x0 + xs[i]!;
       if (a.k === "image") {
         // Vector objects emit their primitives at the picture position; pictures emit one image item
-        if (a.draw) emitVector(sink.items, sink.runs, a.draw(this.m), px, baseline - a.h);
+        if (a.draw) emitVector(sink.items, sink.runs, a.draw(this.m), px, baseline - a.h + (a.descent ?? 0));
         else sink.items.push({ type: "image", x: px, y: baseline - a.h, w: a.w, h: a.h, mime: a.mime, bytes: a.bytes, ...(a.crop ? { crop: a.crop } : {}) });
         if (a.link) sink.links.push({ rect: { x: px, y: top, w: a.w, h: lh }, target: this.linkTarget(a.link) });
         i++; continue;
@@ -765,6 +772,15 @@ function columnX(pg: { readonly sec: SectionProps; col: number }): number {
 const EMPTY = new Uint8Array(0);
 
 /** A vector drawing shrunk by s (inline objects wider than the text area). */
+/** A vector drawing moved right by dx (aligned display equations). */
+function shifted(draw: VectorDraw, dx: number): VectorDraw {
+  return (m) => {
+    // Primitives and text runs move together
+    const r = draw(m);
+    return { items: r.items.map((it) => offsetItem(it, dx, 0)), ...(r.runs ? { runs: r.runs.map((t) => ({ ...t, rect: { ...t.rect, x: t.rect.x + dx }, edgesPt: t.edgesPt.map((e) => e + dx) })) } : {}) };
+  };
+}
+
 function scaled(draw: VectorDraw, s: number): VectorDraw {
   return (m) => {
     // Primitives and text-run geometry shrink together so selection still matches the drawing

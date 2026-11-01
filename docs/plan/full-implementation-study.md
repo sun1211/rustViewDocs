@@ -58,7 +58,7 @@ switch needed no change in core.
 | F-WORD-23 | Legacy `.doc` (Word 97-2003 binary: text, paragraphs, character formatting) | `docbin` | todo | done (text + basic formatting) |
 | F-WORD-24 | `.rtf`, `.odt`, `.html`, `.md`, `.txt` import | `formats` | todo | done (structure + basic formatting) |
 | F-WORD-25 | Missing-font report | `fonts` substitution | todo | done |
-| F-WORD-26 | Equations (OMML), WordArt, hyphenation, bidi/vertical text | `layout`, `metafile`, OMML | todo | **out** for this round: listed in §5 with reasons |
+| F-WORD-26 | Equations (OMML), WordArt, hyphenation, bidi/vertical text | `layout`, `metafile`, OMML | todo | equations done (§8.1); WordArt, hyphenation and bidi/vertical text **out** (§5) |
 | F-WORD-27 | Charts and SmartArt in documents (inline and anchored), drawn from vector primitives | `layout` graphic frames, chart crate | todo | done (§8) |
 | F-WORD-28 | Page borders (from the page edge or around the text) | `layout::page::page_border_rules` | todo | done (§8.1) |
 | F-WORD-29 | Line numbers (start, count by, distance, restart per page/section/continuous, suppressed paragraphs) | `layout::flow::line_numbers` | todo | done (§8.1) |
@@ -207,7 +207,8 @@ the next plan after this one and are not started here (convention §1: apps are 
 ## 7. Status after this round (2026-11-01)
 
 The "Target" column of §2 is now the status. Every id below has at least one `[F-…]` test (`pnpm check:trace`). The
-three **out** ids (F-WORD-26, F-SLIDES-16, F-SHEET-15) are listed in `tools/trace-exemptions.json` with the §5 reasons.
+**out** id F-SHEET-15 is listed in `tools/trace-exemptions.json` with its §5 reason (F-WORD-26 and F-SLIDES-16 have
+tests since §8.1).
 
 | Group | Done | Reduced (what is missing) |
 |---|---|---|
@@ -266,6 +267,6 @@ comments, trace with 76 ids and 2 exemptions, assets) and `pnpm test` 25 files, 
 | **Done:** `.ods` annotations and calcext conditional formats; `.xls` notes; `.xlsb` comments | F-SHEET-13 | M | not in the reference; written from ODF 1.3, [MS-XLS] and [MS-XLSB]. `.xls`/`.xlsb` conditional formats need a binary formula decoder; see `issue/porting-follow-ups.md` |
 | **Done:** colour emphases (fill/font/line/object colour, colour pulse, complementary, darken, lighten, desaturate, bold flash) and motion paths; effects on one shape compose | F-SLIDES-11 | M | `scene/tint.ts`, `slides/motion.ts`; gaps (paragraph builds, easing, path rotation) in `issue/porting-follow-ups.md` |
 | **Done:** glow, soft edges, reflection on shapes and pictures | F-SLIDES-16 | M | `drawWithEffects` in `scene/render-scene.ts` (effect layer per item); gaps in `issue/porting-follow-ups.md` |
-| Equations (OMML) | F-WORD-26 | L | math layout |
+| **Done:** equations (OMML): fractions, scripts, radicals, n-ary operators, delimiters, functions, limits, accents, bars, boxes, group characters, equation arrays, matrices, phantoms; inline and display | F-WORD-26 | L | `word/math.ts` (reference layout without a math font); gaps in `issue/porting-follow-ups.md` |
 | Complex-script shaping and bidi | F-WORD-26 | L | `harfbuzzjs` by its own ADR (ADR 0018 §6) |
 | 3-D transitions, Morph | F-SLIDES-12, F-SLIDES-16 | L | mesh rendering; likely after spike T3 |

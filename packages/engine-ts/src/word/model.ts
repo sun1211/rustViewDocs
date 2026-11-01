@@ -49,8 +49,13 @@ export type Inline =
   /** A chart or SmartArt drawn from vector primitives (positioned like a picture). */
   | {
       readonly t: "vector"; readonly w: number; readonly h: number; readonly draw: VectorDraw; readonly link?: string; readonly float?: FloatPos;
-      /** Size known only with font metrics (drop caps): measured when the layout places the object; dx shifts it. */
-      readonly fit?: (m: Measurer) => { readonly w: number; readonly h: number; readonly dx?: number };
+      /**
+       * Size known only with font metrics (drop caps, equations): measured when the layout places the object; dx shifts
+       * it, descent is the part below the baseline (equations).
+       */
+      readonly fit?: (m: Measurer) => { readonly w: number; readonly h: number; readonly dx?: number; readonly descent?: number };
+      /** A display equation: alone on its line, aligned within the text width. */
+      readonly display?: "left" | "center" | "right";
     }
   /** Field start: `live` fields (PAGE/NUMPAGES) have no stored result. */
   | { readonly t: "field-begin"; readonly instr: string; readonly live?: "page" | "pages"; readonly style: RunStyle }

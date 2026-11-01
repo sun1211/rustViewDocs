@@ -249,3 +249,38 @@ start/end alpha, end position, distance, vertical scale and blur). Effects no lo
    Size: S.
 3. Theme effect styles: resolve `effectRef idx` against `a:effectStyleLst` with `effectsOf`. Size: S.
 4. Text effects: attach `glow`/`shadow` to text items and draw them from the glyph outlines. Size: S–M.
+
+---
+
+## 9. Word equations (OMML): **partial**
+
+**What was done.** `word/math.ts` reads `m:oMath` / `m:oMathPara` into the reference's node model and lays it out
+with the reference's no-math-font rules (`$WORDCRAFT layout::math`, constants as fractions of the em): fractions
+(bar, no bar, linear, skewed), sub/superscripts and pre-scripts, radicals with degrees, n-ary operators with limits
+under/over or beside, delimiters with separators, functions, lower/upper limits, accents, bars, border boxes,
+group characters (braces, brackets, arrows), equation arrays aligned at `&`, matrices and phantoms. Inline equations
+stand on the text baseline; display equations take their own line with `m:jc`. Equation text joins the text layer.
+
+**Gaps and why.**
+
+- **No OpenType MATH table.** The reference reads Cambria Math's (or another math font's) MATH table for exact
+  script shifts, size variants and glyph assemblies. Cambria Math cannot be bundled (proprietary, convention rule 9)
+  and the font database has no open math font, so the em-fraction fallback is used: spacing is close to Word, not
+  identical, and stretched delimiters, radicals and braces are drawn as stroked paths instead of font glyphs.
+- **Glyph extents are approximated** (0.72 em above, 0.22 em below for descending characters) because the engine's
+  `Measurer` returns advances only; a superscript over a short letter sits a little higher than in Word.
+- **Long display equations do not wrap** (`m:brkBin`, `m:wrapIndent`); an equation wider than the column is scaled
+  down instead.
+- **Run formatting inside equations** (`w:rPr` colour, size, highlight in `m:r`) is not applied: the paragraph's run
+  style is used. `m:scr` alphabets (script, fraktur, double-struck) are drawn in the normal alphabet.
+- `.doc` equations (Equation Editor 3 OLE objects and MathType) and `.odt` MathML are not drawn.
+
+**Suggested solution.**
+
+1. Add an open math font (STIX Two Math or Latin Modern Math, both OFL) to the font assets with its licence row, read
+   its MATH table (port `$WORDCRAFT fonts::math`: constants, italic corrections, variants, assemblies) and use it
+   when present; keep the current fallback otherwise. Size: M–L.
+2. Glyph bounds: expose `bounds(text, font)` from the font database (the outlines are already parsed) and use them
+   for ascent/descent. Size: S.
+3. Apply `w:rPr` inside `m:r` through the existing `applyRPr`, and map `m:scr` to the Unicode math alphanumerics. S.
+4. Display wrapping at binary operators per `m:brkBin` (reference `rows.rs`). Size: M.
