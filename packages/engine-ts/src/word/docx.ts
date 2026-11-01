@@ -10,7 +10,7 @@ import { MAX_EMBEDDED_FONT_BYTES, deobfuscateFont, fontKey } from "../fonts/embe
 import { offsetItem } from "../scene/offset.js";
 import { diagramTree, drawDiagram } from "../slides/render.js";
 import { parseTheme } from "../slides/theme.js";
-import { DEFAULT_PARA, DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type FloatPos, type Inline, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TableCell, type VectorDraw, type WordModel } from "./model.js";
+import { DEFAULT_PARA, DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type FloatPos, type PageBorderEdge, type PageBorders, type Inline, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TableCell, type VectorDraw, type WordModel } from "./model.js";
 
 /** Largest picture accepted (bytes). */
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
@@ -478,7 +478,23 @@ function parseSectPr(ctx: Ctx, s: XNode | undefined): SectionProps {
   };
   const hd = part("headerReference", "default"), ft = part("footerReference", "default"), fh = part("headerReference", "first"), ff = part("footerReference", "first");
   if (hd) out.header = hd; if (ft) out.footer = ft; if (fh) out.firstHeader = fh; if (ff) out.firstFooter = ff;
+  const pb = pageBordersOf(kid(s, "pgBorders"));
+  if (pb) out.pageBorders = pb;
   return out;
+}
+
+/** w:pgBorders: visible edges with their w:space (points, capped at 31 like Word) and the offset origin. */
+function pageBordersOf(b: XNode | undefined): PageBorders | undefined {
+  if (!b) return undefined;
+  // Each visible edge keeps its line and distance; Word measures from the text unless offsetFrom="page"
+  const edge = (n: string): PageBorderEdge | undefined => {
+    const e = kid(b, n), line = borderLine(e);
+    return line ? { line, space: Math.min(31, Math.max(0, numAttr(e, "space") ?? 24)) } : undefined;
+  };
+  const top = edge("top"), bottom = edge("bottom"), left = edge("left"), right = edge("right");
+  // No visible edge at all: no borders
+  if (!top && !bottom && !left && !right) return undefined;
+  return { offsetFrom: attr(b, "offsetFrom") === "page" ? "page" : "text", ...(top ? { top } : {}), ...(bottom ? { bottom } : {}), ...(left ? { left } : {}), ...(right ? { right } : {}) };
 }
 
 /** True when a border element has at least one visible edge. */

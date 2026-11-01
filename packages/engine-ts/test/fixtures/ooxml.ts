@@ -170,11 +170,11 @@ export function xlsxFeatures(): Uint8Array {
 }
 
 /** A minimal .docx around the given body XML (paragraphs and tables). */
-export function docxBody(body: string): Uint8Array {
+export function docxBody(body: string, sectExtra = ""): Uint8Array {
   // Minimal docx around the given body XML on US Letter pages
   return zip({
     "[Content_Types].xml": CT,
     "_rels/.rels": rels([["rId1", "officeDocument", "word/document.xml"]]),
-    "word/document.xml": `${X}<w:document ${NS_W}><w:body>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`,
+    "word/document.xml": `${X}<w:document ${NS_W}><w:body>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>${sectExtra}</w:sectPr></w:body></w:document>`,
   });
 }

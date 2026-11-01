@@ -90,6 +90,16 @@ export interface SectionProps {
   readonly header?: readonly Block[]; readonly footer?: readonly Block[];
   readonly firstHeader?: readonly Block[]; readonly firstFooter?: readonly Block[];
   readonly titlePg?: boolean; readonly headerDist?: number; readonly footerDist?: number;
+  /** Page borders: per edge a line and its distance (points) from the page edge or from the text. */
+  readonly pageBorders?: PageBorders;
+}
+
+/** One page-border edge: the line and its distance in points. */
+export interface PageBorderEdge { readonly line: BorderLine; readonly space: number }
+/** Page borders of a section (w:pgBorders). */
+export interface PageBorders {
+  readonly offsetFrom: "page" | "text";
+  readonly top?: PageBorderEdge; readonly bottom?: PageBorderEdge; readonly left?: PageBorderEdge; readonly right?: PageBorderEdge;
 }
 
 /** A complete Word document. */

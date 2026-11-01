@@ -5,7 +5,7 @@
 import type { LinkRegion, LinkTarget, TextRun, WordView } from "@viewdocs/core";
 import type { FontSpec, Scene, SceneItem } from "../scene/scene.js";
 import { offsetItem, scalePath } from "../scene/offset.js";
-import { DEFAULT_RUN, type Block, type BorderLine, type FloatPos, type Inline, type Measurer, type Para, type RunStyle, type SectionProps, type TabStop, type Table, type VectorDraw, type VectorResult, type WordModel } from "./model.js";
+import { DEFAULT_RUN, type Block, type BorderLine, type FloatPos, type Inline, type Measurer, type PageBorderEdge, type PageBorders, type Para, type RunStyle, type SectionProps, type TabStop, type Table, type VectorDraw, type VectorResult, type WordModel } from "./model.js";
 
 /** Text metrics provider (the engine's FontDb). */
 export type { Measurer } from "./model.js";
@@ -713,6 +713,8 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
       pg.sink.items.push({ type: "line", x1: sec.left, y1: y0 - SEP / 2, x2: sec.left + 72, y2: y0 - SEP / 2, color: "#000000", width: 0.5 });
       for (const n of pg.foot.nums) for (const u of fnUnits(n, sec)) { u.draw(pg.sink, sec.left, y0); y0 += u.h; }
     }
+    // Page decorations last so they know the final page geometry
+    if (!web && sec.pageBorders) drawPageBorders(pg.sink, sec, sec.pageBorders);
     drawBalloons(pg.sink, model, sec, m);
   });
 
@@ -796,6 +798,22 @@ function drawFloat(pg: { readonly sec: SectionProps; readonly sink: Sink }, f: I
   // Vector objects (charts, SmartArt) emit their primitives and text runs; pictures one image
   if (f.t === "vector") { emitVector(into, pg.sink.runs, f.draw(m), x, y); return; }
   into.push({ type: "image", x, y, w: f.w, h: f.h, mime: f.mime, bytes: f.bytes, ...(f.crop ? { crop: f.crop } : {}) });
+}
+
+/**
+ * Page borders: from the page edge (offsetFrom="page") or around the text area (offsetFrom="text"), each edge
+ * at its distance. Drawn behind the page content. Engine: $WORDCRAFT layout::page::page_border_rules.
+ */
+function drawPageBorders(sink: Sink, sec: SectionProps, b: PageBorders): void {
+  // Box corners: page edge inwards by the space, or the margins outwards by it
+  const fromPage = b.offsetFrom === "page";
+  const x0 = fromPage ? b.left?.space ?? 24 : sec.left - (b.left?.space ?? 4);
+  const x1 = fromPage ? sec.w - (b.right?.space ?? 24) : sec.w - sec.right + (b.right?.space ?? 4);
+  const y0 = fromPage ? b.top?.space ?? 24 : sec.top - (b.top?.space ?? 1);
+  const y1 = fromPage ? sec.h - (b.bottom?.space ?? 24) : sec.h - sec.bottom + (b.bottom?.space ?? 1);
+  // One rule per visible edge, behind everything else on the page
+  const rule = (e: PageBorderEdge | undefined, xa: number, ya: number, xb: number, yb: number): void => { if (e) sink.behind.unshift({ type: "line", x1: xa, y1: ya, x2: xb, y2: yb, color: e.line.color, width: e.line.width }); };
+  rule(b.top, x0, y0, x1, y0); rule(b.bottom, x0, y1, x1, y1); rule(b.left, x0, y0, x0, y1); rule(b.right, x1, y0, x1, y1);
 }
 
 /** Comment balloons in the right margin (markup view); a narrow margin gets a marker instead. */
