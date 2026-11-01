@@ -1,13 +1,15 @@
 // Animation timeline and transitions. Shape states per click step and time; transitions composited from two slide
 // bitmaps on the CPU.
 // Engine: $DECKCRAFT anim::effects (Effect::state, entrance, emphasis, end_state), model::anim::ANIMATIONS (preset
-// ids), pptx::maps SUBTYPES (presetSubtype → option), anim::transition (kinds and options).
+// ids), pptx::maps SUBTYPES (presetSubtype → option), anim::transition (kinds and options), AnimState::compose
+// (several effects on one shape), anim::path (motion paths, see motion.ts).
 // Deliberate differences: blinds, checkerboard, random bars, dissolve, wheel and wedge use real reveal masks where
-// the reference fades; colour emphases (tint) and motion paths are not drawn.
+// the reference fades; colour emphases mix each of the shape's colours (see scene/tint.ts) and several of them stack.
 
 import type { Bitmap } from "@viewdocs/core";
-import type { BoxPt, ShapeMask, ShapeState } from "../scene/scene.js";
+import type { BoxPt, ShapeMask, ShapeState, Tint } from "../scene/scene.js";
 import type { ClickGroup, Effect } from "./deck.js";
+import { motionAt, parseMotionPath, type MotionPath } from "./motion.js";
 
 /** Fully visible, untransformed. */
 const SHOWN: ShapeState = { visible: true, opacity: 1, dx: 0, dy: 0, sx: 1, sy: 1, rotate: 0 };
@@ -114,14 +116,34 @@ function entrance(e: Effect, p: number, g: Geometry, exit: boolean): ShapeState 
   }
 }
 
-/** Emphasis effects whose final state stays after they finish (reference `emphasis_persists`). */
-const PERSISTS = new Set([8, 6, 9]);
+/**
+ * Emphasis effects whose final state stays after they finish (reference `emphasis_persists`): spin, grow/shrink,
+ * transparency and the colour changes (fill 1, font 3, line 7, object 19, complementary 21, darken 24,
+ * desaturate 25, lighten 30).
+ */
+const PERSISTS = new Set([8, 6, 9, 1, 3, 7, 19, 21, 24, 25, 30]);
 
-/** Emphasis state at progress p; spin, grow/shrink and transparency keep their end state. */
-function emphasis(e: Effect, p: number, g: Geometry): ShapeState {
+/** Default target of a colour emphasis without its own colour (the reference's dark red). */
+const DEFAULT_EMPHASIS_COLOR = "#c00000";
+
+/** A state that only tints the shape. */
+const tinted = (t: Tint): ShapeState => ({ ...SHOWN, tints: [t] });
+
+/** Emphasis state at progress p; spin, grow/shrink, transparency and colour changes keep their end state. */
+function emphasis(e: Effect, p: number, g: Geometry, color: string | undefined): ShapeState {
   // A bump that rises and falls over the effect, for the "flash" style emphases
-  const k = Math.min(1, Math.max(0, p)), bump = Math.sin(k * Math.PI);
+  const k = Math.min(1, Math.max(0, p)), bump = Math.sin(k * Math.PI), to = color ?? DEFAULT_EMPHASIS_COLOR;
   switch (e.preset) {
+    // Colour changes: mix towards the target colour (fill, font, line, object), a pulse there and back
+    case 1: case 19: return tinted({ op: "to", color: to, f: k, parts: "fill" });
+    case 3: return tinted({ op: "to", color: to, f: k, parts: "text" });
+    case 7: return tinted({ op: "to", color: to, f: k, parts: "line" });
+    case 27: return tinted({ op: "to", color: to, f: bump, parts: "fill" });
+    // Whole-shape colour effects: complement, darken and lighten (40 %), desaturate
+    case 21: return tinted({ op: "invert", f: k, parts: "all" });
+    case 24: return tinted({ op: "to", color: "#000000", f: 0.4 * k, parts: "all" });
+    case 30: return tinted({ op: "to", color: "#ffffff", f: 0.4 * k, parts: "all" });
+    case 25: return tinted({ op: "gray", f: k, parts: "all" });
     case 8: return { ...SHOWN, rotate: (e.subtype === 2 ? -1 : 1) * Math.min(36_000, Math.max(-36_000, e.amount ?? 360)) * k }; // Spin
     case 6: { // Grow/Shrink to `amount` (default 150 %), both axes unless the subtype names one
       const s = 1 + (Math.min(100, Math.max(0, e.amount ?? 1.5)) - 1) * k;
@@ -130,17 +152,54 @@ function emphasis(e: Effect, p: number, g: Geometry): ShapeState {
     case 9: return { ...SHOWN, opacity: 1 - Math.min(1, Math.max(0, e.amount ?? 0.5)) * k }; // Transparency
     case 32: return { ...SHOWN, rotate: 8 * Math.sin(k * 4 * Math.PI) * (1 - k * 0.5) }; // Teeter
     case 34: return { ...SHOWN, dy: -0.02 * g.slideH * bump, sy: 1 + 0.05 * bump }; // Wave
-    case 10: case 18: return { ...SHOWN, sx: 1 + 0.04 * bump, sy: 1 + 0.04 * bump }; // Bold flash, underline
-    default: return { ...SHOWN, sx: 1 + 0.1 * bump, sy: 1 + 0.1 * bump }; // Pulse (26) and colour emphases
+    case 10: return { ...SHOWN, sx: 1 + 0.04 * bump, sy: 1 + 0.04 * bump, tints: [{ op: "to", color: "#000000", f: 0.3 * bump, parts: "text" }] }; // Bold flash
+    case 18: return { ...SHOWN, sx: 1 + 0.04 * bump, sy: 1 + 0.04 * bump }; // Underline
+    default: return { ...SHOWN, sx: 1 + 0.1 * bump, sy: 1 + 0.1 * bump }; // Pulse (26) and every other emphasis
   }
 }
+
+/** Parsed motion paths per effect (effects are immutable and live as long as their deck). */
+const PATHS = new WeakMap<Effect, MotionPath>();
+
+/** Smoothstep: the default easing of motion paths in the reference. */
+const smooth = (p: number): number => p * p * (3 - 2 * p);
+
+/** Motion path state at progress p: the offset along the effect's path, scaled from slide fractions to points. */
+function motion(e: Effect, p: number, g: Geometry): ShapeState {
+  // Parse once per effect; an effect without a path does not move
+  let mp = PATHS.get(e);
+  if (!mp) { mp = parseMotionPath(e.path ?? ""); PATHS.set(e, mp); }
+  const [fx, fy] = motionAt(mp, smooth(Math.min(1, Math.max(0, p))));
+  return { ...SHOWN, dx: fx * g.slideW, dy: fy * g.slideH };
+}
+
+/** Most colour tints kept on one shape (each later effect adds one). */
+const MAX_TINTS = 16;
+
+/**
+ * The state after applying effect state `b` on top of `a` (reference AnimState::compose): visibility and opacity
+ * multiply, offsets and rotations add, scales multiply, clips intersect, the newer mask wins and tints stack.
+ */
+function combine(a: ShapeState, b: ShapeState): ShapeState {
+  // Clip rectangles intersect; a mask or clip of only one side is kept
+  const clip: readonly [number, number, number, number] | undefined = a.clip && b.clip ? [Math.max(a.clip[0], b.clip[0]), Math.max(a.clip[1], b.clip[1]), Math.min(a.clip[2], b.clip[2]), Math.min(a.clip[3], b.clip[3])] : a.clip ?? b.clip;
+  const mask = b.mask ?? a.mask, tints = [...(a.tints ?? []), ...(b.tints ?? [])].slice(-MAX_TINTS);
+  return {
+    visible: a.visible && b.visible, opacity: a.opacity * b.opacity, dx: a.dx + b.dx, dy: a.dy + b.dy, sx: a.sx * b.sx, sy: a.sy * b.sy, rotate: a.rotate + b.rotate,
+    ...(clip ? { clip } : {}), ...(mask ? { mask } : {}), ...(tints.length ? { tints } : {}),
+  };
+}
+
+/** A state with entrance/exit parts reset (visibility, opacity, clip, mask): the next entrance or exit decides them. */
+const reopened = (s: ShapeState): ShapeState => ({ visible: true, opacity: 1, dx: s.dx, dy: s.dy, sx: s.sx, sy: s.sy, rotate: s.rotate, ...(s.tints ? { tints: s.tints } : {}) });
 
 /**
  * State per shape at click step `step` and `t` ms into that step's group (Infinity = finished).
  * Groups before the step are complete, the step's group plays at `t`, later groups have not started.
  * `boxes` gives each shape's rectangle on the slide (effects move relative to it; it is also the pivot).
+ * `colorTo` resolves a colour emphasis's target colour. Effects on one shape compose in timeline order.
  */
-export function shapeStates(groups: readonly ClickGroup[], step: number, t: number, slideW: number, slideH: number, boxes: ReadonlyMap<number, BoxPt> = new Map()): Map<number, ShapeState> {
+export function shapeStates(groups: readonly ClickGroup[], step: number, t: number, slideW: number, slideH: number, boxes: ReadonlyMap<number, BoxPt> = new Map(), colorTo: (e: Effect) => string | undefined = () => undefined): Map<number, ShapeState> {
   const out = new Map<number, ShapeState>();
   groups.forEach((g, gi) => {
     for (const e of g.effects) {
@@ -155,9 +214,14 @@ export function shapeStates(groups: readonly ClickGroup[], step: number, t: numb
       if (e.cls === "entr") st = entrance(e, p, geo, false);
       else if (e.cls === "exit") st = p >= 1 ? HIDDEN : p <= 0 ? SHOWN : e.preset === 1 ? HIDDEN : entrance(e, 1 - p, geo, true);
       // Finished emphases keep their end state only when the effect persists
-      else if (e.cls === "emph") st = p >= 1 && !PERSISTS.has(e.preset) ? SHOWN : p <= 0 ? SHOWN : emphasis(e, p, geo);
+      else if (e.cls === "emph") st = p >= 1 && !PERSISTS.has(e.preset) ? SHOWN : p <= 0 ? SHOWN : emphasis(e, p, geo, colorTo(e));
+      // Motion paths stay at the end of their path
+      else if (e.cls === "path") st = p <= 0 ? SHOWN : motion(e, p, geo);
       else st = SHOWN;
-      out.set(e.shape, { ...st, box });
+      // Compose with what earlier effects left; an entrance or exit decides visibility anew (an entrance after an
+      // exit shows the shape again)
+      const prev = out.get(e.shape) ?? SHOWN;
+      out.set(e.shape, { ...combine(e.cls === "entr" || e.cls === "exit" ? reopened(prev) : prev, st), box });
     }
   });
   return out;

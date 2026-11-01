@@ -9,6 +9,7 @@ import type { FontDb } from "../fonts/font-db.js";
 import type { GlyphOutline } from "../fonts/truetype.js";
 import type { BoxPt, Paint, Scene, SceneItem, ShapeMask, ShapeState, Shadow } from "./scene.js";
 import { PAPER_COLORS, mapColor } from "./paper.js";
+import { tintItem } from "./tint.js";
 
 /** Rendering options. */
 export interface RenderOptions {
@@ -52,10 +53,10 @@ export function renderScene(scene: Scene, o: RenderOptions, fonts: FontDb, image
     if (++n % 200 === 0 && o.signal?.aborted) throw o.signal.reason;
     const st = it.shape !== undefined ? o.state?.(it.shape) : undefined;
     if (st && (!st.visible || st.opacity <= 0)) continue;
-    // 3. Per-shape animation: offset, scale and rotation about the shape box, alpha, clip and mask
+    // 3. Per-shape animation: offset, scale and rotation about the shape box, alpha, clip, mask and colour tints
     const box = st?.box ?? itemBox(it);
     const t = st ? compose(base, shapeMatrix(st, box)) : base;
-    drawItem(canvas, it, t, paper, st?.opacity ?? 1, fonts, images, st && (st.clip || st.mask) ? visibility(st, box, t) : undefined);
+    drawItem(canvas, st?.tints?.length ? tintItem(it, st.tints) : it, t, paper, st?.opacity ?? 1, fonts, images, st && (st.clip || st.mask) ? visibility(st, box, t) : undefined);
   }
   return { width: w, height: h, rgba: canvas.rgba };
 }

@@ -10,7 +10,8 @@ import type { FontDb } from "../fonts/font-db.js";
 import { renderScene, type ImageCache } from "../scene/render-scene.js";
 import { toWarnings } from "../word/handle.js";
 import { compositeTransition, shapeStates } from "./anim.js";
-import type { Deck } from "./deck.js";
+import type { Deck, Effect } from "./deck.js";
+import { colorOf } from "./theme.js";
 import { renderSlide, type SlideRender } from "./render.js";
 
 /** Dependencies of the slides handle. */
@@ -47,7 +48,9 @@ export function createSlidesHandle(deck: Deck, deps: SlidesDeps): SlidesHandle {
     // Undefined step = the normal (fully built) view
     // Shape boxes are the animation pivots and the reference for clips and masks
     const boxes = new Map(r.shapes.map((sh) => [sh.shapeId, sh.rect] as const));
-    const states = step === undefined ? undefined : shapeStates(groups, step, t, deck.size.w, deck.size.h, boxes);
+    // Colour emphases resolve their target colour against the slide's theme
+    const colorTo = (e: Effect): string | undefined => (e.colorTo && r.theme ? colorOf(e.colorTo, r.theme) : undefined);
+    const states = step === undefined ? undefined : shapeStates(groups, step, t, deck.size.w, deck.size.h, boxes, colorTo);
     try {
       return renderScene(r.scene, { scale, ...(states ? { state: (id: number) => states.get(id) } : {}), ...(signal ? { signal } : {}) }, fonts, deps.images);
     } catch (e) {

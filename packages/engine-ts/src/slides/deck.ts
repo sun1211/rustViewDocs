@@ -19,6 +19,10 @@ export interface Effect {
   readonly filter?: string;
   /** Effect amount: spin degrees, grow/shrink scale (1.5 = 150 %), transparency (0.5 = 50 %). */
   readonly amount?: number;
+  /** Target colour of a colour emphasis (the `p:animClr/p:to` element, resolved against the slide theme). */
+  readonly colorTo?: XNode;
+  /** Motion path of a path effect (`p:animMotion/@path`, slide fractions relative to the shape). */
+  readonly path?: string;
 }
 /** Effects started by one click (group 0 = effects that start automatically when the slide appears). */
 export interface ClickGroup { readonly effects: readonly Effect[]; readonly durationMs: number; readonly auto: boolean }
@@ -149,9 +153,13 @@ function readTiming(slide: XNode): ClickGroup[] {
         // Shape filter and amount (spin angle in 60000ths of a degree, scale in 1/1000 %, opacity as text)
         const filter = attr(findDesc(eff, (x) => x.name === "animEffect"), "filter");
         const amount = effectAmount(eff);
+        // Colour emphases name their target colour; motion paths carry their own path text
+        const colorTo = kid(findDesc(eff, (x) => x.name === "animClr"), "to");
+        const motion = attr(findDesc(eff, (x) => x.name === "animMotion"), "path");
         effects.push({
           shape: spid, cls: cls === "exit" ? "exit" : cls === "emph" ? "emph" : cls === "path" ? "path" : "entr", preset: numAttr(eff, "presetID") ?? 1, subtype: numAttr(eff, "presetSubtype") ?? 0,
           durMs: Math.min(Math.max(...durs, 1), 60_000), delayMs: Math.min(offset + own, 60_000), ...(filter ? { filter } : {}), ...(amount !== undefined ? { amount } : {}),
+          ...(colorTo ? { colorTo } : {}), ...(motion ? { path: motion.slice(0, 1_000_000) } : {}),
         });
       }
     }

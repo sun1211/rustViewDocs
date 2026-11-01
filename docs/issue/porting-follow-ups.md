@@ -186,3 +186,34 @@ these formats for values only); it is written from ODF 1.3 §9 (LibreOffice's ca
 2. With it, read CF (0x01B1), CF12 (0x087A) and CONDFMT/CONDFMT12 for `.xls`, BrtBeginConditionalFormatting/
    BrtBeginCFRule (0x01CD/0x01CF) and the DXF records for `.xlsb`, and map them to the existing `CfRule`. Size: M.
 3. Join every CONTINUE after a TXO for long notes (S); read `style:map` conditions for older ODS files (S).
+
+---
+
+## 7. Slide animation details: **partial**
+
+**What was done.** Colour emphases (Fill, Font, Line and Object Color, Color Pulse, Complementary Color, Darken,
+Lighten, Desaturate, Bold Flash) and motion paths (`p:animMotion` path syntax, followed by arc length) now play, and
+the effects on one shape compose in timeline order (a motion path after an entrance keeps the shape moved; a
+fill change stays under a later spin), as in `$DECKCRAFT anim::AnimState::compose`. Colour changes mix every
+colour of the shape (gradient stops, outline, text) instead of the reference's single replacement fill colour.
+
+**Gaps and why.**
+
+- **By-paragraph builds** ("as one object / by paragraph", `p:bldP` and `p:txEl` targets) animate the whole shape:
+  the scene groups items per shape only, and the timeline reader takes the shape id from `p:spTgt` and ignores the
+  paragraph range. The reference splits text into per-paragraph layers.
+- **Easing** (`accel`, `decel`, `autoRev`, `repeatCount`, `bounceEnd`) is ignored; entrances play linearly and motion
+  paths use the reference's default smoothstep. Repeating and auto-reversing effects play once.
+- **Motion path extras**: `rAng` (rotation along the path), `origin="parent"` and the preset default paths for effects
+  saved without a path are not used. PowerPoint always saves the path text, so only hand-made files are affected.
+- **Colour animations by HSL offset** (`p:animClr/p:by` with `p:hsl`) and custom (non-preset) colour animations are
+  not read; only the preset ids above with a `p:to` colour. Pictures are not recoloured (as in the reference).
+- **After-animation actions** ("dim to colour", "hide after animation", `p:tmplLst` / `afterEffect`) are not applied.
+
+**Suggested solution.**
+
+1. Paragraph builds: give text scene items a `para` index next to `shape`, read `p:txEl/p:pRg` into the effect and
+   key states by `(shape, para)`. Size: M.
+2. Easing: read `accel`/`decel` into the effect and port `$DECKCRAFT anim::easing::ease` (plus repeat/auto-reverse
+   in the progress computation). Size: S.
+3. `rAng` and `p:by` colours: small additions to `motion()` and `emphasis()` once a sample needs them. Size: S.

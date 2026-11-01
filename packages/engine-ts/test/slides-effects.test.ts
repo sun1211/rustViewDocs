@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Bitmap, SlidesHandle } from "@viewdocs/core";
 import { compositeTransition } from "../src/slides/anim.js";
+import { motionAt, parseMotionPath } from "../src/slides/motion.js";
 import { openBytes, pixel } from "./helpers.js";
 import { P_NS, clickTiming, effect, pptxOf, rectShape } from "./fixtures/slides.js";
 
@@ -70,6 +71,55 @@ describe("slide effects", () => {
     expect(isRed(b, 200, 250)).toBe(true);
     // Nothing is drawn below the box
     expect(isRed(b, 200, 320)).toBe(false);
+  });
+
+  it("[F-SLIDES-11] colour emphases mix the fill towards their colour and keep it", async () => {
+    const clr = '<p:animClr clrSpc="rgb"><p:cBhvr><p:cTn id="9" dur="1000"/><p:tgtEl><p:spTgt spid="7"/></p:tgtEl><p:attrNameLst><p:attrName>fillcolor</p:attrName></p:attrNameLst></p:cBhvr><p:to><a:srgbClr val="0000FF"/></p:to></p:animClr>';
+    const h = await animated(effect(7, "emph", 1, 2, 1000, clr));
+    // Half-way: red and blue mixed half and half
+    const [r, g, b] = pixel(await frameAt(h, 500), 200, 200);
+    expect(Math.abs(r - 128)).toBeLessThan(4);
+    expect(g).toBeLessThan(4);
+    expect(Math.abs(b - 128)).toBeLessThan(4);
+    // Finished: the new colour stays
+    expect(pixel(await frameAt(h, 10_000), 200, 200).slice(0, 3)).toEqual([0, 0, 255]);
+    // Darken (24) ends 40 % towards black; desaturate (25) ends grey
+    expect(pixel(await frameAt(await animated(effect(7, "emph", 24, 0, 500)), 10_000), 200, 200).slice(0, 3)).toEqual([153, 0, 0]);
+    const [gr, gg, gb] = pixel(await frameAt(await animated(effect(7, "emph", 25, 0, 500)), 10_000), 200, 200);
+    expect(gr).toBe(gg);
+    expect(gg).toBe(gb);
+    // The normal view is untouched
+    expect(isRed(await h.render({ slide: 0, scale: 1 }), 200, 200)).toBe(true);
+  });
+
+  it("[F-SLIDES-11] motion paths move the shape along its path and leave it there", async () => {
+    const path = '<p:animMotion origin="layout" path="M 0 0 L 0.25 0 E" pathEditMode="relative"><p:cBhvr><p:cTn id="9" dur="1000"/><p:tgtEl><p:spTgt spid="7"/></p:tgtEl></p:cBhvr></p:animMotion>';
+    const h = await animated(effect(7, "path", 64, 0, 1000, path));
+    // A quarter of the 720 pt slide width is 180 pt: the square ends at x 280..480
+    const end = await frameAt(h, 10_000);
+    expect(isRed(end, 150, 200)).toBe(false);
+    expect(isRed(end, 450, 200)).toBe(true);
+    // Half-way (smoothstep 0.5 → 90 pt): x 190..390
+    const mid = await frameAt(h, 500);
+    expect(isRed(mid, 150, 200)).toBe(false);
+    expect(isRed(mid, 380, 200)).toBe(true);
+    expect(isRed(mid, 400, 200)).toBe(false);
+  });
+
+  it("[F-SLIDES-11] parses motion path syntax by arc length", () => {
+    // Two equal legs: half-way is the corner; relative commands and curves end where they say
+    const p = parseMotionPath("M 0 0 L 0.25 0 L 0.25 0.25 E");
+    expect(motionAt(p, 0.5)).toEqual([0.25, 0]);
+    expect(motionAt(p, 1)).toEqual([0.25, 0.25]);
+    const q = parseMotionPath("m 0 0 l 0.1 0 c 0 0.1 0 0.1 0 0.2 z");
+    expect(motionAt(q, 1)).toEqual([0, 0]);
+    const c = parseMotionPath("M0,0C0.1,0,0.2,0.1,0.2,0.2E");
+    const [cx, cy] = motionAt(c, 1);
+    expect(cx).toBeCloseTo(0.2, 6);
+    expect(cy).toBeCloseTo(0.2, 6);
+    // Garbage yields what was read before it; an empty path stays put
+    expect(motionAt(parseMotionPath("M 0 0 L 0.1 0 L 0.3 x"), 1)).toEqual([0.1, 0]);
+    expect(motionAt(parseMotionPath(""), 0.7)).toEqual([0, 0]);
   });
 
   it("[F-SLIDES-12] transitions follow their direction and orientation options", () => {

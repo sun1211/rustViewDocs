@@ -19,7 +19,11 @@ import { colorOf, fillOf, lineOf, parseTheme, type Fill, type Theme } from "./th
 /** A shape on the slide for hit testing and animation targeting. */
 export interface PlacedShape { readonly shapeId: number; readonly rect: RectPt; readonly link?: LinkRegion }
 /** Everything a slide render produces. */
-export interface SlideRender { readonly scene: Scene; readonly links: LinkRegion[]; readonly runs: TextRun[]; readonly shapes: PlacedShape[]; readonly media: MediaItem[] }
+export interface SlideRender {
+  readonly scene: Scene; readonly links: LinkRegion[]; readonly runs: TextRun[]; readonly shapes: PlacedShape[]; readonly media: MediaItem[];
+  /** The slide's theme (animation colours are resolved against it). */
+  readonly theme?: Theme;
+}
 
 /** The font metrics slide text needs (the font database, or the Word layout's measurer). */
 type TextMetrics = Pick<FontDb, "measure" | "edges" | "vertical">;
@@ -650,7 +654,7 @@ export function renderSlide(deck: Deck, index: number, fonts: FontDb, maxMediaBy
   // Placeholders of layout and master are templates for inheritance, never drawn themselves
   const phOnly = (tree: XNode | undefined): XNode[] => allDesc(tree, (s) => (s.name === "sp" || s.name === "pic") && !!phOf(s), 500);
   const items: SceneItem[] = [];
-  const out: SlideRender = { scene: { width: deck.size.w, height: deck.size.h, items, background: background(slideX, theme) ?? background(layoutX, theme) ?? background(masterX, theme) ?? "#ffffff" }, links: [], runs: [], shapes: [], media: [] };
+  const out: SlideRender = { scene: { width: deck.size.w, height: deck.size.h, items, background: background(slideX, theme) ?? background(layoutX, theme) ?? background(masterX, theme) ?? "#ffffff" }, links: [], runs: [], shapes: [], media: [], theme };
   const c: Ctx = { out, items, theme, slideIndex: index, part: def.part, layoutPh: phOnly(path(layoutX, "cSld", "spTree")), masterPh: phOnly(path(masterX, "cSld", "spTree")), masterStyles: kid(masterX, "txStyles"), deck, fonts, maxMediaBytes, shape: undefined };
   const ident: GroupMap = { ox: 0, oy: 0, sx: 1, sy: 1 };
   // Master and layout decorations (logos, bars) go underneath; they are not interactive

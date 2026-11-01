@@ -75,4 +75,12 @@ export interface ShapeState {
   readonly mask?: ShapeMask;
   /** The whole shape's box (pivot and clip reference); default the item's own box. */
   readonly box?: BoxPt;
+  /** Colour emphases applied in order (fill colour change, darken, colour pulse, …). */
+  readonly tints?: readonly Tint[];
 }
+
+/**
+ * A colour emphasis: the shape's colours of `parts` are mixed by `f` (0..1) towards `color` ("to"), towards their own
+ * grey ("gray") or towards their complement ("invert").
+ */
+export interface Tint { readonly op: "to" | "gray" | "invert"; readonly color?: string; readonly f: number; readonly parts: "fill" | "line" | "text" | "all" }
