@@ -58,11 +58,12 @@ switch needed no change in core.
 | F-WORD-23 | Legacy `.doc` (Word 97-2003 binary: text, paragraphs, character formatting) | `docbin` | todo | done (text + basic formatting) |
 | F-WORD-24 | `.rtf`, `.odt`, `.html`, `.md`, `.txt` import | `formats` | todo | done (structure + basic formatting) |
 | F-WORD-25 | Missing-font report | `fonts` substitution | todo | done |
-| F-WORD-26 | Equations (OMML), WordArt, EMF/WMF, hyphenation, bidi/vertical text, watermarks | `layout`, `metafile`, OMML | todo | **out** for this round: listed in §5 with reasons |
+| F-WORD-26 | Equations (OMML), WordArt, EMF/WMF, hyphenation, bidi/vertical text | `layout`, `metafile`, OMML | todo | **out** for this round: listed in §5 with reasons |
 | F-WORD-27 | Charts and SmartArt in documents (inline and anchored), drawn from vector primitives | `layout` graphic frames, chart crate | todo | done (§8) |
 | F-WORD-28 | Page borders (from the page edge or around the text) | `layout::page::page_border_rules` | todo | done (§8.1) |
 | F-WORD-29 | Line numbers (start, count by, distance, restart per page/section/continuous, suppressed paragraphs) | `layout::flow::line_numbers` | todo | done (§8.1) |
 | F-WORD-30 | Drop caps (dropped through n lines, or in the margin) | `layout` ParaLayout.drop_cap | todo | done (§8.1) |
+| F-WORD-31 | Text watermarks (Word's VML watermark shape in a header) | `docx` vml_watermark, `render` draw_watermark | todo | done (§8.1) |
 
 ### 2.2 Slides (DeckCraft §3)
 
@@ -254,7 +255,7 @@ comments, trace with 76 ids and 2 exemptions, assets) and `pnpm test` 25 files, 
 |---|---|---|---|
 | **Done:** RC4 and RC4 CryptoAPI for `.doc` and `.xls`, Word XOR obfuscation | F-WORD-22, F-SHEET-12 | S–M | `crypto/rc4.ts`; `.xls` XOR obfuscation refused; see `issue/porting-follow-ups.md` |
 | **Done:** embedded fonts (`.odttf` in docx, `.fntdata` in pptx), per-document font database | F-WORD-25, F-SLIDES-15 | S–M | MicroType Express and CFF faces not loaded; see `issue/porting-follow-ups.md` |
-| Watermarks | F-WORD-26 | S | layout addition |
+| **Done:** text watermarks | F-WORD-31 | S | picture watermarks and other VML shapes are not drawn; see `issue/porting-follow-ups.md` |
 | **Done:** drop caps | F-WORD-30 | S | the framed cap paragraph becomes a floating letter on the next paragraph; its size is the stored run size |
 | **Done:** line numbers | F-WORD-29 | S | numbers body paragraph lines only (not table cells, headers or notes), like the reference |
 | **Done:** page borders | F-WORD-28 | S | `drawPageBorders`; offset from the text by default (schema), the reference always uses the page edge |

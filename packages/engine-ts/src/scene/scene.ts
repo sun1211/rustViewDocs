@@ -23,6 +23,10 @@ export type SceneItem = (
   | {
       readonly type: "text"; readonly x: number; readonly y: number; readonly text: string; readonly font: FontSpec; readonly color: string;
       readonly width: number; readonly underline?: boolean; readonly strike?: boolean; readonly anchor?: "start" | "middle" | "end";
+      /** Horizontal stretch of the glyphs about the start point (watermarks fitted to a box). */
+      readonly stretch?: number;
+      /** Rotation in degrees (clockwise) about `origin` (watermarks). */
+      readonly rotate?: number; readonly origin?: { readonly x: number; readonly y: number };
     }
   | {
       readonly type: "image"; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly mime: string; readonly bytes: Uint8Array;

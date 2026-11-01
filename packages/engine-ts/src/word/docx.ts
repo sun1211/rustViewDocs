@@ -10,7 +10,7 @@ import { MAX_EMBEDDED_FONT_BYTES, deobfuscateFont, fontKey } from "../fonts/embe
 import { offsetItem } from "../scene/offset.js";
 import { diagramTree, drawDiagram } from "../slides/render.js";
 import { parseTheme } from "../slides/theme.js";
-import { DEFAULT_PARA, DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type FloatPos, type PageBorderEdge, type PageBorders, type Inline, type Measurer, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TableCell, type VectorDraw, type WordModel } from "./model.js";
+import { DEFAULT_PARA, DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type FloatPos, type PageBorderEdge, type PageBorders, type Inline, type Measurer, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TableCell, type VectorDraw, type Watermark, type WordModel } from "./model.js";
 
 /** Largest picture accepted (bytes). */
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
@@ -37,6 +37,8 @@ class Ctx {
   /** Comment ranges currently open (commentRangeStart … commentRangeEnd). */
   readonly openComments: number[] = [];
   readonly commentIds = new Map<string, number>();
+  /** State shared by the main context and its header/footer/note sub-contexts (they inherit this object). */
+  readonly shared: { watermark?: Watermark } = {};
   /** A drop-cap paragraph waiting for the paragraph it introduces. */
   pendingCap: { para: Para; mode: "drop" | "margin"; lines: number; hSpace: number } | undefined;
   /** The main document part (header/footer/note contexts change `part` but keep this). */
@@ -412,6 +414,10 @@ function runsOf(ctx: Ctx, n: XNode, style: RunStyle, link: string | undefined, o
           } else if (k.name === "drawing") {
             const img = loadImage(ctx, k);
             if (img) out.push(link && (img.t === "image" || img.t === "vector") ? { ...img, link } : img);
+          } else if (k.name === "pict" && vmlWatermark(k)) {
+            // Word's text watermark (a VML WordArt shape in a header) is drawn behind every page; the first one wins
+            const wm = vmlWatermark(k);
+            if (wm && !ctx.shared.watermark) ctx.shared.watermark = wm;
           } else if (k.name === "pict" || k.name === "object") ctx.warn("object-not-drawn");
         }
         break;
@@ -545,6 +551,55 @@ function parseBlocks(ctx: Ctx, parent: XNode, out: Block[], depth: number): void
   }
   // A drop cap at the end of a real container (body, cell, header) stays as text; wrappers pass it on
   if (ctx.pendingCap && !["sdt", "sdtContent", "ins", "customXml"].includes(parent.name)) { out.push(ctx.pendingCap.para); ctx.pendingCap = undefined; }
+}
+
+/** One property of a CSS-like VML style string ("a:b;c:d"), case-insensitive key. */
+function vmlStyle(style: string, key: string): string | undefined {
+  // Declarations separated by ";", key and value by the first ":"
+  for (const decl of style.split(";")) {
+    const i = decl.indexOf(":");
+    if (i > 0 && decl.slice(0, i).trim().toLowerCase() === key) return decl.slice(i + 1).trim();
+  }
+  return undefined;
+}
+
+/** A VML length ("468pt", "6.5in", "2cm", plain number = points) in points. */
+function vmlLength(v: string | undefined): number | undefined {
+  // A number with an optional unit; anything else (percentages, "auto") is not a length
+  const m = v ? /^(-?[\d.]+)\s*(pt|in|cm|mm|px)?$/.exec(v) : undefined;
+  if (!m) return undefined;
+  const n = Number(m[1]), k = m[2] === "in" ? 72 : m[2] === "cm" ? 72 / 2.54 : m[2] === "mm" ? 72 / 25.4 : m[2] === "px" ? 0.75 : 1;
+  return Number.isFinite(n) && n > 0 ? Math.min(4000, n * k) : undefined;
+}
+
+/**
+ * Word's text watermark: a VML shape whose v:textpath draws its string, recognised by Word's shape id
+ * (PowerPlusWaterMarkObject…) or by absolute placement centred both ways. Font from the textpath style, colour from
+ * fillcolor, semitransparent when v:fill has an opacity below 1, diagonal when the shape is rotated.
+ * Engine: $WORDCRAFT docx read/story/vml.rs vml_watermark, render draw_watermark.
+ */
+function vmlWatermark(pict: XNode): Watermark | undefined {
+  const shape = kids(pict).find((s) => s.name === "shape");
+  const tp = kid(shape, "textpath");
+  if (!shape || !tp || ["f", "false", "0"].includes(attr(tp, "on") ?? "")) return undefined;
+  const style = attr(shape, "style") ?? "";
+  // Only Word's watermark shape, or text placed absolutely and centred both ways (not header WordArt logos)
+  const centred = (k: string): boolean => (vmlStyle(style, k) ?? "").toLowerCase() === "center";
+  const word = (attr(shape, "id") ?? "").startsWith("PowerPlusWaterMarkObject");
+  const placed = (vmlStyle(style, "position") ?? "").toLowerCase() === "absolute" && centred("mso-position-horizontal") && centred("mso-position-vertical");
+  const text = (attr(tp, "string") ?? "").slice(0, 200);
+  if ((!word && !placed) || !text.trim()) return undefined;
+  const font = (vmlStyle(attr(tp, "style") ?? "", "font-family") ?? "").replace(/^["']|["']$/g, "").slice(0, 100) || "Calibri";
+  // Colour: a hex value or a named colour (Word's default is silver)
+  const fc = (attr(shape, "fillcolor") ?? "silver").trim().toLowerCase();
+  const named: Record<string, string> = { silver: "#c0c0c0", gray: "#808080", grey: "#808080", black: "#000000", red: "#ff0000", blue: "#0000ff", white: "#ffffff" };
+  const color = hex6(fc.replace(/^#/, "").slice(0, 6)) ?? named[fc.split(" ")[0] ?? ""] ?? "#c0c0c0";
+  // Opacity: VML fractions ("0.5", ".5", "32768f" in 65536ths)
+  const op = attr(kid(shape, "fill"), "opacity");
+  const opacity = op ? (op.endsWith("f") ? Number(op.slice(0, -1)) / 65536 : Number(op)) : 1;
+  const rotation = Number((vmlStyle(style, "rotation") ?? "0").replace(/fd$/, ""));
+  const w = vmlLength(vmlStyle(style, "width")), h = vmlLength(vmlStyle(style, "height"));
+  return { text, font, color, diagonal: Number.isFinite(rotation) && rotation !== 0, opacity: Number.isFinite(opacity) && opacity < 1 ? 0.35 : 0.8, ...(w && h ? { size: [w, h] as const } : {}) };
 }
 
 /** A drop cap's frame properties (w:framePr dropCap, lines, hSpace in twips), if the paragraph is one. */
@@ -760,5 +815,6 @@ export function readDocx(pkg: OpcPackage, limits: OpenLimits): WordModel {
   const core = pkg.xml("docProps/core.xml");
   const title = textOf(kid(core, "title")), author = textOf(kid(core, "creator"));
   const embeddedFonts = readEmbeddedFonts(pkg, root, limits);
-  return { blocks, finalSection, footnotes, endnotes, comments, warnings: ctx.warnings, fonts: ctx.fonts, sourceFormat: "docx", ...(title ? { title } : {}), ...(author ? { author } : {}), ...(embeddedFonts.length ? { embeddedFonts } : {}) };
+  const watermark = ctx.shared.watermark;
+  return { blocks, finalSection, footnotes, endnotes, comments, warnings: ctx.warnings, fonts: ctx.fonts, sourceFormat: "docx", ...(title ? { title } : {}), ...(author ? { author } : {}), ...(embeddedFonts.length ? { embeddedFonts } : {}), ...(watermark ? { watermark } : {}) };
 }

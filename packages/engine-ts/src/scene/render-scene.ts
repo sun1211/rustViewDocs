@@ -311,9 +311,17 @@ function drawItem(c: Canvas, it: SceneItem, t: Transform, paper: PaperTheme, opa
       c.drawImage(img, x, y, w, h, it.crop, opacity);
       return;
     }
-    case "text":
-      drawText(c, it, t, paper, opacity, fonts, clip);
+    case "text": {
+      // Rotated or stretched text: fold both into the transform (about the origin, then about the start point)
+      let tt = t;
+      if (it.rotate) {
+        const o = it.origin ?? { x: it.x, y: it.y }, r = (it.rotate * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r);
+        tt = compose(tt, { a: cos, b: sin, c: -sin, d: cos, e: o.x - (cos * o.x - sin * o.y), f: o.y - (sin * o.x + cos * o.y) });
+      }
+      if (it.stretch && it.stretch !== 1) tt = compose(tt, { a: it.stretch, b: 0, c: 0, d: 1, e: it.x - it.stretch * it.x, f: 0 });
+      drawText(c, it, tt, paper, opacity, fonts, clip);
       return;
+    }
   }
 }
 

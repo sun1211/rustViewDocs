@@ -105,6 +105,9 @@ export interface SectionProps {
 /** Line numbering of a section: first number, step, distance from the text (points) and when it restarts. */
 export interface LineNumbering { readonly start: number; readonly countBy: number; readonly distance: number; readonly restart: "page" | "section" | "continuous" }
 
+/** A text watermark: its text, font, colour, whether it runs diagonally, its opacity and optional box (points). */
+export interface Watermark { readonly text: string; readonly font: string; readonly color: string; readonly diagonal: boolean; readonly opacity: number; readonly size?: readonly [number, number] }
+
 /** One page-border edge: the line and its distance in points. */
 export interface PageBorderEdge { readonly line: BorderLine; readonly space: number }
 /** Page borders of a section (w:pgBorders). */
@@ -129,6 +132,8 @@ export interface WordModel {
   readonly sourceFormat: string;
   /** The file was password-protected and decrypted by its own reader (legacy formats). */
   readonly encrypted?: boolean;
+  /** Word's text watermark (Design › Watermark), drawn behind every page. */
+  readonly watermark?: Watermark;
   /** Fonts embedded in the document (de-obfuscated), loaded for this document only. */
   readonly embeddedFonts?: readonly FontFile[];
 }

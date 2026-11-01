@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Bitmap, WordHandle } from "@viewdocs/core";
 import { openBytes, pixel } from "./helpers.js";
-import { docxBody } from "./fixtures/ooxml.js";
+import { docxBody, zip } from "./fixtures/ooxml.js";
 
 /** True when the pixel is mostly red. */
 const isRed = (b: Bitmap, x: number, y: number): boolean => { const [r, g, bl] = pixel(b, x, y); return r > 180 && g < 90 && bl < 90; };
@@ -77,4 +77,39 @@ describe("word page decorations", () => {
     for (let y = 72 * 2; y < 110 * 2; y++) for (let x = 20 * 2; x < 72 * 2; x++) { const [r, g] = pixel(b, x, y); if (r > 180 && g < 90) red++; }
     expect(red).toBeGreaterThan(100);
   });
+
+  it("[F-WORD-31] draws Word's text watermark from the header behind every page", async () => {
+    const h = (await openBytes("w.docx", watermarkDoc(true))) as WordHandle;
+    expect(h.warnings.find((w) => w.code === "object-not-drawn")).toBeUndefined();
+    // Diagonal: grey ink near the page centre and along the rising diagonal, none in the corners of the text area
+    const b = await h.render({ page: 0, scale: 1 });
+    const grey = (x: number, y: number, r: number): number => { let n = 0; for (let yy = y - r; yy < y + r; yy++) for (let xx = x - r; xx < x + r; xx++) { const [pr, pg, pb] = pixel(b, xx, yy); if (pr < 245 && Math.abs(pr - pg) < 12 && Math.abs(pg - pb) < 12) n++; } return n; };
+    expect(grey(306, 396, 40)).toBeGreaterThan(200);
+    expect(grey(306 + 120, 396 - 120, 30)).toBeGreaterThan(50);
+    expect(grey(100, 120, 20)).toBe(0);
+    // Horizontal: ink across the centre line, none far above it
+    const flat = await ((await openBytes("w.docx", watermarkDoc(false))) as WordHandle).render({ page: 0, scale: 1 });
+    let mid = 0, above = 0;
+    for (let x = 120; x < 490; x += 2) { if (pixel(flat, x, 396)[0] < 245) mid++; if (pixel(flat, x, 300)[0] < 245) above++; }
+    expect(mid).toBeGreaterThan(20);
+    expect(above).toBe(0);
+  });
 });
+
+/** A document whose default header holds Word's "DRAFT" watermark (diagonal or horizontal). */
+function watermarkDoc(diagonal: boolean): Uint8Array {
+  const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+  const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:v="urn:schemas-microsoft-com:vml"';
+  const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  // Word's shape: absolute, centred on the margins, 412 × 165 pt, rotated 315° when diagonal, half transparent silver
+  const style = `position:absolute;margin-left:0;margin-top:0;width:412pt;height:165pt;${diagonal ? "rotation:315;" : ""}z-index:-251657216;mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin`;
+  const header = `${X}<w:hdr ${NS}><w:p><w:r><w:pict><v:shape id="PowerPlusWaterMarkObject1" style="${style}" fillcolor="silver" stroked="f"><v:fill opacity=".5"/><v:textpath style="font-family:&quot;Calibri&quot;;font-size:1pt" string="DRAFT"/></v:shape></w:pict></w:r></w:p></w:hdr>`;
+  // The document's section points its default header at the part holding the watermark shape
+  return zip({
+    "[Content_Types].xml": `${X}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>`,
+    "_rels/.rels": `${X}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="word/document.xml"/></Relationships>`,
+    "word/document.xml": `${X}<w:document ${NS}><w:body><w:p><w:r><w:t>Body text</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rId7"/><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720"/></w:sectPr></w:body></w:document>`,
+    "word/_rels/document.xml.rels": `${X}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId7" Type="${REL}/header" Target="header1.xml"/></Relationships>`,
+    "word/header1.xml": header,
+  });
+}

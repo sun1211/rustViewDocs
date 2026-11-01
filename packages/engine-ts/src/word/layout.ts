@@ -5,7 +5,7 @@
 import type { LinkRegion, LinkTarget, TextRun, WordView } from "@viewdocs/core";
 import type { FontSpec, Scene, SceneItem } from "../scene/scene.js";
 import { offsetItem, scalePath } from "../scene/offset.js";
-import { DEFAULT_RUN, type Block, type BorderLine, type FloatPos, type Inline, type Measurer, type PageBorderEdge, type PageBorders, type Para, type RunStyle, type SectionProps, type TabStop, type Table, type VectorDraw, type VectorResult, type WordModel } from "./model.js";
+import { DEFAULT_RUN, type Block, type BorderLine, type FloatPos, type Inline, type Measurer, type PageBorderEdge, type PageBorders, type Para, type RunStyle, type SectionProps, type TabStop, type Table, type VectorDraw, type VectorResult, type Watermark, type WordModel } from "./model.js";
 
 /** Text metrics provider (the engine's FontDb). */
 export type { Measurer } from "./model.js";
@@ -736,6 +736,7 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
       for (const n of pg.foot.nums) for (const u of fnUnits(n, sec)) { u.draw(pg.sink, sec.left, y0); y0 += u.h; }
     }
     // Page decorations last so they know the final page geometry
+    if (!web && model.watermark) drawWatermark(pg.sink, sec, model.watermark, m);
     if (!web && sec.pageBorders) drawPageBorders(pg.sink, sec, sec.pageBorders);
     drawBalloons(pg.sink, model, sec, m);
   });
@@ -836,6 +837,28 @@ function drawPageBorders(sink: Sink, sec: SectionProps, b: PageBorders): void {
   // One rule per visible edge, behind everything else on the page
   const rule = (e: PageBorderEdge | undefined, xa: number, ya: number, xb: number, yb: number): void => { if (e) sink.behind.unshift({ type: "line", x1: xa, y1: ya, x2: xb, y2: yb, color: e.line.color, width: e.line.width }); };
   rule(b.top, x0, y0, x1, y0); rule(b.bottom, x0, y1, x1, y1); rule(b.left, x0, y0, x0, y1); rule(b.right, x1, y0, x1, y1);
+}
+
+/**
+ * A text watermark stretched over its box (the shape's size, or half the page across), centred on the text area and
+ * turned 45° when diagonal; drawn behind the page content. Engine: $WORDCRAFT render draw_watermark, Watermark::frame.
+ */
+function drawWatermark(sink: Sink, sec: SectionProps, wm: Watermark, m: Measurer): void {
+  // Box: the stored size, else half the page width (or diagonal) with a height from the character count
+  const across = wm.diagonal ? Math.hypot(sec.w, sec.h) : sec.w;
+  const bw = wm.size?.[0] ?? Math.min(2000, Math.max(36, across * 0.5));
+  const bh = wm.size?.[1] ?? Math.min(400, Math.max(12, bw / (0.55 * Math.max(1, [...wm.text].length))));
+  // Font size = box height; the text is stretched horizontally to the box width
+  const font: FontSpec = { family: wm.font, size: Math.min(2000, bh), bold: false, italic: false };
+  const raw = m.measure(wm.text, font), v = m.vertical(font);
+  if (raw <= 0) return;
+  const cx = sec.left + (sec.w - sec.left - sec.right) / 2, cy = sec.top + (sec.h - sec.top - sec.bottom) / 2;
+  // Baseline: the em's foot on the box bottom (descent above it), the box centred on (cx, cy)
+  const alpha = Math.round(wm.opacity * 255).toString(16).padStart(2, "0");
+  sink.behind.unshift({
+    type: "text", x: cx - bw / 2, y: cy + bh / 2 - (v.descent / Math.max(1, v.ascent + v.descent)) * bh, text: wm.text, font, color: `${wm.color}${alpha}`,
+    width: raw, stretch: bw / raw, ...(wm.diagonal ? { rotate: -45, origin: { x: cx, y: cy } } : {}),
+  });
 }
 
 /** Comment balloons in the right margin (markup view); a narrow margin gets a marker instead. */

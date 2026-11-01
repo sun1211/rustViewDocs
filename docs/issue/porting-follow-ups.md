@@ -64,3 +64,31 @@ unwrapped (plain TrueType or uncompressed Embedded OpenType). They go into a per
 2. MTX: port a decoder (reference: the W3C MTX submission; `libeot` is MPL-2.0 and can guide the port). Size: M–L.
    Only worth it once a real deck with MTX fonts is in the corpus.
 3. `.odt`: read `office:font-face-decls` with `svg:font-face-src` parts in `Fonts/`; small once needed.
+
+---
+
+## 3. Word page decorations: **partial**
+
+**What was done.** Page borders (F-WORD-28), line numbers (F-WORD-29), drop caps (F-WORD-30) and Word's text
+watermark (F-WORD-31), each following the WordCraft reference.
+
+**Gaps and why.**
+
+- **Picture watermarks** (Design › Watermark › Picture) are a VML `v:shape` with `v:imagedata` in the header. VML
+  shapes in general (`w:pict`: text boxes, lines, legacy WordArt other than the watermark) are still reported as
+  `object-not-drawn`, because the engine has no VML reader yet; only the watermark shape is recognised.
+- **Page border art** (`w:pgBorders` edges with `w:val` art names such as `apples`) draw as plain lines: the art
+  borders are bitmaps Word ships, which cannot be bundled (proprietary assets, convention rule 9).
+- **Drop-cap size** comes from the run size Word stores; a document whose cap run has no explicit size gets the
+  paragraph font size, so the letter does not fill the dropped lines.
+- **Line numbers in tables and text boxes** are not drawn (Word doesn't number them either, except in some
+  compatibility modes).
+
+**Suggested solution.**
+
+1. Port the VML subset WordCraft reads (`$WORDCRAFT docx read/story/vml.rs`: `v:shape`, `v:rect`, `v:line`,
+   `v:imagedata`, `v:textbox`) into `word/vml.ts`, mapping shapes to the existing vector inline (positioned with
+   the same `mso-position-*` rules). Picture watermarks then fall out: an image float centred on the margins with
+   the washout effect (brightness 85 %, contrast 15 %). Size: M.
+2. Art borders: draw a neutral dashed or double rule in their place and report `effect-not-drawn`. Size: S.
+3. Drop caps without a size: compute the size so the cap height spans `w:lines` lines (cap height ≈ 0.7 em). S.
