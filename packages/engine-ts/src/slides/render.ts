@@ -110,11 +110,19 @@ interface Ctx {
   readonly maxMediaBytes: number;
   /** Shape id stamped on every item emitted while drawing a shape (animation targeting). */
   shape: number | undefined;
+  /** While drawing the inside of a graphic frame (SmartArt), the frame's id owns every item and hit area. */
+  owner?: number | undefined;
 }
 
-/** Adds an item, tagged with the current shape. */
+/** Adds an item, tagged with the owning frame or the current shape. */
 function emit(c: Ctx, it: SceneItem): void {
-  c.items.push(c.shape === undefined ? it : { ...it, shape: c.shape });
+  const tag = c.owner ?? c.shape;
+  c.items.push(tag === undefined ? it : { ...it, shape: tag });
+}
+
+/** Records a placed shape for hit testing, unless it is part of a frame that is already recorded. */
+function place(c: Ctx, sh: PlacedShape): void {
+  if (c.owner === undefined) c.out.shapes.push(sh);
 }
 
 /** Matching placeholder in a layout/master list (same index and type, else same type). */
@@ -370,7 +378,7 @@ function drawShape(c: Ctx, sp: XNode, g: GroupMap): void {
   if (tx && kids(tx, "p").some((p) => textOf(p).trim() !== "")) drawText(c, tx, ph, rect, false);
   const link = linkFrom(c, kid(cNvPr, "hlinkClick"), rect);
   if (link) c.out.links.push(link);
-  c.out.shapes.push({ shapeId, rect, ...(link ? { link } : {}) });
+  place(c, { shapeId, rect, ...(link ? { link } : {}) });
   c.shape = undefined;
 }
 
@@ -439,8 +447,28 @@ function drawPic(c: Ctx, pic: XNode, g: GroupMap): void {
   }
   const link = linkFrom(c, kid(cNvPr, "hlinkClick"), rect);
   if (link) c.out.links.push(link);
-  c.out.shapes.push({ shapeId, rect, ...(link ? { link } : {}) });
+  place(c, { shapeId, rect, ...(link ? { link } : {}) });
   c.shape = undefined;
+}
+
+/**
+ * SmartArt: the drawing PowerPoint saves next to the diagram data (`dsp:drawing`, relationship type
+ * diagramDrawing). Its shapes are positioned relative to the frame. Engine: $DECKCRAFT pptx diagram fallback.
+ */
+function smartArtTree(c: Ctx, data: XNode | undefined): { part: string; tree: XNode } | undefined {
+  // Only frames whose graphic data is a diagram (dgm:relIds) have a SmartArt drawing
+  const ids = kid(data, "relIds");
+  if (!ids) return undefined;
+  // The data part names its drawing (dataModelExt relId, a relationship of the slide); else the slide's only drawing
+  const dm = rel(c, attr(ids, "r:dm") ?? attr(ids, "dm"));
+  const dataX = dm && !dm.external ? c.deck.pkg.xml(dm.target) : undefined;
+  const extId = attr(findDesc(dataX, (x) => x.name === "dataModelExt"), "relId");
+  const byId = extId ? rel(c, extId) : undefined;
+  const drawing = byId ?? c.deck.pkg.rels(c.part).find((r) => r.type.endsWith("diagramDrawing") && !r.external);
+  // Linked (external) drawings are never fetched
+  if (!drawing || drawing.external) return undefined;
+  const tree = kid(c.deck.pkg.xml(drawing.target), "spTree");
+  return tree ? { part: drawing.target, tree } : undefined;
 }
 
 /** Graphic frame: table, chart (rendered from its part), or a labelled placeholder for other objects. */
@@ -453,7 +481,7 @@ function drawFrame(c: Ctx, gf: XNode, g: GroupMap): void {
   // The frame is a hit-test target even when its content is a placeholder box
   const shapeId = numAttr(path(gf, "nvGraphicFramePr", "cNvPr"), "id") ?? 0;
   c.shape = shapeId;
-  c.out.shapes.push({ shapeId, rect });
+  place(c, { shapeId, rect });
   // Graphic data decides: table, chart, or anything else
   const data = path(gf, "graphic", "graphicData");
   const tbl = kid(data, "tbl");
@@ -468,6 +496,14 @@ function drawFrame(c: Ctx, gf: XNode, g: GroupMap): void {
         for (const it of chartDrawing(cx, rect.w, rect.h).drawing.items) emit(c, offsetItem(it, rect.x, rect.y));
         return;
       }
+    }
+    // SmartArt: draw its saved drawing inside the frame, owned by the frame (one hit area, one animation target)
+    const sa = smartArtTree(c, data);
+    if (sa && c.owner === undefined) {
+      const part = c.part;
+      c.part = sa.part; c.owner = shapeId;
+      try { drawTree(c, sa.tree, { ox: xf.x, oy: xf.y, sx: g.sx, sy: g.sy }, 1); } finally { c.part = part; c.owner = undefined; }
+      return;
     }
     // SmartArt, OLE objects and others: a labelled box so nothing silently disappears
     emit(c, { type: "rect", ...rect, fill: "#f3f3f3", stroke: "#bbbbbb", strokeWidth: 0.75 });

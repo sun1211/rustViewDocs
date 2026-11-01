@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Bitmap, SlidesHandle } from "@viewdocs/core";
 import { compositeTransition } from "../src/slides/anim.js";
 import { openBytes, pixel } from "./helpers.js";
-import { clickTiming, effect, pptxOf, rectShape } from "./fixtures/slides.js";
+import { P_NS, clickTiming, effect, pptxOf, rectShape } from "./fixtures/slides.js";
 
 const EMU = 12700;
 /** Opens a deck and returns its slides handle. */
@@ -114,4 +114,21 @@ describe("slide effects", () => {
     expect(pixel(b, 3, 67)[0]).toBeGreaterThan(200);
   });
 
+  it("[F-SLIDES-17] draws SmartArt from its saved drawing, as one shape", async () => {
+    const frame = `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Diagram"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${100 * EMU}" y="${100 * EMU}"/><a:ext cx="${300 * EMU}" cy="${200 * EMU}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:relIds xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" r:dm="rId2" r:lo="rId3" r:qs="rId4" r:cs="rId5"/></a:graphicData></a:graphic></p:graphicFrame>`;
+    const data = `<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" ${P_NS}><dgm:ptLst/><dgm:extLst><a:ext uri="x"><dsp:dataModelExt xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" relId="rId6"/></a:ext></dgm:extLst></dgm:dataModel>`;
+    const drawing = `<dsp:drawing xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" ${P_NS}><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr><dsp:grpSpPr/><dsp:sp modelId="{1}"><dsp:nvSpPr><dsp:cNvPr id="0" name=""/><dsp:cNvSpPr/></dsp:nvSpPr><dsp:spPr><a:xfrm><a:off x="${20 * EMU}" y="${20 * EMU}"/><a:ext cx="${100 * EMU}" cy="${60 * EMU}"/></a:xfrm><a:prstGeom prst="roundRect"/><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></dsp:spPr><dsp:txBody><a:bodyPr anchor="ctr"/><a:p><a:r><a:rPr sz="1400"/><a:t>Step one</a:t></a:r></a:p></dsp:txBody></dsp:sp></dsp:spTree></dsp:drawing>`;
+    const h = await deck(pptxOf([{
+      tree: frame,
+      rels: [["rId2", "diagramData", "../diagrams/data1.xml"], ["rId6", "http://schemas.microsoft.com/office/2007/relationships/diagramDrawing", "../diagrams/drawing1.xml"]],
+      parts: { "ppt/diagrams/data1.xml": data, "ppt/diagrams/drawing1.xml": drawing },
+    }]));
+    const b = await h.render({ slide: 0, scale: 1 });
+    // The diagram's shape sits at frame offset + its own offset; its text is in the text layer
+    expect(isRed(b, 100 + 20 + 50, 100 + 20 + 5)).toBe(true);
+    expect(h.textRuns(0).map((r) => r.text)).toContain("Step one");
+    // One hit area: the frame
+    expect(h.hitTest(0, { x: 170, y: 125 })?.shapeId).toBe(4);
+    expect(h.warnings.find((w) => w.code === "object-not-drawn")).toBeUndefined();
+  });
 });
