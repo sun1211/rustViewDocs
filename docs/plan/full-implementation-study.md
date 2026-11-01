@@ -1,0 +1,226 @@
+# Study: full core functionality from WordCraft, DeckCraft and GridCraft
+
+Inputs: `research/wordcraft-study-and-port.md`, `research/deckcraft-study-and-port.md`,
+`research/gridcraft-study-and-port.md` (feature lists in §3 of each, contracts in §6/§8, TS steps in §8/§11/§10),
+`architect.md` (§4.4 interfaces, §4.5 capabilities, §4.6 services, §9.1 formats), `convention.md` (all rules).
+Previous plan: `plan/core-implementation-plan.md` (Phase 1 of this work, done).
+
+This study does three things: (1) lists every feature the three engines offer a viewer, with an id used by tests
+(convention §15 coverage contract), (2) audits the current `packages/` against the convention and the architecture,
+(3) fixes the order of work. Status values: **done**, **partial** (what is missing is named), **todo**, **out** (with the
+reason and where it is decided).
+
+---
+
+## 1. Constraint that shapes everything
+
+The architecture says Office files are parsed, laid out and rasterised **only in the Rust engine** (convention §0.2,
+§11.1, §18). This machine has no Rust toolchain (`cargo`, `rustc`, `wasm-pack` absent; checked again for this study), so
+the Rust adapters cannot be built or tested here. The work therefore keeps the **Path B** engine of the research docs
+as an adapter package, `@viewdocs/engine-ts`, recorded as a convention deviation in
+[`adr/0016-typescript-engine-adapter.md`](../adr/0016-typescript-engine-adapter.md):
+
+- it implements the same `DocumentEngine` contract (architect §4.4) as `engine-wasm`/`engine-napi`/`engine-mobile`;
+- Office parsing stays **inside that one adapter package**, never in core, UI or apps;
+- it runs the same `document-engine.contract.ts` suite, so a Rust adapter can replace it without any core change;
+- Word and Slides return **bitmaps** (`Bitmap { width, height, rgba }`, straight alpha) as ADR 0008 requires, so the
+  adapter includes a software rasteriser and a TrueType glyph renderer fed by the OFL font pack (`@viewdocs/fonts`).
+
+---
+
+## 2. Feature inventory (ids are referenced by tests: `[F-…]` in the test name)
+
+### 2.1 Word (WordCraft §3)
+
+| Id | Feature | Engine reference | Status before | Target |
+|---|---|---|---|---|
+| F-WORD-01 | Open `.docx/.docm/.dotx/.dotm` | `docx` reader | done | keep |
+| F-WORD-02 | Styles, themes, style inheritance (docDefaults → styles → direct) | `doc::resolve` | done | keep |
+| F-WORD-03 | Paragraph: indents, spacing, alignment, keep-with-next, page-break-before, shading | `layout::para` | done | keep |
+| F-WORD-04 | Tabs with leaders (dot, hyphen, underscore) and right/center/decimal tab alignment | `layout::para` tabs | partial (left stops only) | done |
+| F-WORD-05 | Paragraph borders | `layout::para` borders | todo | done |
+| F-WORD-06 | Widow/orphan control | `layout` pagination | todo | done |
+| F-WORD-07 | Lists: decimal, letters, roman, bullets, multi-level, restarts | `doc::numbering` | done | keep |
+| F-WORD-08 | Tables: grid, spans, vertical merge, shading, borders, header rows repeated on each page, rows split across pages | `layout::table` | partial (no repeat, no split) | done |
+| F-WORD-09 | Sections: page size, margins, orientation, continuous/next-page | `layout::section` | done | keep |
+| F-WORD-10 | Columns (multi-column sections) | `layout::columns` | todo | done |
+| F-WORD-11 | Headers/footers (default, first page) with PAGE/NUMPAGES | `layout::hdrftr` | done | keep |
+| F-WORD-12 | Footnotes at page bottom; endnotes at document end | `layout::notes` | partial (no endnotes) | done |
+| F-WORD-13 | Inline pictures (PNG, JPEG, GIF, BMP) | `docx::drawing`, `image` | done (bytes only) | decode + draw |
+| F-WORD-14 | Floating pictures and text boxes (anchored) | `layout::float` | partial (drawn inline) | position by anchor, no wrap |
+| F-WORD-15 | Hyperlinks (external, bookmark), bookmarks | `doc` links | done | keep |
+| F-WORD-16 | Table of contents (shown from cached field result) | fields | done (cached runs) | keep |
+| F-WORD-17 | Tracked changes and comments: "Markup" vs "No Markup" display | `ViewMode`, review | partial (no markup view) | done |
+| F-WORD-18 | Field codes toggle | `LayoutOptions.field_codes` | todo | done |
+| F-WORD-19 | View modes Print / Web / Read; dark and sepia paper | `ViewMode`, `render` paper | todo | done |
+| F-WORD-20 | Outline (headings tree) | `layout::outline` | done | keep |
+| F-WORD-21 | Hit test, selection rectangles, text(range), find | `layout::hit` | partial (find only) | done |
+| F-WORD-22 | Password-protected `.docx` (Agile and Standard encryption) | `docx::crypto` | todo | done |
+| F-WORD-23 | Legacy `.doc` (Word 97-2003 binary: text, paragraphs, character formatting) | `docbin` | todo | done (text + basic formatting) |
+| F-WORD-24 | `.rtf`, `.odt`, `.html`, `.md`, `.txt` import | `formats` | todo | done (structure + basic formatting) |
+| F-WORD-25 | Missing-font report | `fonts` substitution | todo | done |
+| F-WORD-26 | Charts, SmartArt, equations (OMML), WordArt, EMF/WMF, drop caps, line numbers, hyphenation, bidi/vertical text, page borders, watermarks | `layout`, `metafile`, OMML | todo | **out** for this round: listed in §5 with reasons |
+
+### 2.2 Slides (DeckCraft §3)
+
+| Id | Feature | Engine reference | Status before | Target |
+|---|---|---|---|---|
+| F-SLIDES-01 | Open `.pptx/.ppsx/.potx` | `pptx::import_checked` | done | keep |
+| F-SLIDES-02 | Theme colours/fonts, colour map, master → layout → slide inheritance | `model::resolve` | done | keep |
+| F-SLIDES-03 | Text: runs, bullets, numbering, alignment, insets, anchoring, autofit, fields, hyperlinks | `text` | done | keep |
+| F-SLIDES-04 | Preset shapes, custom geometry, connectors, groups | `geom` | partial (~25 presets) | ~60 presets |
+| F-SLIDES-05 | Fills: solid, gradient (linear), picture, pattern; outlines with dashes and arrowheads | `render` fills | partial (solid, mid-stop gradient) | linear gradient + picture fill + arrowheads |
+| F-SLIDES-06 | Pictures with crop | `render` pictures | partial (no crop) | done |
+| F-SLIDES-07 | Tables with styles | `render` tables | partial (approximate style) | keep |
+| F-SLIDES-08 | Charts in slides | `render` charts | todo | done (shared chart primitives with sheets) |
+| F-SLIDES-09 | Notes, sections, hidden slides, comments | `model` | partial (no comments) | done |
+| F-SLIDES-10 | Slide show: hidden slides, click steps, custom shows, loop, auto-advance timings | `anim::ShowState` | partial (clicks counted only) | done |
+| F-SLIDES-11 | Per-shape entrance/exit/emphasis animations driven by click steps, frame(t) | `anim::Timeline` | todo | done (appear, fade, fly-in, wipe, zoom; others fall back to appear) |
+| F-SLIDES-12 | Transitions rendered at t ∈ [0,1] | `render_transition` | todo | done (fade, push, wipe, cover, split, cut; others fade) |
+| F-SLIDES-13 | Media items (audio/video bytes + rectangle) | `Presentation.media` | todo | done |
+| F-SLIDES-14 | Hit test, text runs, links (url, slide jump, actions), find, outline | `place_slide` | done | keep |
+| F-SLIDES-15 | Missing-font report, embedded fonts | `fonts::missing_fonts` | todo | report only |
+| F-SLIDES-16 | Effects (shadow, glow, soft edge, reflection, 3-D), Morph, SmartArt, WordArt warp, EMF/WMF | `render` effects | todo | **out** (§5) |
+
+### 2.3 Sheets (GridCraft §1, §7)
+
+| Id | Feature | Engine reference | Status before | Target |
+|---|---|---|---|---|
+| F-SHEET-01 | Open `.xlsx/.xlsm/.xltx`, CSV/TSV | `xlsx::read_xlsx`, `read_csv` | done | keep |
+| F-SHEET-02 | Number formats (sections, conditions, colours, dates, fractions, scientific) | `numfmt` | done | keep |
+| F-SHEET-03 | Geometry: widths, heights, hidden lines, freeze panes, merges, gridlines, headings, RTL, zoom | `model` | done | keep |
+| F-SHEET-04 | Styles: fonts, fills, borders, alignment | `model::Style` | done | keep |
+| F-SHEET-05 | Conditional formatting: cell value, text, colour scales, data bars, icon sets, top/bottom, average, duplicates, expressions | `engine/cf.rs` | partial (no icon sets, no expressions) | done |
+| F-SHEET-06 | Hyperlinks, comments | `engine/links.rs` | done | keep |
+| F-SHEET-07 | Images, charts as primitives, sparklines | `chart::render`, `render_sparkline` | done | keep |
+| F-SHEET-08 | Outline groups (row/column levels, collapsed state) | `engine/outline.rs` | todo | done |
+| F-SHEET-09 | Tables and auto-filters (shown, not applied) | model tables | todo | done |
+| F-SHEET-10 | Defined names | model names | todo | done (for recalc) |
+| F-SHEET-11 | Optional recalculation (off by default) with a function library | `calc`, `functions` | todo | done (~120 common functions) |
+| F-SHEET-12 | Password-protected workbooks (Agile, Standard) | `xlsx::decrypt` | todo | done |
+| F-SHEET-13 | `.ods`, legacy `.xls` (BIFF8), `.xlsb` | `read_ods`, `read_xls`, `read_xlsb` | todo | done (values, strings, formats, merges, sizes) |
+| F-SHEET-14 | Find, cell info (formula, raw, formatted, note) | display | done | keep |
+| F-SHEET-15 | Pivot rendering, slicers, form controls, data validation UI | engine | todo | **out** (§5) |
+
+### 2.4 Cross-cutting (architect §4.3, §4.6; convention §11)
+
+| Id | Feature | Status before | Target |
+|---|---|---|---|
+| F-CORE-01 | Detection (`formats/detect`) incl. OLE/encrypted, RTF, ODF, HTML, text | partial | done |
+| F-CORE-02 | Supported-format matrix as data (`formats/support`) | partial | done (§9.1) |
+| F-CORE-03 | Named limits (`maxFileBytes`, `maxOpenMillis`, `maxPages`, `maxBitmapSide`, `maxRenderScale`, `maxCellWindow`, `maxSearchResults`, `maxMediaBytes`) | partial (different names) | done |
+| F-CORE-04 | Link policy | done | keep |
+| F-CORE-05 | Paged view, render plan, tiles, LRU bitmap cache by bytes | partial (no tiles) | done |
+| F-CORE-06 | Grid view with branded units | partial | done |
+| F-CORE-07 | Selection service (pointer → position, rectangles, copy) | todo | done |
+| F-CORE-08 | Search, outline, slide-show services | partial | done |
+| F-CORE-09 | View service (zoom, layout mode, theme, markup) | todo | done |
+| F-CORE-10 | Font service (register pack, report missing) | todo | done |
+| F-CORE-11 | Settings (zod-validated, unknown keys preserved), recents | partial | done |
+| F-CORE-12 | Capabilities (`PlatformCapabilities`, `EngineCapabilities`) | todo | done |
+| F-CORE-13 | Typed errors per convention §10 and `describeError → { key, params }` | partial | done |
+| F-CORE-14 | Log facade with allow-listed context and `redact` | partial | done |
+| F-CORE-15 | Stores (zustand/vanilla) + `connectStores` | partial | done |
+| F-CORE-16 | Testing: fakes for every interface, `document-engine.contract.ts`, `compareImages` | partial | done |
+| F-CORE-17 | Cancellation (`AbortSignal`) and deadlines on open/render/find/recalc | todo | done |
+
+---
+
+## 3. Audit of the current packages against the convention and the architecture
+
+| Rule | Where it is broken now | Fix |
+|---|---|---|
+| §0.2, §11.1, §18: no Office parsing in TS outside the engine | `@viewdocs/engine-ts` | ADR 0016 (deviation, scoped to the adapter) |
+| §0.5, §6 dependency table: `node → core` only | `@viewdocs/node` depends on `engine-ts` and ships a CLI | move the developer CLI to `tools/viewdocs-dev` (ADR 0017); `apps/cli` stays Phase 7 |
+| §3 layout: `turbo.json`, `.nvmrc`, `.npmrc`, `.editorconfig`, `.gitattributes`, `eslint.config.js`, `.dependency-cruiser.cjs`, `CLAUDE.md`, `AGENTS.md`, `docs/README.md`, `docs/adr/` | missing | add |
+| §2 TS flags: `exactOptionalPropertyTypes` | off | on |
+| §5.1 core compile guard: `lib: ["ES2022"]`, `types: []`, `ambient.d.ts` | core uses `@types/node` and ES2023 | fix |
+| §5.8 manifests: version `0.0.0`, `exports` with subpaths, `sideEffects: false` | single `.` export, `0.1.0` | fix |
+| §7: no `null` | `hitTest` returns `null` | `undefined` |
+| §7: `readonly` data, JSDoc on every export, `assertNever` | partial | fix |
+| §7: units say their space (`…Pt`, `…Px`, `…Css`), conversions in `paged-view/coordinates.ts` and `grid-view/units.ts` | missing | add branded types and the two modules |
+| §7: async open/render/search/recalc accept `AbortSignal` | missing | add |
+| §9 naming: kebab files, `core/src/features/grid-view/` folders, `document-engine.contract.ts`, tests mirror paths | flat files | restructure |
+| §10 error classes (`UnsupportedFormatError`, `NeedsPasswordError`, …), `describeError → { key, params }` | one `ViewDocsError` with codes; English strings | typed classes; keys in `@viewdocs/i18n` |
+| §11.2 limit names and caps on window/search/media | different names, no caps | fix |
+| §11.4 policies: `confirmLargeFile`, `requestPassword(req)`, `showWarnings` | partial | fix `ViewInteraction` |
+| §12 fakes: `FakeClock`, `ScriptedViewInteraction`, contract suites per interface | partial | add |
+| §13 log: `log.info(message, context)` allow-list, `redact` before sinks | partial | fix |
+| §15 coverage contract `[F-…]` ids in test names, `pnpm check:trace` | missing | add ids + `tools/check-trace.mjs` |
+| §16 tokens and i18n packages | missing | add `@viewdocs/tokens`, `@viewdocs/i18n` (data) |
+| §17.1 commits: **no co-author or AI trailers** | earlier commits had a trailer | stop adding it |
+| architect §4.4 contract: `engineApiVersion`, `detect`, `registerFonts`, bitmaps, `setView`, `renderArea`, `selectionRects`, `text(range)`, `media`, `show`, `objects`, `info/warnings/missingFonts` | different shape | realign (one breaking change, engineApiVersion 1) |
+
+---
+
+## 4. Order of work
+
+| Step | Content | Exit check |
+|---|---|---|
+| 1 | Repo conformance (tooling files, ESLint §8 + no-console, dependency-cruiser, tsconfig flags, manifests, ADRs) | `pnpm check` runs typecheck, lint, boundaries, comments |
+| 2 | Core realignment: domain units, errors, log, interfaces (§4.4), limits, capabilities, features folders, services (§4.6), zod settings, zustand stores, testing fakes and contract suites | core tests with fakes |
+| 3 | `@viewdocs/fonts` OFL pack + `@viewdocs/tokens` + `@viewdocs/i18n` | manifest + attribution checks |
+| 4 | engine-ts: rasteriser (paths, text via TrueType outlines, images via PNG/JPEG decoders), new contract surface, contract suite | `document-engine.contract.ts` green |
+| 5 | Word completion (F-WORD-04…25) | tests per id |
+| 6 | Slides completion (F-SLIDES-04…15) | tests per id |
+| 7 | Sheets completion (F-SHEET-05…13) incl. recalc | tests per id |
+| 8 | Encryption and other formats (F-WORD-22…24, F-SHEET-12…13) | tests per id + hostile cases |
+| 9 | Update `architect.md` §13 migration map, plan status, README | docs match code |
+
+`@viewdocs/protocol`, `@viewdocs/react` and `@viewdocs/ui-dom` are UI/transport layers, not core functionality; they are
+the next plan after this one and are not started here (convention §1: apps are not created before their phase).
+
+---
+
+## 5. Out of scope for this round, with reasons
+
+| Feature | Why not now | Where it is decided |
+|---|---|---|
+| Word charts/SmartArt/OMML/WordArt/EMF-WMF, drop caps, hyphenation, line numbers, bidi and vertical text, page borders, watermarks | each is a large engine subsystem (WordCraft `layout` 24k lines, `metafile` 3.6k); the Rust engine provides them when Phase R lands | ADR 0016 (temporary engine) |
+| Slide effects (blur shadows, glow, 3-D), Morph, SmartArt, WordArt warp, EMF/WMF | DeckCraft `render` effects need a filter pipeline | ADR 0016 |
+| Pivot rendering, slicers, form controls | GridCraft itself reads but does not fully draw them | research GridCraft §12.4 |
+| Encrypted `.pptx`, legacy `.ppt`, `.odp` | not supported by the engines either | architect §14.2 |
+| Encrypted legacy `.doc`/`.xls` (RC4) | rare; Agile/Standard OOXML first | owner after v1 |
+| Text shaping for complex scripts (Arabic, Indic), CJK line-break rules | needs a shaping engine (HarfRust in the Rust path) | Phase R |
+| Rust adapters (`engine-wasm`, `engine-napi`, `engine-mobile`) | no Rust toolchain here | spikes S1–S3 |
+
+---
+
+## 6. Verification
+
+- Each feature id above has at least one test named `[F-…] …` (`pnpm check:trace`).
+- `document-engine.contract.ts` runs against `engine-ts` (and later every Rust adapter).
+- Hostile cases (truncation, zip bombs, deep XML, out-of-grid cells, bad relationships, wrong passwords, broken CFB
+  chains, oversized BIFF records) produce typed errors only.
+- Golden images: the first page/slide of each generated fixture is rasterised and compared with `compareImages`
+  (tolerance recorded); the goldens are generated by `tools/golden-generator` from the pinned engine.
+
+---
+
+## 7. Status after this round (2026-11-01)
+
+The "Target" column of §2 is now the status. Every id below has at least one `[F-…]` test (`pnpm check:trace`). The
+three **out** ids (F-WORD-26, F-SLIDES-16, F-SHEET-15) are listed in `tools/trace-exemptions.json` with the §5 reasons.
+
+| Group | Done | Reduced (what is missing) |
+|---|---|---|
+| Word | F-WORD-01…13, 15…22, 25 | F-WORD-14: floating pictures are positioned by their anchor but text does not wrap around them. F-WORD-23 (`.doc`): text, paragraphs, tables, hyperlink fields and character formatting; no pictures, and styles only map heading levels. F-WORD-24 (`.rtf/.odt/.html/.md/.txt`): structure and basic formatting |
+| Slides | F-SLIDES-01…10, 13, 14 | F-SLIDES-11: appear, fade, fly-in, wipe and zoom are drawn; other presets fall back to fade. F-SLIDES-12: cut, fade, push, cover, pull/uncover, wipe, split, blinds, dissolve/random bars and zoom are drawn; shape-based transitions (circle, diamond, plus, wheel, wedge, strips) share a radial reveal. F-SLIDES-15: missing fonts are reported, embedded fonts are not loaded |
+| Sheets | F-SHEET-01…10, 12, 14 | F-SHEET-11: about 145 functions; an array result shows its top-left value (no spill). F-SHEET-13 (`.ods/.xls/.xlsb`): values, strings, formulas (ODS), number formats (xlsb), merges, sizes, hidden lines, freeze (xls, xlsb); no conditional formats, charts or comments from these formats |
+| Core | F-CORE-01…17 | — |
+
+### 7.1 Verification on 2026-11-01
+
+| Check | Result |
+|---|---|
+| `pnpm typecheck` (core, engine-ts, node, tokens) | clean |
+| `pnpm lint` (ESLint flat config, §8 rules, no `console`, no `null`) | clean |
+| `pnpm check:boundaries` (dependency-cruiser) | no violations, 195 modules |
+| `pnpm check:comments` (§7.1, now also covers `tools/**/*.mjs`) | OK |
+| `pnpm check:trace` | OK, 74 ids, 3 exempt |
+| `pnpm check:assets` (font pack hashes, attribution) | OK |
+| `pnpm test` | 23 files, 281 tests pass |
+
+§6 says goldens come from `tools/golden-generator` and the pinned engine. That is not done: there is no Rust
+oracle on this machine. Rendering is covered by pixel probes in the engine tests and by tile-versus-full-page
+`compareImages` checks.

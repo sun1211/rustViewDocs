@@ -828,24 +828,30 @@ viewDocs/
 ## 13. Functional migration map (engine → core → platforms)
 
 Legend: ✅ full · ◐ reduced · — not applicable. The authoritative per-platform scope is the §4.5 table.
+The "engine-ts module" column names where the area lives in the current TypeScript adapter
+(`packages/engine-ts/src`, ADR 0016). A Rust adapter replaces that column without touching the core column.
 
-| Engine area (source) | Core module / service | Desktop | Web | Mobile |
-|---|---|---|---|---|
-| Open dispatch, password flow (`$WORDCRAFT engine/io.rs`, `$GRIDCRAFT engine/io.rs`, `$DECKCRAFT engine/cmd/file.rs`) | `DocumentService`, `formats/detect` | ✅ | ✅ | ✅ |
-| Page layout and rasterisation (`$WORDCRAFT layout`, `render`) | `WordHandle` + `RenderService`, `features/paged-view` | ✅ | ✅ | ◐ |
-| Slide rendering (`$DECKCRAFT render`, `model`, `text`) | `SlidesHandle` + `RenderService` | ✅ | ✅ | ◐ |
-| Slide show, animations, transitions (`$DECKCRAFT anim`) | `SlideShowService`, `features/slide-show` | ✅ | ✅ | ◐ |
-| Slide media (`$DECKCRAFT media` replaced by platform players) | `MediaHost` | ✅ | ✅ | ✅ |
-| Cell data, number formats, conditional formats (`$GRIDCRAFT numfmt`, `engine/display.rs`, `engine/cf.rs`) | `SheetHandle` + `SheetService` | ✅ | ✅ | ✅ |
-| Grid painting rules (`$GRIDCRAFT ui-egui`, reference only) | `features/grid-view` + painters in UI packages | ✅ | ✅ | ✅ |
-| Charts and sparklines (`$GRIDCRAFT chart` primitives) | `SheetHandle.objects` + painters | ✅ | ✅ | ✅ |
-| Recalculation (`$GRIDCRAFT calc`, `functions`) | `SheetService.recalc` (optional) | ✅ | ◐ | ◐ |
-| Hit testing, selection, text (`$WORDCRAFT layout::hit`, `$DECKCRAFT text`) | `SelectionService`, text layer | ✅ | ✅ | ◐ |
-| Outline (`$WORDCRAFT layout::outline`, `$DECKCRAFT sections`) | `OutlineService` | ✅ | ✅ | ✅ |
-| Font substitution and embedded fonts (`$WORDCRAFT fonts`, `$DECKCRAFT fonts`) | `FontService`, `@viewdocs/fonts` | ✅ | ◐ (pack only) | ◐ |
-| Comments, tracked changes display (`$WORDCRAFT LayoutOptions`) | `ViewService` markup toggles | ✅ | ✅ | ✅ |
-| PDF export (`$WORDCRAFT pdf`, `$DECKCRAFT pdf`, `$GRIDCRAFT pdf`) | `PrintService` (phase 7, optional) | ◐ | ◐ | ◐ |
-| Editor, undo, commands, MCP, UI crates | **Not ported** (view-only) | — | — | — |
+| Engine area (source) | engine-ts module (ADR 0016) | Core module / service | Desktop | Web | Mobile |
+|---|---|---|---|---|---|
+| Open dispatch, password flow (`$WORDCRAFT engine/io.rs`, `$GRIDCRAFT engine/io.rs`, `$DECKCRAFT engine/cmd/file.rs`) | `engine.ts`, `package/{opc,cfb,xml}`, `crypto/*` | `DocumentService`, `formats/detect-kind` | ✅ | ✅ | ✅ |
+| Page layout and rasterisation (`$WORDCRAFT layout`, `render`) | `word/{docx,layout,handle}`, `scene/*`, `raster/*`, `fonts/*`, `image/*` | `WordHandle` + `RenderService`, `features/paged-view`, `features/render-plan` | ✅ | ✅ | ◐ |
+| Other Word inputs (`$WORDCRAFT docbin`, `formats`) | `formats/{doc,rtf,odt,html,markdown,text}` | same `WordHandle` | ✅ | ✅ | ✅ |
+| Slide rendering (`$DECKCRAFT render`, `model`, `text`) | `slides/{deck,render,shapes,theme}`, `chart/chart` | `SlidesHandle` + `RenderService` | ✅ | ✅ | ◐ |
+| Slide show, animations, transitions (`$DECKCRAFT anim`) | `slides/{anim,handle}` (`show` controller, `frame(t)`) | `SlideShowService`, `features/slide-show` | ✅ | ✅ | ◐ |
+| Slide media (`$DECKCRAFT media` replaced by platform players) | `slides/handle` `media()` | `MediaHost` | ✅ | ✅ | ✅ |
+| Cell data, number formats, conditional formats (`$GRIDCRAFT numfmt`, `engine/display.rs`, `engine/cf.rs`) | `sheet/{xlsx,xlsb,xls,ods,csv,numfmt,cf,handle}` | `SheetHandle` + `SheetService` | ✅ | ✅ | ✅ |
+| Grid painting rules (`$GRIDCRAFT ui-egui`, reference only) | — (data only) | `features/grid-view` + painters in UI packages | ✅ | ✅ | ✅ |
+| Charts and sparklines (`$GRIDCRAFT chart` primitives) | `chart/chart`, `sheet/handle` `objects()` | `SheetHandle.objects` + `features/draw/svg` + painters | ✅ | ✅ | ✅ |
+| Recalculation (`$GRIDCRAFT calc`, `functions`) | `sheet/formula/{ast,eval,functions,recalc,dates,value}` | `SheetService.recalc` (optional) | ✅ | ◐ | ◐ |
+| Hit testing, selection, text (`$WORDCRAFT layout::hit`, `$DECKCRAFT text`) | `word/handle`, `slides/handle` (runs with glyph edges) | `SelectionService`, `features/selection` | ✅ | ✅ | ◐ |
+| Outline (`$WORDCRAFT layout::outline`, `$DECKCRAFT sections`) | `word/layout` headings, slide titles, sheet names | `OutlineService`, `features/outline` | ✅ | ✅ | ✅ |
+| Font substitution and embedded fonts (`$WORDCRAFT fonts`, `$DECKCRAFT fonts`) | `fonts/{truetype,font-db}` | `FontService`, `@viewdocs/fonts` | ✅ | ◐ (pack only) | ◐ |
+| Comments, tracked changes display (`$WORDCRAFT LayoutOptions`) | `word/layout` (markup, field codes, view modes, paper) | `ViewService` markup toggles | ✅ | ✅ | ✅ |
+| PDF export (`$WORDCRAFT pdf`, `$DECKCRAFT pdf`, `$GRIDCRAFT pdf`) | not ported | `PrintService` (phase 7, optional) | ◐ | ◐ | ◐ |
+| Editor, undo, commands, MCP, UI crates | **not ported** (view-only) | **Not ported** (view-only) | — | — | — |
+
+Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is kept in
+[`plan/full-implementation-study.md`](plan/full-implementation-study.md) §7.
 
 ---
 

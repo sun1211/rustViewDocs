@@ -1,49 +1,129 @@
-// Scene scheduling and caching for Word pages and Slides.
+// Render scheduling, cancellation and the bitmap cache (architect §7.2).
+// Pattern: $WORDCRAFT ui-egui canvas.rs (visible pages + neighbours, cache by page and scale).
 
-import type { Scene } from "../domain/scene.js";
-import { LruCache, planRender } from "../features/render-plan.js";
-import { sceneBytes } from "../features/scene-svg.js";
-import { ViewDocsError, outOfRange } from "../errors/index.js";
-import type { SlidesHandle, WordHandle } from "../interfaces/engine.js";
+import type { Bitmap } from "../domain/models.js";
+import type { RectPt } from "../domain/units.js";
+import { CancelledError, LimitError, ValidationError } from "../errors/index.js";
+import { bitmapSize } from "../features/paged-view/coordinates.js";
+import { LruCache } from "../features/render-plan/lru-cache.js";
+import { planRender, scaleBucket } from "../features/render-plan/plan.js";
+import type { SlidesHandle, WordHandle } from "../interfaces/document-engine.js";
+import type { OpenLimits } from "../domain/models.js";
+import { Emitter } from "./events.js";
+import type { Unsubscribe } from "../interfaces/platform.js";
 
-type Paged = WordHandle | SlidesHandle;
-const count = (h: Paged) => (h.kind === "word" ? h.pageCount : h.slideCount);
+/** A page or slide became available in the cache. */
+export interface PageReadyEvent { readonly docId: string; readonly index: number; readonly key: string }
 
+/** Paged documents the service can render. */
+export type PagedHandle = WordHandle | SlidesHandle;
+
+/** Renders pages/slides/tiles with caching, de-duplication and cancellation. */
 export class RenderService {
-  private readonly cache: LruCache<Scene>;
-  private readonly inflight = new Map<string, Promise<Scene>>();
+  private readonly cache: LruCache<Bitmap>;
+  private readonly inFlight = new Map<string, { readonly promise: Promise<Bitmap>; readonly controller: AbortController; readonly docId: string; readonly index: number }>();
+  private readonly events = new Emitter<PageReadyEvent>();
 
-  constructor(budgetBytes = 64 * 1024 * 1024) { this.cache = new LruCache(budgetBytes, sceneBytes); }
+  constructor(private readonly limits: OpenLimits, budgetBytes = 256 * 1024 * 1024) {
+    // Budget by bytes: a 4K page bitmap is ~30 MB, so counting entries would be meaningless
+    this.cache = new LruCache<Bitmap>(budgetBytes, (b) => b.rgba.byteLength);
+  }
 
-  private key(docId: string, i: number) { return `${docId}:${i}`; }
+  /** Subscribes to page-ready events. */
+  onPageReady(listener: (e: PageReadyEvent) => void): Unsubscribe { return this.events.on(listener); }
 
-  async scene(docId: string, handle: Paged, index: number): Promise<Scene> {
-    // Reject bad indexes before touching the engine
-    if (!Number.isInteger(index) || index < 0 || index >= count(handle)) throw outOfRange(handle.kind === "word" ? "Page" : "Slide", index);
-    const k = this.key(docId, index);
+  /** Cache key: document, index, scale bucket, tile and the view hash (paper/markup/mode change the pixels). */
+  key(docId: string, index: number, scale: number, viewHash: string, tile?: RectPt, step?: number): string {
+    const t = tile ? `@${tile.x.toFixed(1)},${tile.y.toFixed(1)}` : "";
+    const s = step === undefined ? "" : `#${step}`;
+    return `${docId}:${index}:${scaleBucket(scale).toFixed(4)}:${viewHash}${t}${s}`;
+  }
+
+  /** Checks a request against the bitmap limits before any engine work (check before allocating). */
+  private validate(handle: PagedHandle, index: number, scale: number): void {
+    const count = handle.kind === "word" ? handle.pageCount : handle.slideCount;
+    // Indices from outside core are validated at the boundary
+    if (!Number.isInteger(index) || index < 0 || index >= count) throw new ValidationError("index");
+    if (!(scale > 0) || scale > this.limits.maxRenderScale) throw new LimitError("maxRenderScale", scale, this.limits.maxRenderScale);
+    const size = handle.kind === "word" ? handle.pageSize(index) : handle.slideSize;
+    const px = bitmapSize(size.w, size.h, scale);
+    if (Math.max(px.w, px.h) > this.limits.maxBitmapSide) throw new LimitError("maxBitmapSide", Math.max(px.w, px.h), this.limits.maxBitmapSide);
+  }
+
+  /** Renders (or returns cached) a whole page or slide. */
+  async render(docId: string, handle: PagedHandle, index: number, scale: number, viewHash = "", step?: number, signal?: AbortSignal): Promise<Bitmap> {
+    this.validate(handle, index, scale);
+    const k = this.key(docId, index, scale, viewHash, undefined, step);
     // Cache hit: no engine work
     const hit = this.cache.get(k);
     if (hit) return hit;
-    // Two callers asking for the same page share one render
-    const pending = this.inflight.get(k);
-    if (pending) return pending;
-    // Render, cache the result, and always clear the in-flight marker (even on failure)
-    const p = Promise.resolve(handle.renderScene(index)).then((s) => { this.cache.set(k, s); return s; }).finally(() => this.inflight.delete(k));
-    this.inflight.set(k, p);
-    return p;
+    // Same request already running: share it
+    const running = this.inFlight.get(k);
+    if (running) return running.promise;
+    // Render the bucketed scale so cached bitmaps match their key exactly
+    const s = scaleBucket(scale);
+    return this.start(k, docId, index, signal, (sig) => handle.kind === "word" ? handle.render({ page: index, scale: s }, sig) : handle.render(step === undefined ? { slide: index, scale: s } : { slide: index, scale: s, step }, sig));
   }
 
-  /** Renders the visible range first, then neighbours, skipping cached items. Stops when `isCancelled` returns true. */
-  async prefetch(docId: string, handle: Paged, visible: { first: number; last: number }, buffer = 2, isCancelled: () => boolean = () => false): Promise<void> {
-    // Visible items first, then neighbours; already-cached items are skipped
-    const todo = planRender({ total: count(handle), visible, buffer, isCached: (n) => this.cache.has(this.key(docId, n)) });
-    for (const n of todo) {
-      // Stop between pages when the view scrolled away; the page being rendered finishes
-      if (isCancelled()) throw new ViewDocsError("CANCELLED", "Rendering was cancelled.");
-      await this.scene(docId, handle, n);
-    }
+  /** Renders a tile of a Word page (high zoom). */
+  async renderTile(docId: string, handle: WordHandle, page: number, scale: number, area: RectPt, viewHash = "", signal?: AbortSignal): Promise<Bitmap> {
+    // Tiles are bounded by area, not by page size, so only the scale limit applies
+    if (!(scale > 0) || scale > this.limits.maxRenderScale) throw new LimitError("maxRenderScale", scale, this.limits.maxRenderScale);
+    if (page < 0 || page >= handle.pageCount) throw new ValidationError("page");
+    const k = this.key(docId, page, scale, viewHash, area);
+    const hit = this.cache.get(k);
+    if (hit) return hit;
+    return this.start(k, docId, page, signal, (sig) => handle.renderArea({ page, scale: scaleBucket(scale), area }, sig));
   }
 
-  drop(docId: string): void { this.cache.deletePrefix(`${docId}:`); }
+  /** Starts an engine render, links the caller's signal, caches and announces the result. */
+  private start(k: string, docId: string, index: number, signal: AbortSignal | undefined, run: (s: AbortSignal) => Promise<Bitmap>): Promise<Bitmap> {
+    const controller = new AbortController();
+    // The caller's cancellation cancels the engine call too
+    signal?.addEventListener("abort", () => controller.abort(), { once: true });
+    const promise = run(controller.signal)
+      .then((bmp) => {
+        // A cancelled render is dropped even if the engine finished anyway
+        if (controller.signal.aborted) throw new CancelledError();
+        this.cache.set(k, bmp);
+        this.events.emit({ docId, index, key: k });
+        return bmp;
+      })
+      .finally(() => this.inFlight.delete(k));
+    this.inFlight.set(k, { promise, controller, docId, index });
+    return promise;
+  }
+
+  /** Plans and starts renders for the visible range; cancels in-flight pages that scrolled away. */
+  prefetch(docId: string, handle: PagedHandle, visible: { readonly first: number; readonly last: number }, scale: number, viewHash = "", buffer = 1): readonly number[] {
+    const total = handle.kind === "word" ? handle.pageCount : handle.slideCount;
+    const inFlight = [...this.inFlight.values()].filter((f) => f.docId === docId);
+    const plan = planRender({
+      total, visible, buffer, inFlight: inFlight.map((f) => f.index),
+      isCached: (n) => this.cache.has(this.key(docId, n, scale, viewHash)),
+    });
+    // Cancel what is no longer wanted (the UI treats CancelledError as "no error")
+    for (const f of inFlight) if (plan.cancel.includes(f.index)) f.controller.abort();
+    // Fire-and-forget: results arrive through onPageReady; cancellations are expected and ignored here
+    for (const n of plan.render) this.render(docId, handle, n, scale, viewHash).catch(() => undefined);
+    return plan.render;
+  }
+
+  /** Thumbnail at a small fixed scale (~0.2 device px per point). */
+  thumbnail(docId: string, handle: PagedHandle, index: number, signal?: AbortSignal): Promise<Bitmap> {
+    return this.render(docId, handle, index, 0.2, "thumb", undefined, signal);
+  }
+
+  /** Drops every cached bitmap of a document (close, reload, view change). */
+  invalidate(docId: string): void {
+    // Cancel running renders of the document, then forget cached pixels
+    for (const [k, f] of this.inFlight) if (f.docId === docId) { f.controller.abort(); this.inFlight.delete(k); }
+    this.cache.deletePrefix(`${docId}:`);
+  }
+
+  /** Memory-pressure response: shrink the cache to a fraction of its budget. */
+  trim(fraction: number): void { this.cache.trimTo(fraction); }
+
+  /** Bytes held by the cache. */
   get cachedBytes(): number { return this.cache.bytes; }
 }

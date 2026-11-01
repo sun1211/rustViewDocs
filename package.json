@@ -7,16 +7,27 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -b packages/core packages/engine-ts packages/node",
-    "typecheck": "tsc -b packages/core packages/engine-ts packages/node",
-    "test": "pnpm build && vitest run",
-    "clean": "rm -rf packages/*/dist packages/*/*.tsbuildinfo",
+    "build": "turbo run build",
+    "typecheck": "tsc -b packages/core packages/engine-ts packages/node packages/tokens",
+    "test": "pnpm typecheck && vitest run",
+    "lint": "eslint packages tools",
+    "lint:render": "eslint \"packages/**/*.tsx\"",
+    "check:boundaries": "depcruise packages --config .dependency-cruiser.cjs",
     "check:comments": "node tools/check-comments.mjs",
-    "check": "pnpm typecheck && pnpm check:comments"
+    "check:trace": "node tools/check-trace.mjs",
+    "check:assets": "node tools/check-assets.mjs",
+    "check": "pnpm typecheck && pnpm lint && pnpm check:boundaries && pnpm check:comments && pnpm check:trace && pnpm check:assets",
+    "clean": "rm -rf packages/*/dist packages/*/*.tsbuildinfo"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^24.0.0",
+    "dependency-cruiser": "^18.7.0",
+    "eslint": "^10.14.0",
+    "fflate": "^0.8.3",
+    "turbo": "^2.11.10",
     "typescript": "^5.9.0",
+    "typescript-eslint": "^8.72.1",
     "vitest": "^3.2.0"
   }
 }

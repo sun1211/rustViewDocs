@@ -1,73 +1,176 @@
-import { buildOutlineTree, findInText, outOfRange, type DocumentInfo, type FindHit, type OutlineItem, type SlideInfo, type SlidesHandle, type TextMeasurer } from "@viewdocs/core";
-import { HeuristicMeasurer } from "../measure.js";
-import { renderSlide, type Deck, type SlideRender } from "./pptx.js";
+// SlidesHandle (architect §4.4): bitmaps per click step, links, text layer, hit test, media, find, outline, and the
+// show controller. Engine: $DECKCRAFT render::render_slide / place_slide, anim::ShowState / Timeline.
 
-export function slidesHandle(deck: Deck, opts: { measurer?: TextMeasurer }): SlidesHandle {
-  const measurer = opts.measurer ?? new HeuristicMeasurer();
-  // Rendered slides are cached (up to 64) because scenes, links and hit tests share one render
+import {
+  CancelledError, ValidationError, buildOutlineTree, findInText,
+  type Bitmap, type DocumentInfo, type FindHit, type FindOptions, type Hit, type LinkRegion, type MediaItem, type OpenLimits,
+  type OutlineItem, type PointPt, type ShowStartOptions, type ShowStep, type SlideInfo, type SlideShowController, type SlidesHandle, type TextRun, type Warning,
+} from "@viewdocs/core";
+import type { FontDb } from "../fonts/font-db.js";
+import { renderScene, type ImageCache } from "../scene/render-scene.js";
+import { toWarnings } from "../word/handle.js";
+import { compositeTransition, shapeStates } from "./anim.js";
+import type { Deck } from "./deck.js";
+import { renderSlide, type SlideRender } from "./render.js";
+
+/** Dependencies of the slides handle. */
+export interface SlidesDeps { readonly fonts: FontDb; readonly images: ImageCache; readonly limits: OpenLimits; readonly encrypted: boolean }
+
+/** Creates the slides handle. */
+export function createSlidesHandle(deck: Deck, deps: SlidesDeps): SlidesHandle {
+  // Rendered slide scenes are cached (up to 64): scenes, links, hit tests and text share one render
   const cache = new Map<number, SlideRender>();
+  let disposed = false;
+  const check = (i: number): void => { if (!Number.isInteger(i) || i < 0 || i >= deck.slides.length) throw new ValidationError("slide"); };
   const render = (i: number): SlideRender => {
-    // Reject bad slide indexes
-    if (!Number.isInteger(i) || i < 0 || i >= deck.slides.length) throw outOfRange("Slide", i);
+    // Rendered slide scenes are cached; the oldest is dropped past 64 entries
+    check(i);
     let r = cache.get(i);
     if (!r) {
-      // Render lazily on first use
-      r = renderSlide(deck, i, measurer);
+      r = renderSlide(deck, i, deps.fonts, deps.limits.maxMediaBytes);
       cache.set(i, r);
       // Evict the oldest render to bound memory
-      if (cache.size > 64) cache.delete(cache.keys().next().value!);
+      if (cache.size > 64) cache.delete(cache.keys().next().value ?? 0);
     }
     return r;
   };
-  const def = (i: number) => {
-    const d = deck.slides[i];
-    if (!d) throw outOfRange("Slide", i);
-    return d;
+  // Click steps per slide: groups[1..] are clicks (group 0 plays automatically)
+  const clickSteps = (i: number): number => Math.max(0, (deck.slides[i]?.groups.length ?? 1) - 1);
+  /** Rasterises slide i at a click step and time within that step's group. */
+  const raster = (i: number, scale: number, step: number | undefined, t: number, signal?: AbortSignal): Bitmap => {
+    // Cancelled before work: stop
+    if (signal?.aborted) throw new CancelledError();
+    const r = render(i);
+    const groups = deck.slides[i]!.groups;
+    // Undefined step = the normal (fully built) view
+    const states = step === undefined ? undefined : shapeStates(groups, step, t, deck.size.w, deck.size.h);
+    try {
+      return renderScene(r.scene, { scale, ...(states ? { state: (id: number) => states.get(id) } : {}), ...(signal ? { signal } : {}) }, deps.fonts, deps.images);
+    } catch (e) {
+      if (signal?.aborted) throw new CancelledError();
+      throw e;
+    }
+  };
+  const info: DocumentInfo = { kind: "slides", sourceFormat: "pptx", encrypted: deps.encrypted, ...(deck.title ? { title: deck.title } : {}), ...(deck.author ? { author: deck.author } : {}) };
+
+  // ---- show controller (navigation over the play order, frames over the timeline) ----
+  let seq: number[] = [], pos = 0, click = 0, current: ShowStep | undefined, loop = false, prevSlide: number | undefined;
+  const stepOf = (): ShowStep => {
+    // Map the show position to a slide (hidden ones are already skipped) and its click step
+    const slide = seq[pos] ?? 0, def = deck.slides[slide]!;
+    const tr = click === 0 ? def.transition : undefined;
+    const group = def.groups[click];
+    const isLast = click >= clickSteps(slide);
+    // Duration: transition (entering) plus the group's animations; auto-advance only after the last click
+    return {
+      slide, click, clicks: clickSteps(slide), durationMs: (tr?.durationMs ?? 0) + (group?.durationMs ?? 0),
+      ...(tr ? { transition: tr } : {}), ...(isLast && def.transition?.advanceAfterMs !== undefined ? { autoAdvanceMs: def.transition.advanceAfterMs } : {}),
+    };
+  };
+  const show: SlideShowController = {
+    start(o: ShowStartOptions = {}): ShowStep {
+      // Play order: a custom show, or all slides minus hidden ones (unless requested)
+      const custom = o.customShow ? deck.customShows.get(o.customShow) : undefined;
+      seq = (custom ?? deck.slides.map((_, i) => i)).filter((i) => o.showHidden || custom || !deck.slides[i]!.hidden);
+      if (seq.length === 0) throw new ValidationError("slide");
+      const from = seq.findIndex((s) => s >= (o.fromSlide ?? 0));
+      pos = from >= 0 ? from : 0; click = 0; loop = o.loop ?? false; prevSlide = undefined;
+      return (current = stepOf());
+    },
+    get current() { return current; },
+    next(): ShowStep | undefined {
+      if (!current) return undefined;
+      // Remaining clicks on this slide first, then the next slide (or loop / end)
+      if (click < clickSteps(seq[pos] ?? 0)) { click++; return (current = stepOf()); }
+      if (pos + 1 >= seq.length) { if (!loop) return (current = undefined); prevSlide = seq[pos]; pos = 0; click = 0; return (current = stepOf()); }
+      prevSlide = seq[pos]; pos++; click = 0;
+      return (current = stepOf());
+    },
+    previous(): ShowStep | undefined {
+      if (!current) return undefined;
+      // Going back undoes clicks first; arriving on the previous slide shows it fully built
+      if (click > 0) { click--; prevSlide = undefined; return (current = stepOf()); }
+      if (pos === 0) return current;
+      pos--; click = clickSteps(seq[pos] ?? 0); prevSlide = undefined;
+      return (current = stepOf());
+    },
+    goto(slide: number): ShowStep {
+      const p = seq.indexOf(slide);
+      // Jumps to slides outside the play order (hidden, not in the custom show) are refused
+      if (p < 0) throw new ValidationError("slide");
+      prevSlide = seq[pos]; pos = p; click = 0;
+      return (current = stepOf());
+    },
+    async frame(timeMs: number, scale: number, signal?: AbortSignal): Promise<Bitmap> {
+      const st = current;
+      if (!st) throw new ValidationError("show");
+      const tr = st.transition;
+      // 1. Transition into the slide: composite the previous slide (fully built) with this slide's first step
+      if (tr && prevSlide !== undefined && timeMs < tr.durationMs) {
+        const from = raster(prevSlide, scale, undefined, 0, signal);
+        const to = raster(st.slide, scale, 0, 0, signal);
+        return compositeTransition(tr.type, from, to, timeMs / Math.max(1, tr.durationMs));
+      }
+      // 2. Animations of this step's group, timed after the transition
+      return raster(st.slide, scale, st.click, timeMs - (tr && prevSlide !== undefined ? tr.durationMs : 0), signal);
+    },
+    customShows: () => [...deck.customShows.keys()],
   };
 
   return {
-    kind: "slides",
+    kind: "slides", info,
+    get warnings(): readonly Warning[] {
+      const missing = deps.fonts.missing(deck.fonts);
+      return [...toWarnings(deck.warnings), ...(missing.length ? [{ code: "fonts-substituted" as const, count: missing.length }] : [])];
+    },
+    get missingFonts(): readonly string[] { return deps.fonts.missing(deck.fonts); },
     slideCount: deck.slides.length,
     slideSize: deck.size,
-    slideInfo(i): SlideInfo { const d = def(i); return { title: d.title, hidden: d.hidden, notes: d.notes, section: d.section, transition: d.transition }; },
-    clickCount: (i) => def(i).clicks,
-    renderScene: (i) => render(i).scene,
-    links: (i) => render(i).links,
-    textRuns: (i) => render(i).runs,
-    hitTest(i, x, y) {
+    slideInfo(i): SlideInfo {
+      check(i);
+      const d = deck.slides[i]!;
+      return { hidden: d.hidden, clickSteps: clickSteps(i), comments: d.comments, ...(d.title ? { title: d.title } : {}), ...(d.notes ? { notes: d.notes } : {}), ...(d.section ? { section: d.section } : {}), ...(d.transition ? { transition: d.transition } : {}) };
+    },
+    async render(req, signal) { return raster(req.slide, req.scale, req.step, Infinity, signal); },
+    links: (i): readonly LinkRegion[] => render(i).links,
+    textRuns: (i): readonly TextRun[] => render(i).runs,
+    hitTest(i: number, pt: PointPt): Hit | undefined {
+      // Top-most shape first (reverse z-order)
       const shapes = render(i).shapes;
-      // Hit test from the top-most shape downward (reverse z-order)
       for (let k = shapes.length - 1; k >= 0; k--) {
         const s = shapes[k]!;
-        if (x >= s.rect.x && x <= s.rect.x + s.rect.w && y >= s.rect.y && y <= s.rect.y + s.rect.h) return { shapeId: s.shapeId, link: s.link };
+        if (pt.x >= s.rect.x && pt.x <= s.rect.x + s.rect.w && pt.y >= s.rect.y && pt.y <= s.rect.y + s.rect.h) return { shapeId: s.shapeId, ...(s.link ? { link: s.link } : {}) };
       }
-      return null;
+      return undefined;
     },
-    outline(): OutlineItem[] {
-      const slideItem = (index: number): OutlineItem => ({ title: deck.slides[index]!.title ?? `Slide ${index + 1}`, index, level: 2, children: [] });
-      // With sections, slides are grouped under their section names
-      if (deck.sections.length) {
-        return deck.sections.map((s) => ({ title: s.name, index: s.slides[0] ?? 0, level: 1, children: s.slides.map(slideItem) }));
-      }
-      // Without sections: a flat list of slide titles
-      return buildOutlineTree(deck.slides.map((s, index) => ({ title: s.title ?? `Slide ${index + 1}`, level: 1, index })));
-    },
-    find(query): FindHit[] {
+    media: (i): readonly MediaItem[] => render(i).media,
+    async find(query: string, opts: FindOptions, signal?: AbortSignal): Promise<readonly FindHit[]> {
+      // Slide-ordered hits, capped by the caller and the engine limit, with glyph-edge rectangles
       const hits: FindHit[] = [];
-      // Find searches the text lines of every slide (rendering each lazily)
-      deck.slides.forEach((_s, index) => {
-        for (const run of render(index).runs) {
-          // Match rectangles are placed proportionally inside the line
-          for (const at of findInText(run.text, query)) {
-            const f = (n: number) => (run.text.length ? n / run.text.length : 0);
-            hits.push({ index, text: run.text.slice(at, at + query.length), rect: { x: run.rect.x + run.rect.w * f(at), y: run.rect.y, w: run.rect.w * f(query.trim().length), h: run.rect.h } });
-          }
+      const max = Math.min(opts.maxResults ?? Infinity, deps.limits.maxSearchResults);
+      for (let index = 0; index < deck.slides.length && hits.length < max; index++) {
+        if (signal?.aborted) throw new CancelledError();
+        // Exact rectangles from the character edges of each line
+        for (const run of render(index).runs) for (const at of findInText(run.text, query, opts)) {
+          const q = query.trim().replace(/\s+/g, " ");
+          const x0 = run.edgesPt[at] ?? run.rect.x, x1 = run.edgesPt[Math.min(at + q.length, run.text.length)] ?? run.rect.x + run.rect.w;
+          if (hits.length < max) hits.push({ kind: "paged", index, rect: { x: x0, y: run.rect.y, w: x1 - x0, h: run.rect.h }, text: run.text.slice(at, at + q.length) });
         }
-      });
+      }
       return hits;
     },
-    plainText: () => deck.slides.map((s, i) => `--- Slide ${i + 1} ---\n${s.text}`).join("\n"),
-    info(): DocumentInfo { return { kind: "slides", title: deck.title, author: deck.author, warnings: deck.warnings, missingFonts: [] }; },
-    dispose() { cache.clear(); },
+    outline(): readonly OutlineItem[] {
+      const item = (index: number, level: number): OutlineItem => ({ title: deck.slides[index]!.title ?? `Slide ${index + 1}`, level, target: { kind: "slide", index }, children: [] });
+      // With sections, slides are grouped under their section names
+      if (deck.sections.length) return deck.sections.map((s) => ({ title: s.name, level: 1, target: { kind: "slide", index: s.slides[0] ?? 0 }, children: s.slides.map((i) => item(i, 2)) }));
+      return buildOutlineTree(deck.slides.map((s, index) => ({ title: s.title ?? `Slide ${index + 1}`, level: 1, target: { kind: "slide", index } })));
+    },
+    show,
+    dispose() {
+      // Idempotent: drop cached renders
+      if (disposed) return;
+      disposed = true;
+      cache.clear();
+    },
   };
 }

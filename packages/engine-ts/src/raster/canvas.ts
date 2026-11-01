@@ -1,0 +1,231 @@
+// Software rasteriser: anti-aliased polygon fill (signed-area accumulation, as in font-rs), strokes, images and
+// gradients into a straight-alpha RGBA buffer. Device space is pixels; callers clip by drawing into the canvas.
+
+import type { Polyline } from "./path.js";
+
+/** RGBA colour with components 0..255 and alpha 0..1. */
+export interface Rgba { readonly r: number; readonly g: number; readonly b: number; readonly a: number }
+/** A paint function: colour at a device pixel centre. */
+export type PaintFn = (x: number, y: number) => Rgba;
+
+/** Largest accumulation buffer (pixels) one fill may use; bigger fills are clipped to the canvas anyway. */
+const MAX_ACC = 64 * 1024 * 1024;
+
+/** Parses "#rgb", "#rrggbb" or "#rrggbbaa"; invalid input becomes opaque black. */
+export function parseColor(c: string, opacity = 1): Rgba {
+  let h = c.startsWith("#") ? c.slice(1) : c;
+  if (h.length === 3) h = h.split("").map((x) => x + x).join("");
+  const v = (i: number): number => { const n = parseInt(h.slice(i, i + 2), 16); return Number.isFinite(n) ? n : 0; };
+  // Alpha comes from the 8-digit form, multiplied by the caller's opacity
+  const a = h.length >= 8 ? v(6) / 255 : 1;
+  return { r: v(0), g: v(2), b: v(4), a: a * opacity };
+}
+
+/** RGBA pixel buffer with source-over compositing in straight alpha. */
+export class Canvas {
+  readonly rgba: Uint8Array;
+  private acc = new Float32Array(0);
+
+  constructor(readonly width: number, readonly height: number, background?: Rgba) {
+    this.rgba = new Uint8Array(width * height * 4);
+    // Paper or slide background first (opaque in practice)
+    if (background) this.fillRectFast(0, 0, width, height, () => background);
+  }
+
+  /** Composites a colour onto one pixel with coverage `cov` (0..1). */
+  private blend(i: number, c: Rgba, cov: number): void {
+    // Source alpha scaled by coverage; nothing to do when transparent
+    const sa = c.a * cov;
+    if (sa <= 0) return;
+    const d = this.rgba;
+    const da = d[i + 3]! / 255;
+    const oa = sa + da * (1 - sa);
+    // Straight-alpha source-over: weighted average of colours, renormalised by the output alpha
+    const k = da * (1 - sa);
+    // Source-over: mix colours weighted by alpha, then store the combined alpha
+    d[i] = Math.round((c.r * sa + d[i]! * k) / oa);
+    d[i + 1] = Math.round((c.g * sa + d[i + 1]! * k) / oa);
+    d[i + 2] = Math.round((c.b * sa + d[i + 2]! * k) / oa);
+    d[i + 3] = Math.round(oa * 255);
+  }
+
+  /** Axis-aligned rectangle with fractional edges (fast path for backgrounds, cells, underlines). */
+  fillRectFast(x0: number, y0: number, x1: number, y1: number, paint: PaintFn): void {
+    // Clip the rectangle to the canvas
+    const xa = Math.max(0, x0), xb = Math.min(this.width, x1), ya = Math.max(0, y0), yb = Math.min(this.height, y1);
+    if (xb <= xa || yb <= ya) return;
+    for (let y = Math.floor(ya); y < Math.ceil(yb); y++) {
+      // Vertical coverage of this pixel row by the rectangle
+      const cy = Math.min(yb, y + 1) - Math.max(ya, y);
+      // Horizontal coverage of each pixel column, times vertical coverage
+      for (let x = Math.floor(xa); x < Math.ceil(xb); x++) {
+        const cx = Math.min(xb, x + 1) - Math.max(xa, x);
+        this.blend((y * this.width + x) * 4, paint(x + 0.5, y + 0.5), cx * cy);
+      }
+    }
+  }
+
+  /** Fills closed polylines (non-zero-like: overlapping coverage is clamped). */
+  fillPolylines(polys: readonly Polyline[], paint: PaintFn): void {
+    // 1. Bounding box clipped to the canvas
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const p of polys) for (let i = 0; i < p.pts.length; i += 2) {
+      const x = p.pts[i]!, y = p.pts[i + 1]!;
+      if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    if (!(maxX > minX && maxY > minY)) return;
+    const bx = Math.max(0, Math.floor(minX)), by = Math.max(0, Math.floor(minY));
+    const bw = Math.min(this.width, Math.ceil(maxX)) - bx, bh = Math.min(this.height, Math.ceil(maxY)) - by;
+    if (bw <= 0 || bh <= 0) return;
+    const stride = bw + 2;
+    if (stride * bh > MAX_ACC) return;
+    // 2. Reuse the accumulation buffer, zeroed for this bounding box
+    if (this.acc.length < stride * bh) this.acc = new Float32Array(stride * bh);
+    const a = this.acc;
+    a.fill(0, 0, stride * bh);
+    // 3. Accumulate signed area of every edge (polylines are closed implicitly)
+    for (const p of polys) {
+      const n = p.pts.length / 2;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        drawLine(a, stride, bw, bh, p.pts[i * 2]! - bx, p.pts[i * 2 + 1]! - by, p.pts[j * 2]! - bx, p.pts[j * 2 + 1]! - by);
+      }
+    }
+    // 4. Integrate each row; |sum| clamped to 1 is the pixel coverage
+    for (let y = 0; y < bh; y++) {
+      let s = 0;
+      const row = y * stride;
+      for (let x = 0; x < bw; x++) {
+        s += a[row + x]!;
+        const cov = Math.min(1, Math.abs(s));
+        if (cov > 0.002) this.blend(((y + by) * this.width + x + bx) * 4, paint(x + bx + 0.5, y + by + 0.5), cov);
+      }
+    }
+  }
+
+  /** Strokes polylines as segment quads with square caps (joins are covered by the cap overlap). */
+  strokePolylines(polys: readonly Polyline[], width: number, paint: PaintFn, dash?: readonly number[]): void {
+    const hw = Math.max(0.5, width) / 2;
+    const quads: Polyline[] = [];
+    for (const p of polys) {
+      const pts = p.closed ? [...p.pts, p.pts[0]!, p.pts[1]!] : p.pts;
+      // Optional dash pattern splits the line into on/off pieces
+      const pieces = dash ? dashPolyline(pts, dash) : [pts];
+      for (const q of pieces) for (let i = 0; i + 3 < q.length; i += 2) {
+        const x0 = q[i]!, y0 = q[i + 1]!, x1 = q[i + 2]!, y1 = q[i + 3]!;
+        const len = Math.hypot(x1 - x0, y1 - y0);
+        if (len < 1e-6) continue;
+        // Unit direction and normal, extended by half the width at both ends (square caps)
+        const ux = (x1 - x0) / len, uy = (y1 - y0) / len, nx = -uy * hw, ny = ux * hw;
+        const ax = x0 - ux * hw, ay = y0 - uy * hw, bxx = x1 + ux * hw, byy = y1 + uy * hw;
+        quads.push({ pts: [ax + nx, ay + ny, bxx + nx, byy + ny, bxx - nx, byy - ny, ax - nx, ay - ny], closed: true });
+      }
+    }
+    // Same-direction quads overlap at joins; coverage clamping keeps them from double-darkening
+    if (quads.length) this.fillPolylines(quads, paint);
+  }
+
+  /** Draws an RGBA image into a device rectangle with bilinear sampling, optional source crop and opacity. */
+  drawImage(img: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, dx: number, dy: number, dw: number, dh: number, crop?: { readonly l: number; readonly t: number; readonly r: number; readonly b: number }, opacity = 1): void {
+    if (dw <= 0 || dh <= 0 || img.width <= 0 || img.height <= 0) return;
+    const c = crop ?? { l: 0, t: 0, r: 0, b: 0 };
+    // Source window in image pixels after cropping
+    const sx = c.l * img.width, sy = c.t * img.height, sw = Math.max(1e-6, (1 - c.l - c.r) * img.width), sh = Math.max(1e-6, (1 - c.t - c.b) * img.height);
+    const x0 = Math.max(0, Math.floor(dx)), x1 = Math.min(this.width, Math.ceil(dx + dw)), y0 = Math.max(0, Math.floor(dy)), y1 = Math.min(this.height, Math.ceil(dy + dh));
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        // Map the destination pixel centre back into the source window
+        const u = sx + ((x + 0.5 - dx) / dw) * sw - 0.5, v = sy + ((y + 0.5 - dy) / dh) * sh - 0.5;
+        const px = sampleBilinear(img, u, v);
+        if (px.a > 0) this.blend((y * this.width + x) * 4, { ...px, a: px.a * opacity }, 1);
+      }
+    }
+  }
+}
+
+/** Bilinear sample with edge clamping; returns straight-alpha RGBA. */
+function sampleBilinear(img: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, u: number, v: number): Rgba {
+  // Clamp sample coordinates to the image
+  const cl = (n: number, m: number): number => Math.min(m - 1, Math.max(0, n));
+  const x0 = cl(Math.floor(u), img.width), y0 = cl(Math.floor(v), img.height), x1 = cl(x0 + 1, img.width), y1 = cl(y0 + 1, img.height);
+  const fx = Math.min(1, Math.max(0, u - Math.floor(u))), fy = Math.min(1, Math.max(0, v - Math.floor(v)));
+  const at = (x: number, y: number, k: number): number => img.rgba[(y * img.width + x) * 4 + k]!;
+  // Mix horizontally on both rows, then vertically
+  const mixc = (k: number): number => (at(x0, y0, k) * (1 - fx) + at(x1, y0, k) * fx) * (1 - fy) + (at(x0, y1, k) * (1 - fx) + at(x1, y1, k) * fx) * fy;
+  return { r: mixc(0), g: mixc(1), b: mixc(2), a: mixc(3) / 255 };
+}
+
+/** Splits a polyline into dashes (pattern of on/off lengths in device px). */
+function dashPolyline(pts: readonly number[], pattern: readonly number[]): number[][] {
+  // Walk the polyline, splitting segments where the dash pattern switches on or off
+  const out: number[][] = [];
+  let pi = 0, left = pattern[0] ?? 1, on = true, cur: number[] = [pts[0] ?? 0, pts[1] ?? 0];
+  for (let i = 0; i + 3 < pts.length; i += 2) {
+    let x0 = pts[i]!, y0 = pts[i + 1]!;
+    const x1 = pts[i + 2]!, y1 = pts[i + 3]!;
+    let seg = Math.hypot(x1 - x0, y1 - y0);
+    // Walk the segment, toggling on/off whenever the current dash length runs out
+    while (seg > left) {
+      const f = left / seg;
+      x0 += (x1 - x0) * f; y0 += (y1 - y0) * f; seg -= left;
+      // Close the current dash when switching off
+      if (on) { cur.push(x0, y0); out.push(cur); }
+      cur = [x0, y0];
+      on = !on; pi = (pi + 1) % pattern.length; left = pattern[pi] ?? 1;
+    }
+    left -= seg;
+    if (on) cur.push(x1, y1); else cur = [x1, y1];
+  }
+  // A trailing dash is kept when long enough to draw
+  if (on && cur.length >= 4) out.push(cur);
+  return out;
+}
+
+/** Accumulates the signed area of one edge into `a` (font-rs `draw_line`). Coordinates are buffer-local. */
+function drawLine(a: Float32Array, stride: number, w: number, h: number, x0: number, y0: number, x1: number, y1: number): void {
+  // Horizontal edges add no coverage
+  if (y0 === y1) return;
+  // Direction: downward edges add coverage, upward edges subtract
+  let dir = 1;
+  if (y0 > y1) { dir = -1; [x0, x1] = [x1, x0]; [y0, y1] = [y1, y0]; }
+  // Horizontal clamping keeps all area inside the row (left of the box integrates into column 0)
+  // Clamp x to the canvas; a winding sign records the edge direction
+  x0 = Math.min(w, Math.max(0, x0)); x1 = Math.min(w, Math.max(0, x1));
+  const dxdy = (x1 - x0) / (y1 - y0);
+  let x = x0;
+  const ystart = Math.max(0, Math.floor(y0));
+  if (y0 < 0) x -= y0 * dxdy;
+  // Accumulate signed area per scanline (font-rs style)
+  for (let y = ystart; y < Math.min(h, Math.ceil(y1)); y++) {
+    const line = y * stride;
+    const dy = Math.min(y + 1, y1) - Math.max(y, y0);
+    const xnext = x + dxdy * dy;
+    const d = dy * dir;
+    const xa = Math.min(x, xnext), xb = Math.max(x, xnext);
+    const xaf = Math.floor(xa), xai = xaf | 0, xbc = Math.ceil(xb), xbi = xbc | 0;
+    if (xbi <= xai + 1) {
+      // The edge stays within one pixel column on this row
+      const xmf = 0.5 * (x + xnext) - xaf;
+      a[line + xai] = a[line + xai]! + d - d * xmf;
+      a[line + xai + 1] = a[line + xai + 1]! + d * xmf;
+    } else {
+      // The edge crosses several columns: triangle at the start, constant run, triangle at the end
+      const s = 1 / (xb - xa);
+      const xa0 = xa - xaf;
+      const a0 = 0.5 * s * (1 - xa0) * (1 - xa0);
+      const xb1 = xb - xbc + 1;
+      const am = 0.5 * s * xb1 * xb1;
+      a[line + xai] = a[line + xai]! + d * a0;
+      if (xbi === xai + 2) a[line + xai + 1] = a[line + xai + 1]! + d * (1 - a0 - am);
+      else {
+        const a1 = s * (1.5 - xa0);
+        a[line + xai + 1] = a[line + xai + 1]! + d * (a1 - a0);
+        for (let xi = xai + 2; xi < xbi - 1; xi++) a[line + xi] = a[line + xi]! + d * s;
+        const a2 = a1 + (xbi - xai - 3) * s;
+        a[line + xbi - 1] = a[line + xbi - 1]! + d * (1 - a2 - am);
+      }
+      a[line + xbi] = a[line + xbi]! + d * am;
+    }
+    x = xnext;
+  }
+}

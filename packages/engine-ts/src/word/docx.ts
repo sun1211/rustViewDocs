@@ -1,93 +1,103 @@
-// DOCX reader: document.xml + styles + numbering + relationships -> WordModel.
+// DOCX reader: document, styles, numbering, notes, comments, headers/footers, relationships → WordModel.
+// Engine: $WORDCRAFT docx reader (docx/src/read/*), doc::resolve (style cascade), doc::numbering.
 
-import { corrupt, type OpenLimits } from "@viewdocs/core";
-import { OpcPackage, mimeForPart } from "../opc.js";
-import { attr, kid, kids, numAttr, onOff, path, textOf, type XNode } from "../xml.js";
-import { emuToPt, hex6, twipToPt } from "../util.js";
-import type { Block, Inline, Para, ParaProps, RunStyle, SectionProps, Table, TableCell, WordModel } from "./model.js";
+import { CorruptDocumentError, type OpenLimits } from "@viewdocs/core";
+import { mimeForPart, type OpcPackage } from "../package/opc.js";
+import { attr, kid, kids, numAttr, onOff, path, textOf, type XNode } from "../package/xml.js";
+import { emuToPt, hex6, twipToPt } from "../color.js";
+import { DEFAULT_PARA, DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type FloatPos, type Inline, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TableCell, type WordModel } from "./model.js";
 
+/** Largest picture accepted (bytes). */
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 
-interface StyleDef { id: string; name: string; type: string; basedOn?: string; pPr?: XNode; rPr?: XNode; tblPr?: XNode; isDefault: boolean }
+interface StyleDef { readonly id: string; readonly name: string; readonly type: string; readonly basedOn?: string; readonly pPr?: XNode; readonly rPr?: XNode; readonly tblPr?: XNode; readonly isDefault: boolean }
 
+/** Mutable reader state for one document. */
+class Ctx {
+  readonly styles = new Map<string, StyleDef>();
+  defaultPara?: StyleDef;
+  docRPr: XNode | undefined;
+  docPPr: XNode | undefined;
+  readonly nums = new Map<string, { abstractId: string; overrides: Map<number, number> }>();
+  readonly abstracts = new Map<string, Map<number, { fmt: string; text: string; start: number; left?: number; hanging?: number }>>();
+  readonly counters = new Map<string, number[]>();
+  readonly fonts = new Set<string>();
+  readonly warnings = new Map<string, number>();
+  footnoteNum = 0;
+  endnoteNum = 0;
+  readonly fnRefs = new Map<string, number>();
+  readonly enRefs = new Map<string, number>();
+  /** Open complex field: instruction text collected until "separate". */
+  fld: { instr: string; result: boolean; live?: "page" | "pages"; style: RunStyle } | undefined;
+  /** Comment ranges currently open (commentRangeStart … commentRangeEnd). */
+  readonly openComments: number[] = [];
+  readonly commentIds = new Map<string, number>();
+  constructor(readonly pkg: OpcPackage, readonly part: string, readonly limits: OpenLimits) {}
+  /** Counts a warning code. */
+  warn(code: string): void { this.warnings.set(code, (this.warnings.get(code) ?? 0) + 1); }
+}
+
+/** First descendant with a local name (iterative). */
 function descendant(n: XNode | undefined, name: string): XNode | undefined {
+  // Missing subtree: nothing to search
   if (!n) return undefined;
-  // Iterative depth-first search (no recursion) for the first descendant with this name
   const stack: XNode[] = [n];
+  // Depth-first walk with an explicit stack so deep hostile XML cannot overflow the call stack
   while (stack.length) {
-    // Visit the node; if it matches we are done, otherwise queue its children
     const c = stack.pop()!;
     if (c.name === name) return c;
     for (let i = c.children.length - 1; i >= 0; i--) { const k = c.children[i]!; if (typeof k !== "string") stack.push(k); }
   }
+  // Not found anywhere below the node
   return undefined;
 }
 
-const HIGHLIGHT: Record<string, string> = {
-  yellow: "#ffff00", green: "#00ff00", cyan: "#00ffff", magenta: "#ff00ff", blue: "#0000ff", red: "#ff0000",
-  darkBlue: "#000080", darkCyan: "#008080", darkGreen: "#008000", darkMagenta: "#800080", darkRed: "#800000",
-  darkYellow: "#808000", darkGray: "#808080", lightGray: "#c0c0c0", black: "#000000", white: "#ffffff",
+/** Highlight colour names (w:highlight). */
+const HIGHLIGHT: Readonly<Record<string, string>> = {
+  yellow: "#ffff00", green: "#00ff00", cyan: "#00ffff", magenta: "#ff00ff", blue: "#0000ff", red: "#ff0000", darkBlue: "#000080", darkCyan: "#008080",
+  darkGreen: "#008000", darkMagenta: "#800080", darkRed: "#800000", darkYellow: "#808000", darkGray: "#808080", lightGray: "#c0c0c0", black: "#000000", white: "#ffffff",
 };
 
-class Ctx {
-  styles = new Map<string, StyleDef>();
-  defaultPara?: StyleDef;
-  docRPr?: XNode;
-  docPPr?: XNode;
-  nums = new Map<string, { abstractId: string; overrides: Map<number, number> }>();
-  abstracts = new Map<string, Map<number, { fmt: string; text: string; start: number; left?: number; hanging?: number }>>();
-  counters = new Map<string, number[]>();
-  fonts = new Set<string>();
-  warnings: string[] = [];
-  skippedImages = 0;
-  footnoteNum = 0;
-  fnRefs = new Map<string, number>();
-  fld: { instr: string; result: boolean; skip: boolean } | null = null;
-  constructor(readonly pkg: OpcPackage, readonly part: string, readonly limits: OpenLimits) {}
-}
-
+/** Indexes styles; the default paragraph style applies to paragraphs without pStyle. */
 function loadStyles(ctx: Ctx, x: XNode | undefined): void {
+  // No styles part: the built-in defaults apply
   if (!x) return;
-  // Document-wide defaults (font, size, spacing) sit at the bottom of the style cascade
+  // Document-wide defaults sit at the bottom of the cascade
   ctx.docRPr = path(x, "docDefaults", "rPrDefault", "rPr");
   ctx.docPPr = path(x, "docDefaults", "pPrDefault", "pPr");
-  // Index every style by id; basedOn links are followed later by chain()
+  // Index every style by id; remember the default paragraph style
   for (const s of kids(x, "style")) {
     const id = attr(s, "styleId");
     if (!id) continue;
-    const def: StyleDef = {
-      id, name: attr(kid(s, "name"), "val") ?? id, type: attr(s, "type") ?? "paragraph",
-      basedOn: attr(kid(s, "basedOn"), "val"), pPr: kid(s, "pPr"), rPr: kid(s, "rPr"), tblPr: kid(s, "tblPr"),
-      isDefault: attr(s, "default") === "1",
-    };
+    const def: StyleDef = { id, name: attr(kid(s, "name"), "val") ?? id, type: attr(s, "type") ?? "paragraph", ...(attr(kid(s, "basedOn"), "val") ? { basedOn: attr(kid(s, "basedOn"), "val")! } : {}), ...(kid(s, "pPr") ? { pPr: kid(s, "pPr")! } : {}), ...(kid(s, "rPr") ? { rPr: kid(s, "rPr")! } : {}), ...(kid(s, "tblPr") ? { tblPr: kid(s, "tblPr")! } : {}), isDefault: attr(s, "default") === "1" };
     ctx.styles.set(id, def);
-    // The default paragraph style (usually "Normal") applies to paragraphs without an explicit pStyle
     if (def.isDefault && def.type === "paragraph") ctx.defaultPara = def;
   }
 }
 
+/** Style chain root-first (basedOn), with a cycle guard. */
 function chain(ctx: Ctx, id: string | undefined): StyleDef[] {
+  // Walk basedOn links from the style up to the root, oldest ancestor first
   const out: StyleDef[] = [];
-  // Cycle guard: a hostile basedOn loop must not hang the reader
   const seen = new Set<string>();
+  // A hostile basedOn loop must not hang the reader
   while (id && !seen.has(id)) {
     seen.add(id);
     const s = ctx.styles.get(id);
     if (!s) break;
-    // Root style first so derived styles override their bases when applied in order
     out.unshift(s);
     id = s.basedOn;
   }
   return out;
 }
 
-function baseRun(): RunStyle {
-  return { font: "Calibri", size: 11, bold: false, italic: false, underline: false, strike: false, caps: false };
-}
+type MutableRun = { -readonly [K in keyof RunStyle]: RunStyle[K] };
+type MutablePara = { -readonly [K in keyof ParaProps]: ParaProps[K] };
 
-function applyRPr(ctx: Ctx, s: RunStyle, rPr: XNode | undefined): void {
+/** Applies run properties (w:rPr) on top of `s`. */
+function applyRPr(ctx: Ctx, s: MutableRun, rPr: XNode | undefined): void {
   if (!rPr) return;
-  // Font: explicit name wins; theme fonts (asciiTheme) map to the Office defaults
+  // Font: explicit name wins; theme fonts map to the Office defaults (substituted later)
   const rf = kid(rPr, "rFonts");
   if (rf) {
     const f = attr(rf, "ascii") ?? attr(rf, "hAnsi") ?? attr(rf, "eastAsia");
@@ -95,339 +105,388 @@ function applyRPr(ctx: Ctx, s: RunStyle, rPr: XNode | undefined): void {
     else if (attr(rf, "asciiTheme")) s.font = attr(rf, "asciiTheme")!.startsWith("major") ? "Calibri Light" : "Calibri";
     ctx.fonts.add(s.font);
   }
-  // Size is stored in half-points
+  // Size is in half-points
   const sz = numAttr(kid(rPr, "sz"), "val");
-  if (sz !== undefined && sz > 0) s.size = sz / 2;
-  // Toggle properties only override when present
+  if (sz !== undefined && sz > 0 && sz < 4000) s.size = sz / 2;
+  // Toggle properties override only when present
   const b = onOff(kid(rPr, "b")); if (b !== undefined) s.bold = b;
   const i = onOff(kid(rPr, "i")); if (i !== undefined) s.italic = i;
-  const st = onOff(kid(rPr, "strike")); if (st !== undefined) s.strike = st;
-  // Small caps are approximated as all caps
+  const st = onOff(kid(rPr, "strike")) ?? onOff(kid(rPr, "dstrike")); if (st !== undefined) s.strike = st;
   const caps = onOff(kid(rPr, "caps")) ?? onOff(kid(rPr, "smallCaps")); if (caps !== undefined) s.caps = caps;
   const u = kid(rPr, "u"); if (u) s.underline = attr(u, "val") !== "none";
-  // "auto" means no explicit colour (black on a light page)
-  const col = kid(rPr, "color"); if (col) { const v = attr(col, "val"); s.color = v === "auto" ? undefined : hex6(v) ?? s.color; }
-  const hl = attr(kid(rPr, "highlight"), "val"); if (hl) s.highlight = HIGHLIGHT[hl];
-  const shd = kid(rPr, "shd"); if (shd && hex6(attr(shd, "fill"))) s.highlight = hex6(attr(shd, "fill"));
-  const va = attr(kid(rPr, "vertAlign"), "val"); if (va) s.vert = va === "superscript" ? "sup" : va === "subscript" ? "sub" : undefined;
+  // "auto" colour means default ink
+  const col = kid(rPr, "color"); if (col) { const v = attr(col, "val"); if (v === "auto") delete s.color; else { const c = hex6(v); if (c) s.color = c; } }
+  const hl = attr(kid(rPr, "highlight"), "val"); if (hl && HIGHLIGHT[hl]) s.highlight = HIGHLIGHT[hl]!;
+  const shd = hex6(attr(kid(rPr, "shd"), "fill")); if (shd) s.highlight = shd;
+  const va = attr(kid(rPr, "vertAlign"), "val"); if (va === "superscript") s.vert = "sup"; else if (va === "subscript") s.vert = "sub"; else if (va === "baseline") delete s.vert;
+  if (onOff(kid(rPr, "vanish"))) s.size = 0;
 }
 
-function baseParaProps(): ParaProps {
-  return { align: "left", left: 0, right: 0, firstLine: 0, before: 0, after: 0, lineMul: 1, keepNext: false, pageBreakBefore: false, tabs: [] };
+/** One border line from a w:pBdr/w:tcBorders edge; "nil"/"none" mean no line. */
+function borderLine(e: XNode | undefined): BorderLine | undefined {
+  const v = attr(e, "val");
+  if (!e || !v || v === "nil" || v === "none") return undefined;
+  // sz is in eighths of a point
+  return { color: hex6(attr(e, "color")) ?? "#000000", width: Math.max(0.25, (numAttr(e, "sz") ?? 4) / 8) };
 }
 
-function applyPPr(p: ParaProps, pPr: XNode | undefined): void {
+/** Applies paragraph properties (w:pPr) on top of `p`. */
+function applyPPr(p: MutablePara, pPr: XNode | undefined): void {
+  // No paragraph properties: keep what the cascade gave us
   if (!pPr) return;
+  // Alignment: start/end map to left/right, both/distribute to justify
   const jc = attr(kid(pPr, "jc"), "val");
   if (jc) p.align = jc === "center" ? "center" : jc === "right" || jc === "end" ? "right" : jc === "both" || jc === "distribute" ? "justify" : "left";
-  // Indents are in twips (1/20 pt); "hanging" is stored as a negative first-line indent
+  // Indents in twips; hanging is stored as a negative first-line indent
   const ind = kid(pPr, "ind");
   if (ind) {
     const l = numAttr(ind, "left") ?? numAttr(ind, "start"), r = numAttr(ind, "right") ?? numAttr(ind, "end");
     if (l !== undefined) p.left = twipToPt(l);
     if (r !== undefined) p.right = twipToPt(r);
     const fl = numAttr(ind, "firstLine"), hg = numAttr(ind, "hanging");
-    // hanging and firstLine are mutually exclusive; hanging wins
     if (hg !== undefined) p.firstLine = -twipToPt(hg); else if (fl !== undefined) p.firstLine = twipToPt(fl);
   }
-  // Space before/after in twips; line is 240ths of a line ("auto") or an absolute twip height (exact / atLeast)
+  // Spacing: before/after in twips; line in 240ths (auto) or twips (exact/atLeast)
   const sp = kid(pPr, "spacing");
   if (sp) {
     const b = numAttr(sp, "before"), a = numAttr(sp, "after"), line = numAttr(sp, "line"), rule = attr(sp, "lineRule");
     if (b !== undefined) p.before = twipToPt(b);
     if (a !== undefined) p.after = twipToPt(a);
-    if (line !== undefined) {
-      p.lineExact = p.lineAtLeast = undefined;
-      // exact = fixed line height, atLeast = minimum, anything else = multiple of the natural height
-      if (rule === "exact") p.lineExact = twipToPt(line);
-      else if (rule === "atLeast") p.lineAtLeast = twipToPt(line);
-      else p.lineMul = line / 240;
+    if (line !== undefined && line > 0) {
+      delete p.lineExact; delete p.lineAtLeast;
+      if (rule === "exact") p.lineExact = twipToPt(line); else if (rule === "atLeast") p.lineAtLeast = twipToPt(line); else p.lineMul = line / 240;
     }
   }
+  // Simple on/off flags and paragraph shading
   const kn = onOff(kid(pPr, "keepNext")); if (kn !== undefined) p.keepNext = kn;
+  const kl = onOff(kid(pPr, "keepLines")); if (kl !== undefined) p.keepLines = kl;
   const pb = onOff(kid(pPr, "pageBreakBefore")); if (pb !== undefined) p.pageBreakBefore = pb;
-  const shd = kid(pPr, "shd"); if (shd) p.shade = hex6(attr(shd, "fill")) ?? p.shade;
-  // Custom tab stops (twips -> pt); "clear" entries remove inherited stops
+  const wc = onOff(kid(pPr, "widowControl")); if (wc !== undefined) p.widowControl = wc;
+  const shd = hex6(attr(kid(pPr, "shd"), "fill")); if (shd) p.shade = shd;
+  // Tab stops: positions in twips with alignment and leader; "clear" removes an inherited stop
   const tabs = kid(pPr, "tabs");
-  if (tabs) p.tabs = kids(tabs, "tab").filter((t) => attr(t, "val") !== "clear").map((t) => twipToPt(numAttr(t, "pos") ?? 0)).sort((a, b) => a - b);
+  if (tabs) {
+    const map = new Map<number, TabStop>(p.tabs.map((t) => [Math.round(t.pos * 20), t]));
+    for (const t of kids(tabs, "tab")) {
+      const pos = numAttr(t, "pos") ?? 0, val = attr(t, "val") ?? "left";
+      if (val === "clear") { map.delete(pos); continue; }
+      const align = val === "center" ? "center" : val === "right" || val === "end" ? "right" : val === "decimal" ? "decimal" : "left";
+      const ld = attr(t, "leader") ?? "none";
+      const leader = ld === "dot" ? "dot" : ld === "hyphen" ? "hyphen" : ld === "underscore" || ld === "heavy" ? "underscore" : ld === "middleDot" ? "middleDot" : "none";
+      map.set(pos, { pos: twipToPt(pos), align, leader });
+    }
+    p.tabs = [...map.values()].sort((a, b) => a.pos - b.pos);
+  }
+  // Paragraph borders
+  const bd = kid(pPr, "pBdr");
+  if (bd) {
+    const top = borderLine(kid(bd, "top")), bottom = borderLine(kid(bd, "bottom")), left = borderLine(kid(bd, "left")), right = borderLine(kid(bd, "right"));
+    p.borders = { ...(top ? { top } : {}), ...(bottom ? { bottom } : {}), ...(left ? { left } : {}), ...(right ? { right } : {}) };
+  }
 }
 
+/** Reads numbering definitions. */
 function loadNumbering(ctx: Ctx, x: XNode | undefined): void {
+  // No numbering part: lists render without labels
   if (!x) return;
-  // Level definitions: number format, text pattern and indents per list level
+  // Abstract definitions: per-level format, label text, start value and indents
   for (const a of kids(x, "abstractNum")) {
-    // Abstract definitions are keyed by id; num entries below point at them
     const id = attr(a, "abstractNumId");
     if (!id) continue;
     const lv = new Map<number, { fmt: string; text: string; start: number; left?: number; hanging?: number }>();
-    // One entry per list level (0-8)
     for (const l of kids(a, "lvl")) {
       const ind = path(l, "pPr", "ind");
-      lv.set(numAttr(l, "ilvl") ?? 0, {
-        fmt: attr(kid(l, "numFmt"), "val") ?? "decimal", text: attr(kid(l, "lvlText"), "val") ?? "",
-        start: numAttr(kid(l, "start"), "val") ?? 1,
-        left: numAttr(ind, "left") !== undefined ? twipToPt(numAttr(ind, "left")!) : undefined,
-        hanging: numAttr(ind, "hanging") !== undefined ? twipToPt(numAttr(ind, "hanging")!) : undefined,
-      });
+      const left = numAttr(ind, "left"), hanging = numAttr(ind, "hanging");
+      lv.set(numAttr(l, "ilvl") ?? 0, { fmt: attr(kid(l, "numFmt"), "val") ?? "decimal", text: attr(kid(l, "lvlText"), "val") ?? "", start: numAttr(kid(l, "start"), "val") ?? 1, ...(left !== undefined ? { left: twipToPt(left) } : {}), ...(hanging !== undefined ? { hanging: twipToPt(hanging) } : {}) });
     }
     ctx.abstracts.set(id, lv);
   }
-  // A num (numId) points at an abstract definition and may restart numbering via overrides
+  // Concrete numbering instances point at an abstract definition, with optional start overrides
   for (const n of kids(x, "num")) {
     const id = attr(n, "numId"), abs = attr(kid(n, "abstractNumId"), "val");
     if (!id || !abs) continue;
-    // lvlOverride/startOverride restarts a list at a given number
     const overrides = new Map<number, number>();
-    for (const o of kids(n, "lvlOverride")) {
-      const s = numAttr(kid(o, "startOverride"), "val");
-      if (s !== undefined) overrides.set(numAttr(o, "ilvl") ?? 0, s);
-    }
+    for (const o of kids(n, "lvlOverride")) { const s = numAttr(kid(o, "startOverride"), "val"); if (s !== undefined) overrides.set(numAttr(o, "ilvl") ?? 0, s); }
     ctx.nums.set(id, { abstractId: abs, overrides });
   }
 }
 
+/** Roman numerals. */
 const roman = (n: number, lower: boolean): string => {
-  // Greedy Roman numeral conversion from the largest value down
-  const t: [number, string][] = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]];
   let out = "";
-  // Subtract the largest numeral value repeatedly
-  for (const [v, s] of t) while (n >= v) { out += s; n -= v; }
+  for (const [v, s] of [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]] as const) while (n >= v) { out += s; n -= v; }
   return lower ? out.toLowerCase() : out;
 };
+/** Bijective base-26 letters. */
 const letters = (n: number, lower: boolean): string => {
   let s = "";
-  // Bijective base-26: 1 -> a, 26 -> z, 27 -> aa
   for (let k = n; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(65 + ((k - 1) % 26)) + s;
   return lower ? s.toLowerCase() : s;
 };
-function formatNum(n: number, fmt: string): string {
-  // Map the Word number format name to its text form; unknown formats fall back to decimal
+/** Formats a list counter in a Word number format. */
+export function formatNum(n: number, fmt: string): string {
+  // Map the OOXML number format onto a label string
   switch (fmt) {
     case "lowerLetter": return letters(n, true);
     case "upperLetter": return letters(n, false);
     case "lowerRoman": return roman(n, true);
-    // Roman numerals and letters are computed; "none" shows no number at all
     case "upperRoman": return roman(n, false);
     case "decimalZero": return String(n).padStart(2, "0");
     case "none": return "";
+    // CJK and other systems fall back to decimal digits
     default: return String(n);
   }
 }
 
+/** Number or bullet label for a list paragraph, advancing the counters. */
 function numberLabel(ctx: Ctx, numId: string, ilvl: number): { label: string; left?: number; hanging?: number } | undefined {
-  // numId 0 means "no list" (explicitly removes inherited numbering)
+  // numId 0 removes inherited numbering
   if (numId === "0") return undefined;
   const num = ctx.nums.get(numId);
-  const levels = num && ctx.abstracts.get(num.abstractId);
+  const levels = num ? ctx.abstracts.get(num.abstractId) : undefined;
   const lvl = levels?.get(ilvl);
   if (!num || !levels || !lvl) return undefined;
+  const geo = { ...(lvl.left !== undefined ? { left: lvl.left } : {}), ...(lvl.hanging !== undefined ? { hanging: lvl.hanging } : {}) };
   if (lvl.fmt === "bullet") {
+    // Symbol-font bullets (private use area) cannot be drawn without that font: use standard bullets
     const t = lvl.text;
-    // Symbol-font bullets live in the private-use area and cannot be drawn without that font: use a standard bullet
-    const ch = t === "" || /[-]/.test(t) ? "•" : t === "o" ? "◦" : t === "§" ? "▪" : t;
-    return { label: ch, left: lvl.left, hanging: lvl.hanging };
+    const ch = t === "" || /[-]/.test(t) ? (ilvl % 3 === 1 ? "◦" : ilvl % 3 === 2 ? "▪" : "•") : t === "o" ? "◦" : t === "§" ? "▪" : t;
+    return { label: ch, ...geo };
   }
-  // Per-list counters, one per level, in document order
   let c = ctx.counters.get(numId);
   if (!c) { c = []; ctx.counters.set(numId, c); }
-  // Increment this level (first use starts at the level's start value or an override)
+  // Increment this level; deeper levels restart
   c[ilvl] = (c[ilvl] ?? (num.overrides.get(ilvl) ?? lvl.start) - 1) + 1;
-  // Deeper levels restart after a shallower one advances
   c.length = ilvl + 1;
-  // "%1.%2" style patterns: substitute each level's current counter in its own number format
-  const label = lvl.text.replace(/%(\d)/g, (_m, d: string) => {
-    const li = Number(d) - 1;
-    const l = levels.get(li);
-    return formatNum(c![li] ?? l?.start ?? 1, l?.fmt ?? "decimal");
-  });
-  return { label, left: lvl.left, hanging: lvl.hanging };
+  const counters = c;
+  const label = lvl.text.replace(/%(\d)/g, (_m, d: string) => { const li = Number(d) - 1; const l = levels.get(li); return formatNum(counters[li] ?? l?.start ?? 1, l?.fmt ?? "decimal"); });
+  return { label, ...geo };
 }
 
+/** A picture from a w:drawing (inline or anchored). External links are never fetched. */
 function loadImage(ctx: Ctx, drawing: XNode): Inline | undefined {
-  // The picture is referenced by relationship id; its size comes from the drawing extent (EMU)
   const blip = descendant(drawing, "blip");
   const rid = attr(blip, "embed");
   const ext = descendant(drawing, "extent");
   if (!rid || !ext) return undefined;
-  // Only internal parts are loaded: external image links are never fetched
   const rel = ctx.pkg.relById(ctx.part, rid);
   const w = emuToPt(numAttr(ext, "cx") ?? 0), h = emuToPt(numAttr(ext, "cy") ?? 0);
-  if (!rel || rel.external || w <= 0 || h <= 0) return undefined;
+  if (!rel || rel.external || w <= 0 || h <= 0) { ctx.warn("image-skipped"); return undefined; }
   const mime = mimeForPart(rel.target);
   const bytes = mime ? ctx.pkg.bytes(rel.target) : undefined;
-  // Unknown type (EMF/WMF), missing part or oversize image: skip and count it for the warning
-  if (!mime || !bytes || bytes.length > MAX_IMAGE_BYTES) { ctx.skippedImages++; return undefined; }
-  return { t: "image", w, h, mime, bytes };
+  // Unknown types (EMF/WMF), missing parts and oversize images are skipped and reported once
+  if (!mime || !bytes || bytes.length > MAX_IMAGE_BYTES || mime === "image/svg+xml") { ctx.warn("image-skipped"); return undefined; }
+  // Crop (a:srcRect) in 1/1000 of a percent
+  const sr = descendant(drawing, "srcRect");
+  const crop = sr ? { l: (numAttr(sr, "l") ?? 0) / 100000, t: (numAttr(sr, "t") ?? 0) / 100000, r: (numAttr(sr, "r") ?? 0) / 100000, b: (numAttr(sr, "b") ?? 0) / 100000 } : undefined;
+  const anchor = kid(drawing, "anchor");
+  // Floating pictures (except top-and-bottom wrapping, which behaves like a block) are placed by position
+  const float = anchor && !kid(anchor, "wrapTopAndBottom") ? floatPos(anchor) : undefined;
+  return { t: "image", w, h, mime, bytes, ...(crop ? { crop } : {}), ...(float ? { float } : {}) };
 }
 
-interface ParaCtx { links: Map<string, string>; }
+/** Position of an anchored picture (wp:positionH / wp:positionV). */
+function floatPos(anchor: XNode): FloatPos {
+  // Horizontal and vertical anchors and what they are relative to
+  const ph = kid(anchor, "positionH"), pv = kid(anchor, "positionV");
+  const rh = attr(ph, "relativeFrom") ?? "column", rv = attr(pv, "relativeFrom") ?? "paragraph";
+  const relH: FloatPos["relH"] = rh === "page" ? "page" : rh === "margin" || rh === "leftMargin" ? "margin" : rh === "character" ? "character" : rh === "paragraph" ? "paragraph" : "column";
+  const relV: FloatPos["relV"] = rv === "page" ? "page" : rv === "margin" || rv === "topMargin" ? "margin" : rv === "line" ? "line" : "paragraph";
+  // Absolute offsets are in EMU; named alignment overrides the offset when present
+  const ah = textOf(kid(ph, "align")), av = textOf(kid(pv, "align"));
+  return {
+    relH, relV, x: emuToPt(Number(textOf(kid(ph, "posOffset")) || 0)), y: emuToPt(Number(textOf(kid(pv, "posOffset")) || 0)), behind: attr(anchor, "behindDoc") === "1",
+    ...(ah === "left" || ah === "center" || ah === "right" ? { alignH: ah } : {}),
+    ...(av === "top" || av === "center" || av === "bottom" ? { alignV: av } : {}),
+  };
+}
 
-function runsOf(ctx: Ctx, n: XNode, style: RunStyle, link: string | undefined, out: Inline[], marks: string[]): void {
+/** Kind of a field instruction that has a live value. */
+function liveField(instr: string): "page" | "pages" | undefined {
+  const w = instr.trim().split(/\s+/)[0]?.toUpperCase();
+  return w === "PAGE" ? "page" : w === "NUMPAGES" || w === "SECTIONPAGES" ? "pages" : undefined;
+}
+
+/** The run style with the open comment and a revision mark applied. */
+function marked(ctx: Ctx, st: RunStyle, revision?: "ins" | "del"): RunStyle {
+  const c = ctx.openComments[ctx.openComments.length - 1];
+  return { ...st, ...(revision ? { revision } : {}), ...(c !== undefined ? { comment: c } : {}) };
+}
+
+/** Converts the children of a paragraph-level container into inlines. */
+function runsOf(ctx: Ctx, n: XNode, style: RunStyle, link: string | undefined, out: Inline[], marks: string[], revision?: "ins" | "del"): void {
   for (const c of kids(n)) {
     switch (c.name) {
-      // A run: copy the paragraph style, then apply the run style and direct formatting
       case "r": {
-        const st: RunStyle = { ...style };
+        // A run: paragraph style + run style + direct formatting
+        const st: MutableRun = { ...style };
         const rs = attr(path(c, "rPr", "rStyle"), "val");
         if (rs) for (const d of chain(ctx, rs)) applyRPr(ctx, st, d.rPr);
         applyRPr(ctx, st, kid(c, "rPr"));
         for (const k of kids(c)) {
-          // Complex fields: begin -> instruction -> separate -> cached result -> end
           if (k.name === "fldChar") {
+            // Complex field: begin → instruction → separate → result runs → end
             const ty = attr(k, "fldCharType");
-            // Start collecting the field instruction text
-            if (ty === "begin") ctx.fld = { instr: "", result: false, skip: false };
+            if (ty === "begin") ctx.fld = { instr: "", result: false, style: st };
             else if (ty === "separate" && ctx.fld) {
               ctx.fld.result = true;
-              const kind = fieldKind(ctx.fld.instr);
-              if (kind) { out.push({ t: "field", kind, style: st }); ctx.fld.skip = true; }
-            } else if (ty === "end") ctx.fld = null;
+              const live = liveField(ctx.fld.instr);
+              out.push({ t: "field-begin", instr: ctx.fld.instr.trim(), ...(live ? { live } : {}), style: ctx.fld.style });
+              if (live) ctx.fld.live = live;
+            } else if (ty === "end" && ctx.fld) {
+              // A field without "separate" still shows its code in field-code mode
+              if (!ctx.fld.result) out.push({ t: "field-begin", instr: ctx.fld.instr.trim(), style: ctx.fld.style });
+              out.push({ t: "field-end" });
+              ctx.fld = undefined;
+            }
             continue;
           }
-          // Instruction text (e.g. " PAGE ") is accumulated, never shown
           if (k.name === "instrText") { if (ctx.fld && !ctx.fld.result) ctx.fld.instr += textOf(k); continue; }
-          // For PAGE/NUMPAGES the cached result is replaced by the live value at layout time
-          if (ctx.fld?.skip) continue;
-          // Footnotes are numbered by order of reference, not by their id in the file
-          if (k.name === "footnoteReference") {
-            const id = attr(k, "id") ?? "";
-            if (!ctx.fnRefs.has(id)) ctx.fnRefs.set(id, ++ctx.footnoteNum);
-            out.push({ t: "fnref", num: ctx.fnRefs.get(id)!, style: { ...st, vert: "sup" } });
-          }
-          else if (k.name === "t") out.push({ t: "text", text: textOf(k), style: st, link });
-          else if (k.name === "tab") out.push({ t: "tab", style: st });
-          else if (k.name === "br" || k.name === "cr") {
-            const ty = attr(k, "type");
-            out.push({ t: "br", kind: ty === "page" ? "page" : ty === "column" ? "column" : "line", style: st });
-          }
-          else if (k.name === "noBreakHyphen") out.push({ t: "text", text: "‑", style: st, link });
-          else if (k.name === "sym") { const ch = attr(k, "char"); if (ch) out.push({ t: "text", text: "•", style: st, link }); }
-          else if (k.name === "drawing") {
+          // Live fields drop their stored result: the layout fills in the value
+          if (ctx.fld?.live) continue;
+          const ms = marked(ctx, st, revision);
+          if (k.name === "t" || k.name === "delText") out.push(link ? { t: "text", text: textOf(k), style: ms, link } : { t: "text", text: textOf(k), style: ms });
+          else if (k.name === "tab") out.push({ t: "tab", style: ms });
+          else if (k.name === "br" || k.name === "cr") { const ty = attr(k, "type"); out.push({ t: "br", kind: ty === "page" ? "page" : ty === "column" ? "column" : "line", style: ms }); }
+          else if (k.name === "noBreakHyphen") out.push({ t: "text", text: "‑", style: ms });
+          else if (k.name === "softHyphen") continue;
+          else if (k.name === "sym") out.push({ t: "text", text: "•", style: ms });
+          else if (k.name === "footnoteReference" || k.name === "endnoteReference") {
+            // Notes are numbered by order of reference, separately for foot- and endnotes
+            const foot = k.name === "footnoteReference", id = attr(k, "id") ?? "";
+            const refs = foot ? ctx.fnRefs : ctx.enRefs;
+            if (!refs.has(id)) refs.set(id, foot ? ++ctx.footnoteNum : ++ctx.endnoteNum);
+            out.push({ t: "noteref", num: refs.get(id)!, kind: foot ? "foot" : "end", style: { ...ms, vert: "sup" } });
+          } else if (k.name === "drawing") {
             const img = loadImage(ctx, k);
             if (img) out.push(link && img.t === "image" ? { ...img, link } : img);
-          }
+          } else if (k.name === "pict" || k.name === "object") ctx.warn("object-not-drawn");
         }
         break;
       }
-      // External link (relationship) or internal link (bookmark anchor)
       case "hyperlink": {
+        // External links by relationship id, internal links by bookmark anchor
         const rel = ctx.pkg.relById(ctx.part, attr(c, "r:id") ?? attr(c, "id"));
         const target = rel?.external ? rel.target : attr(c, "anchor") ? `#${attr(c, "anchor")}` : undefined;
-        runsOf(ctx, c, style, target ?? link, out, marks);
+        runsOf(ctx, c, style, target ?? link, out, marks, revision);
         break;
       }
-      // Simple field: PAGE/NUMPAGES become live values, other fields show their cached result
       case "fldSimple": {
-        const kind = fieldKind(attr(c, "instr") ?? "");
-        if (kind) out.push({ t: "field", kind, style: { ...style, ...(() => { const st = { ...style }; applyRPr(ctx, st, path(c, "r", "rPr")); return st; })() } });
-        else runsOf(ctx, c, style, link, out, marks);
+        // Simple field: the instruction is an attribute and the children hold the result
+        const instr = attr(c, "instr") ?? "";
+        const live = liveField(instr);
+        const st: MutableRun = { ...style };
+        applyRPr(ctx, st, path(c, "r", "rPr"));
+        out.push({ t: "field-begin", instr: instr.trim(), ...(live ? { live } : {}), style: st });
+        if (!live) runsOf(ctx, c, style, link, out, marks, revision);
+        out.push({ t: "field-end" });
         break;
       }
-      case "ins": case "smartTag": case "sdt": case "sdtContent": case "customXml":
-        runsOf(ctx, c, style, link, out, marks);
-        break;
-      // Bookmarks are internal link targets; their page is resolved after layout
+      // Tracked changes keep their content, marked for the markup view
+      case "ins": case "moveTo": runsOf(ctx, c, style, link, out, marks, "ins"); break;
+      case "del": case "moveFrom": runsOf(ctx, c, style, link, out, marks, "del"); break;
+      case "commentRangeStart": { const id = ctx.commentIds.get(attr(c, "id") ?? ""); if (id !== undefined) ctx.openComments.push(id); break; }
+      case "commentRangeEnd": { const id = ctx.commentIds.get(attr(c, "id") ?? ""); const i = id === undefined ? -1 : ctx.openComments.lastIndexOf(id); if (i >= 0) ctx.openComments.splice(i, 1); break; }
+      case "smartTag": case "sdt": case "sdtContent": case "customXml": runsOf(ctx, c, style, link, out, marks, revision); break;
       case "bookmarkStart": { const nm = attr(c, "name"); if (nm) marks.push(nm); break; }
-      default: break; // del, proofErr, commentRangeStart and friends carry no visible content
+      // Proofing marks, permissions and other markers carry no visible content
+      default: break;
     }
   }
 }
 
-function fieldKind(instr: string): "page" | "pages" | undefined {
-  const w = instr.trim().split(/\s+/)[0]?.toUpperCase();
-  return w === "PAGE" ? "page" : w === "NUMPAGES" ? "pages" : undefined;
-}
-
-function partBlocks(ctx: Ctx, s: XNode, tag: "headerReference" | "footerReference", type: string): Block[] | undefined {
-  // Header/footer variant: default, first (title page) or even (not used)
-  const ref = kids(s, tag).find((r) => (attr(r, "type") ?? "default") === type);
-  const rel = ref ? ctx.pkg.relById(ctx.part, attr(ref, "r:id") ?? attr(ref, "id")) : undefined;
-  if (!rel || rel.external) return undefined;
-  const x = ctx.pkg.xml(rel.target);
-  if (!x) return undefined;
-  // Images inside the header resolve against the header part's own relationships.
-  // Parse with the header part as the base so its own relationships (images) resolve
-  const sub = Object.assign(Object.create(ctx) as Ctx, { part: rel.target });
-  const out: Block[] = [];
-  parseBlocks(sub, x, out, 0);
+/** Section setup from w:sectPr. */
+function parseSectPr(ctx: Ctx, s: XNode | undefined): SectionProps {
+  // No sectPr: a fresh copy of the default page (sections are filled in later, so never share the constant)
+  if (!s) return { ...DEFAULT_SECTION };
+  const sz = kid(s, "pgSz"), mar = kid(s, "pgMar");
+  // Sizes and margins in twips; landscape pages may store width/height unswapped
+  let w = numAttr(sz, "w") !== undefined ? twipToPt(numAttr(sz, "w")!) : DEFAULT_SECTION.w;
+  let h = numAttr(sz, "h") !== undefined ? twipToPt(numAttr(sz, "h")!) : DEFAULT_SECTION.h;
+  if (attr(sz, "orient") === "landscape" && w < h) [w, h] = [h, w];
+  const m = (k: string, d: number): number => (numAttr(mar, k) !== undefined ? Math.abs(twipToPt(numAttr(mar, k)!)) : d);
+  const cols = kid(s, "cols");
+  const out: { -readonly [K in keyof SectionProps]: SectionProps[K] } = {
+    w, h, top: m("top", 72), bottom: m("bottom", 72), left: m("left", 72), right: m("right", 72),
+    continuous: attr(kid(s, "type"), "val") === "continuous",
+    columns: { count: Math.min(12, Math.max(1, numAttr(cols, "num") ?? 1)), space: twipToPt(numAttr(cols, "space") ?? 720) },
+    titlePg: onOff(kid(s, "titlePg")) ?? false, headerDist: m("header", 36), footerDist: m("footer", 36),
+  };
+  // Impossible geometry (no content area, absurd sizes) falls back to a sane page
+  if (out.w - out.left - out.right < 36 || out.h - out.top - out.bottom < 36 || out.w < 72 || out.h < 72 || out.w > 14400 || out.h > 14400) return { ...DEFAULT_SECTION, columns: out.columns };
+  // Header/footer parts by variant
+  const part = (tag: string, type: string): readonly Block[] | undefined => {
+    // Find the header/footer reference of the requested type and resolve its part
+    const ref = kids(s, tag).find((r) => (attr(r, "type") ?? "default") === type);
+    const rel = ref ? ctx.pkg.relById(ctx.part, attr(ref, "r:id") ?? attr(ref, "id")) : undefined;
+    const x = rel && !rel.external ? ctx.pkg.xml(rel.target) : undefined;
+    if (!x || !rel) return undefined;
+    // Parse with the header part as base so its own relationships (pictures) resolve
+    const sub = Object.assign(Object.create(ctx) as Ctx, { part: rel.target });
+    const blocks: Block[] = [];
+    parseBlocks(sub, x, blocks, 0);
+    return blocks;
+  };
+  const hd = part("headerReference", "default"), ft = part("footerReference", "default"), fh = part("headerReference", "first"), ff = part("footerReference", "first");
+  if (hd) out.header = hd; if (ft) out.footer = ft; if (fh) out.firstHeader = fh; if (ff) out.firstFooter = ff;
   return out;
 }
 
-function parseSectPr(s: XNode | undefined, fallback?: SectionProps, ctx?: Ctx): SectionProps {
-  const base: SectionProps = fallback ?? { w: 612, h: 792, top: 72, bottom: 72, left: 72, right: 72, continuous: false };
-  if (!s) return base;
-  // Page size and margins in twips -> points
-  const sz = kid(s, "pgSz"), mar = kid(s, "pgMar");
-  let w = numAttr(sz, "w") !== undefined ? twipToPt(numAttr(sz, "w")!) : base.w;
-  let h = numAttr(sz, "h") !== undefined ? twipToPt(numAttr(sz, "h")!) : base.h;
-  // Landscape pages sometimes store width/height unswapped
-  if (attr(sz, "orient") === "landscape" && w < h) [w, h] = [h, w];
-  const m = (k: string, d: number) => (numAttr(mar, k) !== undefined ? twipToPt(numAttr(mar, k)!) : d);
-  const out: SectionProps = { w, h, top: m("top", base.top), bottom: m("bottom", base.bottom), left: m("left", base.left), right: m("right", base.right), continuous: attr(kid(s, "type"), "val") === "continuous" };
-  // Guard against margins that leave no content area.
-  // Reject impossible geometry (no content area, absurd page size) and fall back to a sane page
-  if (out.w - out.left - out.right < 36 || out.h - out.top - out.bottom < 36 || out.w < 72 || out.h < 72 || out.w > 14400 || out.h > 14400) return base;
-  const full: SectionProps = { ...out, titlePg: !!kid(s, "titlePg"), headerDist: numAttr(mar, "header") !== undefined ? twipToPt(numAttr(mar, "header")!) : 36, footerDist: numAttr(mar, "footer") !== undefined ? twipToPt(numAttr(mar, "footer")!) : 36 };
-  if (ctx) {
-    full.header = partBlocks(ctx, s, "headerReference", "default");
-    full.footer = partBlocks(ctx, s, "footerReference", "default");
-    full.firstHeader = partBlocks(ctx, s, "headerReference", "first");
-    full.firstFooter = partBlocks(ctx, s, "footerReference", "first");
-  }
-  return full;
+/** True when a border element has at least one visible edge. */
+function hasBorders(b: XNode | undefined): boolean {
+  return !!b && kids(b).some((e) => !["nil", "none"].includes(attr(e, "val") ?? "none"));
 }
 
+/** Table borders: table style chain first, direct borders override. */
 function tableBorders(ctx: Ctx, tblPr: XNode | undefined): boolean {
-  // A border counts only if its style is not nil/none
-  const has = (b: XNode | undefined) => !!b && kids(b).some((e) => !["nil", "none"].includes(attr(e, "val") ?? "none"));
+  // Borders come from the table style chain first, then direct table properties win
   let on = false;
-  // Table style borders first, direct table borders override them
   const styleId = attr(kid(tblPr, "tblStyle"), "val");
-  if (styleId) for (const d of chain(ctx, styleId)) if (d.tblPr && kid(d.tblPr, "tblBorders")) on = has(kid(d.tblPr, "tblBorders"));
-  if (kid(tblPr, "tblBorders")) on = has(kid(tblPr, "tblBorders"));
+  if (styleId) for (const d of chain(ctx, styleId)) if (d.tblPr && kid(d.tblPr, "tblBorders")) on = hasBorders(kid(d.tblPr, "tblBorders"));
+  if (kid(tblPr, "tblBorders")) on = hasBorders(kid(tblPr, "tblBorders"));
   return on;
 }
 
+/** Block-level content of a container (body, cell, header, note). Content controls are transparent. */
 function parseBlocks(ctx: Ctx, parent: XNode, out: Block[], depth: number): void {
+  // Paragraphs, tables (depth-limited) and transparent wrappers whose children are inlined
   for (const n of kids(parent)) {
-    // Paragraphs and tables are the block-level content; content controls (sdt) are transparent
     if (n.name === "p") out.push(parsePara(ctx, n));
     else if (n.name === "tbl" && depth < 8) out.push(parseTable(ctx, n, depth));
     else if (n.name === "sdt" || n.name === "sdtContent" || n.name === "ins" || n.name === "customXml") parseBlocks(ctx, n, out, depth);
   }
 }
 
+/** A paragraph: properties (defaults < style chain < direct), heading level, list label, inlines. */
 function parsePara(ctx: Ctx, p: XNode): Para {
-  // Paragraph properties are layered: defaults < style chain < direct formatting
   const pPr = kid(p, "pPr");
-  const props = baseParaProps();
-  const rs = baseRun();
+  const props: MutablePara = { ...DEFAULT_PARA };
+  const rs: MutableRun = { ...DEFAULT_RUN };
   // 1. Document defaults
   applyPPr(props, ctx.docPPr);
   applyRPr(ctx, rs, ctx.docRPr);
+  // 2. Style chain (also collects numbering defined by a style)
   const styleId = attr(kid(pPr, "pStyle"), "val") ?? ctx.defaultPara?.id;
   const styleChain = chain(ctx, styleId);
   let numFromStyle: XNode | undefined;
-  // 2. The style chain, root first (this also collects numbering defined by a style)
   for (const d of styleChain) { applyPPr(props, d.pPr); applyRPr(ctx, rs, d.rPr); const nm = kid(d.pPr, "numPr"); if (nm) numFromStyle = nm; }
-  // 3. Direct paragraph formatting wins
+  // 3. Direct formatting; the paragraph mark's run properties set the size of empty paragraphs
   applyPPr(props, pPr);
+  const markRs: MutableRun = { ...rs };
+  applyRPr(ctx, markRs, kid(pPr, "rPr"));
 
+  // Headings by style name ("heading 1"), Title, or outline level
   const name = (styleChain[styleChain.length - 1]?.name ?? "").toLowerCase();
-  // Headings are recognised by style name ("heading 1"), by Title, or by an outline level
   const hm = /^heading\s*(\d)$/.exec(name);
   const ol = numAttr(path(pPr, "outlineLvl"), "val") ?? numAttr(path(styleChain[styleChain.length - 1]?.pPr, "outlineLvl"), "val");
-  if (hm) props.heading = Number(hm[1]);
-  else if (name === "title") props.heading = 1;
-  else if (ol !== undefined && ol < 9) props.heading = ol + 1;
+  if (hm) props.heading = Number(hm[1]); else if (name === "title") props.heading = 1; else if (ol !== undefined && ol < 9) props.heading = ol + 1;
 
-  // List membership: direct numbering or numbering inherited from the style
+  // List label and list indents (only when the paragraph has no indent of its own)
   const numPr = kid(pPr, "numPr") ?? numFromStyle;
   if (numPr) {
     const nl = numberLabel(ctx, attr(kid(numPr, "numId"), "val") ?? "0", numAttr(kid(numPr, "ilvl"), "val") ?? 0);
     if (nl) {
       props.label = nl.label;
-      // List indents apply only when the paragraph has no indent of its own
       if (nl.left !== undefined && numAttr(path(pPr, "ind"), "left") === undefined) props.left = nl.left;
       if (nl.hanging !== undefined && numAttr(path(pPr, "ind"), "hanging") === undefined) props.firstLine = -nl.hanging;
     }
@@ -435,92 +494,108 @@ function parsePara(ctx: Ctx, p: XNode): Para {
 
   const inlines: Inline[] = [];
   const bookmarks: string[] = [];
-  // Convert runs, links, fields and drawings into inline items
   runsOf(ctx, p, rs, undefined, inlines, bookmarks);
-  const para: Para = { t: "p", props, inlines, bookmarks };
-  // A paragraph carrying sectPr ends a section (its page setup applies to everything above)
+  // Empty paragraphs keep their height from the paragraph mark's font size
+  if (inlines.length === 0) inlines.push({ t: "text", text: "", style: markRs });
+  const para: { -readonly [K in keyof Para]: Para[K] } = { t: "p", props, inlines, bookmarks };
+  // A paragraph carrying sectPr ends a section
   const sect = kid(pPr, "sectPr");
-  if (sect) para.sectionEnd = parseSectPr(sect, undefined, ctx);
+  if (sect) para.sectionEnd = parseSectPr(ctx, sect);
   return para;
 }
 
+/** A table: grid (twips → pt), rows with header/cantSplit flags, cells with spans and merges. */
 function parseTable(ctx: Ctx, t: XNode, depth: number): Table {
+  // Column grid in twips; borders resolved once for the table
   const tblPr = kid(t, "tblPr");
-  // Column widths in twips -> points
   const grid = kids(kid(t, "tblGrid"), "gridCol").map((g) => twipToPt(numAttr(g, "w") ?? 0));
-  // Borders resolved once per table
   const borders = tableBorders(ctx, tblPr);
-  const rows = kids(t, "tr").map((tr) => ({
-    cells: kids(tr, "tc").map((tc): TableCell => {
+  const rows = kids(t, "tr").map((tr) => {
+    const trPr = kid(tr, "trPr");
+    const cells = kids(tr, "tc").map((tc): TableCell => {
       // Cell properties: span, vertical merge, shading, borders
       const pr = kid(tc, "tcPr");
       const vm = kid(pr, "vMerge");
       const blocks: Block[] = [];
       parseBlocks(ctx, tc, blocks, depth + 1);
-      // A cell draws borders if its table does or if it declares its own
-      const tcb = kid(pr, "tcBorders");
-      return {
-        span: Math.max(1, numAttr(kid(pr, "gridSpan"), "val") ?? 1),
-        vmerge: vm ? (attr(vm, "val") === "restart" ? "restart" : "cont") : undefined,
-        shade: hex6(attr(kid(pr, "shd"), "fill")),
-        blocks, borders: borders || (!!tcb && kids(tcb).some((e) => !["nil", "none"].includes(attr(e, "val") ?? "none"))),
-      };
-    }),
-  }));
-  // Missing grid: derive equal columns from the widest row
+      const shade = hex6(attr(kid(pr, "shd"), "fill"));
+      return { span: Math.min(64, Math.max(1, numAttr(kid(pr, "gridSpan"), "val") ?? 1)), ...(vm ? { vmerge: attr(vm, "val") === "restart" ? "restart" as const : "cont" as const } : {}), ...(shade ? { shade } : {}), blocks, borders: borders || hasBorders(kid(pr, "tcBorders")) };
+    });
+    // Row height and header/cantSplit flags
+    const ht = numAttr(kid(trPr, "trHeight"), "val");
+    return { cells, header: onOff(kid(trPr, "tblHeader")) ?? false, cantSplit: onOff(kid(trPr, "cantSplit")) ?? false, ...(ht ? { height: twipToPt(ht) } : {}) };
+  });
+  // Missing grid: equal columns derived from the widest row
   if (grid.length === 0) {
     const n = Math.max(1, ...rows.map((r) => r.cells.reduce((a, c) => a + c.span, 0)));
     for (let i = 0; i < n; i++) grid.push(72);
   }
-  return { t: "tbl", grid, rows, borders };
+  return { t: "tbl", grid, rows, borders, indent: twipToPt(numAttr(kid(tblPr, "tblInd"), "w") ?? 0) };
 }
 
-export function readDocx(pkg: OpcPackage, limits: OpenLimits): WordModel {
-  // Find the main document part from the package relationships
-  const declared = pkg.relsOfType("", "officeDocument")[0]?.target;
-  // A relationship pointing at a missing part (or outside the package) falls back to the conventional path
-  const root = declared && pkg.has(declared) ? declared : "word/document.xml";
-  const doc = pkg.xml(root);
-  const body = kid(doc, "body");
-  // Without a body there is nothing to show
-  if (!doc || !body) throw corrupt("missing word/document.xml");
-  const ctx = new Ctx(pkg, root, limits);
-  const rel = (t: string) => pkg.relsOfType(root, t)[0]?.target;
-  // 1. Styles and numbering definitions must be loaded before any paragraph is parsed
-  loadStyles(ctx, pkg.xml(rel("styles") ?? "word/styles.xml"));
-  loadNumbering(ctx, pkg.xml(rel("numbering") ?? "word/numbering.xml"));
-
-  const blocks: Block[] = [];
-  // 2. Parse the body into blocks (paragraphs and tables)
-  parseBlocks(ctx, body, blocks, 0);
-  const finalSection = parseSectPr(kid(body, "sectPr"), undefined, ctx);
-  // A section without its own header/footer inherits the previous section's.
-  // 3. A section without its own header/footer inherits the previous section's
-  let prev: SectionProps | undefined;
-  for (const sec of [...blocks.flatMap((b) => (b.t === "p" && b.sectionEnd ? [b.sectionEnd] : [])), finalSection]) {
-    if (prev) {
-      sec.header ??= prev.header; sec.footer ??= prev.footer; sec.firstHeader ??= prev.firstHeader; sec.firstFooter ??= prev.firstFooter;
-    }
-    prev = sec;
-  }
-  const footnotes = new Map<number, Block[]>();
-  // 4. Footnote bodies, keyed by their display number
-  const fx = pkg.xml(rel("footnotes") ?? "word/footnotes.xml");
-  const sub = Object.assign(Object.create(ctx) as Ctx, { part: rel("footnotes") ?? "word/footnotes.xml" });
-  for (const fn of kids(fx, "footnote")) {
-    const num = ctx.fnRefs.get(attr(fn, "id") ?? "");
+/** Notes part (footnotes/endnotes): bodies keyed by display number, each prefixed with its number. */
+function readNotes(ctx: Ctx, partName: string | undefined, tag: string, refs: ReadonlyMap<string, number>): Map<number, readonly Block[]> {
+  // Parse the notes part (if any) against its own relationships
+  const out = new Map<number, readonly Block[]>();
+  const x = partName ? ctx.pkg.xml(partName) : undefined;
+  if (!x || !partName) return out;
+  const sub = Object.assign(Object.create(ctx) as Ctx, { part: partName });
+  // Every referenced note becomes blocks with its number prefixed to the first paragraph
+  for (const fn of kids(x, tag)) {
+    const num = refs.get(attr(fn, "id") ?? "");
+    // Separator notes (ids -1/0) are never referenced and are skipped
     if (num === undefined) continue;
     const fb: Block[] = [];
     parseBlocks(sub, fn, fb, 0);
-    const first = fb.find((b): b is Para => b.t === "p");
-    // The footnote's own number is drawn as a superscript label before its text
-    if (first) first.inlines.unshift({ t: "text", text: `${num} `, style: { ...baseRun(), size: 9, vert: "sup" } });
-    footnotes.set(num, fb);
+    const first = fb.findIndex((b) => b.t === "p");
+    const p = fb[first];
+    if (p && p.t === "p") fb[first] = { ...p, inlines: [{ t: "text", text: `${num} `, style: { ...DEFAULT_RUN, size: 9, vert: "sup" } }, ...p.inlines] };
+    out.set(num, fb);
   }
-  if (ctx.skippedImages) ctx.warnings.push(`${ctx.skippedImages} image(s) could not be shown (unsupported or oversized).`);
+  return out;
+}
+
+/** Reads a .docx package into the Word model. */
+export function readDocx(pkg: OpcPackage, limits: OpenLimits): WordModel {
+  // 1. Main part from the package relationships (a bad target falls back to the conventional path)
+  const declared = pkg.relsOfType("", "officeDocument")[0]?.target;
+  const root = declared && pkg.has(declared) ? declared : "word/document.xml";
+  const doc = pkg.xml(root);
+  const body = kid(doc, "body");
+  if (!doc || !body) throw new CorruptDocumentError("missing word/document.xml");
+  const ctx = new Ctx(pkg, root, limits);
+  const rel = (t: string): string | undefined => pkg.relsOfType(root, t)[0]?.target;
+  // 2. Styles, numbering and comment ids before any paragraph
+  loadStyles(ctx, pkg.xml(rel("styles") ?? "word/styles.xml"));
+  loadNumbering(ctx, pkg.xml(rel("numbering") ?? "word/numbering.xml"));
+  const comments = new Map<number, { author?: string; text: string }>();
+  const cx = pkg.xml(rel("comments") ?? "word/comments.xml");
+  for (const c of kids(cx, "comment")) {
+    const id = comments.size + 1;
+    ctx.commentIds.set(attr(c, "id") ?? "", id);
+    const author = attr(c, "author");
+    comments.set(id, { ...(author ? { author } : {}), text: kids(c, "p").map((p) => textOf(p)).join("\n") });
+  }
+  // 3. Body blocks
+  const blocks: Block[] = [];
+  parseBlocks(ctx, body, blocks, 0);
+  const finalSection = parseSectPr(ctx, kid(body, "sectPr"));
+  // 4. Sections without their own header/footer inherit the previous section's
+  let prev: SectionProps | undefined;
+  for (const sec of [...blocks.flatMap((b) => (b.t === "p" && b.sectionEnd ? [b.sectionEnd] : [])), finalSection]) {
+    if (prev) {
+      const s = sec as { -readonly [K in keyof SectionProps]: SectionProps[K] };
+      if (!s.header && prev.header) s.header = prev.header;
+      if (!s.footer && prev.footer) s.footer = prev.footer;
+      if (!s.firstHeader && prev.firstHeader) s.firstHeader = prev.firstHeader;
+      if (!s.firstFooter && prev.firstFooter) s.firstFooter = prev.firstFooter;
+    }
+    prev = sec;
+  }
+  // 5. Notes and metadata
+  const footnotes = readNotes(ctx, rel("footnotes") ?? (pkg.has("word/footnotes.xml") ? "word/footnotes.xml" : undefined), "footnote", ctx.fnRefs);
+  const endnotes = readNotes(ctx, rel("endnotes") ?? (pkg.has("word/endnotes.xml") ? "word/endnotes.xml" : undefined), "endnote", ctx.enRefs);
   const core = pkg.xml("docProps/core.xml");
-  return {
-    blocks, finalSection, footnotes, warnings: ctx.warnings, fonts: ctx.fonts,
-    title: textOf(kid(core, "title")) || undefined, author: textOf(kid(core, "creator")) || undefined,
-  };
+  const title = textOf(kid(core, "title")), author = textOf(kid(core, "creator"));
+  return { blocks, finalSection, footnotes, endnotes, comments, warnings: ctx.warnings, fonts: ctx.fonts, sourceFormat: "docx", ...(title ? { title } : {}), ...(author ? { author } : {}) };
 }

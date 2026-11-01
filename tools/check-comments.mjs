@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 // Enforces convention §7.1: every function body must explain its steps with inline `//` comments.
 // Rule: a function whose body spans >= 6 lines needs at least floor(lines / 10) + 1 comment lines inside it.
-// Usage: node tools/check-comments.mjs [files...]   (no args = every .ts under packages/*/src and packages/*/test)
+// Usage: node tools/check-comments.mjs [files...]   (no args = every .ts under packages/*/src and packages/*/test, plus tools/**/*.mjs)
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 
 // Collect files: explicit arguments win, otherwise walk the package source and test folders.
 function walk(dir, out) {
+  // Recurse into folders, skipping dependencies and build output; keep TypeScript and tool scripts
   for (const name of readdirSync(dir)) {
     if (name === "node_modules" || name === "dist") continue;
     const p = join(dir, name);
     if (statSync(p).isDirectory()) walk(p, out);
-    else if (p.endsWith(".ts") && !p.endsWith(".d.ts")) out.push(p);
+    else if ((p.endsWith(".ts") && !p.endsWith(".d.ts")) || p.endsWith(".mjs")) out.push(p);
   }
 }
 let files = process.argv.slice(2);
@@ -20,6 +21,8 @@ if (files.length === 0) {
   for (const pkg of readdirSync("packages")) for (const sub of ["src", "test"]) {
     try { walk(join("packages", pkg, sub), files); } catch { /* package without that folder */ }
   }
+  // Tool scripts follow the same rule (convention §7.1 covers all code)
+  walk("tools", files);
 }
 
 const MIN_LINES = 6;
@@ -32,6 +35,7 @@ for (const file of files) {
 
   // Visit every function-like node that has a block body (arrow expressions without braces are skipped).
   const visit = (node) => {
+    // Only block bodies are measured; expression-bodied arrows have nothing to annotate
     const body = node.body;
     if (body && ts.isBlock(body) && (ts.isFunctionLike(node))) {
       const start = lineOf(body.getStart()), end = lineOf(body.getEnd());

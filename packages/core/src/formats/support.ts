@@ -2,25 +2,56 @@
 
 import type { DocumentKind } from "../domain/models.js";
 
-export interface FormatSupport { ext: string; kind: DocumentKind; openable: boolean; note: string }
+/** One row of the format matrix. */
+export interface FormatSupport {
+  readonly ext: string;
+  readonly kind: DocumentKind;
+  /** Format id used by engines and logs. */
+  readonly format: string;
+  readonly openable: boolean;
+  readonly legacy: boolean;
+  readonly password: boolean;
+}
 
+/** Every extension the viewer knows about, including the ones it refuses (with the reason in `openable`). */
 export const SUPPORTED_FORMATS: readonly FormatSupport[] = [
-  { ext: "docx", kind: "word", openable: true, note: "Word document" },
-  { ext: "docm", kind: "word", openable: true, note: "Macros are ignored" },
-  { ext: "dotx", kind: "word", openable: true, note: "Template" },
-  { ext: "xlsx", kind: "sheet", openable: true, note: "Cached values are shown" },
-  { ext: "xlsm", kind: "sheet", openable: true, note: "Macros are ignored" },
-  { ext: "pptx", kind: "slides", openable: true, note: "Presentation" },
-  { ext: "ppsx", kind: "slides", openable: true, note: "Slide show" },
-  { ext: "doc", kind: "word", openable: false, note: "Legacy binary" },
-  { ext: "xls", kind: "sheet", openable: false, note: "Legacy binary" },
-  { ext: "ppt", kind: "slides", openable: false, note: "Legacy binary" },
+  { ext: "docx", kind: "word", format: "docx", openable: true, legacy: false, password: true },
+  { ext: "docm", kind: "word", format: "docx", openable: true, legacy: false, password: true },
+  { ext: "dotx", kind: "word", format: "docx", openable: true, legacy: false, password: true },
+  { ext: "dotm", kind: "word", format: "docx", openable: true, legacy: false, password: true },
+  { ext: "doc", kind: "word", format: "doc", openable: true, legacy: true, password: false },
+  { ext: "dot", kind: "word", format: "doc", openable: true, legacy: true, password: false },
+  { ext: "rtf", kind: "word", format: "rtf", openable: true, legacy: false, password: false },
+  { ext: "odt", kind: "word", format: "odt", openable: true, legacy: false, password: false },
+  { ext: "html", kind: "word", format: "html", openable: true, legacy: false, password: false },
+  { ext: "htm", kind: "word", format: "html", openable: true, legacy: false, password: false },
+  { ext: "md", kind: "word", format: "md", openable: true, legacy: false, password: false },
+  { ext: "txt", kind: "word", format: "txt", openable: true, legacy: false, password: false },
+  { ext: "xlsx", kind: "sheet", format: "xlsx", openable: true, legacy: false, password: true },
+  { ext: "xlsm", kind: "sheet", format: "xlsx", openable: true, legacy: false, password: true },
+  { ext: "xltx", kind: "sheet", format: "xlsx", openable: true, legacy: false, password: true },
+  { ext: "xlsb", kind: "sheet", format: "xlsb", openable: true, legacy: false, password: false },
+  { ext: "xls", kind: "sheet", format: "xls", openable: true, legacy: true, password: false },
+  { ext: "ods", kind: "sheet", format: "ods", openable: true, legacy: false, password: false },
+  { ext: "csv", kind: "sheet", format: "csv", openable: true, legacy: false, password: false },
+  { ext: "tsv", kind: "sheet", format: "tsv", openable: true, legacy: false, password: false },
+  { ext: "pptx", kind: "slides", format: "pptx", openable: true, legacy: false, password: false },
+  { ext: "ppsx", kind: "slides", format: "pptx", openable: true, legacy: false, password: false },
+  { ext: "potx", kind: "slides", format: "pptx", openable: true, legacy: false, password: false },
+  { ext: "ppt", kind: "slides", format: "ppt", openable: false, legacy: true, password: false },
+  { ext: "odp", kind: "slides", format: "odp", openable: false, legacy: false, password: false },
 ];
 
-export function supportFor(name: string): FormatSupport | undefined {
-  // The extension is whatever follows the last dot; names without one are unsupported
+/** The matrix row for a file name's extension, if known. */
+export function formatForExtension(name: string): FormatSupport | undefined {
+  // The extension is whatever follows the last dot; names without one are unknown
   const dot = name.lastIndexOf(".");
   if (dot < 0) return undefined;
   const ext = name.slice(dot + 1).toLowerCase();
   return SUPPORTED_FORMATS.find((f) => f.ext === ext);
+}
+
+/** Extensions offered by the file picker for the given kinds. */
+export function extensionsFor(kinds: readonly DocumentKind[]): readonly string[] {
+  return SUPPORTED_FORMATS.filter((f) => f.openable && kinds.includes(f.kind)).map((f) => f.ext);
 }

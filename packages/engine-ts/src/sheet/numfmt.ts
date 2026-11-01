@@ -2,7 +2,7 @@
 // Supports: General, digit placeholders (0 # ?), thousands, scaling commas, percent, scientific,
 // simple fractions, dates/times (incl. elapsed [h]), sections with conditions, colours, text (@).
 
-export interface Formatted { text: string; color?: string }
+export interface Formatted { text: string; color?: string | undefined }
 
 const BUILTIN: Record<number, string> = {
   0: "General", 1: "0", 2: "0.00", 3: "#,##0", 4: "#,##0.00", 9: "0%", 10: "0.00%", 11: "0.00E+00",
@@ -36,8 +36,8 @@ type Tok =
 
 interface Section {
   toks: Tok[];
-  color?: string;
-  cond?: { op: string; value: number };
+  color?: string | undefined;
+  cond?: { op: string; value: number } | undefined;
   isDate: boolean;
   isText: boolean;
 }
@@ -449,7 +449,7 @@ export function formatValue(value: number | string | boolean, code: string, opts
   if (code === "General" || code === "" || code === undefined) return { text: generalNumber(value) };
 
   // Choose the section: conditions first, otherwise 1 section = all, 2 = positive/negative, 3 = positive/negative/zero
-  let idx = 0;
+  let idx: number;
   const numericSecs = secs.filter((s) => !s.isText);
   const anyCond = numericSecs.some((s) => s.cond);
   let negativeInSection2 = false;

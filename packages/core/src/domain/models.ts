@@ -1,80 +1,127 @@
-// Domain models shared by every layer. Pure types and constants, no I/O.
+// Models shared by all document kinds (architect §4.3 domain/models). Pure data, no behaviour.
 
-export type DocumentKind = "word" | "sheet" | "slides";
+import type { RectPt } from "./units.js";
 
-export interface Rect { x: number; y: number; w: number; h: number }
-export interface Size { w: number; h: number }
+/** The three document kinds, as data (no TS enum, convention §7). */
+export const DOCUMENT_KINDS = ["word", "sheet", "slides"] as const;
+/** A document kind. */
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
-/** A link found on a page/slide/sheet, in the coordinate space of that surface. */
-export interface LinkRef {
-  rect: Rect;
-  kind: "url" | "internal" | "slide" | "action";
-  target: string;
-}
+/** RGBA image with straight (non-premultiplied) alpha, row-major, 4 bytes per pixel. */
+export interface Bitmap { readonly width: number; readonly height: number; readonly rgba: Uint8Array }
 
-export interface TextRun { rect: Rect; text: string }
+/** Paper colour scheme used when rendering pages (WordCraft `render` dark/sepia paper). */
+export const PAPER_THEMES = ["light", "dark", "sepia"] as const;
+/** A paper theme. */
+export type PaperTheme = (typeof PAPER_THEMES)[number];
 
-export interface OutlineItem {
-  title: string;
-  /** Page, slide or sheet index the item points at. */
-  index: number;
-  level: number;
-  children: OutlineItem[];
-}
+/** Reasons a reader skipped or approximated something; translated by the UI via `@viewdocs/i18n`. */
+export const WARNING_CODES = [
+  "image-skipped", "object-not-drawn", "chart-not-drawn", "part-missing", "sheet-skipped", "pages-truncated",
+  "fonts-substituted", "effect-not-drawn", "feature-not-supported", "repaired",
+] as const;
+/** A warning code. */
+export type WarningCode = (typeof WARNING_CODES)[number];
+/** One reader warning; `count` aggregates repeats so a document reports each code once. */
+export interface Warning { readonly code: WarningCode; readonly count: number }
 
-export interface FindHit { index: number; rect: Rect; text: string }
-
+/** Metadata about an open document. Title/author are document content and are never logged (convention §13). */
 export interface DocumentInfo {
-  kind: DocumentKind;
-  title?: string;
-  author?: string;
-  warnings: string[];
-  /** Fonts the document names that the host cannot supply (best effort). */
-  missingFonts: string[];
+  readonly kind: DocumentKind;
+  /** Source format as a lowercase extension-like id ("docx", "xls", "csv"…). */
+  readonly sourceFormat: string;
+  readonly encrypted: boolean;
+  readonly title?: string;
+  readonly author?: string;
 }
 
+/** Where a link leads; internal targets are navigated in-app, `url` goes through the link policy. */
+export type LinkTarget =
+  | { readonly kind: "url"; readonly url: string }
+  | { readonly kind: "page"; readonly page: number }
+  | { readonly kind: "slide"; readonly slide: number }
+  | { readonly kind: "bookmark"; readonly name: string }
+  | { readonly kind: "action"; readonly action: "next" | "previous" | "first" | "last" | "end-show" }
+  | { readonly kind: "cell"; readonly sheet: string; readonly ref: string };
+
+/** A clickable region on a page or slide. */
+export interface LinkRegion { readonly rect: RectPt; readonly target: LinkTarget }
+
+/** A run of text on a page/slide with per-character boundaries, for selection, copy and accessibility. */
+export interface TextRun {
+  readonly rect: RectPt;
+  readonly text: string;
+  /** x of each character boundary in points, length `text.length + 1`, ascending. */
+  readonly edgesPt: readonly number[];
+}
+
+/** A text position: run index on a page (or slide) plus a character offset in that run. */
+export interface Pos { readonly page: number; readonly run: number; readonly offset: number }
+
+/** Result of a hit test. */
+export interface Hit { readonly pos?: Pos; readonly link?: LinkRegion; readonly shapeId?: number }
+
+/** What an outline entry points at. */
+export interface OutlineTarget { readonly kind: "page" | "slide" | "sheet"; readonly index: number }
+/** One entry of a document outline (headings, slide titles/sections, sheet tabs). */
+export interface OutlineItem { readonly title: string; readonly level: number; readonly target: OutlineTarget; readonly children: readonly OutlineItem[] }
+
+/** Options for find. */
+export interface FindOptions { readonly matchCase?: boolean; readonly wholeWord?: boolean; readonly maxResults?: number }
+
+/** A search hit: on a page/slide (with a rectangle) or in a sheet cell. */
+export type FindHit =
+  | { readonly kind: "paged"; readonly index: number; readonly rect: RectPt; readonly text: string }
+  | { readonly kind: "cell"; readonly sheet: number; readonly row: number; readonly col: number; readonly text: string };
+
+/** A font the engine may use (pack, system or user font). Bytes are TrueType/OpenType. */
+export interface FontFile {
+  readonly id: string;
+  readonly family: string;
+  readonly style: "regular" | "bold" | "italic" | "bold-italic";
+  readonly bytes: Uint8Array;
+}
+
+/** Engine-side content sniff result. */
+export interface EngineDetection { readonly kind: DocumentKind; readonly format: string; readonly encrypted: boolean }
+
+/** Named hostile-input limits (convention §11.2); every one has a default per platform in `formats/limits`. */
 export interface OpenLimits {
-  maxFileBytes: number;
-  maxEntries: number;
-  maxPartBytes: number;
-  maxTotalBytes: number;
-  /** Largest allowed uncompressed/compressed ratio of a single part. */
-  maxRatio: number;
-  maxXmlDepth: number;
-  maxXmlNodes: number;
-  maxPages: number;
+  /** Hard cap on the file size; above it the open is refused. */
+  readonly maxFileBytes: number;
+  /** Soft cap: above it the user confirms first (`confirmLargeFile`). */
+  readonly softFileBytes: number;
+  readonly maxOpenMillis: number;
+  readonly maxPages: number;
+  readonly maxBitmapSide: number;
+  readonly maxRenderScale: number;
+  readonly maxCellWindow: number;
+  readonly maxSearchResults: number;
+  readonly maxMediaBytes: number;
+  readonly maxZipEntries: number;
+  readonly maxPartBytes: number;
+  readonly maxTotalBytes: number;
+  readonly maxCompressionRatio: number;
+  readonly maxXmlDepth: number;
+  readonly maxXmlNodes: number;
 }
 
-export const DEFAULT_LIMITS: OpenLimits = {
-  maxFileBytes: 256 * 1024 * 1024,
-  maxEntries: 20_000,
-  maxPartBytes: 128 * 1024 * 1024,
-  maxTotalBytes: 512 * 1024 * 1024,
-  maxRatio: 1000,
-  maxXmlDepth: 256,
-  maxXmlNodes: 5_000_000,
-  maxPages: 5000,
-};
-
-/** Excel grid limits (rows x columns), also the bound for any sheet address. */
-export const MAX_ROWS = 1_048_576;
-export const MAX_COLS = 16_384;
-
+/** Persisted view preferences (no document content). */
 export interface ViewSettings {
-  zoom: number;
-  layout: "continuous" | "single" | "facing";
-  theme: "light" | "dark" | "sepia";
-  showGridlines: boolean;
-  showFormulas: boolean;
+  readonly zoom: number;
+  readonly layout: PageLayoutMode;
+  readonly paper: PaperTheme;
+  readonly appTheme: "system" | "light" | "dark";
+  readonly showMarkup: boolean;
+  readonly showFieldCodes: boolean;
+  readonly showGridlines: boolean;
+  readonly showFormulas: boolean;
 }
 
-export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
-  zoom: 1, layout: "continuous", theme: "light", showGridlines: true, showFormulas: false,
-};
+/** How pages are arranged in the paged viewer. */
+export const PAGE_LAYOUT_MODES = ["continuous", "single", "facing"] as const;
+/** A page layout mode. */
+export type PageLayoutMode = (typeof PAGE_LAYOUT_MODES)[number];
 
-export const MIN_ZOOM = 0.1;
-export const MAX_ZOOM = 8;
-export function clampZoom(z: number): number {
-  if (!Number.isFinite(z)) return 1;
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
-}
+/** A recent file: display name plus an opaque source id; never content (convention §11.4). */
+export interface RecentFile { readonly name: string; readonly sourceId: string; readonly kind?: DocumentKind; readonly openedAt: number }

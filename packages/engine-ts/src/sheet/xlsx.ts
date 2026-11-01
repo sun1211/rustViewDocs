@@ -1,14 +1,19 @@
 // XLSX reader: workbook, shared strings, styles, sheets, comments, hyperlinks, conditional formatting.
 
-import { MAX_COLS, MAX_ROWS, corrupt, parseA1, type CellRange, type StyleRecord } from "@viewdocs/core";
-import { OpcPackage } from "../opc.js";
-import { attr, kid, kids, numAttr, onOff, path, textOf, type XNode } from "../xml.js";
-import { applyTint, hex6 } from "../util.js";
+import { CorruptDocumentError, MAX_COLS, MAX_ROWS, parseA1, type StyleRecord } from "@viewdocs/core";
+import type { OpcPackage } from "../package/opc.js";
+import { attr, kid, kids, numAttr, onOff, path, textOf, type XNode } from "../package/xml.js";
+import { applyTint, hex6 } from "../color.js";
+import { parseFormula, printNode, shiftNode } from "./formula/ast.js";
 import { builtinFormat } from "./numfmt.js";
-import type { Anchor, Cell, CfRule, DrawingObj, SheetModel, WorkbookModel } from "./model.js";
-import { mimeForPart } from "../opc.js";
+import { emptySheet, setCell, type Anchor, type Cell, type CfRule, type DrawingObj, type Rng, type SheetModel, type WorkbookModel } from "./model.js";
+import { mimeForPart } from "../package/opc.js";
 
-const INDEXED = ["000000","FFFFFF","FF0000","00FF00","0000FF","FFFF00","FF00FF","00FFFF","000000","FFFFFF","FF0000","00FF00","0000FF","FFFF00","FF00FF","00FFFF","800000","008000","000080","808000","800080","008080","C0C0C0","808080","9999FF","993366","FFFFCC","CCFFFF","660066","FF8080","0066CC","CCCCFF","000080","FF00FF","FFFF00","00FFFF","800080","800000","008080","0000FF","00CCFF","CCFFFF","CCFFCC","FFFF99","99CCFF","FF99CC","CC99FF","FFCC99","3366FF","33CCCC","99CC00","FFCC00","FF9900","FF6600","666699","969696","003366","339966","003300","333300","993300","993366","333399","333333"];
+const corrupt = (reason: string): CorruptDocumentError => new CorruptDocumentError(reason);
+type MRule = { -readonly [K in keyof CfRule]: CfRule[K] };
+
+/** Legacy 64-colour palette (BIFF/xlsx indexed colours). */
+export const INDEXED = ["000000","FFFFFF","FF0000","00FF00","0000FF","FFFF00","FF00FF","00FFFF","000000","FFFFFF","FF0000","00FF00","0000FF","FFFF00","FF00FF","00FFFF","800000","008000","000080","808000","800080","008080","C0C0C0","808080","9999FF","993366","FFFFCC","CCFFFF","660066","FF8080","0066CC","CCCCFF","000080","FF00FF","FFFF00","00FFFF","800080","800000","008080","0000FF","00CCFF","CCFFFF","CCFFCC","FFFF99","99CCFF","FF99CC","CC99FF","FFCC99","3366FF","33CCCC","99CC00","FFCC00","FF9900","FF6600","666699","969696","003366","339966","003300","333300","993300","993366","333399","333333"];
 const DEFAULT_THEME = ["FFFFFF","000000","E7E6E6","44546A","4472C4","ED7D31","A5A5A5","FFC000","5B9BD5","70AD47","0563C1","954F72"];
 
 export function parseThemeColors(theme: XNode | undefined): string[] {
@@ -78,7 +83,11 @@ export function parseStyles(x: XNode | undefined, theme: string[]): StyleBook {
     const style = attr(e, "style");
     return style ? { style, color: colorOf(kid(e, "color"), theme, "#000000")! } : undefined;
   };
-  const borders = kids(kid(x, "borders"), "border").map((b) => ({ left: edge(b, "left"), right: edge(b, "right"), top: edge(b, "top"), bottom: edge(b, "bottom") }));
+  const borders = kids(kid(x, "borders"), "border").map((b) => {
+    const out: { left?: { style: string; color: string }; right?: { style: string; color: string }; top?: { style: string; color: string }; bottom?: { style: string; color: string } } = {};
+    for (const side of ["left", "right", "top", "bottom"] as const) { const e = edge(b, side); if (e) out[side] = e; }
+    return out;
+  });
   // cellXfs are the final cell formats: each combines a font, fill, border, number format and alignment
   const xfs = kids(kid(x, "cellXfs"), "xf");
   const records: StyleRecord[] = (xfs.length ? xfs : [{ name: "xf", attrs: {}, children: [] } as XNode]).map((xf) => {
@@ -87,7 +96,7 @@ export function parseStyles(x: XNode | undefined, theme: string[]): StyleBook {
     const id = numAttr(xf, "numFmtId") ?? 0;
     return {
       font: fonts[numAttr(xf, "fontId") ?? 0] ?? { name: "Calibri", size: 11, bold: false, italic: false, underline: "none", strike: false, color: "#000000" },
-      fill: fills[numAttr(xf, "fillId") ?? 0],
+      ...(fills[numAttr(xf, "fillId") ?? 0] ? { fill: fills[numAttr(xf, "fillId") ?? 0]! } : {}),
       borders: borders[numAttr(xf, "borderId") ?? 0] ?? {},
       align: {
         h: attr(al, "horizontal") ?? "general", v: attr(al, "vertical") ?? "bottom",
@@ -99,12 +108,11 @@ export function parseStyles(x: XNode | undefined, theme: string[]): StyleBook {
     };
   });
   // Differential formats used by conditional formatting rules
-  const dxfs = kids(kid(x, "dxfs"), "dxf").map((d) => ({
-    fill: colorOf(kid(kid(kid(d, "fill"), "patternFill"), "bgColor"), theme, undefined) ?? colorOf(kid(kid(kid(d, "fill"), "patternFill"), "fgColor"), theme, undefined),
-    color: colorOf(kid(kid(d, "font"), "color"), theme, undefined),
-    bold: onOff(kid(kid(d, "font"), "b")),
-    italic: onOff(kid(kid(d, "font"), "i")),
-  }));
+  const dxfs = kids(kid(x, "dxfs"), "dxf").map((d): NonNullable<CfRule["dxf"]> => {
+    const fill = colorOf(kid(kid(kid(d, "fill"), "patternFill"), "bgColor"), theme, undefined) ?? colorOf(kid(kid(kid(d, "fill"), "patternFill"), "fgColor"), theme, undefined);
+    const color = colorOf(kid(kid(d, "font"), "color"), theme, undefined), bold = onOff(kid(kid(d, "font"), "b")), italic = onOff(kid(kid(d, "font"), "i"));
+    return { ...(fill ? { fill } : {}), ...(color ? { color } : {}), ...(bold !== undefined ? { bold } : {}), ...(italic !== undefined ? { italic } : {}) };
+  });
   return { records, dxfs, formats };
 }
 
@@ -119,7 +127,7 @@ function sharedStrings(x: XNode | undefined): string[] {
   return kids(x, "si").map(textOfSi);
 }
 
-function parseRange(ref: string): CellRange | undefined {
+function parseRange(ref: string): Rng | undefined {
   // "A1:C20" -> start and end cells; a single cell is a one-cell range
   const [a, b] = ref.split(":");
   const p = parseA1(a ?? "");
@@ -127,16 +135,22 @@ function parseRange(ref: string): CellRange | undefined {
   const q = b ? parseA1(b) : p;
   if (!q) return undefined;
   // Normalise so r0/c0 is always the top-left even if the range was written backwards
-  return { r0: Math.min(p.r, q.r), c0: Math.min(p.c, q.c), r1: Math.max(p.r, q.r), c1: Math.max(p.c, q.c) };
+  return { r0: Math.min(p.row, q.row), c0: Math.min(p.col, q.col), r1: Math.max(p.row, q.row), c1: Math.max(p.col, q.col) };
 }
 
-function parseSqref(s: string | undefined): CellRange[] {
-  return (s ?? "").split(/\s+/).filter(Boolean).map(parseRange).filter((r): r is CellRange => !!r);
+function parseSqref(s: string | undefined): Rng[] {
+  return (s ?? "").split(/\s+/).filter(Boolean).map(parseRange).filter((r): r is Rng => !!r);
 }
 
 const PX_PER_CHAR = 7;
 const colPx = (w: number) => Math.round(w * PX_PER_CHAR);
 const ptPx = (pt: number) => (pt * 96) / 72;
+
+/** A cfvo threshold (type, value, and whether the comparison is ≥). */
+function cfvo(c: XNode): { type: string; val?: string; gte: boolean } {
+  const val = attr(c, "val");
+  return { type: attr(c, "type") ?? "min", ...(val !== undefined ? { val } : {}), gte: attr(c, "gte") !== "0" };
+}
 
 function parseCf(sheet: XNode, dxfs: StyleBook["dxfs"], theme: string[]): CfRule[] {
   const rules: CfRule[] = [];
@@ -146,11 +160,11 @@ function parseCf(sheet: XNode, dxfs: StyleBook["dxfs"], theme: string[]): CfRule
     for (const r of kids(cf, "cfRule")) {
       // Map each rule type to our evaluated kinds; unsupported ones are kept as "unsupported" and ignored
       const type = attr(r, "type") ?? "";
-      const base: CfRule = {
-        ranges, priority: numAttr(r, "priority") ?? 1_000_000, kind: "unsupported", operator: attr(r, "operator"),
-        formulas: kids(r, "formula").map((f) => textOf(f)), text: attr(r, "text"), showValue: true,
-        dxf: dxfs[numAttr(r, "dxfId") ?? -1],
-      };
+      const base: MRule = { ranges, priority: numAttr(r, "priority") ?? 1_000_000, kind: "unsupported", formulas: kids(r, "formula").map((f) => textOf(f)), showValue: true };
+      const op = attr(r, "operator"), text = attr(r, "text"), dxf = dxfs[numAttr(r, "dxfId") ?? -1];
+      if (op) base.operator = op;
+      if (text) base.text = text;
+      if (dxf) base.dxf = dxf;
       switch (type) {
         case "cellIs": base.kind = "cellIs"; break;
         case "containsText": case "notContainsText": case "beginsWith": case "endsWith":
@@ -159,7 +173,7 @@ function parseCf(sheet: XNode, dxfs: StyleBook["dxfs"], theme: string[]): CfRule
         case "colorScale": {
           const cs = kid(r, "colorScale");
           base.kind = "colorScale";
-          base.cfvo = kids(cs, "cfvo").map((c) => ({ type: attr(c, "type") ?? "min", val: attr(c, "val") }));
+          base.cfvo = kids(cs, "cfvo").map(cfvo);
           base.colors = kids(cs, "color").map((c) => colorOf(c, theme, "#ffffff")!);
           break;
         }
@@ -167,8 +181,8 @@ function parseCf(sheet: XNode, dxfs: StyleBook["dxfs"], theme: string[]): CfRule
         case "dataBar": {
           const db = kid(r, "dataBar");
           base.kind = "dataBar";
-          base.cfvo = kids(db, "cfvo").map((c) => ({ type: attr(c, "type") ?? "min", val: attr(c, "val") }));
-          base.barColor = colorOf(kid(db, "color"), theme, "#638ec6");
+          base.cfvo = kids(db, "cfvo").map(cfvo);
+          base.barColor = colorOf(kid(db, "color"), theme, "#638ec6") ?? "#638ec6";
           base.showValue = attr(db, "showValue") !== "0";
           break;
         }
@@ -179,6 +193,19 @@ function parseCf(sheet: XNode, dxfs: StyleBook["dxfs"], theme: string[]): CfRule
         case "containsBlanks": base.kind = "blanks"; break;
         case "notContainsBlanks": base.kind = "notBlanks"; break;
         case "containsErrors": base.kind = "errors"; break;
+        case "notContainsErrors": base.kind = "noErrors"; break;
+        // Formula rules evaluate with the formula engine relative to each cell
+        case "expression": base.kind = "expression"; break;
+        // Icon sets: thresholds per icon (cfvo), optional reverse order, optional hidden value
+        case "iconSet": {
+          const is = kid(r, "iconSet");
+          base.kind = "iconSet";
+          base.iconSet = attr(is, "iconSet") ?? "3TrafficLights1";
+          base.cfvo = kids(is, "cfvo").map(cfvo);
+          base.reverse = attr(is, "reverse") === "1";
+          base.showValue = attr(is, "showValue") !== "0";
+          break;
+        }
         default: break;
       }
       rules.push(base);
@@ -245,7 +272,7 @@ function parseSparklines(x: XNode, theme: string[]): SheetModel["sparks"] {
         const f = textOf(kid(sp, "f"));
         const bang = f.lastIndexOf("!");
         const range = parseRange(bang >= 0 ? f.slice(bang + 1) : f);
-        if (dest && range) out.push({ kind, color, r: dest.r, c: dest.c, sheet: bang >= 0 ? f.slice(0, bang).replace(/^'|'$/g, "").replace(/''/g, "'") : undefined, range });
+        if (dest && range) out.push({ kind, color, r: dest.row, c: dest.col, sheet: bang >= 0 ? f.slice(0, bang).replace(/^'|'$/g, "").replace(/''/g, "'") : undefined, range });
       }
     } else for (const c of n.children) if (typeof c !== "string") stack.push(c);
   }
@@ -259,11 +286,9 @@ function parseSheet(name: string, x: XNode, strings: string[], book: StyleBook, 
   // Excel rounds the base width plus 5 px of padding up to a multiple of 8 px (8 chars -> 64 px).
   const defaultColPx = numAttr(fmt, "defaultColWidth") !== undefined ? colPx(numAttr(fmt, "defaultColWidth")!) : Math.ceil(((numAttr(fmt, "baseColWidth") ?? 8) * PX_PER_CHAR + 5) / 8) * 8;
   // Sheet model being filled in; geometry is stored sparsely (only non-default rows/columns)
-  const m: SheetModel = {
-    name, rows: new Map(), rowHeights: new Map(), hiddenRows: new Set(), colWidths: new Map(), hiddenCols: new Set(),
-    defaultColW: defaultColPx, defaultRowH: ptPx(defaultRowPt), merges: [], showGridlines: true, showHeadings: true,
-    rtl: false, zoom: 1, links: [], comments: [], cf: parseCf(x, book.dxfs, theme), maxRow: -1, maxCol: -1, drawings: [], sparks: [],
-  };
+  const m: SheetModel = { ...emptySheet(name), defaultColW: defaultColPx, defaultRowH: ptPx(defaultRowPt), cf: parseCf(x, book.dxfs, theme) };
+  // Shared formulas: the master's AST and position per shared index, so children get their own shifted text
+  const shared = new Map<string, { ast: ReturnType<typeof parseFormula>; r: number; c: number }>();
 
   // View settings: gridlines, headings, zoom, right-to-left, frozen panes
   const view = kid(kid(x, "sheetViews"), "sheetView");
@@ -289,6 +314,9 @@ function parseSheet(name: string, x: XNode, strings: string[], book: StyleBook, 
     for (let c = min; c <= max && c < min + 2048; c++) {
       if (w !== undefined) m.colWidths.set(c, colPx(w));
       if (attr(col, "hidden") === "1") m.hiddenCols.add(c);
+      // Outline (grouping) level and collapsed state per column
+      const lvl = numAttr(col, "outlineLevel") ?? 0;
+      if (lvl > 0 || attr(col, "collapsed") === "1") m.colLevels.set(c, { level: lvl, collapsed: attr(col, "collapsed") === "1" });
     }
     if (max - min >= 2048 && w !== undefined && min <= 0) m.defaultColW = colPx(w);
   }
@@ -306,12 +334,15 @@ function parseSheet(name: string, x: XNode, strings: string[], book: StyleBook, 
     // Row height in points -> px; only explicit heights are stored
     if (ht !== undefined && attr(row, "customHeight") !== "0") m.rowHeights.set(r, ptPx(ht));
     if (attr(row, "hidden") === "1") m.hiddenRows.add(r);
+    // Outline (grouping) level and collapsed state per row
+    const rl = numAttr(row, "outlineLevel") ?? 0;
+    if (rl > 0 || attr(row, "collapsed") === "1") m.rowLevels.set(r, { level: rl, collapsed: attr(row, "collapsed") === "1" });
     let colCursor = -1;
     // Each cell: address, type (t), style (s), value (v) and optional formula (f)
     for (const c of kids(row, "c")) {
       const ref = attr(c, "r");
       const pos = ref ? parseA1(ref) : undefined;
-      const col = pos ? pos.c : colCursor + 1;
+      const col = pos ? pos.col : colCursor + 1;
       colCursor = col;
       if (col < 0 || col >= MAX_COLS) continue;
       // Cell types: s shared string, str formula string, inlineStr, b bool, e error, d ISO date, n number
@@ -335,13 +366,15 @@ function parseSheet(name: string, x: XNode, strings: string[], book: StyleBook, 
         raw = Number.isFinite(nv) ? { t: "n", v: nv } : { t: "s", v };
       }
       const style = numAttr(c, "s") ?? 0;
-      const formula = f ? textOf(f) || undefined : undefined;
+      let formula = f ? textOf(f) || undefined : undefined;
+      // Shared formulas: the master stores the text; children store only the index and get a shifted copy
+      if (f && attr(f, "t") === "shared") {
+        const si = attr(f, "si") ?? "";
+        if (formula) { try { shared.set(si, { ast: parseFormula(formula), r, c: col }); } catch { /* unparsable masters keep their text only */ } }
+        else { const master = shared.get(si); if (master) formula = printNode(shiftNode(master.ast, r - master.r, col - master.c)); }
+      }
       // Skip cells that carry no value and no formatting (sparse storage)
-      if (raw.t === "blank" && style === 0 && !formula) continue;
-      let rowMap = m.rows.get(r);
-      if (!rowMap) { rowMap = new Map(); m.rows.set(r, rowMap); }
-      rowMap.set(col, { raw, style, formula });
-      if (raw.t !== "blank" || formula) { if (r > m.maxRow) m.maxRow = r; if (col > m.maxCol) m.maxCol = col; }
+      setCell(m, r, col, formula ? { raw, style, formula } : { raw, style });
     }
   }
 
@@ -360,8 +393,9 @@ function parseSheet(name: string, x: XNode, strings: string[], book: StyleBook, 
     if (!p) continue;
     const rel = rels.find((r) => r.id === (attr(h, "r:id") ?? attr(h, "id")));
     const loc = attr(h, "location");
-    if (rel?.external) m.links.push({ r: p.r, c: p.c, target: rel.target, internal: false, tooltip: attr(h, "tooltip") });
-    else if (loc) m.links.push({ r: p.r, c: p.c, target: loc, internal: true, tooltip: attr(h, "tooltip") });
+    const tip = attr(h, "tooltip");
+    if (rel?.external) m.links.push({ r: p.row, c: p.col, target: rel.target, internal: false, ...(tip ? { tooltip: tip } : {}) });
+    else if (loc) m.links.push({ r: p.row, c: p.col, target: loc, internal: true, ...(tip ? { tooltip: tip } : {}) });
   }
 
   // Comments (notes) are in a separate part with an author table
@@ -372,7 +406,8 @@ function parseSheet(name: string, x: XNode, strings: string[], book: StyleBook, 
     for (const cm of kids(kid(cx, "commentList"), "comment")) {
       const p = parseA1(attr(cm, "ref") ?? "");
       if (!p) continue;
-      m.comments.push({ r: p.r, c: p.c, author: authors[numAttr(cm, "authorId") ?? -1], text: textOf(kid(cm, "text")) });
+      const author = authors[numAttr(cm, "authorId") ?? -1];
+      m.comments.push({ r: p.row, c: p.col, ...(author ? { author } : {}), text: textOf(kid(cm, "text")) });
     }
   }
 
@@ -380,6 +415,15 @@ function parseSheet(name: string, x: XNode, strings: string[], book: StyleBook, 
   const dRel = rels.find((r) => r.type === "drawing");
   if (dRel && !dRel.external) m.drawings = parseDrawing(pkg, dRel.target);
   m.sparks = parseSparklines(x, theme);
+  // Tables (ListObjects) and the sheet auto-filter are shown, not applied
+  for (const tr of rels.filter((r) => r.type === "table" && !r.external)) {
+    const tx = pkg.xml(tr.target);
+    const range = parseRange(attr(tx, "ref") ?? "");
+    const style = attr(kid(tx, "tableStyleInfo"), "name");
+    if (range) m.tables.push({ name: attr(tx, "displayName") ?? attr(tx, "name") ?? "Table", range, headerRow: attr(tx, "headerRowCount") !== "0", ...(style ? { style } : {}) });
+  }
+  const af = parseRange(attr(kid(x, "autoFilter"), "ref") ?? "");
+  if (af) m.autoFilter = af;
 
   for (const mg of m.merges) { m.maxRow = Math.max(m.maxRow, mg.r1); m.maxCol = Math.max(m.maxCol, mg.c1); }
   return m;
@@ -400,7 +444,8 @@ export function readXlsx(pkg: OpcPackage): WorkbookModel {
   const stRel = rels.find((r) => r.type === "styles");
   const book = parseStyles(stRel ? pkg.xml(stRel.target) : undefined, theme);
   const date1904 = attr(kid(wb, "workbookPr"), "date1904") === "1";
-  const warnings: string[] = [];
+  const warnings = new Map<string, number>();
+  const warn = (code: string): void => { warnings.set(code, (warnings.get(code) ?? 0) + 1); };
 
   const sheets: WorkbookModel["sheets"] = [];
   // 4. Parse each sheet; unreadable ones add a warning and are skipped instead of failing the whole file
@@ -408,22 +453,28 @@ export function readXlsx(pkg: OpcPackage): WorkbookModel {
     const rel = rels.find((r) => r.id === (attr(s, "r:id") ?? attr(s, "id")));
     const name = attr(s, "name") ?? `Sheet${sheets.length + 1}`;
     const state = attr(s, "state");
-    const visible = state === "hidden" ? "hidden" : state === "veryHidden" ? "veryHidden" : "visible";
-    if (!rel || rel.external) { warnings.push(`Sheet "${name}" has no readable part.`); continue; }
+    const visibility = state === "hidden" ? "hidden" : state === "veryHidden" ? "veryHidden" : "visible";
+    if (!rel || rel.external) { warn("sheet-skipped"); continue; }
     const sx = pkg.xml(rel.target);
-    if (!sx) { warnings.push(`Sheet "${name}" is missing.`); continue; }
+    if (!sx) { warn("sheet-skipped"); continue; }
     // Chart sheets and dialog sheets have no grid to show
-    if (sx.name !== "worksheet") { warnings.push(`Sheet "${name}" is a ${sx.name} and is not shown.`); continue; }
+    if (sx.name !== "worksheet") { warn("sheet-skipped"); continue; }
     const model = parseSheet(name, sx, strings, book, theme, pkg, rel.target, date1904);
-    sheets.push({ meta: { name, visible, tabColor: colorOf(path(sx, "sheetPr", "tabColor"), theme, undefined) }, model });
+    const tabColor = colorOf(path(sx, "sheetPr", "tabColor"), theme, undefined);
+    sheets.push({ meta: { name, visibility, ...(tabColor ? { tabColor } : {}) }, model });
   }
   // A workbook without readable sheets is not usable
   if (sheets.length === 0) throw corrupt("workbook has no readable sheets");
 
+  // Defined names (workbook- or sheet-scoped) feed formulas during recalculation
+  const names = new Map<string, string>();
+  for (const dn of kids(kid(wb, "definedNames"), "definedName")) {
+    const nm = attr(dn, "name"), scope = numAttr(dn, "localSheetId");
+    if (!nm) continue;
+    const key = scope !== undefined && sheets[scope] ? `${sheets[scope]!.model.name}!${nm}` : nm;
+    names.set(key.toLowerCase(), textOf(dn));
+  }
   const core = pkg.xml("docProps/core.xml");
-  return {
-    sheets, styles: book.records, date1904, warnings,
-    title: textOf(kid(core, "title")) || undefined,
-    author: textOf(kid(core, "creator")) || undefined,
-  };
+  const title = textOf(kid(core, "title")), author = textOf(kid(core, "creator"));
+  return { sheets, styles: book.records, names, date1904, warnings, sourceFormat: "xlsx", ...(title ? { title } : {}), ...(author ? { author } : {}) };
 }

@@ -1,10 +1,23 @@
 {
   "name": "@viewdocs/core",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
+  "sideEffects": false,
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./domain": { "types": "./dist/domain/index.d.ts", "default": "./dist/domain/index.js" },
+    "./errors": { "types": "./dist/errors/index.d.ts", "default": "./dist/errors/index.js" },
+    "./log": { "types": "./dist/log/index.d.ts", "default": "./dist/log/index.js" },
+    "./interfaces": { "types": "./dist/interfaces/index.d.ts", "default": "./dist/interfaces/index.js" },
+    "./formats": { "types": "./dist/formats/index.d.ts", "default": "./dist/formats/index.js" },
+    "./features": { "types": "./dist/features/index.d.ts", "default": "./dist/features/index.js" },
+    "./services": { "types": "./dist/services/index.d.ts", "default": "./dist/services/index.js" },
+    "./stores": { "types": "./dist/stores/index.d.ts", "default": "./dist/stores/index.js" },
+    "./wiring": { "types": "./dist/wiring/index.d.ts", "default": "./dist/wiring/index.js" },
+    "./testing": { "types": "./dist/testing/index.d.ts", "default": "./dist/testing/index.js" }
+  },
   "files": ["dist"],
-  "sideEffects": false
-
+  "scripts": { "build": "tsc -b", "typecheck": "tsc -b" },
+  "dependencies": { "zod": "^4.6.7", "zustand": "^5.0.16" }
 }

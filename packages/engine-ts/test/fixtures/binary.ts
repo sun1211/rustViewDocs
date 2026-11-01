@@ -1,0 +1,135 @@
+// Test-only writers for binary containers: CFB (OLE2), Word 97 .doc, BIFF8 .xls, BIFF12 .xlsb, Agile encryption.
+import { createCipheriv, createHash, randomBytes } from "node:crypto";
+import { zip } from "./ooxml.js";
+
+/** Concatenates byte arrays. */
+const cat = (...p: Uint8Array[]): Uint8Array => { const o = new Uint8Array(p.reduce((a, x) => a + x.length, 0)); let i = 0; for (const x of p) { o.set(x, i); i += x.length; } return o; };
+const le16 = (n: number): Uint8Array => Uint8Array.of(n & 255, (n >> 8) & 255);
+const le32 = (n: number): Uint8Array => Uint8Array.of(n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255);
+
+/** Minimal compound file: one FAT sector, one directory sector, regular sectors only (mini cutoff 0). */
+export function cfb(streams: Record<string, Uint8Array>): Uint8Array {
+  // Sector 0 is the FAT, sector 1 the directory, streams follow in 512-byte sectors
+  const S = 512, names = Object.keys(streams);
+  // Sector plan: 0 = FAT, 1 = directory, then each stream's sectors
+  const starts: number[] = [];
+  let next = 2;
+  for (const n of names) { starts.push(next); next += Math.max(1, Math.ceil(streams[n]!.length / S)); }
+  const fat = new Uint32Array(128).fill(0xffffffff);
+  fat[0] = 0xfffffffd; fat[1] = 0xfffffffe;
+  names.forEach((n, i) => { const cnt = Math.max(1, Math.ceil(streams[n]!.length / S)); for (let k = 0; k < cnt; k++) fat[starts[i]! + k] = k === cnt - 1 ? 0xfffffffe : starts[i]! + k + 1; });
+  // Header: signature, version 3, 512-byte sectors, one FAT sector, no mini stream
+  const header = new Uint8Array(512);
+  header.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+  header.set(le16(0x3e), 24); header.set(le16(3), 26); header.set(le16(0xfffe), 28); header.set(le16(9), 30); header.set(le16(6), 32);
+  header.set(le32(1), 44); header.set(le32(1), 48); header.set(le32(0), 56); header.set(le32(0xfffffffe), 60); header.set(le32(0xfffffffe), 68); header.set(le32(0), 72);
+  header.set(le32(0), 76);
+  for (let i = 1; i < 109; i++) header.set(le32(0xffffffff), 76 + i * 4);
+  // Directory: root then one entry per stream (128 bytes each, 4 per sector)
+  const dir = new Uint8Array(512);
+  const entry = (k: number, name: string, type: number, start: number, size: number): void => {
+    // Directory entry: UTF-16 name, type, empty siblings, root child, start sector and size
+    const o = k * 128;
+    for (let i = 0; i < name.length; i++) dir.set(le16(name.charCodeAt(i)), o + i * 2);
+    dir.set(le16((name.length + 1) * 2), o + 64); dir[o + 66] = type;
+    dir.set(le32(0xffffffff), o + 68); dir.set(le32(0xffffffff), o + 72); dir.set(le32(k === 0 && names.length ? 1 : 0xffffffff), o + 76);
+    dir.set(le32(start), o + 116); dir.set(le32(size), o + 120);
+  };
+  entry(0, "Root Entry", 5, 0xfffffffe, 0);
+  names.forEach((n, i) => entry(i + 1, n, 2, starts[i]!, streams[n]!.length));
+  // FAT and padded stream data follow the header
+  const fatBytes = new Uint8Array(fat.buffer);
+  const data = names.map((n) => { const b = streams[n]!; const pad = new Uint8Array(Math.max(1, Math.ceil(b.length / S)) * S); pad.set(b); return pad; });
+  return cat(header, fatBytes, dir, ...data);
+}
+
+/** Word 97 .doc with compressed (cp1252) text in one piece; paragraphs separated by \r. */
+export function doc(text: string): Uint8Array {
+  // FIB: Word magic, version, and the text length (one piece)
+  const body = new TextEncoder().encode(text);
+  const fib = new Uint8Array(0x400);
+  fib.set(le16(0xa5ec), 0); fib.set(le16(0x00c1), 2); fib.set(le16(0x0200), 0x0a);
+  fib.set(le32(body.length), 0x4c);
+  // Text at file offset 0x400, flagged compressed (fc × 2 with bit 30)
+  const pcd = cat(le16(0), le32((0x400 * 2) | 0x40000000), le16(0));
+  const plc = cat(le32(0), le32(body.length), pcd);
+  const clx = cat(Uint8Array.of(0x02), le32(plc.length), plc);
+  fib.set(le32(0), 0x1a2); fib.set(le32(clx.length), 0x1a6);
+  return cfb({ WordDocument: cat(fib, body), "1Table": clx });
+}
+
+/** BIFF8 record. */
+const rec = (type: number, data: Uint8Array): Uint8Array => cat(le16(type), le16(data.length), data);
+/** Short Unicode string (compressed). */
+const short = (s: string): Uint8Array => cat(Uint8Array.of(s.length, 0), new TextEncoder().encode(s));
+
+/** BIFF8 .xls: one sheet with a shared string, a number, an RK and a boolean. */
+export function xls(): Uint8Array {
+  // BIFF8 records: BOF, shared strings, one XF, one font, then the BOUNDSHEET pointing at the sheet
+  const bof = (dt: number): Uint8Array => rec(0x809, cat(le16(0x600), le16(dt), new Uint8Array(12)));
+  const sst = rec(0xfc, cat(le32(2), le32(2), le16(5), Uint8Array.of(0), new TextEncoder().encode("Hello"), le16(5), Uint8Array.of(0), new TextEncoder().encode("World")));
+  const xf = rec(0xe0, new Uint8Array(20));
+  const font = rec(0x31, cat(le16(220), le16(0), le16(0x7fff), le16(400), new Uint8Array(6), short("Arial")));
+  const globalsNoSheet = (pos: number): Uint8Array => cat(bof(5), font, xf, rec(0x85, cat(le32(pos), Uint8Array.of(0, 0), short("Data"))), sst, rec(0x0a, new Uint8Array()));
+  const pos = globalsNoSheet(0).length;
+  const f64 = (v: number): Uint8Array => { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, v, true); return b; };
+  // Sheet substream: labels, a number, an RK, a boolean, a merge and EOF
+  const sheet = cat(bof(0x10),
+    rec(0xfd, cat(le16(0), le16(0), le16(0), le32(0))), rec(0xfd, cat(le16(0), le16(1), le16(0), le32(1))),
+    rec(0x203, cat(le16(1), le16(0), le16(0), f64(3.25))), rec(0x27e, cat(le16(1), le16(1), le16(0), le32((42 << 2) | 2))),
+    rec(0x205, cat(le16(2), le16(0), le16(0), Uint8Array.of(1, 0))), rec(0xe5, cat(le16(1), le16(3), le16(4), le16(0), le16(1))),
+    rec(0x0a, new Uint8Array()));
+  return cfb({ Workbook: cat(globalsNoSheet(pos), sheet) });
+}
+
+/** BIFF12 record with varint type and size. */
+function brec(type: number, data: Uint8Array): Uint8Array {
+  const t = type < 128 ? Uint8Array.of(type) : Uint8Array.of((type & 0x7f) | 0x80, type >> 7);
+  const sz: number[] = []; let n = data.length; do { sz.push((n & 0x7f) | (n > 0x7f ? 0x80 : 0)); n >>= 7; } while (n);
+  return cat(t, Uint8Array.from(sz), data);
+}
+/** XLWideString. */
+const wide = (s: string): Uint8Array => cat(le32(s.length), ...[...s].map((c) => le16(c.charCodeAt(0))));
+
+/** .xlsb: one sheet with a shared string and a number. */
+export function xlsb(): Uint8Array {
+  // BIFF12 records for workbook, shared strings and one sheet
+  const f64 = (v: number): Uint8Array => { const b = new Uint8Array(8); new DataView(b.buffer).setFloat64(0, v, true); return b; };
+  const wb = brec(0x9c, cat(le32(0), le32(1), wide("rId1"), wide("Binary")));
+  const sst = brec(0x13, cat(Uint8Array.of(0), wide("Bin text")));
+  const sheet = cat(brec(0x00, cat(le32(0), new Uint8Array(13))), brec(0x07, cat(le32(0), le32(0), le32(0))), brec(0x05, cat(le32(1), le32(0), f64(7.5))));
+  const rels = (items: string): string => `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${items}</Relationships>`;
+  // Package with the binary workbook, its relationships, the sheet and strings
+  return zip({
+    "[Content_Types].xml": "<Types/>",
+    "xl/workbook.bin": wb,
+    "xl/_rels/workbook.bin.rels": rels('<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.bin"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.bin"/>'),
+    "xl/worksheets/sheet1.bin": sheet,
+    "xl/sharedStrings.bin": sst,
+  });
+}
+
+/** Agile-encrypts an OOXML package (MS-OFFCRYPTO 2.3.4.10) with SHA-512/AES-256, as Office does. */
+export function encryptAgile(pkg: Uint8Array, password: string, spin = 1000): Uint8Array {
+  // Helpers: SHA-512 over concatenated parts, UTF-16LE, AES-256-CBC without padding
+  const H = (...p: Uint8Array[]): Uint8Array => new Uint8Array(createHash("sha512").update(cat(...p)).digest());
+  const utf16 = (s: string): Uint8Array => cat(...[...s].map((c) => le16(c.charCodeAt(0))));
+  const enc = (key: Uint8Array, iv: Uint8Array, data: Uint8Array): Uint8Array => { const c = createCipheriv("aes-256-cbc", key, iv.subarray(0, 16)).setAutoPadding(false); return new Uint8Array(Buffer.concat([c.update(data), c.final()])); };
+  const pad16 = (b: Uint8Array): Uint8Array => { const o = new Uint8Array(Math.ceil(b.length / 16) * 16); o.set(b); return o; };
+  const salt = randomBytes(16), kdSalt = randomBytes(16), secret = randomBytes(32), verifier = randomBytes(16);
+  // Password hash iterated `spin` times, then one key per block key
+  let h = H(salt, utf16(password));
+  for (let i = 0; i < spin; i++) h = H(le32(i), h);
+  const key = (block: number[]): Uint8Array => H(h, Uint8Array.from(block)).subarray(0, 32);
+  const k1 = key([0xfe, 0xa7, 0xd2, 0x76, 0x3b, 0x4b, 0x9e, 0x79]), k2 = key([0xd7, 0xaa, 0x0f, 0x6d, 0x30, 0x61, 0x34, 0x4e]), k3 = key([0x14, 0x6e, 0x0b, 0xe7, 0xab, 0xac, 0xd0, 0xd6]);
+  const b64 = (b: Uint8Array): string => Buffer.from(b).toString("base64");
+  // Package segments of 4096 bytes, IV = H(kdSalt + segment index)
+  // Encrypt the package in 4096-byte segments, each with its own derived IV
+  const segs: Uint8Array[] = [];
+  for (let s = 0; s * 4096 < pkg.length; s++) segs.push(enc(secret, H(kdSalt, le32(s)), pad16(pkg.subarray(s * 4096, (s + 1) * 4096))));
+  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><encryption xmlns="http://schemas.microsoft.com/office/2006/encryption" xmlns:p="http://schemas.microsoft.com/office/2006/keyEncryptor/password"><keyData saltSize="16" blockSize="16" keyBits="256" hashSize="64" cipherAlgorithm="AES" cipherChaining="ChainingModeCBC" hashAlgorithm="SHA512" saltValue="${b64(kdSalt)}"/><keyEncryptors><keyEncryptor uri="http://schemas.microsoft.com/office/2006/keyEncryptor/password"><p:encryptedKey spinCount="${spin}" saltSize="16" blockSize="16" keyBits="256" hashSize="64" cipherAlgorithm="AES" cipherChaining="ChainingModeCBC" hashAlgorithm="SHA512" saltValue="${b64(salt)}" encryptedVerifierHashInput="${b64(enc(k1, salt, verifier))}" encryptedVerifierHashValue="${b64(enc(k2, salt, pad16(H(verifier))))}" encryptedKeyValue="${b64(enc(k3, salt, secret))}"/></keyEncryptor></keyEncryptors></encryption>`;
+  // EncryptionInfo version 4.4 (Agile) followed by the XML descriptor
+  const info = cat(le16(4), le16(4), le32(0x40), new TextEncoder().encode(xml));
+  const size = cat(le32(pkg.length), le32(0));
+  return cfb({ EncryptionInfo: info, EncryptedPackage: cat(size, ...segs) });
+}

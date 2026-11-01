@@ -1,0 +1,127 @@
+// The engine contract (architect §4.4; ADR 0005). Implemented by engine adapters: engine-ts today (ADR 0016),
+// engine-wasm, engine-napi and engine-mobile when the Rust builds exist. Adding an operation needs an ADR and an
+// `engineApiVersion` bump (convention §11.1).
+
+import type { Bitmap, DocumentInfo, DocumentKind, EngineDetection, FindHit, FindOptions, FontFile, Hit, LinkRegion, OpenLimits, OutlineItem, Pos, TextRun, Warning } from "../domain/models.js";
+import type { CellInfo, CellRange, CellView, SheetGeometry, SheetObjects, SheetSummary, StyleRecord } from "../domain/sheet.js";
+import type { MediaItem, ShowStartOptions, ShowStep, SlideInfo, SlideRenderRequest } from "../domain/slides.js";
+import type { PointPt, RectPt, SizePt } from "../domain/units.js";
+import type { AreaRenderRequest, PageRenderRequest, WordView } from "../domain/word.js";
+
+/** Current contract version; adapters report the version they implement. */
+export const ENGINE_API_VERSION = 1;
+
+/** What the engine can do per kind (architect §4.5). */
+export interface KindCapabilities {
+  /** Source formats this engine reads for the kind (extension-like ids). */
+  readonly formats: readonly string[];
+  /** Encrypted files can be opened with a password. */
+  readonly password: boolean;
+  /** Legacy binary formats among `formats`. */
+  readonly legacy: readonly string[];
+  /** Sheet recalculation is available (sheet kind only). */
+  readonly recalc: boolean;
+}
+/** Engine capabilities for all kinds. */
+export type EngineCapabilities = Readonly<Record<DocumentKind, KindCapabilities>>;
+
+/** Bytes plus limits; never a path (convention §11.1). The password lives in memory only. */
+export interface EngineOpenRequest {
+  readonly name: string;
+  readonly bytes: Uint8Array;
+  readonly password?: string;
+  readonly limits: OpenLimits;
+}
+
+/** The only door to the engine. */
+export interface DocumentEngine {
+  readonly engineApiVersion: number;
+  readonly capabilities: EngineCapabilities;
+  /** Authoritative content sniff; `undefined` = not a supported document. */
+  detect(head: Uint8Array, name: string): Promise<EngineDetection | undefined>;
+  /** Opens bytes; rejects with typed errors (NeedsPasswordError, WrongPasswordError, CorruptDocumentError…). */
+  open(req: EngineOpenRequest, signal?: AbortSignal): Promise<EngineDocument>;
+  /** Registers fonts the engine may use; idempotent per font id. */
+  registerFonts(fonts: readonly FontFile[]): Promise<void>;
+}
+
+/** Common to every open document. */
+export interface HandleBase {
+  readonly kind: DocumentKind;
+  readonly info: DocumentInfo;
+  /** What the reader skipped or approximated. */
+  readonly warnings: readonly Warning[];
+  /** Font families the document asks for that were substituted. */
+  readonly missingFonts: readonly string[];
+  /** Frees engine memory; idempotent. */
+  dispose(): void;
+}
+
+/** Word: paged, rendered to bitmaps. */
+export interface WordHandle extends HandleBase {
+  readonly kind: "word";
+  /** Page count for the current view (changes after `setView`). */
+  readonly pageCount: number;
+  pageSize(index: number): SizePt;
+  setView(view: WordView): void;
+  render(req: PageRenderRequest, signal?: AbortSignal): Promise<Bitmap>;
+  renderArea(req: AreaRenderRequest, signal?: AbortSignal): Promise<Bitmap>;
+  hitTest(page: number, pt: PointPt): Hit | undefined;
+  selectionRects(from: Pos, to: Pos): readonly { readonly page: number; readonly rect: RectPt }[];
+  textRuns(page: number): readonly TextRun[];
+  text(range?: { readonly from: Pos; readonly to: Pos }): string;
+  find(query: string, opts: FindOptions, signal?: AbortSignal): Promise<readonly FindHit[]>;
+  outline(): readonly OutlineItem[];
+  links(page: number): readonly LinkRegion[];
+}
+
+/** The engine's slide-show state machine (DeckCraft `anim::ShowState` + `Timeline`). */
+export interface SlideShowController {
+  start(opts?: ShowStartOptions): ShowStep;
+  readonly current: ShowStep | undefined;
+  /** Advances one click or slide; undefined when the show has ended. */
+  next(): ShowStep | undefined;
+  previous(): ShowStep | undefined;
+  goto(slide: number): ShowStep;
+  /** Renders the current step at `timeMs` since the step began (transition then animations). */
+  frame(timeMs: number, scale: number, signal?: AbortSignal): Promise<Bitmap>;
+  customShows(): readonly string[];
+}
+
+/** Slides: paged, rendered to bitmaps, with a show. */
+export interface SlidesHandle extends HandleBase {
+  readonly kind: "slides";
+  readonly slideCount: number;
+  readonly slideSize: SizePt;
+  slideInfo(index: number): SlideInfo;
+  render(req: SlideRenderRequest, signal?: AbortSignal): Promise<Bitmap>;
+  links(index: number): readonly LinkRegion[];
+  textRuns(index: number): readonly TextRun[];
+  hitTest(index: number, pt: PointPt): Hit | undefined;
+  media(index: number): readonly MediaItem[];
+  find(query: string, opts: FindOptions, signal?: AbortSignal): Promise<readonly FindHit[]>;
+  outline(): readonly OutlineItem[];
+  readonly show: SlideShowController;
+}
+
+/** Sheets: data drawn by TypeScript (ADR 0008). */
+export interface SheetHandle extends HandleBase {
+  readonly kind: "sheet";
+  readonly sheets: readonly SheetSummary[];
+  styles(): readonly StyleRecord[];
+  geometry(sheet: number): SheetGeometry;
+  /** Cells inside the range (capped by `maxCellWindow`). */
+  window(sheet: number, range: CellRange): readonly CellView[];
+  objects(sheet: number): SheetObjects;
+  cellInfo(sheet: number, row: number, col: number): CellInfo;
+  find(query: string, opts: FindOptions, signal?: AbortSignal): Promise<readonly FindHit[]>;
+  outline(): readonly OutlineItem[];
+  /** Optional; present when `capabilities.sheet.recalc` is true. Off by default. */
+  recalc?(sheet?: number, signal?: AbortSignal): Promise<void>;
+}
+
+/** Any open document. */
+export type EngineDocument = WordHandle | SlidesHandle | SheetHandle;
+
+/** Rectangle helper type re-exported for adapters. */
+export type { RectPt };

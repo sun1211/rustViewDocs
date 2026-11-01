@@ -1,0 +1,10 @@
+{
+  "name": "@viewdocs/fonts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "description": "OFL metric-compatible font pack (data only, no logic): Carlito, Caladea, Liberation Sans/Serif/Mono.",
+  "exports": { "./manifest.json": "./manifest.json", "./files/*": "./files/*", "./package.json": "./package.json" },
+  "files": ["files", "licenses", "manifest.json", "ATTRIBUTION.md"]
+}

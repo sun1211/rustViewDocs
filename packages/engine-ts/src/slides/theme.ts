@@ -1,7 +1,8 @@
 // Theme colours/fonts, colour resolution, fills and lines for DrawingML.
 
-import { attr, kid, kids, numAttr, path, type XNode } from "../xml.js";
-import { applyLum, hex6, mix } from "../util.js";
+import { attr, kid, kids, numAttr, path, type XNode } from "../package/xml.js";
+import { applyLum, hex6, mix } from "../color.js";
+import type { Gradient } from "../scene/scene.js";
 
 export interface Theme { colors: Record<string, string>; major: string; minor: string; clrMap: Record<string, string> }
 
@@ -64,28 +65,42 @@ export function colorOf(holder: XNode | undefined, t: Theme, phClr?: string): st
   return base;
 }
 
-export type Paint = { kind: "solid"; color: string } | { kind: "none" } | undefined;
+/** A shape fill: solid, linear gradient, picture (by relationship id), or explicitly none; undefined = not specified. */
+export type Fill =
+  | { readonly kind: "solid"; readonly color: string }
+  | { readonly kind: "gradient"; readonly gradient: Gradient }
+  | { readonly kind: "picture"; readonly rid: string; readonly crop?: { readonly l: number; readonly t: number; readonly r: number; readonly b: number } }
+  | { readonly kind: "none" }
+  | undefined;
 
-/** Fill from a spPr-like node: solidFill / gradFill (middle stop) / noFill. Undefined means "not specified". */
-export function fillOf(sp: XNode | undefined, t: Theme, phClr?: string): Paint {
+/** Fill from a spPr-like node. The first fill element decides. */
+export function fillOf(sp: XNode | undefined, t: Theme, phClr?: string): Fill {
   if (!sp) return undefined;
-  // The first fill element decides: noFill, solidFill, or gradient (approximated by the middle stop)
   for (const k of kids(sp)) {
     if (k.name === "noFill") return { kind: "none" };
     // Solid colour (with theme/transform resolution)
     if (k.name === "solidFill") { const c = colorOf(k, t, phClr); return c ? { kind: "solid", color: c } : undefined; }
     if (k.name === "gradFill") {
-      const stops = kids(kid(k, "gsLst"), "gs");
-      // A gradient is approximated by its middle stop (we draw flat fills)
-      const mid = stops[Math.floor(stops.length / 2)];
-      const c = colorOf(mid, t, phClr);
-      return c ? { kind: "solid", color: c } : undefined;
+      // Linear gradient: angle in 60000ths of a degree, stop positions in 1/1000 of a percent
+      const stops = kids(kid(k, "gsLst"), "gs").flatMap((g) => { const c = colorOf(g, t, phClr); return c ? [{ pos: (numAttr(g, "pos") ?? 0) / 100000, color: c }] : []; });
+      if (stops.length === 0) return undefined;
+      if (stops.length === 1) return { kind: "solid", color: stops[0]!.color };
+      return { kind: "gradient", gradient: { angle: (numAttr(kid(k, "lin"), "ang") ?? 0) / 60000, stops } };
     }
+    if (k.name === "blipFill") {
+      // Picture fill: the image comes from the part's relationships
+      const rid = attr(kid(k, "blip"), "embed");
+      const sr = kid(k, "srcRect");
+      if (rid) return { kind: "picture", rid, ...(sr ? { crop: { l: (numAttr(sr, "l") ?? 0) / 100000, t: (numAttr(sr, "t") ?? 0) / 100000, r: (numAttr(sr, "r") ?? 0) / 100000, b: (numAttr(sr, "b") ?? 0) / 100000 } } : {}) };
+    }
+    // Pattern fills are approximated by their foreground colour
+    if (k.name === "pattFill") { const c = colorOf(kid(k, "fgClr"), t, phClr); return c ? { kind: "solid", color: c } : undefined; }
   }
   return undefined;
 }
 
-export interface LineSpec { color?: string; width: number; dash: boolean; none: boolean }
+/** Line (outline) properties, including arrowheads at either end. */
+export interface LineSpec { color?: string | undefined; width: number; dash: boolean; none: boolean; head?: string | undefined; tail?: string | undefined }
 
 export function lineOf(spPr: XNode | undefined, t: Theme, styleColor?: string): LineSpec | undefined {
   const ln = kid(spPr, "ln");
@@ -93,11 +108,15 @@ export function lineOf(spPr: XNode | undefined, t: Theme, styleColor?: string): 
   // Explicit "no line"
   if (kid(ln, "noFill")) return { width: 0, dash: false, none: true };
   const fill = kid(ln, "solidFill");
+  // Arrowheads at the start (head) and end (tail) of lines and connectors
+  const head = attr(kid(ln, "headEnd"), "type"), tail = attr(kid(ln, "tailEnd"), "type");
   return {
     color: fill ? colorOf(fill, t, styleColor) : styleColor,
+    // Width in EMU (12700 per point)
     width: (numAttr(ln, "w") ?? 12700) / 12700,
     // Any dash preset other than solid is drawn dashed
     dash: !!kid(ln, "prstDash") && attr(kid(ln, "prstDash"), "val") !== "solid",
     none: false,
+    ...(head && head !== "none" ? { head } : {}), ...(tail && tail !== "none" ? { tail } : {}),
   };
 }

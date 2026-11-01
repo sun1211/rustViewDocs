@@ -1,451 +1,712 @@
-// Word layout: blocks -> line units -> pages. Greedy line breaking with an injectable text measurer.
+// Word layout: blocks → line units → pages (or one continuous page in web view).
+// Engine: $WORDCRAFT layout::layout (line breaking, tabs, pagination, tables, notes, headers/footers, floats) —
+// a reduced TypeScript equivalent (ADR 0016). Units are points.
 
-import type { FontSpec, LinkRef, Scene, SceneItem, TextMeasurer, TextRun } from "@viewdocs/core";
-import type { Block, Inline, Para, RunStyle, SectionProps, Table } from "./model.js";
+import type { LinkRegion, LinkTarget, TextRun, WordView } from "@viewdocs/core";
+import type { FontSpec, Scene, SceneItem } from "../scene/scene.js";
+import { DEFAULT_RUN, type Block, type BorderLine, type FloatPos, type Inline, type Para, type RunStyle, type SectionProps, type TabStop, type Table, type WordModel } from "./model.js";
 
-export interface PageResult { scene: Scene; links: LinkRef[]; runs: TextRun[] }
-export interface Heading { title: string; level: number; page: number }
-export interface LayoutResult { pages: PageResult[]; headings: Heading[]; anchors: Map<string, number>; truncated: boolean }
+/** Text metrics provider (the engine's FontDb). */
+export interface Measurer {
+  measure(text: string, font: FontSpec): number;
+  edges(text: string, font: FontSpec): number[];
+  vertical(font: FontSpec): { readonly ascent: number; readonly descent: number; readonly lineGap: number };
+}
 
-interface Sink { items: SceneItem[]; links: LinkRef[]; runs: TextRun[]; marks: string[]; page?: number; pages?: number }
+/** One laid-out page. */
+export interface PageResult { readonly scene: Scene; readonly links: readonly LinkRegion[]; readonly runs: readonly TextRun[] }
+/** A heading for the outline. */
+export interface Heading { readonly title: string; readonly level: number; readonly page: number }
+/** The whole layout. */
+export interface LayoutResult { readonly pages: readonly PageResult[]; readonly headings: readonly Heading[]; readonly anchors: ReadonlyMap<string, number>; readonly truncated: boolean }
 
+/** Options derived from the Word view. */
+export interface LayoutOptions { readonly view: WordView; readonly maxPages: number }
+
+/** Colours used for review markup (Word's first-author defaults). */
+const INS_COLOR = "#b5082e", DEL_COLOR = "#b5082e", COMMENT_FILL = "#fff2a8", LINK_COLOR = "#0563c1";
+/** Leader characters for tab leaders. */
+const LEADER: Readonly<Record<TabStop["leader"], string>> = { none: "", dot: ".", hyphen: "-", underscore: "_", middleDot: "·" };
+
+/** Where drawn things go for one page. */
+interface Sink {
+  readonly items: SceneItem[];
+  readonly behind: SceneItem[];
+  readonly links: LinkRegion[];
+  readonly runs: TextRun[];
+  readonly marks: string[];
+  readonly comments: { id: number; y: number }[];
+  page: number;
+  pages: number;
+}
+
+/** A unit of page flow: a line, a table row, a separator. */
 interface Unit {
   h: number;
   keepNext: boolean;
   breakBefore: boolean;
-  breakAfter: boolean;
-  marks: string[];
-  heading?: { title: string; level: number };
-  /** Footnote numbers referenced from this unit; their bodies are placed at the page bottom. */
-  fn?: number[];
+  breakAfter: "none" | "page" | "column";
+  marks: readonly string[];
+  heading?: { readonly title: string; readonly level: number };
+  footnotes: readonly number[];
+  /** Line position within its paragraph (for widow/orphan and keep-lines). */
+  para?: { readonly id: number; readonly line: number; readonly lines: number; readonly widow: boolean; readonly keepLines: boolean };
+  /** Table rows: the table id and its header rows to repeat on a new page. */
+  table?: { readonly id: number; readonly header: readonly Unit[]; readonly isHeader: boolean };
+  /** Splits a tall row so its first part fits `avail`; undefined when it cannot split. */
+  split?: (avail: number) => [Unit, Unit] | undefined;
+  floats?: readonly Inline[];
   draw(sink: Sink, x: number, y: number): void;
 }
 
 type Atom =
-  | { k: "word"; text: string; w: number; style: RunStyle; link?: string; field?: "page" | "pages"; fn?: number }
-  | { k: "space"; text: string; w: number; style: RunStyle; link?: string }
-  | { k: "tab"; style: RunStyle }
-  | { k: "br"; page: boolean }
-  | { k: "image"; w: number; h: number; mime: string; bytes: Uint8Array; link?: string };
+  | { k: "word"; text: string; w: number; style: RunStyle; font: FontSpec; link?: string; field?: "page" | "pages" }
+  | { k: "space"; text: string; w: number; style: RunStyle; font: FontSpec; link?: string }
+  | { k: "tab"; style: RunStyle; font: FontSpec; leader: string; w: number }
+  | { k: "br"; kind: "line" | "page" | "column" }
+  | { k: "image"; w: number; h: number; mime: string; bytes: Uint8Array; link?: string; crop?: { l: number; t: number; r: number; b: number } };
 
 interface Placed { x: number; atom: Atom; w: number }
-interface Line { placed: Placed[]; width: number; ascent: number; descent: number; endsWithBreak: boolean; hasImage: boolean; maxSize: number; breakAfter: boolean }
+interface Line { placed: Placed[]; width: number; ascent: number; descent: number; gap: number; endsWithBreak: boolean; hasImage: boolean; breakAfter: "none" | "page" | "column"; maxSize: number }
 
-const LINK_COLOR = "#0563c1";
-const fontOf = (s: RunStyle): FontSpec => ({ family: s.font, size: s.vert ? s.size * 0.65 : s.size, bold: s.bold, italic: s.italic });
-
-function paragraphText(p: Para): string {
-  return p.inlines.map((i) => (i.t === "text" ? i.text : i.t === "tab" ? " " : "")).join("").replace(/\s+/g, " ").trim();
-}
-
-function toAtoms(p: Para, m: TextMeasurer, maxWidth: number): Atom[] {
-  const atoms: Atom[] = [];
-  // The label takes its look from the first text run
-  const first = p.inlines.find((i): i is Extract<Inline, { t: "text" }> => i.t === "text");
-  // List paragraphs start with their number/bullet followed by a tab to the text indent
-  if (p.props.label) {
-    const st = first?.style ?? { font: "Calibri", size: 11, bold: false, italic: false, underline: false, strike: false, caps: false };
-    const plain = { ...st, underline: false, strike: false };
-    atoms.push({ k: "word", text: p.props.label, w: m.measure(p.props.label, fontOf(plain)), style: plain });
-    atoms.push({ k: "tab", style: plain });
+/** Builds layout for a Word model. Stateless: everything lives in the returned result. */
+export class WordLayout {
+  private paraSeq = 0;
+  private tableSeq = 0;
+  private readonly fontScale: number;
+  constructor(private readonly model: WordModel, private readonly m: Measurer, private readonly o: LayoutOptions) {
+    // Read mode enlarges text for reading on screens
+    this.fontScale = o.view.mode === "read" ? 1.15 : 1;
   }
-  for (const i of p.inlines) {
-    if (i.t === "text") {
-      // Caps are applied at layout time so measuring matches drawing
-      const text = i.style.caps ? i.text.toUpperCase() : i.text;
-      // Split into words and whitespace; each becomes an atom the line breaker can place
-      for (const part of text.split(/(\s+)/)) {
+
+  /** Font spec for a run (superscript/subscript are smaller). */
+  private fontOf(s: RunStyle): FontSpec {
+    return { family: s.font, size: (s.vert ? s.size * 0.65 : s.size) * this.fontScale, bold: s.bold, italic: s.italic };
+  }
+
+  /** Applies review markup: deleted text is hidden without markup; marked with colour/strike/underline with it. */
+  private reviewStyle(s: RunStyle): RunStyle | undefined {
+    // Without markup a deletion disappears entirely
+    if (s.revision === "del" && !this.o.view.markup) return undefined;
+    if (!this.o.view.markup) return s;
+    // With markup: insertions underlined and deletions struck through in the reviewer colour; comments get a highlight
+    let out = s;
+    if (s.revision === "ins") out = { ...out, color: INS_COLOR, underline: true };
+    if (s.revision === "del") out = { ...out, color: DEL_COLOR, strike: true };
+    if (s.comment !== undefined && !s.highlight) out = { ...out, highlight: COMMENT_FILL };
+    return out;
+  }
+
+  /** Inlines → atoms: words/spaces measured, fields resolved per view, markup applied. */
+  private toAtoms(p: Para, maxWidth: number): { atoms: Atom[]; floats: Inline[] } {
+    // Atoms are the line breaker's units; floating pictures are collected separately (they do not flow with text)
+    const atoms: Atom[] = [];
+    const floats: Inline[] = [];
+    const firstText = p.inlines.find((i): i is Extract<Inline, { t: "text" }> => i.t === "text");
+    const words = (text: string, style: RunStyle, link?: string, field?: "page" | "pages"): void => {
+      // Review markup may hide the run (deletions) or recolour it
+      const st = this.reviewStyle(style);
+      if (!st || st.size <= 0) return;
+      const font = this.fontOf(st);
+      const t = st.caps ? text.toUpperCase() : text;
+      // Words and whitespace become separate atoms; runs of spaces are capped so hostile input cannot create huge atoms
+      for (const part of t.split(/(\s+)/)) {
         if (part === "") continue;
-        // Runs of spaces collapse to at most 8 so a hostile document cannot create huge atoms
         const space = /^\s+$/.test(part);
-        const t = space ? " ".repeat(Math.min(part.length, 8)) : part;
-        atoms.push({ k: space ? "space" : "word", text: t, w: m.measure(t, fontOf(i.style)), style: i.style, link: i.link });
+        const s = space ? " ".repeat(Math.min(part.length, 8)) : part;
+        const base = { text: s, w: this.m.measure(s, font), style: st, font, ...(link ? { link } : {}) };
+        atoms.push(space ? { k: "space", ...base } : { k: "word", ...base, ...(field ? { field } : {}) });
       }
-    } else if (i.t === "field") atoms.push({ k: "word", text: "0", w: m.measure("00", fontOf(i.style)), style: i.style, field: i.kind });
-    else if (i.t === "fnref") atoms.push({ k: "word", text: String(i.num), w: m.measure(String(i.num), fontOf(i.style)), style: i.style, fn: i.num });
-    else if (i.t === "tab") atoms.push({ k: "tab", style: i.style });
-    else if (i.t === "br") atoms.push({ k: "br", page: i.kind !== "line" });
-    else {
-      let { w, h } = i;
-      // Images wider than the text area are scaled down proportionally
-      const s = Math.min(1, maxWidth / w);
-      w *= s; h *= s;
-      atoms.push({ k: "image", w, h, mime: i.mime, bytes: i.bytes, link: i.link });
+    };
+    // List label followed by a tab to the text indent
+    if (p.props.label) {
+      const st = { ...(firstText?.style ?? DEFAULT_RUN), underline: false, strike: false };
+      words(p.props.label, st);
+      atoms.push({ k: "tab", style: st, font: this.fontOf(st), leader: "", w: 0 });
     }
+    // Nesting depth of a field whose result is being skipped (field-code view)
+    let skipField = 0;
+    for (const i of p.inlines) {
+      // Field-code view shows "{ INSTR }" and hides results until the matching field end
+      if (skipField > 0) { if (i.t === "field-begin") skipField++; else if (i.t === "field-end") skipField--; continue; }
+      switch (i.t) {
+        case "text": words(i.text, i.style, i.link); break;
+        case "tab": { const st = this.reviewStyle(i.style); if (st) atoms.push({ k: "tab", style: st, font: this.fontOf(st), leader: "", w: 0 }); break; }
+        case "br": atoms.push({ k: "br", kind: i.kind }); break;
+        case "noteref": words(String(i.num), i.style); break;
+        case "field-begin":
+          if (this.o.view.fieldCodes) { words(`{ ${i.instr} }`, i.style); skipField = 1; }
+          // Live fields render a placeholder measured as two digits; the value is filled in at draw time
+          else if (i.live) words("00", i.style, undefined, i.live);
+          break;
+        case "field-end": break;
+        case "image": {
+          if (i.float) { floats.push(i); break; }
+          // Inline pictures wider than the text area are scaled down proportionally
+          const s = Math.min(1, maxWidth / i.w);
+          atoms.push({ k: "image", w: i.w * s, h: i.h * s, mime: i.mime, bytes: i.bytes, ...(i.link ? { link: i.link } : {}), ...(i.crop ? { crop: i.crop } : {}) });
+          break;
+        }
+      }
+    }
+    return { atoms, floats };
   }
-  return atoms;
-}
 
-function breakLines(p: Para, atoms: Atom[], width: number, m: TextMeasurer): Line[] {
-  const props = p.props;
-  const lines: Line[] = [];
-  // Tab stops: custom ones plus the hanging-indent position for list labels
-  const stops = [...props.tabs, ...(props.firstLine < 0 ? [props.left] : [])].sort((a, b) => a - b);
-  let cur: Placed[] = [];
-  // First line starts at left indent + first-line (or hanging) offset
-  let x = props.left + props.firstLine;
-  const limit = () => width - props.right;
-  const defaultSize = (first: Atom | undefined) => (first && "style" in first ? first.style.size : 11);
+  /** Greedy line breaking with tab stops (left/center/right/decimal + leaders) and long-word splitting. */
+  private breakLines(p: Para, atoms: Atom[], width: number): Line[] {
+    // Line state: placed atoms of the current line and the running x (first line starts at the first-line indent)
+    const props = p.props;
+    const lines: Line[] = [];
+    let cur: Placed[] = [];
+    let x = props.left + props.firstLine;
+    const limit = width - props.right;
+    // A pending aligned tab: the following segment is shifted when the segment ends
+    let pending: { idx: number; stop: TabStop } | undefined;
+    const resolvePending = (): void => {
+      // The aligned segment is everything placed after the pending tab
+      if (!pending) return;
+      const seg = cur.slice(pending.idx + 1);
+      const segW = seg.reduce((a, s) => a + s.w, 0);
+      // Decimal tabs align the first "." (or the end of a number) on the stop
+      let before = segW;
+      if (pending.stop.align === "decimal") {
+        before = 0;
+        for (const s of seg) { if (s.atom.k === "word" && s.atom.text.includes(".")) { before += this.m.measure(s.atom.text.slice(0, s.atom.text.indexOf(".")), s.atom.font); break; } before += s.w; }
+      }
+      // Widen the tab so the segment ends (right), centres (center) or puts its decimal point (decimal) on the stop
+      const tab = cur[pending.idx]!;
+      const want = pending.stop.align === "center" ? pending.stop.pos - segW / 2 : pending.stop.pos - before;
+      const shift = Math.max(0, want - tab.x);
+      tab.w = shift;
+      (tab.atom as Extract<Atom, { k: "tab" }>).w = shift;
+      for (const s of seg) s.x += shift;
+      x += shift;
+      pending = undefined;
+    };
+    const finish = (endsWithBreak: boolean, breakAfter: Line["breakAfter"] = "none"): void => {
+      resolvePending();
+      // Trailing spaces do not count toward the line width
+      while (cur.length && cur[cur.length - 1]!.atom.k === "space") cur.pop();
+      // Line metrics: largest ascent/descent/gap of the fonts on the line; pictures raise the ascent
+      const last = cur[cur.length - 1];
+      let ascent = 0, descent = 0, gap = 0, imgH = 0, maxSize = 0;
+      for (const pl of cur) {
+        const a = pl.atom;
+        if (a.k === "image") { imgH = Math.max(imgH, a.h); continue; }
+        if (a.k === "br") continue;
+        const v = this.m.vertical(a.font);
+        ascent = Math.max(ascent, v.ascent); descent = Math.max(descent, v.descent); gap = Math.max(gap, v.lineGap); maxSize = Math.max(maxSize, a.font.size);
+      }
+      // Empty lines take the metrics of the paragraph's first run
+      if (maxSize === 0) {
+        const st = p.inlines.find((i): i is Extract<Inline, { t: "text" }> => i.t === "text")?.style ?? DEFAULT_RUN;
+        const v = this.m.vertical(this.fontOf(st));
+        ascent = v.ascent; descent = v.descent; gap = v.lineGap; maxSize = this.fontOf(st).size;
+      }
+      // Store the finished line and start the next one at the left indent
+      lines.push({ placed: cur, width: last ? last.x + last.w : props.left, ascent: Math.max(ascent, imgH), descent, gap, endsWithBreak, hasImage: imgH > 0, breakAfter, maxSize });
+      cur = [];
+      x = props.left;
+    };
+    const put = (atom: Atom, w: number): void => { cur.push({ x, atom, w }); x += w; };
+    // Tab stops: custom stops, the hanging indent, then defaults every 36 pt
+    const stopAfter = (pos: number): TabStop => {
+      // The first custom stop right of the current position wins
+      const custom = props.tabs.find((t) => t.pos > pos + 0.5);
+      if (custom) return custom;
+      if (props.firstLine < 0 && props.left > pos + 0.5) return { pos: props.left, align: "left", leader: "none" };
+      return { pos: (Math.floor(pos / 36) + 1) * 36, align: "left", leader: "none" };
+    };
 
-  // Close the current line: drop trailing spaces, then measure width and height
-  const finish = (endsWithBreak: boolean, breakAfter = false) => {
-    while (cur.length && cur[cur.length - 1]!.atom.k === "space") cur.pop();
-    const last = cur[cur.length - 1];
-    const w = last ? last.x + last.w : 0;
-    // Line height is driven by the largest font (or inline image) on the line
-    let maxSize = 0, imgH = 0;
-    for (const pl of cur) {
-      if (pl.atom.k === "image") imgH = Math.max(imgH, pl.atom.h);
-      else if ("style" in pl.atom) maxSize = Math.max(maxSize, pl.atom.style.vert ? pl.atom.style.size * 0.65 : pl.atom.style.size);
-    }
-    if (maxSize === 0) maxSize = defaultSize(atoms[0]);
-    // Ascent/descent split: text sits on a baseline near the top, images sit on it
-    lines.push({ placed: cur, width: w, ascent: Math.max(maxSize * 0.95, imgH), descent: maxSize * 0.25, endsWithBreak, hasImage: imgH > 0, maxSize, breakAfter });
-    cur = [];
-    x = props.left;
-  };
-
-  // Place an atom at the running x and advance
-  const put = (atom: Atom, w: number) => { cur.push({ x, atom, w }); x += w; };
-
-  for (const a of atoms) {
-    // An explicit line or page break ends the line immediately
-    if (a.k === "br") { finish(true, a.page); continue; }
-    // Jump to the next tab stop (custom, then every 36 pt), never past the right edge
-    if (a.k === "tab") {
-      const next = stops.find((s) => s > x + 0.5) ?? (Math.floor(x / 36) + 1) * 36;
-      put(a, Math.max(0, Math.min(next, limit()) - x));
-      continue;
-    }
-    if (a.k === "space") {
+    // Place atoms left to right; breaks end lines, tabs jump to stops, words wrap greedily
+    for (const a of atoms) {
+      // Explicit breaks: a line break ends the line; page/column breaks also end it and are carried to the paginator
+      if (a.k === "br") { finish(true, a.kind === "line" ? "none" : a.kind); continue; }
+      if (a.k === "tab") {
+        resolvePending();
+        const stop = stopAfter(x);
+        const atom = { ...a, leader: LEADER[stop.leader] };
+        if (stop.align === "left") { const w = Math.max(0, Math.min(stop.pos, limit) - x); atom.w = w; put(atom, w); }
+        else { pending = { idx: cur.length, stop }; put(atom, 0); }
+        continue;
+      }
       // Spaces at the start of a wrapped line are dropped
-      if (cur.length === 0) continue; // spaces at the start of a wrapped line are dropped
-      put(a, a.w);
-      continue;
-    }
-    const w = a.w;
-    // Greedy wrap: if the word does not fit and the line already has content, start a new line
-    if (x + w > limit() + 0.01 && cur.some((c) => c.atom.k !== "space")) finish(false);
-    // A single word wider than the whole line is broken by characters
-    if (a.k === "word" && x + a.w > limit() + 0.01 && width - props.right - props.left > 8) {
-      // A single word wider than the line: split it by characters.
-      let rest = a.text;
-      // Find the longest prefix that still fits, place it, continue on the next line
-      while (rest.length) {
-        let n = 1;
-        while (n < rest.length && x + m.measure(rest.slice(0, n + 1), fontOf(a.style)) <= limit()) n++;
-        const piece = rest.slice(0, n);
-        put({ ...a, text: piece, w: m.measure(piece, fontOf(a.style)) }, m.measure(piece, fontOf(a.style)));
-        rest = rest.slice(n);
-        if (rest.length) finish(false);
+      if (a.k === "space") { if (cur.length) put(a, a.w); continue; }
+      // Wrap when the atom does not fit and the line already has content
+      if (x + a.w > limit + 0.01 && cur.some((c) => c.atom.k !== "space")) finish(false);
+      if (a.k === "word" && x + a.w > limit + 0.01 && limit - props.left > 8) {
+        // A single word wider than the line: split it by characters
+        let rest = a.text;
+        while (rest.length) {
+          let n = 1;
+          while (n < rest.length && x + this.m.measure(rest.slice(0, n + 1), a.font) <= limit) n++;
+          const piece = rest.slice(0, n);
+          const w = this.m.measure(piece, a.font);
+          put({ ...a, text: piece, w }, w);
+          rest = rest.slice(n);
+          if (rest.length) finish(false);
+        }
+        continue;
       }
-      continue;
+      put(a, a.w);
     }
-    put(a, w);
+    finish(false);
+    return lines;
   }
-  finish(false);
-  return lines;
-}
 
-function lineHeight(p: Para, l: Line): number {
-  // Natural height of the line before spacing rules
-  const natural = l.ascent + l.descent;
-  const props = p.props;
-  // Lines with images ignore proportional spacing so pictures are not stretched apart
-  if (l.hasImage) return natural;
-  // Exact spacing fixes the height regardless of content
-  if (props.lineExact !== undefined) return props.lineExact;
-  if (props.lineAtLeast !== undefined) return Math.max(natural * 1.0, props.lineAtLeast);
-  // Proportional spacing: 1.2 x font size is the single-line height
-  return l.maxSize * 1.2 * props.lineMul;
-}
+  /** Line height: images use their natural height; exact/atLeast/multiple spacing per paragraph. */
+  private lineHeight(p: Para, l: Line): number {
+    // Natural height: ascent + descent + the font's line gap
+    const natural = l.ascent + l.descent + l.gap;
+    if (l.hasImage) return l.ascent + l.descent;
+    // Exact spacing fixes the height; at-least raises it to a minimum; otherwise the multiple scales the natural height
+    if (p.props.lineExact !== undefined) return p.props.lineExact;
+    if (p.props.lineAtLeast !== undefined) return Math.max(natural, p.props.lineAtLeast);
+    return natural * p.props.lineMul;
+  }
 
-function paraUnits(p: Para, width: number, m: TextMeasurer): Unit[] {
-  const props = p.props;
-  // 1. Flatten inlines into atoms (words, spaces, tabs, breaks, images)
-  const atoms = toAtoms(p, m, Math.max(24, width - props.left - props.right));
-  // 2. Greedy line breaking into the available width
-  const lines = breakLines(p, atoms, width, m);
-  const units: Unit[] = [];
-  const text = paragraphText(p);
+  /** A paragraph as line units. */
+  private paraUnits(p: Para, width: number): Unit[] {
+    // Unique id per paragraph lets the paginator recognise its lines (widow/orphan, keep lines)
+    const props = p.props;
+    const id = ++this.paraSeq;
+    const { atoms, floats } = this.toAtoms(p, Math.max(24, width - props.left - props.right));
+    const lines = this.breakLines(p, atoms, width);
+    // Heading text for the outline (whitespace collapsed)
+    const text = p.inlines.map((i) => (i.t === "text" ? i.text : i.t === "tab" ? " " : "")).join("").replace(/\s+/g, " ").trim();
+    // Footnote numbers referenced on a line: superscript digits that match a note reference of this paragraph
+    const notes = (l: Line): number[] => l.placed.flatMap((pl) => (pl.atom.k === "word" && pl.atom.style.vert === "sup" && /^\d+$/.test(pl.atom.text) && this.isNoteRef(p, pl.atom.text) ? [Number(pl.atom.text)] : []));
+    return lines.map((line, idx): Unit => {
+      // Paragraph spacing only on the first (before) and last (after) line
+      const isFirst = idx === 0, isLast = idx === lines.length - 1;
+      const lh = this.lineHeight(p, line);
+      // Borders add their width plus 1 pt of padding at the top of the first and bottom of the last line
+      const bTop = isFirst && props.borders?.top ? props.borders.top.width + 1 : 0;
+      const bBot = isLast && props.borders?.bottom ? props.borders.bottom.width + 1 : 0;
+      const before = isFirst ? props.before : 0, after = isLast ? props.after : 0;
+      // One unit per line; keep-lines chains every line but the last to its successor
+      const unit: Unit = {
+        h: before + bTop + lh + bBot + after,
+        keepNext: props.keepNext || (props.keepLines && !isLast),
+        breakBefore: isFirst && props.pageBreakBefore,
+        breakAfter: line.breakAfter,
+        marks: isFirst ? p.bookmarks : [],
+        footnotes: notes(line),
+        para: { id, line: idx, lines: lines.length, widow: props.widowControl, keepLines: props.keepLines },
+        ...(isFirst && props.heading && text ? { heading: { title: text, level: props.heading } } : {}),
+        ...(isFirst && floats.length ? { floats } : {}),
+        // Drawing is deferred: the paginator decides where the line goes
+        draw: (sink, x0, y0) => this.drawLine(sink, p, line, width, x0, y0 + before + bTop, lh, { isFirst, isLast, before, after, bTop, bBot, y0 }),
+      };
+      return unit;
+    });
+  }
 
-  // 3. Each line becomes one page-flow unit so paragraphs can split across pages
-  lines.forEach((line, idx) => {
-    const isFirst = idx === 0, isLast = idx === lines.length - 1;
-    // Line height, plus paragraph spacing on the first and last line
-    const lh = lineHeight(p, line);
-    const before = isFirst ? props.before : 0, after = isLast ? props.after : 0;
+  /** True when a superscript number in the paragraph is a footnote reference. */
+  private isNoteRef(p: Para, text: string): boolean {
+    return p.inlines.some((i) => i.t === "noteref" && i.kind === "foot" && String(i.num) === text);
+  }
+
+  /** Draws one line: shading/borders, text runs merged by style, images, leaders, links and the text layer. */
+  private drawLine(sink: Sink, p: Para, line: Line, width: number, x0: number, top: number, lh: number, f: { isFirst: boolean; isLast: boolean; before: number; after: number; bTop: number; bBot: number; y0: number }): void {
+    const props = p.props;
+    // Bookmarks on the first line record their page when the line is drawn
+    for (const nm of f.isFirst ? p.bookmarks : []) sink.marks.push(nm);
     const avail = width - props.left - props.right;
+    const boxTop = f.y0 + f.before, boxH = f.bTop + lh + f.bBot;
+    // 1. Shading and borders span the paragraph's text area
+    if (props.shade) sink.items.push({ type: "rect", x: x0 + props.left, y: boxTop, w: avail, h: boxH, fill: props.shade });
+    const bd = props.borders;
+    const line_ = (b: BorderLine | undefined, x1: number, y1: number, x2: number, y2: number): void => { if (b) sink.items.push({ type: "line", x1, y1, x2, y2, color: b.color, width: b.width }); };
+    if (bd) {
+      if (f.isFirst) line_(bd.top, x0 + props.left, boxTop, x0 + width - props.right, boxTop);
+      if (f.isLast) line_(bd.bottom, x0 + props.left, boxTop + boxH, x0 + width - props.right, boxTop + boxH);
+      line_(bd.left, x0 + props.left - 2, boxTop, x0 + props.left - 2, boxTop + boxH);
+      line_(bd.right, x0 + width - props.right + 2, boxTop, x0 + width - props.right + 2, boxTop + boxH);
+    }
+    // 2. Horizontal shift for alignment; justify spreads free space over inner spaces
     let shift = 0, extra = 0;
-    // Alignment: shift of the whole line inside the available width
     if (props.align === "center") shift = (avail - (line.width - props.left)) / 2;
     else if (props.align === "right") shift = avail - (line.width - props.left);
-    // Justify: spread the free space over the gaps, except on the last line or before a forced break
-    else if (props.align === "justify" && !isLast && !line.endsWithBreak) {
+    else if (props.align === "justify" && !f.isLast && !line.endsWithBreak) {
       const spaces = line.placed.filter((pl, i) => pl.atom.k === "space" && i > 0 && i < line.placed.length - 1).length;
       const free = width - props.right - line.width;
       if (spaces > 0 && free > 0) extra = free / spaces;
     }
-    units.push({
-      h: before + lh + after,
-      keepNext: props.keepNext,
-      breakBefore: isFirst && props.pageBreakBefore,
-      breakAfter: line.breakAfter,
-      marks: isFirst ? p.bookmarks : [],
-      // Footnote numbers referenced on this line; their bodies must fit on the same page
-      fn: line.placed.flatMap((pl) => (pl.atom.k === "word" && pl.atom.fn ? [pl.atom.fn] : [])),
-      heading: isFirst && props.heading && text ? { title: text, level: props.heading } : undefined,
-      // Draw: shading, then text runs, images and link rectangles at the page position given by the paginator
-      draw(sink, x0, y0) {
-        const top = y0 + before;
-        for (const nm of (isFirst ? p.bookmarks : [])) sink.marks.push(nm);
-        // Paragraph shading sits behind the text
-        if (props.shade) sink.items.push({ type: "rect", x: x0 + props.left, y: y0, w: avail, h: before + lh + after, fill: props.shade });
-        // Baseline = line top + half the leading + ascent
-        const baseline = top + (lh - (line.ascent + line.descent)) / 2 + line.ascent;
-        let spaceSeen = 0;
-        const xs: number[] = [];
-        // Final x of each atom (justify adds an equal share of extra space after every gap)
-        for (let i = 0; i < line.placed.length; i++) {
-          const pl = line.placed[i]!;
-          if (pl.atom.k === "space" && i > 0) spaceSeen++;
-          xs.push(pl.x + shift + (extra ? extra * spaceSeen : 0));
+    // Final x of each atom: alignment shift plus, when justified, one share of extra space per preceding gap
+    const xs: number[] = [];
+    let seen = 0;
+    for (let i = 0; i < line.placed.length; i++) { const pl = line.placed[i]!; xs.push(pl.x + shift + extra * seen); if (pl.atom.k === "space" && i > 0) seen++; }
+    // 3. Baseline: line top + half the extra leading + ascent
+    const baseline = top + Math.max(0, (lh - (line.ascent + line.descent + line.gap)) / 2) + line.gap / 2 + line.ascent;
+    const runText: string[] = [];
+    const edges: number[] = [];
+    // Walk the placed atoms: pictures, breaks and tabs are handled one by one, text atoms are merged into runs
+    let i = 0;
+    while (i < line.placed.length) {
+      const pl = line.placed[i]!;
+      const a = pl.atom;
+      const px = x0 + xs[i]!;
+      if (a.k === "image") {
+        sink.items.push({ type: "image", x: px, y: baseline - a.h, w: a.w, h: a.h, mime: a.mime, bytes: a.bytes, ...(a.crop ? { crop: a.crop } : {}) });
+        if (a.link) sink.links.push({ rect: { x: px, y: top, w: a.w, h: lh }, target: this.linkTarget(a.link) });
+        i++; continue;
+      }
+      if (a.k === "br") { i++; continue; }
+      if (a.k === "tab") {
+        // Leaders fill the tab gap with repeated characters
+        if (a.leader && pl.w > 0) {
+          const cw = this.m.measure(a.leader, a.font) || 1;
+          const n = Math.floor(pl.w / cw);
+          if (n > 0) sink.items.push({ type: "text", x: px + pl.w - n * cw, y: baseline, text: a.leader.repeat(n), font: a.font, color: a.style.color ?? "#000000", width: n * cw });
         }
-        // Merge adjacent atoms of the same style into one text item.
-        let i = 0;
-        const lineText: string[] = [];
-        let minX = Infinity, maxX = -Infinity;
-        // Walk atoms left to right
-        while (i < line.placed.length) {
-          const pl = line.placed[i]!;
-          const a = pl.atom;
-          const px = x0 + xs[i]!;
-          minX = Math.min(minX, px); maxX = Math.max(maxX, px + pl.w);
-          // Inline image: bottom edge sits on the baseline
-          if (a.k === "image") {
-            sink.items.push({ type: "image", x: px, y: baseline - a.h, w: a.w, h: a.h, mime: a.mime, bytes: a.bytes });
-            if (a.link) sink.links.push(linkRef(a.link, { x: px, y: top, w: a.w, h: lh }));
-            i++; continue;
-          }
-          if (a.k === "tab" || a.k === "br") { lineText.push(a.k === "tab" ? " " : ""); i++; continue; }
-          let j = i, text = "", w = 0;
-          // Merge neighbouring atoms with the same style and link into one text item (fewer, longer runs)
-          while (j < line.placed.length) {
-            const b = line.placed[j]!.atom;
-            if (b.k === "tab" || b.k === "br" || b.k === "image" || b.style !== a.style || b.link !== a.link) break;
-            if (b.k === "word" && (b.field || b.fn) && j > i) break;
-            if (a.k === "word" && (a.field || a.fn) && j > i) break;
-            if (j > i && Math.abs(xs[j]! - (xs[j - 1]! + line.placed[j - 1]!.w)) > 0.01) break;
-            text += b.text; w += line.placed[j]!.w; j++;
-          }
-          // Page-number fields are filled in at draw time (page count is known only after pagination)
-          if (a.k === "word" && a.field) text = String(a.field === "page" ? (sink.page ?? 0) + 1 : sink.pages ?? 1);
-          const st = a.style;
-          const f = fontOf(st);
-          // Links default to blue and underline unless the author styled them
-          const color = st.color ?? (a.link ? LINK_COLOR : "#000000");
-          if (st.highlight) sink.items.push({ type: "rect", x: px, y: top, w, h: lh, fill: st.highlight });
-          // Superscript/subscript shift the baseline
-          const dy = st.vert === "sup" ? -st.size * 0.35 : st.vert === "sub" ? st.size * 0.15 : 0;
-          sink.items.push({ type: "text", x: px, y: baseline + dy, text, font: f, color, width: w, underline: st.underline || (!!a.link && st.color === undefined), strike: st.strike });
-          if (a.link) sink.links.push(linkRef(a.link, { x: px, y: top, w, h: lh }));
-          lineText.push(text);
-          maxX = Math.max(maxX, px + w);
-          i = j;
-        }
-        const joined = lineText.join("");
-        // One text run per line for selection and search (whitespace-only lines are skipped)
-        if (joined.trim() && isFinite(minX)) sink.runs.push({ rect: { x: minX, y: top, w: Math.max(0, maxX - minX), h: lh }, text: joined });
-      },
-    });
-  });
-  return units;
-}
-
-function linkRef(link: string, rect: LinkRef["rect"]): LinkRef {
-  return link.startsWith("#") ? { rect, kind: "internal", target: link } : { rect, kind: "url", target: link };
-}
-
-const CELL_PAD_X = 5.4, CELL_PAD_Y = 2;
-
-function tableUnits(t: Table, width: number, m: TextMeasurer, depth: number): Unit[] {
-  // Table width: scale columns down if the grid is wider than the text area
-  const total = t.grid.reduce((a, b) => a + b, 0) || 1;
-  const scale = total > width ? width / total : 1;
-  const grid = t.grid.map((g) => g * scale);
-  const units: Unit[] = [];
-  // Each row is one unbreakable unit; cell content is laid out first to learn the row height
-  for (const row of t.rows) {
-    let col = 0;
-    const cells = row.cells.map((c) => {
-      // Column offset = sum of the widths before this cell's first column
-      const x = grid.slice(0, col).reduce((a, b) => a + b, 0);
-      const w = grid.slice(col, col + c.span).reduce((a, b) => a + b, 0) || grid[col] || 72;
-      col += c.span;
-      // Continuation cells of a vertical merge draw no content
-      const inner = c.vmerge === "cont" ? [] : blockUnits(c.blocks, Math.max(12, w - CELL_PAD_X * 2), m, depth + 1);
-      const h = inner.reduce((a, u) => a + u.h, 0) + CELL_PAD_Y * 2;
-      return { c, x, w, inner, h };
-    });
-    // Row height = tallest cell (minimum 14 pt)
-    const rowH = Math.max(14, ...cells.map((c) => c.h));
-    units.push({
-      h: rowH, keepNext: false, breakBefore: false, breakAfter: false, marks: [],
-      draw(sink, x0, y0) {
-        for (const cell of cells) {
-          // Cell shading, then borders, then the stacked content units
-          if (cell.c.shade) sink.items.push({ type: "rect", x: x0 + cell.x, y: y0, w: cell.w, h: rowH, fill: cell.c.shade });
-          if (cell.c.borders) sink.items.push({ type: "rect", x: x0 + cell.x, y: y0, w: cell.w, h: rowH, stroke: "#000000", strokeWidth: 0.5 });
-          let y = y0 + CELL_PAD_Y;
-          for (const u of cell.inner) { u.draw(sink, x0 + cell.x + CELL_PAD_X, y); y += u.h; }
-        }
-      },
-    });
+        // The text layer records a tab as one character spanning the gap
+        if (edges.length === 0) edges.push(px);
+        runText.push("\t"); edges.push(px + pl.w);
+        i++; continue;
+      }
+      // Merge neighbouring atoms with the same style and link, as long as they are contiguous
+      let j = i, text = "", w = 0;
+      while (j < line.placed.length) {
+        const b = line.placed[j]!.atom;
+        if (b.k === "tab" || b.k === "br" || b.k === "image" || b.style !== a.style || b.link !== a.link) break;
+        if (j > i && Math.abs(xs[j]! - (xs[j - 1]! + line.placed[j - 1]!.w)) > 0.01) break;
+        if ((b.k === "word" && b.field) || (a.k === "word" && a.field)) { if (j > i) break; }
+        text += b.text; w += line.placed[j]!.w; j++;
+      }
+      // Live fields show the page number or count known at draw time
+      if (a.k === "word" && a.field) { text = String(a.field === "page" ? sink.page + 1 : sink.pages); w = this.m.measure(text, a.font); }
+      const st = a.style;
+      const color = st.color ?? (a.link ? LINK_COLOR : "#000000");
+      if (st.highlight) sink.items.push({ type: "rect", x: px, y: top, w, h: lh, fill: st.highlight });
+      const dy = st.vert === "sup" ? -st.size * 0.35 * this.fontScale : st.vert === "sub" ? st.size * 0.15 * this.fontScale : 0;
+      sink.items.push({ type: "text", x: px, y: baseline + dy, text, font: a.font, color, width: w, underline: st.underline || (!!a.link && st.color === undefined), strike: st.strike });
+      if (a.link) sink.links.push({ rect: { x: px, y: top, w, h: lh }, target: this.linkTarget(a.link) });
+      if (st.comment !== undefined && this.o.view.markup && !sink.comments.some((c) => c.id === st.comment)) sink.comments.push({ id: st.comment, y: top });
+      // Text layer: character edges in page coordinates (justified gaps belong to the space before them)
+      const e = this.m.edges(text, a.font);
+      if (edges.length === 0) edges.push(px);
+      else if (Math.abs(edges[edges.length - 1]! - px) > 0.01) { runText.push(" "); edges.push(px); }
+      for (let k = 1; k < e.length; k++) edges.push(px + (e[k] ?? 0));
+      runText.push(text);
+      i = j;
+    }
+    const joined = runText.join("");
+    if (joined.trim() && edges.length === joined.length + 1) {
+      sink.runs.push({ rect: { x: edges[0]!, y: top, w: edges[edges.length - 1]! - edges[0]!, h: lh }, text: joined, edgesPt: edges });
+    }
   }
-  return units;
-}
 
-function blockUnits(blocks: Block[], width: number, m: TextMeasurer, depth = 0): Unit[] {
-  const out: Unit[] = [];
-  // Paragraphs expand into line units; tables into row units (nesting depth is capped)
-  for (const b of blocks) {
-    if (b.t === "p") out.push(...paraUnits(b, width, m));
-    else if (depth < 6) out.push(...tableUnits(b, width, m, depth));
+  /** Link string → target: "#bookmark" is internal, everything else a URL (policy is applied in core). */
+  private linkTarget(link: string): LinkTarget {
+    return link.startsWith("#") ? { kind: "bookmark", name: link.slice(1) } : { kind: "url", url: link };
   }
-  return out;
+
+  /** A table as row units (header rows repeat; rows split across pages unless "can't split"). */
+  private tableUnits(t: Table, width: number, depth: number): Unit[] {
+    // The id groups the row units of one table (header rows repeat only within the same table)
+    const id = ++this.tableSeq;
+    const PAD_X = 5.4, PAD_Y = 1.5;
+    // Columns are scaled down when the grid is wider than the available width
+    const total = t.grid.reduce((a, b) => a + b, 0) || 1;
+    const avail = Math.max(24, width - t.indent);
+    const scale = total > avail ? avail / total : 1;
+    const grid = t.grid.map((g) => g * scale);
+    const colX = (c: number): number => grid.slice(0, c).reduce((a, b) => a + b, 0);
+    // Vertical merges: which grid columns continue into the next row
+    const startCols = t.rows.map((r) => { let c = 0; return r.cells.map((cell) => { const s = c; c += cell.span; return s; }); });
+    const contAt = (row: number, col: number): boolean => {
+      // A grid column "continues" when the next row's cell starting there is a vertical-merge continuation
+      const r = t.rows[row];
+      if (!r) return false;
+      const k = startCols[row]!.indexOf(col);
+      return k >= 0 && r.cells[k]?.vmerge === "cont";
+    };
+    // Header rows (a leading run of them) and every row unit, in order
+    const header: Unit[] = [];
+    const out: Unit[] = [];
+    t.rows.forEach((row, ri) => {
+      const cells = row.cells.map((c, ci) => {
+        // Cell geometry from the grid columns it spans; continuation cells of a vertical merge lay out no content
+        const col = startCols[ri]![ci]!;
+        const x = colX(col), w = grid.slice(col, col + c.span).reduce((a, b) => a + b, 0) || grid[col] || 72;
+        const inner = c.vmerge === "cont" ? [] : this.blockUnits(c.blocks, Math.max(12, w - PAD_X * 2), depth + 1);
+        return { c, x, w, inner, col };
+      });
+      const makeRow = (parts: { c: typeof cells[number]; inner: Unit[] }[], isHeader: boolean, continued: boolean): Unit => {
+        // Row height: tallest cell, at least the stored row height and 14 pt
+        const h = Math.max(row.height ?? 0, 14, ...parts.map((p) => p.inner.reduce((a, u) => a + u.h, 0) + PAD_Y * 2));
+        // The row unit draws shading, borders and contents wherever the paginator places it
+        const unit: Unit = {
+          h, keepNext: false, breakBefore: false, breakAfter: "none", marks: [], footnotes: parts.flatMap((p) => p.inner.flatMap((u) => u.footnotes)),
+          table: { id, header, isHeader },
+          draw: (sink, x0, y0) => {
+            for (const { c: cell, inner } of parts) {
+              // Cell box: table indent plus the cell's column offset
+              const cx = x0 + t.indent + cell.x;
+              if (cell.c.shade) sink.items.push({ type: "rect", x: cx, y: y0, w: cell.w, h, fill: cell.c.shade });
+              if (cell.c.borders) {
+                // Borders per edge so merged cells show no inner lines
+                const ln = (x1: number, y1: number, x2: number, y2: number): void => { sink.items.push({ type: "line", x1, y1, x2, y2, color: "#000000", width: 0.5 }); };
+                if (cell.c.vmerge !== "cont" || continued) ln(cx, y0, cx + cell.w, y0);
+                if (!contAt(ri + 1, cell.col)) ln(cx, y0 + h, cx + cell.w, y0 + h);
+                ln(cx, y0, cx, y0 + h); ln(cx + cell.w, y0, cx + cell.w, y0 + h);
+              }
+              let y = y0 + PAD_Y;
+              for (const u of inner) { u.draw(sink, cx + PAD_X, y); y += u.h; }
+            }
+          },
+        };
+        // Splitting moves whole inner units of every cell to the continuation row
+        if (!row.cantSplit) unit.split = (availH: number) => {
+          // Fill the first part with whole units that fit; the remainder continues on the next page
+          const first: { c: typeof cells[number]; inner: Unit[] }[] = [], rest: { c: typeof cells[number]; inner: Unit[] }[] = [];
+          let moved = false;
+          for (const p of parts) {
+            let used = PAD_Y * 2, k = 0;
+            while (k < p.inner.length && used + p.inner[k]!.h <= availH) { used += p.inner[k]!.h; k++; }
+            // Each cell must keep at least one unit on the first page, or the split makes no progress
+            if (k === 0 && p.inner.length) k = 1;
+            first.push({ c: p.c, inner: p.inner.slice(0, k) });
+            rest.push({ c: p.c, inner: p.inner.slice(k) });
+            if (k < p.inner.length) moved = true;
+          }
+          return moved ? [makeRow(first, isHeader, continued), makeRow(rest, isHeader, true)] : undefined;
+        };
+        return unit;
+      };
+      // Header rows are remembered for repetition on later pages
+      const u = makeRow(cells.map((c) => ({ c, inner: c.inner })), row.header, false);
+      if (row.header && out.every((x) => x.table?.isHeader)) header.push(u);
+      out.push(u);
+    });
+    return out;
+  }
+
+  /** Blocks → units at a width. */
+  blockUnits(blocks: readonly Block[], width: number, depth = 0): Unit[] {
+    // Paragraphs become line units, tables row units; tables nested deeper than 6 levels are dropped
+    const out: Unit[] = [];
+    for (const b of blocks) {
+      if (b.t === "p") out.push(...this.paraUnits(b, width));
+      else if (depth < 6) out.push(...this.tableUnits(b, width, depth));
+    }
+    return out;
+  }
+
+  /** Lays out the whole document. */
+  layout(): LayoutResult {
+    return paginate(this, this.model, this.o, this.m);
+  }
 }
 
-export function layoutDocument(model: { blocks: Block[]; finalSection: SectionProps; footnotes?: Map<number, Block[]> }, m: TextMeasurer, maxPages: number): LayoutResult {
-  // Section properties apply to the blocks up to and including the paragraph that carries them.
-  // 1. Map every block to its section (a section's properties sit on its last paragraph)
+/** Column geometry of a section. */
+function columnsOf(sec: SectionProps): { readonly width: number; readonly count: number; readonly space: number } {
+  const count = Math.max(1, sec.columns.count);
+  const content = sec.w - sec.left - sec.right;
+  const width = count > 1 ? (content - sec.columns.space * (count - 1)) / count : content;
+  // Columns narrower than an inch are not usable: fall back to one column
+  return width < 72 ? { width: content, count: 1, space: 0 } : { width, count, space: sec.columns.space };
+}
+
+/** The view's page geometry for a section (web and read modes change the page). */
+function viewSection(sec: SectionProps, view: WordView): SectionProps {
+  if (view.mode === "web") return { ...sec, w: view.webWidthPt ?? 816, h: 1e7, top: 36, bottom: 36, left: 36, right: 36, columns: { count: 1, space: 0 } };
+  if (view.mode === "read") return { ...sec, w: 480, h: 680, top: 40, bottom: 40, left: 36, right: 36, columns: { count: 1, space: 0 } };
+  return sec;
+}
+
+/** Pagination with sections, columns, footnotes, widow/orphan control, table headers and row splitting. */
+function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measurer): LayoutResult {
+  const web = o.view.mode === "web";
+  // 1. Section per block (a section's properties sit on its last paragraph)
   const secOf: SectionProps[] = new Array(model.blocks.length);
   let start = 0;
-  model.blocks.forEach((b, i) => {
-    if (b.t === "p" && b.sectionEnd) { for (let k = start; k <= i; k++) secOf[k] = b.sectionEnd; start = i + 1; }
-  });
-  for (let k = start; k < model.blocks.length; k++) secOf[k] = model.finalSection;
-
-  // 2. Lay out every block into units at its section's width
+  model.blocks.forEach((b, i) => { if (b.t === "p" && b.sectionEnd) { for (let k = start; k <= i; k++) secOf[k] = viewSection(b.sectionEnd, o.view); start = i + 1; } });
+  const finalSec = viewSection(model.finalSection, o.view);
+  for (let k = start; k < model.blocks.length; k++) secOf[k] = finalSec;
+  // 2. Units at each section's column width; endnotes go after the last block
   const flat: { u: Unit; sec: SectionProps }[] = [];
-  model.blocks.forEach((b, i) => {
-    const sec = secOf[i]!;
-    for (const u of blockUnits([b], sec.w - sec.left - sec.right, m)) flat.push({ u, sec });
-  });
-  if (flat.length === 0) flat.push({ u: { h: 0, keepNext: false, breakBefore: false, breakAfter: false, marks: [], draw() {} }, sec: model.finalSection });
+  model.blocks.forEach((b, i) => { const sec = secOf[i]!; for (const u of lay.blockUnits([b], columnsOf(sec).width)) flat.push({ u, sec }); });
+  const notesAtEnd = new Map<number, readonly Block[]>([...model.endnotes, ...(web ? model.footnotes : [])]);
+  if (notesAtEnd.size) {
+    const sep: Unit = { h: 18, keepNext: true, breakBefore: false, breakAfter: "none", marks: [], footnotes: [], draw: (sink, x, y) => { sink.items.push({ type: "line", x1: x, y1: y + 9, x2: x + 144, y2: y + 9, color: "#000000", width: 0.5 }); } };
+    flat.push({ u: sep, sec: finalSec });
+    for (const [, blocks] of [...notesAtEnd].sort((a, b) => a[0] - b[0])) for (const u of lay.blockUnits(blocks, columnsOf(finalSec).width)) flat.push({ u, sec: finalSec });
+  }
+  if (flat.length === 0) flat.push({ u: { h: 0, keepNext: false, breakBefore: false, breakAfter: "none", marks: [], footnotes: [], draw() {} }, sec: finalSec });
 
-  // 3. Paginate: a page keeps its section, drawing sink and footnote reservation
-  interface Pg { sec: SectionProps; sink: Sink; foot: { nums: number[]; h: number } }
+  interface Pg { readonly sec: SectionProps; readonly sink: Sink; readonly foot: { nums: number[]; h: number }; col: number; floatsDone: number }
   const pages: Pg[] = [];
   const headings: Heading[] = [];
   const anchors = new Map<string, number>();
-  let y = 0;
-  let forceBreak = false;
-  let truncated = false;
-
+  let y = 0, truncated = false;
+  let forceBreak: "none" | "page" | "column" = "none";
   const fnCache = new Map<number, Unit[]>();
-  // Footnote bodies are laid out once and reused when drawn at the bottom of a page
   const fnUnits = (num: number, sec: SectionProps): Unit[] => {
     let u = fnCache.get(num);
-    if (!u) { u = blockUnits(model.footnotes?.get(num) ?? [], sec.w - sec.left - sec.right, m); fnCache.set(num, u); }
+    if (!u) { u = web ? [] : lay.blockUnits(model.footnotes.get(num) ?? [], sec.w - sec.left - sec.right); fnCache.set(num, u); }
     return u;
   };
-  const fnHeight = (nums: number[], sec: SectionProps) => nums.reduce((a, n) => a + fnUnits(n, sec).reduce((x, u) => x + u.h, 0), 0);
   const SEP = 10;
-
-  const newPage = (sec: SectionProps) => {
-    pages.push({ sec, sink: { items: [], links: [], runs: [], marks: [] }, foot: { nums: [], h: 0 } });
+  const newPage = (sec: SectionProps): Pg => {
+    // A new page starts at the section's top margin with an empty sink and no footnotes
+    const pg: Pg = { sec, sink: { items: [], behind: [], links: [], runs: [], marks: [], comments: [], page: pages.length, pages: 0 }, foot: { nums: [], h: 0 }, col: 0, floatsDone: 0 };
+    pages.push(pg);
     y = sec.top;
+    return pg;
   };
-  // Extra footnote height this unit would add to the page (separator counted once).
-  // Footnotes referenced by a unit must fit on the same page: reserve their height (plus one separator)
-  const extraFor = (pg: Pg, u: Unit) => {
-    const fresh = (u.fn ?? []).filter((n) => !pg.foot.nums.includes(n) && model.footnotes?.has(n));
-    return { fresh, h: fnHeight(fresh, pg.sec) + (fresh.length && pg.foot.nums.length === 0 ? SEP : 0) };
+  const bottomOf = (pg: Pg): number => pg.sec.h - pg.sec.bottom - pg.foot.h;
+  // Extra footnote height a unit adds to the page (separator counted once)
+  const extraFor = (pg: Pg, u: Unit): { fresh: number[]; h: number } => {
+    const fresh = u.footnotes.filter((n) => !pg.foot.nums.includes(n) && model.footnotes.has(n));
+    const h = fresh.reduce((a, n) => a + fnUnits(n, pg.sec).reduce((x, f) => x + f.h, 0), 0);
+    return { fresh, h: h + (fresh.length && pg.foot.nums.length === 0 ? SEP : 0) };
   };
-
-  for (let i = 0; i < flat.length; i++) {
-    const { u, sec } = flat[i]!;
-    let page = pages[pages.length - 1];
-    const sameSec = page?.sec === sec;
-    const contOk = !!page && sec.continuous && page.sec.w === sec.w && page.sec.h === sec.h;
-    const room = (pg: Pg, extra: number) => pg.sec.h - pg.sec.bottom - pg.foot.h - extra;
-    // New page when: first unit, section change, forced break, or page-break-before
-    let needNew = !page || (!sameSec && !contOk) || forceBreak || (u.breakBefore && y > sec.top + 0.5);
-    if (!needNew && page) {
-      const ex = extraFor(page, u);
-      // Not enough room left (after footnotes): continue on a new page, unless the page is still empty
-      if (y + u.h > room(page, 0) + 0.01 + 0 && y + u.h + ex.h > room(page, 0) + 0.01 && y > page.sec.top + 0.5) needNew = true;
-      // Keep-with-next (headings): move together with the following unit if both do not fit
-      else if (u.keepNext && flat[i + 1] && y + u.h + flat[i + 1]!.u.h > room(page, 0) && y > page.sec.top + 0.5 && flat[i + 1]!.sec === sec) needNew = true;
+  // Moves to the next column, or to a new page after the last column
+  const advance = (pg: Pg, sec: SectionProps): Pg => {
+    const cols = columnsOf(pg.sec);
+    if (pg.sec === sec && pg.col + 1 < cols.count) { pg.col++; y = pg.sec.top; return pg; }
+    return newPage(sec);
+  };
+  let lastTable = -1;
+  const queue = [...flat];
+  for (let i = 0; i < queue.length; i++) {
+    const { u, sec } = queue[i]!;
+    let pg = pages[pages.length - 1];
+    // a) Page/section transitions: first unit, a non-continuous section change, forced breaks, page-break-before
+    const contOk = !!pg && sec.continuous && pg.sec.w === sec.w && pg.sec.h === sec.h;
+    if (!pg || (pg.sec !== sec && !contOk) || forceBreak === "page" || (u.breakBefore && y > sec.top + 0.5 && !web)) {
+      if (pages.length >= o.maxPages) { truncated = true; break; }
+      pg = newPage(sec);
+    } else if (forceBreak === "column") {
+      pg = advance(pg, sec);
     }
-    if (needNew) {
-      // Page cap: stop and flag the result as truncated
-      if (pages.length >= maxPages) { truncated = true; break; }
-      newPage(page && sameSec ? page.sec : sec);
-      page = pages[pages.length - 1]!;
+    forceBreak = "none";
+    // b) Does the unit fit? Web view never breaks
+    const fits = (h: number): boolean => web || y + h <= bottomOf(pg!) + 0.01 || y <= pg!.sec.top + 0.5;
+    let need = u.h + extraFor(pg, u).h;
+    // c) Widow/orphan control: never leave a paragraph's first line alone at a page end, or its last line alone at the top
+    const pr = u.para;
+    if (!web && pr && pr.lines > 1) {
+      const next = queue[i + 1]?.u;
+      if (pr.widow && pr.line === 0 && next && next.para?.id === pr.id && fits(need) && !fits(need + next.h)) need = Infinity;
+      if (pr.widow && pr.line === pr.lines - 2 && next && next.para?.id === pr.id && fits(need) && !fits(need + next.h) && pr.lines > 2) need = Infinity;
+      // Keep-lines: a whole paragraph moves if it does not fit and the page already has content
+      if (pr.keepLines && pr.line === 0) { let total = 0; for (let k = i; k < queue.length && queue[k]!.u.para?.id === pr.id; k++) total += queue[k]!.u.h; if (!fits(total) && total <= pg.sec.h - pg.sec.top - pg.sec.bottom) need = Infinity; }
     }
-    forceBreak = false;
-    const pg = page!;
-    const idx = pages.length - 1;
+    // d) Keep-with-next (headings) moves together with the following unit
+    if (!web && u.keepNext && queue[i + 1] && queue[i + 1]!.sec === sec && fits(need) && !fits(need + queue[i + 1]!.u.h)) need = Infinity;
+    if (!fits(need)) {
+      // Rows taller than the remaining space split when allowed; otherwise move to the next column/page
+      const room = bottomOf(pg) - y;
+      const parts = u.split && room > 24 ? u.split(room) : undefined;
+      if (parts) { queue.splice(i, 1, { u: parts[0], sec }, { u: parts[1], sec }); i--; continue; }
+      if (pages.length >= o.maxPages && columnsOf(pg.sec).count === pg.col + 1) { truncated = true; break; }
+      pg = advance(pg, sec);
+      // Repeat the table's header rows at the top of the new page/column
+      if (u.table && u.table.id === lastTable && !u.table.isHeader) for (const h of u.table.header) { h.draw(pg.sink, pg.sec.left + columnX(pg), y); y += h.h; }
+    }
+    // e) Draw at the running position and record anchors, headings, footnotes and floats
     const ex = extraFor(pg, u);
     pg.foot.nums.push(...ex.fresh);
     pg.foot.h += ex.h;
-    // Draw the unit at the running y and record anchors/headings found on this page
-    u.draw(pg.sink, pg.sec.left, y);
-    for (const nm of pg.sink.marks.splice(0)) if (!anchors.has(nm)) anchors.set(nm, idx);
-    if (u.heading) headings.push({ ...u.heading, page: idx });
+    const x = pg.sec.left + columnX(pg);
+    u.draw(pg.sink, x, y);
+    if (u.floats) for (const f of u.floats) drawFloat(pg, f, x, y);
+    for (const nm of pg.sink.marks.splice(0)) if (!anchors.has(nm)) anchors.set(nm, pages.length - 1);
+    if (u.heading) headings.push({ ...u.heading, page: pages.length - 1 });
     y += u.h;
-    // A manual page break forces the next unit onto a new page
-    if (u.breakAfter) forceBreak = true;
+    if (u.table) lastTable = u.table.id;
+    if (u.breakAfter !== "none") forceBreak = u.breakAfter;
   }
 
-  // Second pass: headers, footers and footnotes (page count is only known now).
-  const hfCache = new Map<Block[], Unit[]>();
-  // 4. Second pass: headers and footers laid out once per block list and drawn on every page (page count now known)
-  const hf = (blocks: Block[] | undefined, sec: SectionProps) => {
-    if (!blocks) return [];
-    // Header/footer blocks are shared by many pages, so lay them out only once
+  // 3. Second pass: page numbers are known now → headers, footers, footnotes, comment balloons
+  const hfCache = new Map<readonly Block[], Unit[]>();
+  const hf = (blocks: readonly Block[] | undefined, sec: SectionProps): Unit[] => {
+    if (!blocks || web) return [];
+    // Header/footer blocks are shared by many pages: lay them out once
     let u = hfCache.get(blocks);
-    if (!u) { u = blockUnits(blocks, sec.w - sec.left - sec.right, m); hfCache.set(blocks, u); }
+    if (!u) { u = lay.blockUnits(blocks, sec.w - sec.left - sec.right); hfCache.set(blocks, u); }
     return u;
   };
-  // Draw header, footer and footnotes onto every page, now that the page count is known
   pages.forEach((pg, idx) => {
-    // Per-page setup: which section's header/footer variant applies
     const sec = pg.sec;
     pg.sink.page = idx; pg.sink.pages = pages.length;
-    // Title-page sections show the "first" header/footer on their first page only
+    // Title-page sections show the "first" variant on their first page only
     const first = idx === 0 || pages[idx - 1]!.sec !== sec;
     const useFirst = !!sec.titlePg && first;
-    const header = hf(useFirst ? sec.firstHeader : sec.header, sec);
-    const footer = hf(useFirst ? sec.firstFooter : sec.footer, sec);
     let hy = sec.headerDist ?? 36;
-    for (const u of header) { u.draw(pg.sink, sec.left, hy); hy += u.h; }
-    // Footers grow upward from the bottom distance
+    for (const u of hf(useFirst ? sec.firstHeader : sec.header, sec)) { u.draw(pg.sink, sec.left, hy); hy += u.h; }
+    const footer = hf(useFirst ? sec.firstFooter : sec.footer, sec);
     let fy = sec.h - (sec.footerDist ?? 36) - footer.reduce((a, u) => a + u.h, 0);
     for (const u of footer) { u.draw(pg.sink, sec.left, fy); fy += u.h; }
-    // Footnotes: short separator rule, then each body stacked above the bottom margin
     if (pg.foot.nums.length) {
+      // Footnotes: a short separator rule, then each body stacked above the bottom margin
       let y0 = sec.h - sec.bottom - pg.foot.h + SEP;
       pg.sink.items.push({ type: "line", x1: sec.left, y1: y0 - SEP / 2, x2: sec.left + 72, y2: y0 - SEP / 2, color: "#000000", width: 0.5 });
       for (const n of pg.foot.nums) for (const u of fnUnits(n, sec)) { u.draw(pg.sink, sec.left, y0); y0 += u.h; }
     }
+    drawBalloons(pg.sink, model, sec, m);
   });
 
-  // 5. Package the finished pages: scene, link rectangles and text lines
+  // 4. Web view: one page as tall as its content
   const results: PageResult[] = pages.map((p) => ({
-    scene: { width: p.sec.w, height: p.sec.h, background: "#ffffff", items: p.sink.items },
-    // 5. Resolve internal links: bookmark names become "page:N" targets now that every anchor has a page
+    scene: { width: p.sec.w, height: web ? Math.max(200, y + p.sec.bottom) : p.sec.h, background: "#ffffff", items: [...p.sink.behind, ...p.sink.items] },
+    // Bookmark links become page targets now that every anchor has a page
     links: p.sink.links.map((l) => {
-      if (l.kind === "internal" && l.target.startsWith("#")) {
-        // Look up the page that holds the bookmark
-        const pg = anchors.get(l.target.slice(1));
-        if (pg !== undefined) return { ...l, target: `page:${pg}` };
-      }
-      // External and unresolved links are kept as they are
-      return l;
+      if (l.target.kind !== "bookmark") return l;
+      const page = anchors.get(l.target.name);
+      return page === undefined ? l : { ...l, target: { kind: "page" as const, page } };
     }),
     runs: p.sink.runs,
   }));
   return { pages: results, headings, anchors, truncated };
+}
+
+/** x offset of the current column inside the content area. */
+function columnX(pg: { readonly sec: SectionProps; col: number }): number {
+  const c = columnsOf(pg.sec);
+  return pg.col * (c.width + c.space);
+}
+
+/** Places a floating picture by its anchor (text does not wrap around it in this engine). */
+function drawFloat(pg: { readonly sec: SectionProps; readonly sink: Sink }, f: Inline, colX: number, paraY: number): void {
+  if (f.t !== "image" || !f.float) return;
+  const p: FloatPos = f.float, sec = pg.sec;
+  const contentW = sec.w - sec.left - sec.right, contentH = sec.h - sec.top - sec.bottom;
+  // Horizontal: relative origin and width, then alignment or offset
+  const [ox, ow] = p.relH === "page" ? [0, sec.w] : p.relH === "margin" ? [sec.left, contentW] : [colX, contentW];
+  const x = p.alignH === "center" ? ox + (ow - f.w) / 2 : p.alignH === "right" ? ox + ow - f.w : p.alignH === "left" ? ox : ox + p.x;
+  // Vertical: page, margin, or the paragraph/line where the anchor sits
+  const [oy, oh] = p.relV === "page" ? [0, sec.h] : p.relV === "margin" ? [sec.top, contentH] : [paraY, f.h];
+  const y = p.alignV === "center" ? oy + (oh - f.h) / 2 : p.alignV === "bottom" ? oy + oh - f.h : p.alignV === "top" ? oy : oy + p.y;
+  const item: SceneItem = { type: "image", x, y, w: f.w, h: f.h, mime: f.mime, bytes: f.bytes, ...(f.crop ? { crop: f.crop } : {}) };
+  (p.behind ? pg.sink.behind : pg.sink.items).push(item);
+}
+
+/** Comment balloons in the right margin (markup view); a narrow margin gets a marker instead. */
+function drawBalloons(sink: Sink, model: WordModel, sec: SectionProps, m: Measurer): void {
+  let nextY = 0;
+  // One balloon per comment on the page, stacked so they never overlap
+  for (const c of sink.comments) {
+    const com = model.comments.get(c.id);
+    if (!com) continue;
+    // Balloon column inside the right margin; a margin narrower than 48 pt only gets a marker
+    const bx = sec.w - sec.right + 6, bw = sec.right - 12;
+    if (bw < 48) { sink.items.push({ type: "rect", x: sec.w - sec.right + 2, y: c.y, w: 4, h: 10, fill: INS_COLOR }); continue; }
+    // Wrap the comment into the balloon width (7 pt text), at most 6 lines
+    const font: FontSpec = { family: "Calibri", size: 7, bold: false, italic: false };
+    const words = `${com.author ? `${com.author}: ` : ""}${com.text}`.split(/\s+/);
+    const lines: string[] = [];
+    let cur = "";
+    for (const w of words) { const t = cur ? `${cur} ${w}` : w; if (m.measure(t, font) > bw - 6 && cur) { lines.push(cur); cur = w; } else cur = t; }
+    if (cur) lines.push(cur);
+    const shown = lines.slice(0, 6);
+    // Placed level with the commented line, or below the previous balloon
+    const y = Math.max(c.y, nextY), h = shown.length * 8.5 + 4;
+    sink.items.push({ type: "rect", x: bx, y, w: bw, h, fill: "#fdf0f2", stroke: INS_COLOR, strokeWidth: 0.5 });
+    shown.forEach((t, k) => sink.items.push({ type: "text", x: bx + 3, y: y + 9 + k * 8.5, text: t, font, color: "#333333", width: m.measure(t, font) }));
+    nextY = y + h + 4;
+  }
 }

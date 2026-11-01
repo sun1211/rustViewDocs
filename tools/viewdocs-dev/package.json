@@ -1,0 +1,9 @@
+{
+  "name": "@viewdocs/tools-dev",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Developer harness (ADR 0017): render documents to PNG, print text/info, generate goldens. Never shipped.",
+  "bin": { "viewdocs-dev": "./cli.mjs" },
+  "dependencies": { "@viewdocs/core": "workspace:*", "@viewdocs/engine-ts": "workspace:*", "@viewdocs/node": "workspace:*", "@viewdocs/fonts": "workspace:*", "fflate": "^0.8.2" }
+}

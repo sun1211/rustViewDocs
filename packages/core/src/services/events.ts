@@ -1,7 +1,18 @@
-export type Unsubscribe = () => void;
+// Typed event emitter used by every service (`on<Event>(listener): Unsubscribe`).
 
+import type { Unsubscribe } from "../interfaces/platform.js";
+
+/** Minimal synchronous emitter; listeners may unsubscribe while being notified. */
 export class Emitter<E> {
-  private readonly ls = new Set<(e: E) => void>();
-  on(l: (e: E) => void): Unsubscribe { this.ls.add(l); return () => { this.ls.delete(l); }; }
-  emit(e: E): void { for (const l of [...this.ls]) l(e); }
+  private readonly listeners = new Set<(e: E) => void>();
+  /** Adds a listener. */
+  on(listener: (e: E) => void): Unsubscribe {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+  /** Delivers an event to a snapshot of the listeners. */
+  emit(e: E): void {
+    // Iterate over a copy so unsubscribing inside a listener is safe
+    for (const l of [...this.listeners]) l(e);
+  }
 }

@@ -1,62 +1,118 @@
-import { buildOutlineTree, findInText, outOfRange, type DocumentInfo, type FindHit, type TextMeasurer, type WordHandle } from "@viewdocs/core";
-import { HeuristicMeasurer } from "../measure.js";
-import { layoutDocument, type LayoutResult } from "./layout.js";
+// WordHandle over the TS layout (architect §4.4): bitmaps, view switching, hit testing, selection, text, find.
+
+import {
+  CancelledError, ValidationError, buildOutlineTree, findInText, positionAt, selectionRects, selectionText,
+  type Bitmap, type DocumentInfo, type FindHit, type FindOptions, type Hit, type LinkRegion, type OutlineItem, type PointPt, type Pos,
+  type RectPt, type SizePt, type TextRun, type Warning, type WarningCode, type WordHandle, type WordView, type AreaRenderRequest, type PageRenderRequest,
+} from "@viewdocs/core";
+import type { FontDb } from "../fonts/font-db.js";
+import { renderScene, type ImageCache } from "../scene/render-scene.js";
+import { WordLayout, type LayoutResult } from "./layout.js";
 import type { Block, WordModel } from "./model.js";
 
-function plain(blocks: Block[], out: string[]): void {
-  // Plain text: paragraphs become lines, tables are flattened cell by cell
+/** Plain text of blocks: paragraphs on lines, tables cell by cell. */
+function plain(blocks: readonly Block[], out: string[]): void {
+  // Paragraph text without deleted runs (tabs as \t); table cells recurse
   for (const b of blocks) {
-    if (b.t === "p") out.push(b.inlines.map((i) => (i.t === "text" ? i.text : i.t === "tab" ? "\t" : i.t === "br" ? "\n" : i.t === "fnref" ? `[${i.num}]` : "")).join(""));
+    if (b.t === "p") out.push(b.inlines.map((i) => (i.t === "text" && i.style.revision !== "del" ? i.text : i.t === "tab" ? "\t" : i.t === "br" ? "\n" : "")).join(""));
     else for (const r of b.rows) for (const c of r.cells) plain(c.blocks, out);
   }
 }
 
-export function wordHandle(model: WordModel, opts: { measurer?: TextMeasurer; maxPages: number }): WordHandle {
-  const measurer = opts.measurer ?? new HeuristicMeasurer();
+/** Converts the reader's warning counts to core warnings (unknown codes are dropped). */
+export function toWarnings(map: ReadonlyMap<string, number>): Warning[] {
+  const known = new Set<string>(["image-skipped", "object-not-drawn", "chart-not-drawn", "part-missing", "sheet-skipped", "pages-truncated", "fonts-substituted", "effect-not-drawn", "feature-not-supported", "repaired"]);
+  return [...map].filter(([c]) => known.has(c)).map(([code, count]) => ({ code: code as WarningCode, count }));
+}
+
+/** Creates the Word handle. Layout is lazy and redone on `setView`. */
+export function createWordHandle(model: WordModel, deps: { readonly fonts: FontDb; readonly images: ImageCache; readonly maxPages: number; readonly encrypted: boolean }): WordHandle {
+  // Default view: print layout with markup, field results, light paper
+  let view: WordView = { mode: "print", markup: true, fieldCodes: false, paper: "light" };
   let layout: LayoutResult | undefined;
-  // Layout is lazy: opening is cheap, the first page access pays for whole-document pagination.
-  // Layout is lazy: opening is cheap and the first page access pays for whole-document pagination
-  const get = () => (layout ??= layoutDocument(model, measurer, opts.maxPages));
-  const page = (i: number) => {
-    const l = get();
-    // Validate the page index against the finished layout
-    const p = l.pages[i];
-    if (!Number.isInteger(i) || !p) throw outOfRange("Page", i);
+  let disposed = false;
+  // Layout on first use; every page access after that is cheap
+  const get = (): LayoutResult => (layout ??= new WordLayout(model, deps.fonts, { view, maxPages: deps.maxPages }).layout());
+  const page = (i: number): LayoutResult["pages"][number] => {
+    const p = get().pages[i];
+    // Indices from outside are validated at the boundary
+    if (!Number.isInteger(i) || !p) throw new ValidationError("page");
     return p;
   };
-  const warnings = [...model.warnings];
-
-  return {
-    kind: "word",
-    // pageCount triggers layout because it is only known after pagination
-    get pageCount() { return get().pages.length; },
-    pageSize: (i) => { const s = page(i).scene; return { w: s.width, h: s.height }; },
-    renderScene: (i) => page(i).scene,
-    links: (i) => page(i).links,
-    textRuns: (i) => page(i).runs,
-    outline: () => buildOutlineTree(get().headings.map((h) => ({ title: h.title, level: h.level, index: h.page }))),
-    find(query): FindHit[] {
+  // Fonts the document uses that the font pack cannot supply
+  const missingFonts = deps.fonts.missing(model.fonts);
+  const info: DocumentInfo = { kind: "word", sourceFormat: model.sourceFormat, encrypted: deps.encrypted, ...(model.title ? { title: model.title } : {}), ...(model.author ? { author: model.author } : {}) };
+  const raster = (i: number, scale: number, area: RectPt | undefined, signal?: AbortSignal): Bitmap => {
+    // Bail before any work if already cancelled
+    if (signal?.aborted) throw new CancelledError();
+    try {
+      return renderScene(page(i).scene, { scale, ...(area ? { area } : {}), paper: view.paper, ...(signal ? { signal } : {}) }, deps.fonts, deps.images);
+    } catch (e) {
+      // Aborts surface as CancelledError (convention §10)
+      if (signal?.aborted) throw new CancelledError();
+      throw e;
+    }
+  };
+  const handle: WordHandle = {
+    kind: "word", info,
+    get warnings(): readonly Warning[] {
+      // Reader warnings plus layout truncation and font substitution
+      const w = toWarnings(model.warnings);
+      if (layout?.truncated) w.push({ code: "pages-truncated", count: 1 });
+      if (missingFonts.length) w.push({ code: "fonts-substituted", count: missingFonts.length });
+      return w;
+    },
+    missingFonts,
+    get pageCount(): number { return get().pages.length; },
+    pageSize(i: number): SizePt { const s = page(i).scene; return { w: s.width, h: s.height }; },
+    setView(v: WordView): void {
+      // Only a change of layout-relevant fields forces re-layout (paper only changes pixels)
+      if (v.mode !== view.mode || v.markup !== view.markup || v.fieldCodes !== view.fieldCodes || v.webWidthPt !== view.webWidthPt) layout = undefined;
+      view = v;
+    },
+    async render(req: PageRenderRequest, signal?: AbortSignal): Promise<Bitmap> { return raster(req.page, req.scale, undefined, signal); },
+    async renderArea(req: AreaRenderRequest, signal?: AbortSignal): Promise<Bitmap> { return raster(req.page, req.scale, req.area, signal); },
+    hitTest(i: number, pt: PointPt): Hit | undefined {
+      const p = page(i);
+      // Links take priority over text positions
+      const link = p.links.find((l) => pt.x >= l.rect.x && pt.x <= l.rect.x + l.rect.w && pt.y >= l.rect.y && pt.y <= l.rect.y + l.rect.h);
+      const pos = positionAt(i, p.runs, pt);
+      if (!link && !pos) return undefined;
+      return { ...(pos ? { pos } : {}), ...(link ? { link } : {}) };
+    },
+    selectionRects(from: Pos, to: Pos) { return selectionRects(from, to, (i) => get().pages[i]?.runs ?? []); },
+    textRuns(i: number): readonly TextRun[] { return page(i).runs; },
+    text(range?: { readonly from: Pos; readonly to: Pos }): string {
+      // A range uses the laid-out runs; no range gives the whole document in reading order
+      if (range) return selectionText(range.from, range.to, (i) => get().pages[i]?.runs ?? []);
+      const out: string[] = [];
+      plain(model.blocks, out);
+      return out.join("\n");
+    },
+    async find(query: string, opts: FindOptions, signal?: AbortSignal): Promise<readonly FindHit[]> {
+      // Hits are capped and carry exact glyph-edge rectangles
       const hits: FindHit[] = [];
-      const l = get();
-      l.pages.forEach((pg, index) => {
-        // Search line by line: each run is the text of one laid-out line
-        for (const run of pg.runs) {
-          for (const at of findInText(run.text, query)) {
-            // A match rectangle is placed proportionally inside its line (character offset / line length)
-            const frac = (n: number) => (run.text.length ? n / run.text.length : 0);
-            hits.push({ index, text: run.text.slice(at, at + query.length), rect: { x: run.rect.x + run.rect.w * frac(at), y: run.rect.y, w: run.rect.w * frac(query.trim().length), h: run.rect.h } });
-          }
+      const max = opts.maxResults ?? Infinity;
+      get().pages.forEach((pg, index) => {
+        if (signal?.aborted || hits.length >= max) return;
+        // Exact rectangles from the character edges of each line
+        for (const run of pg.runs) for (const at of findInText(run.text, query, opts)) {
+          const q = query.trim().replace(/\s+/g, " ");
+          const x0 = run.edgesPt[at] ?? run.rect.x, x1 = run.edgesPt[Math.min(at + q.length, run.text.length)] ?? run.rect.x + run.rect.w;
+          if (hits.length < max) hits.push({ kind: "paged", index, rect: { x: x0, y: run.rect.y, w: x1 - x0, h: run.rect.h }, text: run.text.slice(at, at + q.length) });
         }
       });
+      if (signal?.aborted) throw new CancelledError();
       return hits;
     },
-    plainText() { const out: string[] = []; plain(model.blocks, out); return out.join("\n"); },
-    info(): DocumentInfo {
-      const w = [...warnings];
-      // Tell the user when the page cap cut the document short
-      if (layout?.truncated) w.push(`Only the first ${opts.maxPages} pages are shown.`);
-      return { kind: "word", title: model.title, author: model.author, warnings: w, missingFonts: [] };
+    outline(): readonly OutlineItem[] { return buildOutlineTree(get().headings.map((h) => ({ title: h.title, level: h.level, target: { kind: "page", index: h.page } }))); },
+    links(i: number): readonly LinkRegion[] { return page(i).links; },
+    dispose(): void {
+      // Idempotent: drops the layout so pages can be garbage collected
+      if (disposed) return;
+      disposed = true;
+      layout = undefined;
     },
-    dispose() { layout = undefined; },
   };
+  return handle;
 }

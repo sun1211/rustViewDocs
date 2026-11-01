@@ -1,209 +1,248 @@
-// SheetHandle over a parsed workbook model.
+// SheetHandle over a parsed workbook (architect §4.4): data drawn by TypeScript (ADR 0008).
+// Engine: $GRIDCRAFT engine/display.rs (cell_text), engine/cf.rs (look), chart::render, engine/outline.rs, links.rs.
 
 import {
-  MAX_COLS, MAX_ROWS, findInText, outOfRange,
-  type CellDetail, type CellView, type SheetChart, type SheetImage, type SheetSpark, type SheetData, type SheetGeometry, type SheetHandle, type SheetHit, type StyleRecord,
+  CancelledError, LimitError, MAX_COLS, MAX_ROWS, ValidationError, findInText,
+  type CellInfo, type CellRange, type CellView, type DocumentInfo, type FindHit, type FindOptions, type OpenLimits,
+  type OutlineItem, type SheetGeometry, type SheetHandle, type SheetObjects, type SheetSummary, type StyleRecord, type Warning,
 } from "@viewdocs/core";
+import { chartDrawing } from "../chart/chart.js";
+import { toWarnings } from "../word/handle.js";
 import { CfEvaluator } from "./cf.js";
-import { chartScene } from "./chart.js";
-import type { Anchor, Cell, SheetModel, WorkbookModel } from "./model.js";
-import { formatValue, isDateFormat } from "./numfmt.js";
+import { recalcWorkbook } from "./formula/recalc.js";
+import type { Anchor, Cell, Rng, SheetModel, WorkbookModel } from "./model.js";
+import { formatValue } from "./numfmt.js";
 
-class Sheet implements SheetData {
-  private sortedRows?: number[];
-  private readonly cf: CfEvaluator;
-  private readonly dateStyle: boolean[];
-  private readonly hashText = new Map<number, string>();
+/** Converts an internal range to the core shape. */
+const toRange = (r: Rng): CellRange => ({ firstRow: r.r0, firstCol: r.c0, lastRow: r.r1, lastCol: r.c1 });
 
-  constructor(private readonly m: SheetModel, private readonly wb: WorkbookModel) {
-    this.dateStyle = wb.styles.map((s) => isDateFormat(s.numFmt));
-    this.cf = new CfEvaluator(m, (r, c, cell) => this.format(cell).text);
+/** Display logic of one sheet: formatted text, conditional looks, geometry, objects. */
+class SheetView {
+  private sortedRows: number[] | undefined;
+  private cf: CfEvaluator;
+  private colPrefix: Float64Array | undefined;
+  private rowPrefix: Float64Array | undefined;
+
+  constructor(readonly m: SheetModel, private readonly wb: WorkbookModel) {
+    this.cf = new CfEvaluator(wb, m, (cell) => this.format(cell).text);
   }
 
-  get name() { return this.m.name; }
-  get used() { return { rows: this.m.maxRow + 1, cols: this.m.maxCol + 1 }; }
+  /** Drops caches after recalculation changed values. */
+  reset(): void {
+    this.cf = new CfEvaluator(this.wb, this.m, (cell) => this.format(cell).text);
+    this.sortedRows = undefined;
+  }
 
-  private format(cell: Cell): { text: string; color?: string; numeric: boolean; error?: string } {
-    // The cell's number format comes from its style (index 0 is the default)
-    const st = this.wb.styles[cell.style] ?? this.wb.styles[0];
-    const code = st?.numFmt ?? "General";
+  /** Cell → display text, colour and numeric flag through the number-format engine. */
+  format(cell: Cell): { readonly text: string; readonly color?: string; readonly numeric: boolean; readonly error?: string } {
+    const code = (this.wb.styles[cell.style] ?? this.wb.styles[0])?.numFmt ?? "General";
     const raw = cell.raw;
+    // Formats without Excel number codes (ODS) keep the producer's display text
+    if (cell.display !== undefined) return { text: cell.display, numeric: raw.t === "n" };
+    // Format by raw value type: numbers and text through the number format, booleans and errors as-is
     switch (raw.t) {
-      // Numbers (including dates) go through the number-format engine and right-align
-      case "n": { const f = formatValue(raw.v, code, { date1904: this.wb.date1904 }); return { ...f, numeric: true }; }
-      case "s": { const f = formatValue(raw.v, code); return { ...f, numeric: false }; }
+      case "n": { const f = formatValue(raw.v, code, { date1904: this.wb.date1904 }); return { text: f.text, numeric: true, ...(f.color ? { color: f.color } : {}) }; }
+      case "s": { const f = formatValue(raw.v, code); return { text: f.text, numeric: false, ...(f.color ? { color: f.color } : {}) }; }
       case "b": return { text: raw.v ? "TRUE" : "FALSE", numeric: false };
-      // Error values (#DIV/0! ...) are shown as text and flagged so painters can style them
       case "e": return { text: raw.v, numeric: false, error: raw.v };
       default: return { text: "", numeric: false };
     }
   }
 
+  /** Geometry arrays over the used area; beyond it the defaults apply. */
   geometry(): SheetGeometry {
-    // Geometry arrays cover only the used area; beyond it the defaults apply
-    const { rows, cols } = this.used;
-    const colWidths = new Float32Array(cols), rowHeights = new Float32Array(rows);
-    // Per-column and per-row sizes in px; hidden lines are reported separately
-    for (let c = 0; c < cols; c++) colWidths[c] = this.m.colWidths.get(c) ?? this.m.defaultColW;
-    for (let r = 0; r < rows; r++) rowHeights[r] = this.m.rowHeights.get(r) ?? this.m.defaultRowH;
+    // Used extent; per-index widths and heights fall back to the sheet defaults
+    const rows = this.m.maxRow + 1, cols = this.m.maxCol + 1;
+    const colWidthsCss = new Float32Array(Math.max(0, cols)), rowHeightsCss = new Float32Array(Math.max(0, rows));
+    for (let c = 0; c < cols; c++) colWidthsCss[c] = this.m.colWidths.get(c) ?? this.m.defaultColW;
+    for (let r = 0; r < rows; r++) rowHeightsCss[r] = this.m.rowHeights.get(r) ?? this.m.defaultRowH;
     return {
-      colWidths, rowHeights, defaultColW: this.m.defaultColW, defaultRowH: this.m.defaultRowH,
+      colWidthsCss, rowHeightsCss, defaultColWidthCss: this.m.defaultColW, defaultRowHeightCss: this.m.defaultRowH,
+      // Hidden indices are clamped to grid limits and sorted for the UI
       hiddenCols: [...this.m.hiddenCols].filter((c) => c < MAX_COLS).sort((a, b) => a - b),
       hiddenRows: [...this.m.hiddenRows].filter((r) => r < MAX_ROWS).sort((a, b) => a - b),
-      freeze: this.m.freeze, merges: this.m.merges, showGridlines: this.m.showGridlines,
-      showHeadings: this.m.showHeadings, rtl: this.m.rtl, zoom: this.m.zoom,
+      ...(this.m.freeze ? { freeze: this.m.freeze } : {}),
+      merges: this.m.merges.map(toRange), showGridlines: this.m.showGridlines, showHeadings: this.m.showHeadings,
+      rightToLeft: this.m.rtl, zoom: this.m.zoom, usedRows: Math.max(0, rows), usedCols: Math.max(0, cols),
     };
   }
 
+  /** Populated row indexes, sorted once. */
   private rowKeys(): number[] {
     return (this.sortedRows ??= [...this.m.rows.keys()].sort((a, b) => a - b));
   }
 
-  window(r0: number, r1: number, c0: number, c1: number): CellView[] {
+  /** Cells in a window (only stored cells: values or styled blanks). */
+  window(r: CellRange): CellView[] {
     const keys = this.rowKeys();
-    // Binary search for the first populated row at or after r0 (rows are kept sorted)
+    // Binary search for the first populated row at or after the window top
     let lo = 0, hi = keys.length;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (keys[mid]! < r0) lo = mid + 1; else hi = mid; }
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (keys[mid]! < r.firstRow) lo = mid + 1; else hi = mid; }
     const out: CellView[] = [];
-    for (let i = lo; i < keys.length && keys[i]! <= r1; i++) {
-      const r = keys[i]!;
-      // One row of cells, tab-separated, in column order
-      const row = this.m.rows.get(r)!;
-      // Columns inside the window, left to right
-      const cols = [...row.keys()].filter((c) => c >= c0 && c <= c1).sort((a, b) => a - b);
-      for (const c of cols) {
-        const cell = row.get(c)!;
+    for (let i = lo; i < keys.length && keys[i]! <= r.lastRow; i++) {
+      const row = keys[i]!;
+      const cellsInRow = this.m.rows.get(row)!;
+      for (const col of [...cellsInRow.keys()].filter((c) => c >= r.firstCol && c <= r.lastCol).sort((a, b) => a - b)) {
+        const cell = cellsInRow.get(col)!;
         const f = this.format(cell);
-        // Conditional formatting is evaluated per visible cell only
-        const cf = this.cf.evaluate(r, c, cell);
-        const view: CellView = { r, c, text: cf?.hideValue ? "" : f.text, numeric: f.numeric, style: cell.style };
-        if (f.color) view.color = f.color;
-        if (f.error) view.error = f.error;
-        if (cf) view.cf = cf;
-        // Cells that are empty but styled still matter for fills and borders, so they are returned too.
-        out.push(view);
+        // Conditional formatting is evaluated only for cells that are actually requested
+        const cf = this.cf.evaluate(row, col, cell);
+        out.push({ row, col, text: cf?.hideValue ? "" : f.text, numeric: f.numeric, styleId: cell.style, ...(f.color ? { color: f.color } : {}), ...(f.error ? { error: f.error } : {}), ...(cf ? { cf } : {}) });
       }
     }
     return out;
   }
 
-  hyperlinks() { return this.m.links; }
-  comments() { return this.m.comments; }
-
-  cellInfo(row: number, col: number): CellDetail {
-    // Reject addresses outside the grid
-    if (row < 0 || row >= MAX_ROWS || col < 0 || col >= MAX_COLS) throw outOfRange("Cell", row);
-    const cell = this.m.rows.get(row)?.get(col);
-    if (!cell) return { raw: "", text: "" };
-    const raw = cell.raw;
-    const rawText = raw.t === "n" ? String(raw.v) : raw.t === "b" ? (raw.v ? "TRUE" : "FALSE") : raw.t === "blank" ? "" : raw.v;
-    // The cell's comment text, if it has one
-    const note = this.m.comments.find((c) => c.r === row && c.c === col)?.text;
-    return { formula: cell.formula, raw: rawText, text: this.format(cell).text, note };
+  /** Column start in CSS px (prefix sums built lazily). */
+  private colX(c: number): number {
+    if (!this.colPrefix) { const n = Math.max(0, this.m.maxCol + 2); this.colPrefix = new Float64Array(n + 1); for (let i = 0; i < n; i++) this.colPrefix[i + 1] = this.colPrefix[i]! + (this.m.hiddenCols.has(i) ? 0 : this.m.colWidths.get(i) ?? this.m.defaultColW); }
+    const n = this.colPrefix.length - 1;
+    return c <= n ? this.colPrefix[c]! : this.colPrefix[n]! + (c - n) * this.m.defaultColW;
   }
-
-  find(query: string, opts: { matchCase?: boolean } = {}): SheetHit[] {
-    const out: SheetHit[] = [];
-    // Find: scan populated cells in reading order, searching the displayed text
-    for (const r of this.rowKeys()) {
-      const row = this.m.rows.get(r)!;
-      for (const c of [...row.keys()].sort((a, b) => a - b)) {
-        const text = this.format(row.get(c)!).text;
-        if (text && findInText(text, query, opts.matchCase).length) out.push({ r, c, text });
-        // Cap the result list so a one-letter query on a huge sheet stays cheap
-        if (out.length >= 10_000) return out;
-      }
-    }
-    return out;
-  }
-
-  private colX(c: number): number { let x = 0; for (let i = 0; i < c; i++) x += this.m.hiddenCols.has(i) ? 0 : this.m.colWidths.get(i) ?? this.m.defaultColW; return x; }
+  /** Row start in CSS px. */
   private rowY(r: number): number {
-    let y = 0;
-    for (let i = 0; i < r; i++) y += this.m.hiddenRows.has(i) ? 0 : this.m.rowHeights.get(i) ?? this.m.defaultRowH;
-    return y;
+    if (!this.rowPrefix) { const n = Math.max(0, this.m.maxRow + 2); this.rowPrefix = new Float64Array(n + 1); for (let i = 0; i < n; i++) this.rowPrefix[i + 1] = this.rowPrefix[i]! + (this.m.hiddenRows.has(i) ? 0 : this.m.rowHeights.get(i) ?? this.m.defaultRowH); }
+    const n = this.rowPrefix.length - 1;
+    return r <= n ? this.rowPrefix[r]! : this.rowPrefix[n]! + (r - n) * this.m.defaultRowH;
   }
-
-  /** Anchor -> rectangle in sheet px (EMU / 9525). */
+  /** Drawing anchor → rectangle in sheet CSS px (9525 EMU per px). */
   private rectOf(a: Anchor): { x: number; y: number; w: number; h: number } | undefined {
-    // 9525 EMU per px at 96 dpi
+    // Anchor offsets are EMU; 9525 EMU per CSS pixel
     const E = 9525;
-    // Anchored to a cell: start = column/row offset + the in-cell EMU offset
     if (a.from) {
       const x = this.colX(a.from.c) + a.from.co / E, y = this.rowY(a.from.r) + a.from.ro / E;
-      // Two-cell anchor: the size is the distance between the two corners
+      // Two-cell anchors span between corners; one-cell anchors carry their size
       if (a.to) return { x, y, w: Math.max(1, this.colX(a.to.c) + a.to.co / E - x), h: Math.max(1, this.rowY(a.to.r) + a.to.ro / E - y) };
       if (a.ext) return { x, y, w: a.ext.cx / E, h: a.ext.cy / E };
     } else if (a.pos && a.ext) return { x: a.pos.x / E, y: a.pos.y / E, w: a.ext.cx / E, h: a.ext.cy / E };
     return undefined;
   }
 
-  images(): SheetImage[] {
-    const out: SheetImage[] = [];
-    // Only drawings that resolved to a rectangle are returned
-    for (const d of this.m.drawings) if (d.kind === "image") { const rect = this.rectOf(d.anchor); if (rect) out.push({ rect, mime: d.mime, bytes: d.bytes }); }
-    return out;
-  }
-  charts(): SheetChart[] {
-    const out: SheetChart[] = [];
+  /** Charts, images, comments, links, sparklines, tables, filters and outline. */
+  objects(): SheetObjects {
+    const charts: { rect: { x: number; y: number; w: number; h: number }; title?: string; drawing: ReturnType<typeof chartDrawing>["drawing"] }[] = [];
+    const images: { rect: { x: number; y: number; w: number; h: number }; mime: string; bytes: Uint8Array }[] = [];
+    // Charts become drawing primitives sized to their anchor; images stay encoded bytes
     for (const d of this.m.drawings) {
-      if (d.kind !== "chart") continue;
       const rect = this.rectOf(d.anchor);
-      // Skip degenerate or absurdly large charts (hostile sizes) before building primitives
-      if (!rect || rect.w < 20 || rect.h < 20 || rect.w > 4000 || rect.h > 4000) continue;
-      // Charts are rendered to vector primitives at their own pixel size
-      const { scene, title } = chartScene(d.chart, rect.w, rect.h);
-      out.push({ rect, scene, title });
+      // Degenerate or absurdly large drawings (hostile sizes) are skipped before building primitives
+      if (!rect || rect.w < 2 || rect.h < 2 || rect.w > 8000 || rect.h > 8000) continue;
+      if (d.kind === "image") images.push({ rect, mime: d.mime, bytes: d.bytes });
+      else { const c = chartDrawing(d.chart, rect.w, rect.h); charts.push({ rect, drawing: c.drawing, ...(c.title ? { title: c.title } : {}) }); }
     }
-    return out;
-  }
-  sparklines(): SheetSpark[] {
-    return this.m.sparks.map((sp) => {
-      // A sparkline may read from another sheet
+    const sparklines = this.m.sparks.map((sp) => {
+      // A sparkline may read from another sheet; non-numbers are gaps (NaN), at most 512 points
       const src = sp.sheet ? this.wb.sheets.find((s) => s.model.name === sp.sheet)?.model : this.m;
+      // Collect values row-major across the source range
       const values: number[] = [];
-      // Collect numeric values in reading order; non-numbers become NaN gaps (capped at 512 points)
-      for (let r = sp.range.r0; r <= sp.range.r1 && values.length < 512; r++) {
-        for (let c = sp.range.c0; c <= sp.range.c1 && values.length < 512; c++) {
-          const raw = src?.rows.get(r)?.get(c)?.raw;
-          values.push(raw?.t === "n" ? raw.v : NaN);
-        }
+      for (let r = sp.range.r0; r <= sp.range.r1 && values.length < 512; r++) for (let c = sp.range.c0; c <= sp.range.c1 && values.length < 512; c++) {
+        const raw = src?.rows.get(r)?.get(c)?.raw;
+        values.push(raw?.t === "n" ? raw.v : NaN);
       }
-      return { r: sp.r, c: sp.c, kind: sp.kind, values, color: sp.color };
+      return { row: sp.r, col: sp.c, kind: sp.kind, values, color: sp.color };
     });
+    // Outline levels are reported sorted by index
+    const levels = (m: ReadonlyMap<number, { level: number; collapsed: boolean }>): { index: number; level: number; collapsed: boolean }[] => [...m].sort((a, b) => a[0] - b[0]).map(([index, v]) => ({ index, ...v }));
+    return {
+      charts, images, sparklines,
+      comments: this.m.comments.map((c) => ({ row: c.r, col: c.c, text: c.text, ...(c.author ? { author: c.author } : {}) })),
+      links: this.m.links.map((l) => ({ row: l.r, col: l.c, target: l.target, internal: l.internal, ...(l.tooltip ? { tooltip: l.tooltip } : {}) })),
+      tables: this.m.tables.map((t) => ({ name: t.name, range: toRange(t.range), headerRow: t.headerRow, ...(t.style ? { style: t.style } : {}) })),
+      autoFilters: this.m.autoFilter ? [toRange(this.m.autoFilter)] : [],
+      outline: { rows: levels(this.m.rowLevels), cols: levels(this.m.colLevels) },
+    };
   }
 
-  isDateStyle(style: number): boolean { return this.dateStyle[style] ?? false; }
+  /** Formula, raw value, display text and note of one cell. */
+  cellInfo(row: number, col: number): CellInfo {
+    // Comment text is reported even for cells without a value
+    const cell = this.m.rows.get(row)?.get(col);
+    const note = this.m.comments.find((c) => c.r === row && c.c === col)?.text;
+    if (!cell) return note ? { raw: "", text: "", note } : { raw: "", text: "" };
+    const raw = cell.raw;
+    const rawText = raw.t === "n" ? String(raw.v) : raw.t === "b" ? (raw.v ? "TRUE" : "FALSE") : raw.t === "blank" ? "" : raw.v;
+    return { raw: rawText, text: this.format(cell).text, ...(cell.formula ? { formula: `=${cell.formula}` } : {}), ...(note ? { note } : {}) };
+  }
+
+  /** Searches displayed text in reading order. */
+  find(query: string, opts: FindOptions, sheet: number, out: FindHit[], max: number): void {
+    // Row-major scan in ascending row and column order
+    for (const r of this.rowKeys()) {
+      const row = this.m.rows.get(r)!;
+      for (const c of [...row.keys()].sort((a, b) => a - b)) {
+        const text = this.format(row.get(c)!).text;
+        if (text && findInText(text, query, opts).length) out.push({ kind: "cell", sheet, row: r, col: c, text });
+        // Cap results so a one-letter query on a huge sheet stays cheap
+        if (out.length >= max) return;
+      }
+    }
+  }
+
+  /** Plain text: tab-separated rows (for the contract's text check and export). */
   plainRows(): string[] {
     return this.rowKeys().map((r) => {
       const row = this.m.rows.get(r)!;
-      const cols = [...row.keys()].sort((a, b) => a - b);
-      // Pad with empty strings so columns stay aligned
+      // Pad skipped columns with empty strings so the tabs line up
       const cells: string[] = [];
-      // Fill the gaps up to this column, then add the cell text
-      for (const c of cols) { while (cells.length < c) cells.push(""); cells.push(this.format(row.get(c)!).text); }
+      for (const c of [...row.keys()].sort((a, b) => a - b)) { while (cells.length < c) cells.push(""); cells.push(this.format(row.get(c)!).text); }
       return cells.join("\t");
     });
   }
 }
 
-export function sheetHandle(wb: WorkbookModel): SheetHandle {
-  // One Sheet object per tab, created up front (cheap: data already parsed)
-  const sheets = wb.sheets.map((s) => new Sheet(s.model, wb));
+/** Creates the sheet handle. */
+export function createSheetHandle(wb: WorkbookModel, deps: { readonly limits: OpenLimits; readonly encrypted: boolean }): SheetHandle {
+  const views = wb.sheets.map((s) => new SheetView(s.model, wb));
+  // Validates a sheet index from outside the engine
+  const view = (i: number): SheetView => { const v = views[i]; if (!Number.isInteger(i) || !v) throw new ValidationError("sheet"); return v; };
+  const info: DocumentInfo = { kind: "sheet", sourceFormat: wb.sourceFormat, encrypted: deps.encrypted, ...(wb.title ? { title: wb.title } : {}), ...(wb.author ? { author: wb.author } : {}) };
+  let disposed = false;
   return {
-    kind: "sheet",
-    sheets: wb.sheets.map((s) => s.meta),
-    styles: (): StyleRecord[] => wb.styles,
-    sheet(i: number) {
-      // Validate the sheet index
-      const s = sheets[i];
-      if (!s) throw outOfRange("Sheet", i);
-      return s;
+    kind: "sheet", info, missingFonts: [],
+    get warnings(): readonly Warning[] { return toWarnings(wb.warnings); },
+    sheets: wb.sheets.map((s): SheetSummary => s.meta),
+    styles: (): readonly StyleRecord[] => wb.styles,
+    geometry: (s) => view(s).geometry(),
+    window(s, range) {
+      // Windows are capped (never whole sheets)
+      const cells = (range.lastRow - range.firstRow + 1) * (range.lastCol - range.firstCol + 1);
+      if (cells > deps.limits.maxCellWindow) throw new LimitError("maxCellWindow", cells, deps.limits.maxCellWindow);
+      return view(s).window(range);
     },
-    outline: () => wb.sheets.map((s, index) => ({ title: s.meta.name, index, level: 1, children: [] })),
-    plainText: () => sheets.map((s) => s.plainRows().join("\n")).join("\n\n"),
-    info: () => ({ kind: "sheet", title: wb.title, author: wb.author, warnings: wb.warnings, missingFonts: [], dateSystem: wb.date1904 ? 1904 : 1900 }),
-    // Drop references so the parsed workbook can be garbage collected
-    dispose() { sheets.length = 0; },
+    objects: (s) => view(s).objects(),
+    cellInfo(s, row, col) {
+      if (!Number.isInteger(row) || !Number.isInteger(col) || row < 0 || col < 0 || row >= MAX_ROWS || col >= MAX_COLS) throw new ValidationError("cell");
+      return view(s).cellInfo(row, col);
+    },
+    async find(query, opts, signal) {
+      // Cap results by both the caller and the engine limit; check cancellation per sheet
+      const out: FindHit[] = [];
+      const max = Math.min(opts.maxResults ?? Infinity, deps.limits.maxSearchResults);
+      for (let i = 0; i < views.length && out.length < max; i++) {
+        if (signal?.aborted) throw new CancelledError();
+        views[i]!.find(query, opts, i, out, max);
+      }
+      // Hits are in sheet order, then row-major within a sheet
+      return out;
+    },
+    outline: (): readonly OutlineItem[] => wb.sheets.map((s, index) => ({ title: s.meta.name, level: 1, target: { kind: "sheet", index }, children: [] })),
+    async recalc(sheet, signal) {
+      // On request only (off by default); evaluates every formula with the function library, then refreshes displays
+      if (signal?.aborted) throw new CancelledError();
+      const only = sheet === undefined ? undefined : view(sheet).m.name;
+      try { recalcWorkbook(wb, only, () => Date.now(), () => signal?.aborted === true); } catch (e) { if (signal?.aborted) throw new CancelledError(); throw e; }
+      for (const v of views) v.reset();
+    },
+    dispose() {
+      // Idempotent: drop the views so the workbook can be collected
+      if (disposed) return;
+      disposed = true;
+      views.length = 0;
+    },
   };
+}
+
+/** Plain text of a workbook (all sheets). */
+export function workbookText(wb: WorkbookModel): string {
+  return wb.sheets.map((s) => new SheetView(s.model, wb).plainRows().join("\n")).join("\n\n");
 }

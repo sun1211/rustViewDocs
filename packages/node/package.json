@@ -1,11 +1,12 @@
 {
   "name": "@viewdocs/node",
-  "version": "0.1.0",
+  "version": "0.0.0",
   "private": true,
   "type": "module",
+  "sideEffects": false,
+  "description": "Node implementations of core interfaces shared by desktop main and the CLI (convention §5.6).",
   "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
   "files": ["dist"],
-  "bin": { "viewdocs": "./dist/cli-entry.js" },
-  "dependencies": { "@viewdocs/core": "workspace:*", "@viewdocs/engine-ts": "workspace:*" }
-
+  "scripts": { "build": "tsc -b" },
+  "dependencies": { "@viewdocs/core": "workspace:*" }
 }

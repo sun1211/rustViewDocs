@@ -3,7 +3,7 @@ import { formatValue, isDateFormat, generalNumber } from "../src/sheet/numfmt.js
 
 const f = (v: number | string, code: string, date1904 = false) => formatValue(v, code, { date1904 }).text;
 
-describe("numfmt numbers", () => {
+describe("[F-SHEET-02] numfmt numbers", () => {
   // Table of [value, format code, expected text] checked against Excel's documented behaviour
   // Table: [value, format code, expected text]
   it.each([
@@ -57,7 +57,7 @@ describe("numfmt numbers", () => {
 });
 
 // Dates: serial numbers rendered through date/time codes
-describe("numfmt dates", () => {
+describe("[F-SHEET-02] numfmt dates", () => {
   // Table: [serial date, format code, expected text]
   it.each([
     [45000, "m/d/yyyy", "3/15/2023"],

@@ -1,54 +1,99 @@
-// TypeScript engine (Path B): implements DocumentEngine for docx, xlsx/csv and pptx.
+// TsDocumentEngine: the DocumentEngine contract implemented in TypeScript (ADR 0016).
+// Engine: open dispatch of $WORDCRAFT engine/io.rs, $GRIDCRAFT engine/io.rs open_bytes_with, $DECKCRAFT pptx::import_checked.
 
 import {
-  DEFAULT_LIMITS, ViewDocsError, corrupt, detect, legacyFormat, needsPassword, resolveLimits, unsupportedFormat,
-  type DocumentEngine, type DocumentHandle, type EngineCapabilities, type OpenRequest, type TextMeasurer,
+  CancelledError, CorruptDocumentError, ENGINE_API_VERSION, LimitError, UnsupportedFormatError, ViewDocsError, detectKind,
+  type DocumentEngine, type EngineCapabilities, type EngineDetection, type EngineDocument, type EngineOpenRequest, type FontFile,
 } from "@viewdocs/core";
-import { OpcPackage } from "./opc.js";
-import { readCsv } from "./sheet/csv.js";
-import { sheetHandle } from "./sheet/handle.js";
-import { readXlsx } from "./sheet/xlsx.js";
-import { slidesHandle } from "./slides/handle.js";
-import { readPptx } from "./slides/pptx.js";
-import { readDocx } from "./word/docx.js";
-import { wordHandle } from "./word/handle.js";
+import { decryptOoxml } from "./crypto/ooxml-decrypt.js";
+import { FontDb } from "./fonts/font-db.js";
+import { parseCfb } from "./package/cfb.js";
+import { OpcPackage } from "./package/opc.js";
+import { ImageCache } from "./scene/render-scene.js";
+import { openSheetFormat } from "./sheet/open.js";
+import { createSlidesHandle } from "./slides/handle.js";
+import { readPptx } from "./slides/deck.js";
+import { openWordFormat } from "./word/open.js";
 
-export interface TsEngineOptions { measurer?: TextMeasurer }
+/** What this engine reads (architect §9.1, ADR 0016). */
+export const TS_CAPABILITIES: EngineCapabilities = {
+  word: { formats: ["docx", "doc", "rtf", "odt", "html", "md", "txt"], password: true, legacy: ["doc"], recalc: false },
+  sheet: { formats: ["xlsx", "xlsb", "xls", "ods", "csv", "tsv"], password: true, legacy: ["xls"], recalc: true },
+  slides: { formats: ["pptx"], password: true, legacy: [], recalc: false },
+};
 
+/** The TypeScript engine adapter. One instance holds the registered fonts (no module state). */
 export class TsDocumentEngine implements DocumentEngine {
-  readonly capabilities: EngineCapabilities = { kinds: { word: true, sheet: true, slides: true }, bitmap: false, password: false, legacy: false };
-  constructor(private readonly options: TsEngineOptions = {}) {}
+  readonly engineApiVersion = ENGINE_API_VERSION;
+  readonly capabilities = TS_CAPABILITIES;
+  private readonly fonts = new FontDb();
+  private readonly images = new ImageCache();
 
-  async open(req: OpenRequest): Promise<DocumentHandle> {
-    // 1. Merge caller limits with the safe defaults
-    const limits = resolveLimits(req.limits);
-    // 2. Refuse oversize files before parsing anything
-    if (req.bytes.length > limits.maxFileBytes) throw new ViewDocsError("TOO_LARGE", `The file is larger than the ${limits.maxFileBytes} byte limit.`);
-    // 3. Route by content (the extension can lie)
-    const d = detect(req.bytes, req.name);
-    // 4. This engine cannot decrypt: say so with the typed error the service expects
-    if (d.encrypted) throw needsPassword();
-    if (d.legacy) throw legacyFormat(req.name.split(".").pop()?.toUpperCase() ?? "This file");
+  /** Content sniff; encrypted packages report the kind from the extension. */
+  async detect(head: Uint8Array, name: string): Promise<EngineDetection | undefined> {
+    const d = detectKind(head, name);
+    if (!d.kind || !d.format) return undefined;
+    // Formats this engine cannot read are not "detected" as openable
+    if (!this.capabilities[d.kind].formats.includes(d.format)) return undefined;
+    return { kind: d.kind, format: d.format, encrypted: d.encrypted };
+  }
+
+  /** Registers fonts (idempotent per id). */
+  async registerFonts(fonts: readonly FontFile[]): Promise<void> {
+    this.fonts.add(fonts);
+  }
+
+  /** Opens bytes; every unexpected failure becomes a typed error (hostile input must not crash the host). */
+  async open(req: EngineOpenRequest, signal?: AbortSignal): Promise<EngineDocument> {
+    if (signal?.aborted) throw new CancelledError();
+    // 1. Size check before any parsing
+    if (req.bytes.length > req.limits.maxFileBytes) throw new LimitError("maxFileBytes", req.bytes.length, req.limits.maxFileBytes);
     try {
-      // 5. CSV/TSV need no ZIP handling
-      if (d.container === "text") return sheetHandle(readCsv(req.name, req.bytes));
-      if (d.container !== "zip" || !d.kind) throw unsupportedFormat(d.container === "zip" ? "unrecognised Office package" : "not an Office file");
-      // 6. Open the ZIP/OPC package with the safety limits applied
-      const pkg = new OpcPackage(req.bytes, { ...DEFAULT_LIMITS, ...limits });
-      // 7. Hand over to the reader for the detected kind
-      switch (d.kind) {
-        case "word": return wordHandle(readDocx(pkg, limits), { measurer: this.options.measurer, maxPages: limits.maxPages });
-        case "sheet": return sheetHandle(readXlsx(pkg));
-        case "slides": return slidesHandle(readPptx(pkg), { measurer: this.options.measurer });
-      }
+      return this.dispatch(req.bytes, req, false);
     } catch (e) {
-      // Typed errors pass through untouched
       if (e instanceof ViewDocsError) throw e;
-      // Anything unexpected from hostile input becomes a typed, user-presentable error.
-      // Anything else (TypeError from malformed structure, etc.) becomes a typed error: hostile input must never crash the host
-      throw corrupt("unexpected structure", e);
+      // A RangeError/TypeError from malformed structure is a damaged file, not an engine crash
+      throw new CorruptDocumentError("unexpected structure", { cause: e });
+    }
+  }
+
+  /** Routes by content to the reader of the detected format. */
+  private dispatch(bytes: Uint8Array, req: EngineOpenRequest, encrypted: boolean): EngineDocument {
+    // Detect from content; deps are shared by every reader
+    const d = detectKind(bytes, req.name);
+    const deps = { fonts: this.fonts, images: this.images, limits: req.limits, encrypted };
+    // 2. OLE: an encrypted OOXML package (decrypt, then route the inner ZIP) or a legacy binary
+    if (d.container === "ole") {
+      const cf = parseCfb(bytes, req.limits.maxPartBytes);
+      if (d.encrypted) {
+        if (encrypted) throw new CorruptDocumentError("nested encryption");
+        const plain = decryptOoxml(cf, req.password, req.limits.maxTotalBytes);
+        return this.dispatch(plain, { ...req, name: req.name }, true);
+      }
+      if (d.format === "doc") return openWordFormat("doc", bytes, deps, cf);
+      if (d.format === "xls") return openSheetFormat("xls", bytes, deps, cf);
+      throw new UnsupportedFormatError(d.format ?? "ole", true);
+    }
+    // 3. Text formats need no container
+    if (d.container === "rtf" || d.container === "html") return openWordFormat(d.container, bytes, deps);
+    if (d.container === "text") {
+      if (d.format === "csv" || d.format === "tsv") return openSheetFormat(d.format, bytes, deps);
+      if (d.format === "md" || d.format === "txt") return openWordFormat(d.format, bytes, deps);
+    }
+    // 4. ZIP packages: OOXML and ODF
+    if (d.container !== "zip" || !d.kind || !d.format) throw new UnsupportedFormatError(d.container === "zip" ? "zip" : d.format ?? "unknown");
+    const pkg = new OpcPackage(bytes, req.limits);
+    switch (d.kind) {
+      case "word": return openWordFormat(d.format, bytes, deps, undefined, pkg);
+      case "sheet": return openSheetFormat(d.format, bytes, deps, undefined, pkg);
+      case "slides":
+        if (d.format !== "pptx") throw new UnsupportedFormatError(d.format);
+        return createSlidesHandle(readPptx(pkg), deps);
     }
   }
 }
 
-export const createEngine = (options?: TsEngineOptions): DocumentEngine => new TsDocumentEngine(options);
+/** Creates a fresh engine. */
+export function createTsEngine(): TsDocumentEngine {
+  return new TsDocumentEngine();
+}

@@ -2,29 +2,38 @@
 
 | Package | Purpose |
 |---|---|
-| `@viewdocs/core` | Domain models, `DocumentEngine` contract, detection, view maths, services, stores, test fakes and the engine contract suite |
-| `@viewdocs/engine-ts` | Pure TypeScript engine (Path B) for `.docx`, `.xlsx`/`.csv`, `.pptx` |
-| `@viewdocs/node` | Read-only `NodeFileSource` and the `viewdocs` CLI |
+| `@viewdocs/core` | Domain models, the `DocumentEngine` contract, detection, limits, view maths (paged view, grid view, selection, search, outline, slide-show timing), services, zustand stores, test fakes and the contract suites |
+| `@viewdocs/engine-ts` | TypeScript engine adapter (ADR 0016): `.docx/.doc/.rtf/.odt/.html/.md/.txt`, `.xlsx/.xlsb/.xls/.ods/.csv/.tsv` with optional recalculation, `.pptx`; Agile/Standard decryption; software rasteriser with TrueType glyphs |
+| `@viewdocs/node` | Node adapters for core interfaces: read-only `NodeFileSource`, `NodeKeyValueStore`, `NodeFontProvider`, `readFontPack`, `StderrLogSink` |
+| `@viewdocs/fonts` | OFL metric-compatible font pack (Carlito, Caladea, Liberation) with `manifest.json` hashes |
+| `@viewdocs/tokens` | Design tokens (data) |
+| `@viewdocs/i18n` | Message catalogs for error, warning and viewer keys |
 
 ```bash
 pnpm install
-pnpm build        # tsc -b over all packages
-pnpm test         # build + vitest
-node packages/node/dist/cli-entry.js info report.docx
-node packages/node/dist/cli-entry.js svg deck.pptx 0 slide1.svg
-node packages/node/dist/cli-entry.js sheet book.xlsx 0 100
+pnpm check        # typecheck, lint, boundaries, comments, trace, assets
+pnpm test         # vitest over all packages
+pnpm build
+# Developer CLI (ADR 0017), after `pnpm build`:
+node tools/viewdocs-dev/cli.mjs info report.docx
+node tools/viewdocs-dev/cli.mjs png deck.pptx 0 slide1.png 1.5
+node tools/viewdocs-dev/cli.mjs sheet book.xlsx 0 100
+node tools/viewdocs-dev/cli.mjs find report.docx "quarterly"
 ```
 
 Using the engine from code:
 
 ```ts
-import { DocumentService, sceneToSvg } from "@viewdocs/core";
-import { createEngine } from "@viewdocs/engine-ts";
+import { DocumentService } from "@viewdocs/core/services";
+import { createTsEngine } from "@viewdocs/engine-ts";
 import { NodeFileSource } from "@viewdocs/node";
 
-const docs = new DocumentService({ files: new NodeFileSource(), engine: createEngine(), clock: { now: Date.now } });
-const doc = await docs.open("report.docx");
-if (doc.handle.kind === "word") svg = sceneToSvg(await doc.handle.renderScene(0));
+const files = new NodeFileSource();
+const docs = new DocumentService({ files, engine: createTsEngine(), interaction, clock: { now: Date.now }, limits });
+const doc = await docs.open(await files.describe("report.docx"));
+if (doc.handle.kind === "word") {
+  const bitmap = await doc.handle.render({ page: 0, scale: 1 });
+}
 ```
 
-Plan and status: `docs/plan/core-implementation-plan.md`.
+Plan and status: `docs/plan/full-implementation-study.md` (§7).

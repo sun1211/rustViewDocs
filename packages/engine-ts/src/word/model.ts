@@ -1,44 +1,103 @@
+// Word document model shared by every Word-kind reader (docx, doc, rtf, odt, html, md, txt).
+// Engine: $WORDCRAFT doc (pure-data model), reduced to what the TS layout draws.
+
+/** Character formatting after style resolution. */
 export interface RunStyle {
-  font: string; size: number; bold: boolean; italic: boolean; underline: boolean; strike: boolean;
-  color?: string; highlight?: string; vert?: "sup" | "sub"; caps: boolean;
+  readonly font: string; readonly size: number; readonly bold: boolean; readonly italic: boolean;
+  readonly underline: boolean; readonly strike: boolean; readonly caps: boolean;
+  readonly color?: string; readonly highlight?: string; readonly vert?: "sup" | "sub";
+  /** Tracked change this run belongs to (shown only with markup on). */
+  readonly revision?: "ins" | "del";
+  /** Comment id whose range covers this run. */
+  readonly comment?: number;
 }
 
+/** Position of a floating (anchored) picture. */
+export interface FloatPos {
+  readonly relH: "page" | "margin" | "column" | "paragraph" | "character";
+  readonly relV: "page" | "margin" | "paragraph" | "line";
+  readonly x: number; readonly y: number;
+  readonly alignH?: "left" | "center" | "right";
+  readonly alignV?: "top" | "center" | "bottom";
+  readonly behind: boolean;
+}
+
+/** Inline content of a paragraph. */
 export type Inline =
-  | { t: "text"; text: string; style: RunStyle; link?: string }
-  | { t: "tab"; style: RunStyle }
-  | { t: "br"; kind: "line" | "page" | "column"; style: RunStyle }
-  | { t: "image"; w: number; h: number; mime: string; bytes: Uint8Array; link?: string }
-  | { t: "field"; kind: "page" | "pages"; style: RunStyle }
-  | { t: "fnref"; num: number; style: RunStyle };
+  | { readonly t: "text"; readonly text: string; readonly style: RunStyle; readonly link?: string }
+  | { readonly t: "tab"; readonly style: RunStyle }
+  | { readonly t: "br"; readonly kind: "line" | "page" | "column"; readonly style: RunStyle }
+  | { readonly t: "image"; readonly w: number; readonly h: number; readonly mime: string; readonly bytes: Uint8Array; readonly link?: string; readonly float?: FloatPos; readonly crop?: { readonly l: number; readonly t: number; readonly r: number; readonly b: number } }
+  /** Field start: `live` fields (PAGE/NUMPAGES) have no stored result. */
+  | { readonly t: "field-begin"; readonly instr: string; readonly live?: "page" | "pages"; readonly style: RunStyle }
+  | { readonly t: "field-end" }
+  | { readonly t: "noteref"; readonly num: number; readonly kind: "foot" | "end"; readonly style: RunStyle };
 
+/** A tab stop. */
+export interface TabStop { readonly pos: number; readonly align: "left" | "center" | "right" | "decimal"; readonly leader: "none" | "dot" | "hyphen" | "underscore" | "middleDot" }
+/** A border line. */
+export interface BorderLine { readonly color: string; readonly width: number }
+
+/** Paragraph formatting after style resolution (points). */
 export interface ParaProps {
-  align: "left" | "center" | "right" | "justify";
-  left: number; right: number; firstLine: number;
-  before: number; after: number;
-  lineMul: number; lineExact?: number; lineAtLeast?: number;
-  keepNext: boolean; pageBreakBefore: boolean;
-  shade?: string; heading?: number; label?: string; tabs: number[];
+  readonly align: "left" | "center" | "right" | "justify";
+  readonly left: number; readonly right: number; readonly firstLine: number;
+  readonly before: number; readonly after: number;
+  readonly lineMul: number; readonly lineExact?: number; readonly lineAtLeast?: number;
+  readonly keepNext: boolean; readonly keepLines: boolean; readonly pageBreakBefore: boolean; readonly widowControl: boolean;
+  readonly shade?: string; readonly heading?: number; readonly label?: string;
+  readonly tabs: readonly TabStop[];
+  readonly borders?: { readonly top?: BorderLine; readonly bottom?: BorderLine; readonly left?: BorderLine; readonly right?: BorderLine };
 }
 
-export interface Para { t: "p"; props: ParaProps; inlines: Inline[]; bookmarks: string[]; sectionEnd?: SectionProps }
+/** A paragraph. */
+export interface Para { readonly t: "p"; readonly props: ParaProps; readonly inlines: readonly Inline[]; readonly bookmarks: readonly string[]; readonly sectionEnd?: SectionProps }
 
-export interface TableCell { span: number; vmerge?: "restart" | "cont"; shade?: string; blocks: Block[]; borders: boolean }
-export interface TableRow { cells: TableCell[] }
-export interface Table { t: "tbl"; grid: number[]; rows: TableRow[]; borders: boolean }
+/** A table cell. */
+export interface TableCell { readonly span: number; readonly vmerge?: "restart" | "cont"; readonly shade?: string; readonly blocks: readonly Block[]; readonly borders: boolean }
+/** A table row; `header` rows repeat at the top of every page the table continues on. */
+export interface TableRow { readonly cells: readonly TableCell[]; readonly header: boolean; readonly cantSplit: boolean; readonly height?: number }
+/** A table. */
+export interface Table { readonly t: "tbl"; readonly grid: readonly number[]; readonly rows: readonly TableRow[]; readonly borders: boolean; readonly indent: number }
+/** A block. */
 export type Block = Para | Table;
 
+/** Page setup of a section. */
 export interface SectionProps {
-  w: number; h: number; top: number; bottom: number; left: number; right: number; continuous: boolean;
-  header?: Block[]; footer?: Block[]; firstHeader?: Block[]; firstFooter?: Block[];
-  titlePg?: boolean; headerDist?: number; footerDist?: number;
+  readonly w: number; readonly h: number; readonly top: number; readonly bottom: number; readonly left: number; readonly right: number;
+  readonly continuous: boolean;
+  readonly columns: { readonly count: number; readonly space: number };
+  readonly header?: readonly Block[]; readonly footer?: readonly Block[];
+  readonly firstHeader?: readonly Block[]; readonly firstFooter?: readonly Block[];
+  readonly titlePg?: boolean; readonly headerDist?: number; readonly footerDist?: number;
 }
 
+/** A complete Word document. */
 export interface WordModel {
-  blocks: Block[];
-  finalSection: SectionProps;
-  title?: string; author?: string;
-  /** Footnote bodies keyed by their display number (1-based, in reference order). */
-  footnotes: Map<number, Block[]>;
-  warnings: string[];
-  fonts: Set<string>;
+  readonly blocks: readonly Block[];
+  readonly finalSection: SectionProps;
+  readonly footnotes: ReadonlyMap<number, readonly Block[]>;
+  readonly endnotes: ReadonlyMap<number, readonly Block[]>;
+  readonly comments: ReadonlyMap<number, { readonly author?: string; readonly text: string }>;
+  readonly title?: string;
+  readonly author?: string;
+  /** Warning codes with counts (keys of core `WarningCode`). */
+  readonly warnings: ReadonlyMap<string, number>;
+  /** Font families the document asks for. */
+  readonly fonts: ReadonlySet<string>;
+  readonly sourceFormat: string;
+}
+
+/** Default page: US Letter with one-inch margins. */
+export const DEFAULT_SECTION: SectionProps = { w: 612, h: 792, top: 72, bottom: 72, left: 72, right: 72, continuous: false, columns: { count: 1, space: 36 } };
+
+/** Default character style. */
+export const DEFAULT_RUN: RunStyle = { font: "Calibri", size: 11, bold: false, italic: false, underline: false, strike: false, caps: false };
+
+/** Default paragraph style. */
+export const DEFAULT_PARA: ParaProps = { align: "left", left: 0, right: 0, firstLine: 0, before: 0, after: 0, lineMul: 1, keepNext: false, keepLines: false, pageBreakBefore: false, widowControl: true, tabs: [] };
+
+/** A simple paragraph (used by the plain-text, Markdown, HTML, RTF, ODT and DOC readers). */
+export function para(inlines: readonly Inline[], props: Partial<ParaProps> = {}): Para {
+  return { t: "p", props: { ...DEFAULT_PARA, ...props }, inlines, bookmarks: [] };
 }
