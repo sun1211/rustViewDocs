@@ -10,6 +10,7 @@ import type { FontDb } from "../fonts/font-db.js";
 import { renderScene, type ImageCache } from "../scene/render-scene.js";
 import { toWarnings } from "../word/handle.js";
 import { compositeTransition, shapeStates } from "./anim.js";
+import { morphScene } from "./morph.js";
 import type { Deck, Effect } from "./deck.js";
 import { colorOf } from "./theme.js";
 import { renderSlide, type SlideRender } from "./render.js";
@@ -114,6 +115,11 @@ export function createSlidesHandle(deck: Deck, deps: SlidesDeps): SlidesHandle {
       const tr = st.transition;
       // 1. Transition into the slide: composite the previous slide (fully built) with this slide's first step
       if (tr && prevSlide !== undefined && timeMs < tr.durationMs) {
+        // Morph builds one scene from both slides; other transitions composite two bitmaps
+        if (tr.type === "morph") {
+          const m = morphScene(render(prevSlide), render(st.slide), timeMs / Math.max(1, tr.durationMs));
+          return renderScene(m.scene, { scale, state: m.state, ...(signal ? { signal } : {}) }, fonts, deps.images);
+        }
         const from = raster(prevSlide, scale, undefined, 0, signal);
         const to = raster(st.slide, scale, 0, 0, signal);
         return compositeTransition(tr.type, from, to, timeMs / Math.max(1, tr.durationMs), tr.option);

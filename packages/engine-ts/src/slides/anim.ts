@@ -10,6 +10,7 @@ import type { Bitmap } from "@viewdocs/core";
 import type { BoxPt, ShapeMask, ShapeState, Tint } from "../scene/scene.js";
 import type { ClickGroup, Effect } from "./deck.js";
 import { motionAt, parseMotionPath, type MotionPath } from "./motion.js";
+import { composite3d } from "./transition3d.js";
 
 /** Fully visible, untransformed. */
 const SHOWN: ShapeState = { visible: true, opacity: 1, dx: 0, dy: 0, sx: 1, sy: 1, rotate: 0 };
@@ -238,6 +239,9 @@ function vec(option: string | undefined, fallback: string): [number, number] {
  * orientation or spokes as read from the file (`dir`, `orient`+`dir`, `spokes`, `thruBlk`). Unknown kinds fade.
  */
 export function compositeTransition(type: string, from: Bitmap, to: Bitmap, p: number, option?: string): Bitmap {
+  // 3-D transitions are drawn from projected layers
+  const layered = composite3d(type, option ?? "", from, to, p);
+  if (layered) return layered;
   // Composite two equal-size bitmaps at progress k (0 = from, 1 = to)
   const w = to.width, h = to.height;
   const out = new Uint8Array(w * h * 4);
@@ -299,7 +303,7 @@ export function compositeTransition(type: string, from: Bitmap, to: Bitmap, p: n
         break;
       }
       // Split: "vert"/"horz" orientation, opening "out" from the centre or closing "in" from the edges
-      case "split": case "doors": case "window": {
+      case "split": {
         const vert = !opt.includes("horz"), r = vert ? Math.abs(dx) : Math.abs(dy);
         put((opt.includes("in") ? r >= 1 - k : r <= k) ? to : from, x, y, o);
         break;
@@ -344,7 +348,7 @@ export function compositeTransition(type: string, from: Bitmap, to: Bitmap, p: n
       }
       case "randomBar": put(hash01(Math.floor((opt.includes("horz") ? v : u) * 240)) <= k ? to : from, x, y, o); break;
       case "dissolve": case "glitter": case "shred": put(hash01(Math.floor(u * 64), Math.floor(v * 48)) <= k ? to : from, x, y, o); break;
-      // Fade (smoothly) and every 3-D or unknown transition: a cross-fade
+      // Fade (smoothly), the 3-D transitions not drawn from layers (ripple, vortex, honeycomb, …) and unknown ones
       default: mixAt(from, to, k, x, y, o);
     }
   }

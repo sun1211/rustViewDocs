@@ -109,7 +109,9 @@ function readTransition(t: XNode | undefined): TransitionInfo | undefined {
   // p15 preset transitions name their kind in `prst`; others are the element name
   const type = kind?.name === "prstTrans" ? attr(kind, "prst") ?? "fade" : kind?.name ?? "cut";
   // Variant: orientation + direction, spokes, or "throughBlack"
-  const option = [attr(kind, "orient"), attr(kind, "dir"), attr(kind, "spokes"), attr(kind, "thruBlk") === "1" || attr(kind, "thruBlk") === "true" ? "throughBlack" : undefined].filter((x): x is string => !!x).join("-");
+  const on = (name: string): boolean => attr(kind, name) === "1" || attr(kind, name) === "true";
+  // 3-D variants: prism content/inverted (rotate, box, orbit), the p15 presets' invX, fly-through bounce
+  const option = [attr(kind, "orient"), attr(kind, "dir"), attr(kind, "spokes"), on("thruBlk") ? "throughBlack" : undefined, on("isContent") ? "content" : undefined, on("isInverted") ? "inverted" : undefined, on("invX") ? "invX" : undefined, on("hasBounce") ? "bounce" : undefined].filter((x): x is string => !!x).join("-");
   return { type, durationMs: Math.min(durMs, 10_000), advanceOnClick: attr(t, "advClick") !== "0", ...(option ? { option } : {}), ...(after !== undefined ? { advanceAfterMs: Math.min(after, 3_600_000) } : {}) };
 }
 

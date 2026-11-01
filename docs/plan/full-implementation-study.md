@@ -81,7 +81,7 @@ switch needed no change in core.
 | F-SLIDES-09 | Notes, sections, hidden slides, comments | `model` | partial (no comments) | done |
 | F-SLIDES-10 | Slide show: hidden slides, click steps, custom shows, loop, auto-advance timings | `anim::ShowState` | partial (clicks counted only) | done |
 | F-SLIDES-11 | Per-shape entrance/exit/emphasis animations driven by click steps, frame(t) | `anim::Timeline` | todo | done (appear, fade, fly-in, wipe, zoom; others fall back to appear) |
-| F-SLIDES-12 | Transitions rendered at t ∈ [0,1] | `render_transition` | todo | done (fade, push, wipe, cover, split, cut; others fade) |
+| F-SLIDES-12 | Transitions rendered at t ∈ [0,1] | `render_transition` | todo | done (2-D kinds §8; card-based 3-D kinds and Morph §8.1; particle 3-D kinds cross-fade) |
 | F-SLIDES-13 | Media items (audio/video bytes + rectangle) | `Presentation.media` | todo | done |
 | F-SLIDES-14 | Hit test, text runs, links (url, slide jump, actions), find, outline | `place_slide` | done | keep |
 | F-SLIDES-15 | Missing-font report, embedded fonts | `fonts::missing_fonts` | todo | report only |
@@ -213,7 +213,8 @@ tests since §8.1).
 | Group | Done | Reduced (what is missing) |
 |---|---|---|
 | Word | F-WORD-01…22, 25, 27 (§8) | F-WORD-14 (updated §8): tight and through wrapping behave like square. F-WORD-23 (`.doc`): text, paragraphs, tables, hyperlink fields, the style sheet, fonts and inline pictures; floating drawn objects are not drawn. F-WORD-24 (`.rtf/.odt/.html/.md/.txt`): structure and basic formatting |
-| Slides | F-SLIDES-01…10, 13, 14, 17 (§8) | F-SLIDES-11 and F-SLIDES-12 (updated §8, §8.1): 3-D transitions and Morph are not drawn (3-D transitions cross-fade). F-SLIDES-15: embedded fonts load (plain or uncompressed EOT); MicroType Express-compressed ones do not. F-SLIDES-16: outer shadows, glow, soft edges and reflections; no inner shadows, 3-D or WordArt warp |
+| Slides | F-SLIDES-01…10, 13, 14, 17 (§8) | F-SLIDES-11 and F-SLIDES-12 (updated §8, §8.1): card-based 3-D transitions and Morph are drawn; the particle and
+curl ones (ripple, vortex, honeycomb, shred, fracture, crush, peel off, page curl, airplane, origami) cross-fade. F-SLIDES-15: embedded fonts load (plain or uncompressed EOT); MicroType Express-compressed ones do not. F-SLIDES-16: outer shadows, glow, soft edges and reflections; no inner shadows, 3-D or WordArt warp |
 | Sheets | F-SHEET-01…10, 12, 14 | F-SHEET-11: about 145 functions; array results spill (§8). F-SHEET-13 (`.ods/.xls/.xlsb`): values, strings, formulas (ODS), number formats (xlsb), merges, sizes, hidden lines, freeze (xls, xlsb), comments (all three), conditional formats (ODS only); no charts from these formats |
 | Core | F-CORE-01…17 | — |
 
@@ -269,4 +270,4 @@ comments, trace with 76 ids and 2 exemptions, assets) and `pnpm test` 25 files, 
 | **Done:** glow, soft edges, reflection on shapes and pictures | F-SLIDES-16 | M | `drawWithEffects` in `scene/render-scene.ts` (effect layer per item); gaps in `issue/porting-follow-ups.md` |
 | **Done:** equations (OMML): fractions, scripts, radicals, n-ary operators, delimiters, functions, limits, accents, bars, boxes, group characters, equation arrays, matrices, phantoms; inline and display | F-WORD-26 | L | `word/math.ts` (reference layout without a math font); gaps in `issue/porting-follow-ups.md` |
 | **Done:** bidi (UAX #9, reduced) and right-to-left Word paragraphs | F-WORD-26 | M | `fonts/bidi.ts`; shaping (Arabic joining, Indic) needs `harfbuzzjs`: ADR 0019 **proposed**, **Owner**; see `issue/porting-follow-ups.md` |
-| 3-D transitions, Morph | F-SLIDES-12, F-SLIDES-16 | L | mesh rendering; likely after spike T3 |
+| **Done:** 3-D transitions from projected layers (flip, cube, box, rotate, orbit, gallery, conveyor, switch, doors, window, ferris, fly-through, fall over, drape, curtains, wind, prestige) and Morph (matched shapes move and resize) | F-SLIDES-12 | L | `slides/transition3d.ts`, `slides/morph.ts`; the other 3-D kinds and Morph's geometry/text morphing in `issue/porting-follow-ups.md` |

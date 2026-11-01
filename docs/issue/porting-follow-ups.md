@@ -321,3 +321,45 @@ start/end there), and any line holding right-to-left text is split into level ru
    string). Size: S.
 4. Reuse `visualLine` for slide paragraphs with `rtl="1"` and for sheet cells with right-to-left reading order. M.
 5. Explicit embeddings/isolates and N0 brackets: complete the algorithm when a document needs it. Size: M.
+
+---
+
+## 11. 3-D transitions and Morph: **partial**
+
+**What was done.** `slides/transition3d.ts` ports the reference's layer model (`$DECKCRAFT anim::transition`): a
+frame is a list of textured quads over black, 3-D cards are projected by a perspective camera and drawn with a
+projective texture map (per pixel, so pictures stay straight). On it: flip, cube, box, rotate, orbit (`p14:prism`
+with `isContent`/`isInverted`), gallery (with its reflection), conveyor, switch, doors and window in 3-D, ferris
+wheel, fly-through (in/out, bounce), and the `p15:prstTrans` presets fall over, drape, curtains, wind and prestige
+(`invX` read per preset). `slides/morph.ts` builds Morph frames: shapes matched by `!!name`, name, then text move and
+resize between their boxes; the others fade out or in; backgrounds and decorations cross-fade.
+
+While doing this a latent bug was fixed: master and layout decorations kept their shapes' ids, so an animation
+of a slide shape could also move a master shape with the same id.
+
+**Gaps and why.**
+
+- **Particle and curl transitions** (ripple, vortex, honeycomb, shred, glitter, fracture, crush, peel off, page curl,
+  airplane, origami) still cross-fade (glitter and shred use the pixel dissolve). In the reference they are built
+  from opacity fields, polygon clipping and many small cards (`transition_geom::field`, `fan`, `clip`,
+  `poly_layers`, about 600 lines); the layer compositor now in place can draw them, the effect code is not ported.
+- **Slide parts**: the reference renders a slide's background and its content separately for rotate, orbit,
+  window, conveyor, ferris, pan and fly-through (only the content moves). This engine renders whole slides, so the
+  whole slide moves over a cross-fade.
+- **Morph is reduced**: matched shapes cross-fade from the old look to the new one in the moving box instead of
+  morphing their geometry (`MorphPath`), colours, picture crops, rotation and flips; Morph by word or character
+  (`option="byWord"`/`"byChar"`) moves whole shapes; shapes of the same kind and preset without text are not paired
+  (rendered shapes keep no kind); animations of the incoming slide's first step are not combined with Morph.
+- **Performance**: 3-D frames are composited per pixel on the CPU (a few million pixel lookups for a full-HD frame);
+  smooth playback at 60 fps needs the draw-list output of spike T3 (ADR 0018 §5) or a GPU painter.
+
+**Suggested solution.**
+
+1. Port `transition_geom::{field, fan, clip, poly_layers, soft_rect}` and the remaining effects onto the existing
+   layer compositor. Size: M–L.
+2. Render slide parts: a `renderSlide` option that stops after the decorations (background) or skips them
+   (content), cached like whole renders; map `OldBack`/`NewContent` sources to them. Size: S–M.
+3. Morph: keep each placed shape's geometry path and fill colour so paired shapes can interpolate paths
+   (`morph::MorphPath`) and colours; split text runs by word for `byWord`. Size: M.
+4. After spike T3: hand layers to the platform painter (Canvas2D `setTransform` + `drawImage` per triangle, or Skia
+   meshes) instead of compositing pixels. Size: M.

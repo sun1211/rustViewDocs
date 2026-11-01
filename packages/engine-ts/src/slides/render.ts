@@ -17,12 +17,18 @@ import { ELLIPSE, LINES, POLY, ROUND, ellipsePath, polyPath } from "./shapes.js"
 import { colorOf, fillOf, lineOf, parseTheme, type Fill, type Theme } from "./theme.js";
 
 /** A shape on the slide for hit testing and animation targeting. */
-export interface PlacedShape { readonly shapeId: number; readonly rect: RectPt; readonly link?: LinkRegion }
+export interface PlacedShape {
+  readonly shapeId: number; readonly rect: RectPt; readonly link?: LinkRegion;
+  /** The shape's name (cNvPr name) and text, used to match shapes between slides (Morph). */
+  readonly name?: string; readonly text?: string;
+}
 /** Everything a slide render produces. */
 export interface SlideRender {
   readonly scene: Scene; readonly links: LinkRegion[]; readonly runs: TextRun[]; readonly shapes: PlacedShape[]; readonly media: MediaItem[];
   /** The slide's theme (animation colours are resolved against it). */
   readonly theme?: Theme;
+  /** Index of the first scene item of the slide's own shapes (earlier items are master and layout decorations). */
+  firstShapeItem?: number;
 }
 
 /** The font metrics slide text needs (the font database, or the Word layout's measurer). */
@@ -435,7 +441,8 @@ function drawShape(c: Ctx, sp: XNode, g: GroupMap): void {
   if (tx && kids(tx, "p").some((p) => textOf(p).trim() !== "")) drawText(c, tx, ph, rect, false);
   const link = linkFrom(c, kid(cNvPr, "hlinkClick"), rect);
   if (link) c.out.links.push(link);
-  place(c, { shapeId, rect, ...(link ? { link } : {}) });
+  const name = attr(cNvPr, "name"), text = tx ? kids(tx, "p").map((p) => textOf(p)).join("\n") : "";
+  place(c, { shapeId, rect, ...(link ? { link } : {}), ...(name ? { name } : {}), ...(text ? { text } : {}) });
   c.shape = undefined;
 }
 
@@ -508,7 +515,8 @@ function drawPic(c: Ctx, pic: XNode, g: GroupMap): void {
   }
   const link = linkFrom(c, kid(cNvPr, "hlinkClick"), rect);
   if (link) c.out.links.push(link);
-  place(c, { shapeId, rect, ...(link ? { link } : {}) });
+  const name = attr(cNvPr, "name");
+  place(c, { shapeId, rect, ...(link ? { link } : {}), ...(name ? { name } : {}) });
   c.shape = undefined;
 }
 
@@ -540,9 +548,9 @@ function drawFrame(c: Ctx, gf: XNode, g: GroupMap): void {
   const xf = mapXf(xf0, g);
   const rect = { x: xf.x, y: xf.y, w: xf.w, h: xf.h };
   // The frame is a hit-test target even when its content is a placeholder box
-  const shapeId = numAttr(path(gf, "nvGraphicFramePr", "cNvPr"), "id") ?? 0;
+  const shapeId = numAttr(path(gf, "nvGraphicFramePr", "cNvPr"), "id") ?? 0, name = attr(path(gf, "nvGraphicFramePr", "cNvPr"), "name");
   c.shape = shapeId;
-  place(c, { shapeId, rect });
+  place(c, { shapeId, rect, ...(name ? { name } : {}) });
   // Graphic data decides: table, chart, or anything else
   const data = path(gf, "graphic", "graphicData");
   const tbl = kid(data, "tbl");
@@ -700,6 +708,10 @@ export function renderSlide(deck: Deck, index: number, fonts: FontDb, maxMediaBy
   if (showMaster && def.master) decor(masterX, def.master);
   if (def.layout && attr(slideX, "showMasterSp") !== "0") decor(layoutX, def.layout);
   out.shapes.length = 0; out.links.length = 0; out.runs.length = 0; out.media.length = 0;
+  // Decorations are not the slide's shapes: they lose their ids (so animations of a slide shape with the same id do
+  // not move them) and the slide's own items start after them
+  for (let i = 0; i < items.length; i++) { const { shape: _s, ...rest } = items[i]!; items[i] = rest; }
+  out.firstShapeItem = items.length;
   // The slide's own shapes on top
   c.part = def.part;
   drawTree(c, path(slideX, "cSld", "spTree"), ident);

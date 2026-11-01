@@ -148,6 +148,68 @@ describe("slide effects", () => {
     expect(pixel(cover, 35, 10)[2]).toBe(255);
   });
 
+  it("[F-SLIDES-12] draws 3-D transitions from projected layers", () => {
+    const red = solid(160, 90, [255, 0, 0]), blue = solid(160, 90, [0, 0, 255]);
+    const mid = (b: Bitmap): [number, number, number] => { const [r, g, bl] = pixel(b, 80, 45); return [r, g, bl]; };
+    // Every 3-D kind starts on the old slide and ends on the new one
+    for (const [kind, opt] of [["flip", "r"], ["prism", "l"], ["prism", "u-inverted"], ["prism", "content"], ["gallery", "l"], ["conveyor", "r"], ["switch", "r"], ["doors", "horz"], ["window", "vert"], ["ferris", "l"], ["flythrough", "out-bounce"], ["fallOver", ""], ["drape", "invX"], ["curtains", ""], ["wind", ""], ["prestige", ""]] as const) {
+      expect([kind, mid(compositeTransition(kind, red, blue, 0, opt))]).toEqual([kind, [255, 0, 0]]);
+      expect([kind, mid(compositeTransition(kind, red, blue, 1, opt))]).toEqual([kind, [0, 0, 255]]);
+    }
+    // Flip a quarter of the way: the card has turned and moved back, so black shows at the left and right edges
+    const f = compositeTransition("flip", red, blue, 0.3, "r");
+    // (the turned card is shaded a little)
+    expect(isRed(f, 80, 45)).toBe(true);
+    expect(pixel(f, 1, 45).slice(0, 3)).toEqual([0, 0, 0]);
+    // After the flip the new slide reads the right way round (its green left half stays on the left)
+    const two = solid(160, 90, [0, 0, 255]);
+    for (let y = 0; y < 90; y++) for (let x = 0; x < 80; x++) { const o = (y * 160 + x) * 4; two.rgba[o] = 0; two.rgba[o + 1] = 255; two.rgba[o + 2] = 0; }
+    const late = compositeTransition("flip", red, two, 0.9, "r");
+    expect(pixel(late, 60, 45)[1]).toBeGreaterThan(150);
+    expect(pixel(late, 100, 45)[2]).toBeGreaterThan(150);
+    // Cube half-way: both faces show, the old one on the side it turns towards
+    const cube = compositeTransition("prism", red, blue, 0.5, "l");
+    expect(pixel(cube, 30, 45)[0]).toBeGreaterThan(100);
+    expect(pixel(cube, 130, 45)[2]).toBeGreaterThan(100);
+  });
+
+  it("[F-SLIDES-12] reads the 3-D transition variants", async () => {
+    // One slide per variant: a p14 prism and a p15 preset
+    const P14 = 'xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"', P15 = 'xmlns:p15="http://schemas.microsoft.com/office/powerpoint/2012/main"';
+    const h = await deck(pptxOf([
+      { tree: rectShape(2, 0, 0, 720 * EMU, 540 * EMU, "FF0000"), transition: `<p:transition><p14:prism ${P14} dir="u" isContent="1" isInverted="1"/></p:transition>` },
+      { tree: rectShape(2, 0, 0, 720 * EMU, 540 * EMU, "0000FF"), transition: `<p:transition><p15:prstTrans ${P15} prst="fallOver" invX="1"/></p:transition>` },
+    ]));
+    // Orbit (content + inverted prism) upwards, and the right-hand fall over
+    expect(h.slideInfo(0).transition).toMatchObject({ type: "prism", option: "u-content-inverted" });
+    expect(h.slideInfo(1).transition).toMatchObject({ type: "fallOver", option: "invX" });
+  });
+
+  it("[F-SLIDES-12] morphs matched shapes from their old box to their new one", async () => {
+    // Slide 1: a red square S7 at (100, 100); slide 2: S7 blue at (400, 300) and 200 pt wide, plus a new green S9
+    const morph = '<p:transition spd="slow"><p159:morph xmlns:p159="http://schemas.microsoft.com/office/powerpoint/2015/09/main" option="byObject"/></p:transition>';
+    const h = await deck(pptxOf([
+      { tree: rectShape(7, 100 * EMU, 100 * EMU, 100 * EMU, 100 * EMU, "FF0000") },
+      { tree: rectShape(7, 400 * EMU, 300 * EMU, 200 * EMU, 100 * EMU, "0000FF") + rectShape(9, 50 * EMU, 400 * EMU, 100 * EMU, 100 * EMU, "00FF00"), transition: morph },
+    ]));
+    h.show.start();
+    h.show.next();
+    // Half-way: the square is between its boxes (centre 375, 250, 150 pt wide), in neither end position
+    const b = await h.show.frame(500, 1);
+    const [r, , bl] = pixel(b, 375, 250);
+    expect(r + bl).toBeGreaterThan(200);
+    expect(pixel(b, 120, 120).slice(0, 3)).toEqual([255, 255, 255]);
+    expect(pixel(b, 580, 380).slice(0, 3)).toEqual([255, 255, 255]);
+    // The unmatched new shape fades in: half green
+    const [gr, gg] = pixel(b, 100, 450);
+    expect(gg).toBe(255);
+    expect(gr).toBeGreaterThan(80);
+    expect(gr).toBeLessThan(180);
+    // At the start the old slide, near the end the new one
+    expect(isRed(await h.show.frame(0, 1), 150, 150)).toBe(true);
+    expect(pixel(await h.show.frame(999, 1), 500, 350)[2]).toBeGreaterThan(240);
+  });
+
   it("[F-SLIDES-12] reads transition options and plays them in the show", async () => {
     // A red slide, then a blue slide entered with a slow vertical "split out"
     const h = await deck(pptxOf([
