@@ -161,8 +161,10 @@ export class Canvas {
 function sampleBilinear(img: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, u: number, v: number): Rgba {
   // Clamp sample coordinates to the image
   const cl = (n: number, m: number): number => Math.min(m - 1, Math.max(0, n));
-  const x0 = cl(Math.floor(u), img.width), y0 = cl(Math.floor(v), img.height), x1 = cl(x0 + 1, img.width), y1 = cl(y0 + 1, img.height);
-  const fx = Math.min(1, Math.max(0, u - Math.floor(u))), fy = Math.min(1, Math.max(0, v - Math.floor(v)));
+  // Neighbours from the unclamped cell, then clamped: before the first pixel both neighbours are the first pixel
+  const fu = Math.floor(u), fv = Math.floor(v);
+  const x0 = cl(fu, img.width), y0 = cl(fv, img.height), x1 = cl(fu + 1, img.width), y1 = cl(fv + 1, img.height);
+  const fx = Math.min(1, Math.max(0, u - fu)), fy = Math.min(1, Math.max(0, v - fv));
   const at = (x: number, y: number, k: number): number => img.rgba[(y * img.width + x) * 4 + k]!;
   // Mix horizontally on both rows, then vertically
   const mixc = (k: number): number => (at(x0, y0, k) * (1 - fx) + at(x1, y0, k) * fx) * (1 - fy) + (at(x0, y1, k) * (1 - fx) + at(x1, y1, k) * fx) * fy;

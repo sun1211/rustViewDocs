@@ -58,12 +58,13 @@ switch needed no change in core.
 | F-WORD-23 | Legacy `.doc` (Word 97-2003 binary: text, paragraphs, character formatting) | `docbin` | todo | done (text + basic formatting) |
 | F-WORD-24 | `.rtf`, `.odt`, `.html`, `.md`, `.txt` import | `formats` | todo | done (structure + basic formatting) |
 | F-WORD-25 | Missing-font report | `fonts` substitution | todo | done |
-| F-WORD-26 | Equations (OMML), WordArt, EMF/WMF, hyphenation, bidi/vertical text | `layout`, `metafile`, OMML | todo | **out** for this round: listed in §5 with reasons |
+| F-WORD-26 | Equations (OMML), WordArt, hyphenation, bidi/vertical text | `layout`, `metafile`, OMML | todo | **out** for this round: listed in §5 with reasons |
 | F-WORD-27 | Charts and SmartArt in documents (inline and anchored), drawn from vector primitives | `layout` graphic frames, chart crate | todo | done (§8) |
 | F-WORD-28 | Page borders (from the page edge or around the text) | `layout::page::page_border_rules` | todo | done (§8.1) |
 | F-WORD-29 | Line numbers (start, count by, distance, restart per page/section/continuous, suppressed paragraphs) | `layout::flow::line_numbers` | todo | done (§8.1) |
 | F-WORD-30 | Drop caps (dropped through n lines, or in the margin) | `layout` ParaLayout.drop_cap | todo | done (§8.1) |
 | F-WORD-31 | Text watermarks (Word's VML watermark shape in a header) | `docx` vml_watermark, `render` draw_watermark | todo | done (§8.1) |
+| F-WORD-32 | EMF and WMF pictures in documents | `metafile` crate | todo | done (§8.1) |
 
 ### 2.2 Slides (DeckCraft §3)
 
@@ -84,8 +85,9 @@ switch needed no change in core.
 | F-SLIDES-13 | Media items (audio/video bytes + rectangle) | `Presentation.media` | todo | done |
 | F-SLIDES-14 | Hit test, text runs, links (url, slide jump, actions), find, outline | `place_slide` | done | keep |
 | F-SLIDES-15 | Missing-font report, embedded fonts | `fonts::missing_fonts` | todo | report only |
-| F-SLIDES-16 | Effects (shadow, glow, soft edge, reflection, 3-D), Morph, WordArt warp, EMF/WMF | `render` effects | todo | outer shadow done (§8); the rest **out** (§5) |
+| F-SLIDES-16 | Effects (shadow, glow, soft edge, reflection, 3-D), Morph, WordArt warp | `render` effects | todo | outer shadow done (§8); the rest **out** (§5) |
 | F-SLIDES-17 | SmartArt (from the drawing saved with the diagram) | pptx diagram fallback | todo | done (§8) |
+| F-SLIDES-18 | EMF and WMF pictures on slides | `metafile` crate | todo | done (§8.1) |
 
 ### 2.3 Sheets (GridCraft §1, §7)
 
@@ -259,7 +261,7 @@ comments, trace with 76 ids and 2 exemptions, assets) and `pnpm test` 25 files, 
 | **Done:** drop caps | F-WORD-30 | S | the framed cap paragraph becomes a floating letter on the next paragraph; its size is the stored run size |
 | **Done:** line numbers | F-WORD-29 | S | numbers body paragraph lines only (not table cells, headers or notes), like the reference |
 | **Done:** page borders | F-WORD-28 | S | `drawPageBorders`; offset from the text by default (schema), the reference always uses the page edge |
-| EMF/WMF pictures | F-WORD-26, F-SLIDES-16 | M–L | port `$WORDCRAFT metafile` |
+| **Done:** EMF/WMF pictures in documents and slides | F-WORD-32, F-SLIDES-18 | M–L | `image/metafile.ts` (port of `$WORDCRAFT metafile`); gaps in `issue/porting-follow-ups.md` |
 | `.doc` pictures and style sheet; `.ods/.xls/.xlsb` comments and conditional formats | F-WORD-23, F-SHEET-13 | M | reader work |
 | Colour emphases (tint), motion paths | F-SLIDES-11 | M | scene items need a tint channel |
 | Glow, soft edges, reflection | F-SLIDES-16 | M | builds on the shadow mask code |

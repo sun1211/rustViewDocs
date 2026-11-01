@@ -8,6 +8,7 @@ import { EMU_PER_PT, mix } from "../color.js";
 import type { FontDb } from "../fonts/font-db.js";
 import { mimeForPart } from "../package/opc.js";
 import { attr, kid, kids, numAttr, path, textOf, type XNode } from "../package/xml.js";
+import { metafileItems, parseMetafile } from "../image/metafile.js";
 import { offsetItem } from "../scene/offset.js";
 import type { FontSpec, Paint, Scene, SceneItem, Shadow } from "../scene/scene.js";
 import type { OpcPackage } from "../package/opc.js";
@@ -453,7 +454,10 @@ function drawPic(c: Ctx, pic: XNode, g: GroupMap): void {
   const sr = path(pic, "blipFill", "srcRect");
   const crop = sr ? { l: (numAttr(sr, "l") ?? 0) / 100000, t: (numAttr(sr, "t") ?? 0) / 100000, r: (numAttr(sr, "r") ?? 0) / 100000, b: (numAttr(sr, "b") ?? 0) / 100000 } : undefined;
   const shadow = shadowOf(kid(pic, "spPr"), c.theme);
-  if (bytes && mime && bytes.length < 32 * 1024 * 1024 && mime !== "image/svg+xml") emit(c, { type: "image", ...rect, mime, bytes, ...(crop ? { crop } : {}), ...(shadow ? { shadow } : {}) });
+  // EMF/WMF pictures are drawn from their records; everything else through the image decoders
+  const meta = bytes && (mime === "image/x-emf" || mime === "image/x-wmf") ? parseMetafile(bytes) : undefined;
+  if (meta && meta.items.length) for (const it of metafileItems(meta, rect)) emit(c, it);
+  else if (bytes && mime && bytes.length < 32 * 1024 * 1024 && mime !== "image/svg+xml" && !meta) emit(c, { type: "image", ...rect, mime, bytes, ...(crop ? { crop } : {}), ...(shadow ? { shadow } : {}) });
   else { emit(c, { type: "rect", ...rect, fill: "#eeeeee", stroke: "#bbbbbb", strokeWidth: 0.5 }); c.deck.warnings.set("image-skipped", (c.deck.warnings.get("image-skipped") ?? 0) + 1); }
   // Embedded video/audio: a:videoFile/a:audioFile (link) or p14:media (embed) → bytes for the UI's player
   const nvPr = path(pic, "nvPicPr", "nvPr");

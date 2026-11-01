@@ -92,3 +92,37 @@ watermark (F-WORD-31), each following the WordCraft reference.
    the washout effect (brightness 85 %, contrast 15 %). Size: M.
 2. Art borders: draw a neutral dashed or double rule in their place and report `effect-not-drawn`. Size: S.
 3. Drop caps without a size: compute the size so the cap height spans `w:lines` lines (cap height ≈ 0.7 em). S.
+
+---
+
+## 4. EMF/WMF pictures: **partial**
+
+**What was done.** `image/metafile.ts` ports `$WORDCRAFT metafile`: EMF and WMF (placeable and plain) records for
+mapping modes, world transforms, the object table and DC stack, pens, brushes, fonts, lines, polygons, Béziers,
+rectangles, ellipses, arcs/chords/pies, path brackets, bitmaps (BITBLT, STRETCHBLT, STRETCHDIBITS,
+SETDIBITSTODEVICE, ALPHABLEND, WMF DIB records) and EXTTEXTOUTW. Word and slide pictures use it; the same caps as the
+reference apply (items, objects, pixels, stack depth, path size, bytes).
+
+While testing it, a real bug in the image sampler was fixed: the half pixel before the first source pixel mixed
+in the second pixel instead of clamping, which showed on every picture's left and top edge when upscaled.
+
+**Gaps and why.**
+
+- **Per-character advances** (the EMF `dx` array) are not used: scene text items have one width per run, so text in
+  a metafile is drawn with the font's own advances and may be wider or narrower than in Office.
+- **EMF+ records** (GDI+ drawing inside `EMR_COMMENT`) are ignored, as in the reference. Dual EMF+/EMF files draw from
+  their EMF fallback records; EMF+-only files draw nothing.
+- **Clipping regions**, hatch and pattern brushes, and dashed pen styles are not drawn (shapes are not clipped;
+  hatched fills draw nothing; dashed lines are solid).
+- **Sheet images** in EMF/WMF are passed to the UI as bytes with MIME `image/x-emf`/`image/x-wmf`, which browsers
+  cannot decode.
+- Word **VML pictures** (`w:pict` with `v:imagedata`) are still not drawn (see §3).
+
+**Suggested solution.**
+
+1. `dx`: add an optional `advances` array to scene text items and place glyphs by it in `render-scene.ts`. Size: S.
+2. Clipping: track `INTERSECTCLIPRECT`/`EXTSELECTCLIPRGN` as a clip rectangle per item, then reuse the per-pixel
+   visibility function of the animation masks. Size: M.
+3. Sheets: in `SheetHandle.objects`, convert EMF/WMF images into chart-like drawing primitives
+   (`metafileItems` already produces scene items; map them to core `DrawItem`s). Size: S.
+4. EMF+: port only if a corpus file needs it; the record set is large (see [MS-EMFPLUS]). Size: L.

@@ -7,6 +7,7 @@ import { attr, kid, kids, numAttr, onOff, path, textOf, type XNode } from "../pa
 import { emuToPt, hex6, twipToPt } from "../color.js";
 import { chartDrawing } from "../chart/chart.js";
 import { MAX_EMBEDDED_FONT_BYTES, deobfuscateFont, fontKey } from "../fonts/embedded.js";
+import { metafileItems, parseMetafile } from "../image/metafile.js";
 import { offsetItem } from "../scene/offset.js";
 import { diagramTree, drawDiagram } from "../slides/render.js";
 import { parseTheme } from "../slides/theme.js";
@@ -324,8 +325,15 @@ function loadImage(ctx: Ctx, drawing: XNode): Inline | undefined {
   if (!rel || rel.external || w <= 0 || h <= 0) { ctx.warn("image-skipped"); return undefined; }
   const mime = mimeForPart(rel.target);
   const bytes = mime ? ctx.pkg.bytes(rel.target) : undefined;
-  // Unknown types (EMF/WMF), missing parts and oversize images are skipped and reported once
+  // Missing parts, unknown types and oversize images are skipped and reported once
   if (!mime || !bytes || bytes.length > MAX_IMAGE_BYTES || mime === "image/svg+xml") { ctx.warn("image-skipped"); return undefined; }
+  // EMF/WMF pictures are drawn from their records as vector objects; unreadable ones are skipped
+  if (mime === "image/x-emf" || mime === "image/x-wmf") {
+    const pic = parseMetafile(bytes);
+    if (!pic || !pic.items.length) { ctx.warn("image-skipped"); return undefined; }
+    const anchorM = kid(drawing, "anchor"), floatM = anchorM && !kid(anchorM, "wrapTopAndBottom") ? floatPos(anchorM) : undefined;
+    return { t: "vector", w, h, draw: () => ({ items: metafileItems(pic, { x: 0, y: 0, w, h }) }), ...(floatM ? { float: floatM } : {}) };
+  }
   // Crop (a:srcRect) in 1/1000 of a percent
   const sr = descendant(drawing, "srcRect");
   const crop = sr ? { l: (numAttr(sr, "l") ?? 0) / 100000, t: (numAttr(sr, "t") ?? 0) / 100000, r: (numAttr(sr, "r") ?? 0) / 100000, b: (numAttr(sr, "b") ?? 0) / 100000 } : undefined;

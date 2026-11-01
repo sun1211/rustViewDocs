@@ -146,7 +146,7 @@ export class OpcPackage {
   relsOfType(part: string, type: string): Relationship[] { return this.rels(part).filter((r) => r.type === type); }
 }
 
-const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp", svg: "image/svg+xml" };
+const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", bmp: "image/bmp", webp: "image/webp", svg: "image/svg+xml", emf: "image/x-emf", wmf: "image/x-wmf" };
 export function mimeForPart(name: string): string | undefined {
   return MIME[name.slice(name.lastIndexOf(".") + 1).toLowerCase()];
 }

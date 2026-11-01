@@ -32,6 +32,8 @@ export type SceneItem = (
       readonly type: "image"; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly mime: string; readonly bytes: Uint8Array;
       /** Source crop as fractions of the image (0..1), default the whole image. */
       readonly crop?: { readonly l: number; readonly t: number; readonly r: number; readonly b: number };
+      /** Already-decoded pixels (metafile bitmaps); used instead of decoding `bytes`. */
+      readonly pixels?: { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
     }
 ) & { readonly shape?: number; readonly shadow?: Shadow };
 

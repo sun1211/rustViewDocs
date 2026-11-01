@@ -301,7 +301,7 @@ function drawItem(c: Canvas, it: SceneItem, t: Transform, paper: PaperTheme, opa
       // Picture shadows follow the picture's box
       if (it.shadow) drawShadow(c, flattenPath(rectPath(it.x, it.y, it.w, it.h), t), it.shadow, t, paper, opacity);
       // Images: decoded once per byte array; undecodable ones show a grey placeholder
-      const img = images.get(it.bytes);
+      const img = it.pixels ?? images.get(it.bytes);
       // Images stay axis-aligned: placed at their transformed centre with the transformed size
       const w = it.w * xScale(t), h = it.h * yScale(t);
       const cx = t.a * (it.x + it.w / 2) + t.c * (it.y + it.h / 2) + t.e, cy = t.b * (it.x + it.w / 2) + t.d * (it.y + it.h / 2) + t.f;
