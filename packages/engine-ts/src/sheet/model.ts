@@ -1,6 +1,7 @@
 // Internal sheet model produced by the XLSX/CSV readers.
 
 import type { CellRange, StyleRecord } from "@viewdocs/core";
+import type { XNode } from "../xml.js";
 
 export type Raw = { t: "n"; v: number } | { t: "s"; v: string } | { t: "b"; v: boolean } | { t: "e"; v: string } | { t: "blank" };
 
@@ -42,7 +43,14 @@ export interface SheetModel {
   cf: CfRule[];
   maxRow: number;
   maxCol: number;
+  drawings: DrawingObj[];
+  sparks: { kind: "line" | "column" | "winloss"; color: string; r: number; c: number; sheet?: string; range: CellRange }[];
 }
+
+export interface Anchor { from?: { c: number; r: number; co: number; ro: number }; to?: { c: number; r: number; co: number; ro: number }; ext?: { cx: number; cy: number }; pos?: { x: number; y: number } }
+export type DrawingObj =
+  | { kind: "image"; anchor: Anchor; mime: string; bytes: Uint8Array }
+  | { kind: "chart"; anchor: Anchor; chart: XNode };
 
 export interface WorkbookModel {
   sheets: { meta: { name: string; visible: "visible" | "hidden" | "veryHidden"; tabColor?: string }; model: SheetModel }[];

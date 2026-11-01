@@ -107,6 +107,10 @@ export interface SheetGeometry {
 export interface SheetLink { r: number; c: number; target: string; internal: boolean; tooltip?: string }
 export interface SheetComment { r: number; c: number; author?: string; text: string }
 export interface CellDetail { formula?: string; raw: string; text: string; note?: string }
+export interface SheetImage { rect: Rect; mime: string; bytes: Uint8Array }
+/** A chart drawn as vector primitives at its own size (px); `rect` is its place on the sheet in px. */
+export interface SheetChart { rect: Rect; scene: Scene; title?: string }
+export interface SheetSpark { r: number; c: number; kind: "line" | "column" | "winloss"; values: number[]; color: string }
 export interface SheetHit { r: number; c: number; text: string }
 
 export interface SheetData {
@@ -118,6 +122,10 @@ export interface SheetData {
   comments(): SheetComment[];
   cellInfo(row: number, col: number): CellDetail;
   find(query: string, opts?: { matchCase?: boolean }): SheetHit[];
+  /** Pictures anchored to the sheet (px at 96 dpi from the sheet origin). */
+  images(): SheetImage[];
+  charts(): SheetChart[];
+  sparklines(): SheetSpark[];
 }
 
 export interface SheetMeta { name: string; visible: "visible" | "hidden" | "veryHidden"; tabColor?: string }

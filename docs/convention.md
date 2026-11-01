@@ -347,6 +347,13 @@ tests and `tools/*.mjs`. It is machine-checked by `pnpm check:comments` (`tools/
 3. **`pnpm check`:** includes `check:comments` across the whole repo.
 4. **CI / PR:** the CI workflow runs `pnpm check`; the PR template has a comments checkbox.
 
+**Implemented today:** `tools/check-comments.mjs` (run with `pnpm check:comments`, included in `pnpm check`) parses every
+`.ts` file under `packages/*/src` and `packages/*/test` with the TypeScript compiler. **Rule: every function whose body spans
+6 or more lines needs at least `floor(lines / 10) + 1` inline comment lines inside it** (tests included). A header JSDoc does not
+count. The Claude Code hook, pre-commit hook and CI step listed above are still to be wired (`.claude/settings.json`,
+`.githooks/pre-commit`, workflow); until then run `pnpm check:comments` before every commit. There is no baseline: the whole
+current code base passes.
+
 Legacy files with too few comment lines are listed in `tools/comment-baseline.json`. That file may only shrink: new
 files and new code have no allowance.
 

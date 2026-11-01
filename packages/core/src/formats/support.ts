@@ -18,6 +18,7 @@ export const SUPPORTED_FORMATS: readonly FormatSupport[] = [
 ];
 
 export function supportFor(name: string): FormatSupport | undefined {
+  // The extension is whatever follows the last dot; names without one are unsupported
   const dot = name.lastIndexOf(".");
   if (dot < 0) return undefined;
   const ext = name.slice(dot + 1).toLowerCase();

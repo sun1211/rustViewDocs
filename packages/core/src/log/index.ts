@@ -12,6 +12,7 @@ export function redact(name: string): string {
 }
 
 export function createLogger(scope: string) {
+  // Scoped helpers so call sites stay one-liners; messages must never contain document content
   return {
     debug: (m: string) => sink.write("debug", scope, m),
     info: (m: string) => sink.write("info", scope, m),

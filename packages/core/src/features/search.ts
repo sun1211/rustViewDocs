@@ -8,11 +8,15 @@ export function normalizeQuery(q: string): string {
 
 /** Start offsets of every non-overlapping match. */
 export function findInText(text: string, query: string, matchCase = false): number[] {
+  // Normalise first so " a  b " and "a b" are the same query
   const q = normalizeQuery(query);
+  // An empty query matches nothing (not everything)
   if (!q) return [];
+  // Case-insensitive search lowercases both sides once instead of per comparison
   const hay = matchCase ? text : text.toLowerCase();
   const needle = matchCase ? q : q.toLowerCase();
   const out: number[] = [];
+  // Collect each non-overlapping match start by jumping past the previous match
   for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length)) out.push(i);
   return out;
 }

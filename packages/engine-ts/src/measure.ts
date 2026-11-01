@@ -7,14 +7,18 @@ import type { FontSpec, TextMeasurer } from "@viewdocs/core";
 export class HeuristicMeasurer implements TextMeasurer {
   measure(text: string, font: FontSpec): number {
     let w = 0;
+    // Sum per-character advances (in em units)
     for (const ch of text) w += this.charWidth(ch);
+    // Monospace families use a fixed 0.6 em advance
     const mono = /mono|courier|consolas/i.test(font.family);
     const base = mono ? text.length * 0.6 : w;
     return base * font.size * (font.bold ? 1.05 : 1);
   }
   private charWidth(ch: string): number {
     const c = ch.codePointAt(0)!;
+    // CJK and full-width characters are one em wide
     if (c >= 0x2e80) return 1; // CJK and full-width
+    // Rough advance widths for common character classes in a generic proportional font
     if (ch === " ") return 0.28;
     if ("il.,;:'|!".includes(ch)) return 0.25;
     if ("fjtrI()[]-".includes(ch)) return 0.33;

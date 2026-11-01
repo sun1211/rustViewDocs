@@ -3,12 +3,16 @@
   "private": true,
   "type": "module",
   "packageManager": "pnpm@10.33.0",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "build": "tsc -b packages/core packages/engine-ts packages/node",
     "typecheck": "tsc -b packages/core packages/engine-ts packages/node",
     "test": "pnpm build && vitest run",
-    "clean": "rm -rf packages/*/dist packages/*/*.tsbuildinfo"
+    "clean": "rm -rf packages/*/dist packages/*/*.tsbuildinfo",
+    "check:comments": "node tools/check-comments.mjs",
+    "check": "pnpm typecheck && pnpm check:comments"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

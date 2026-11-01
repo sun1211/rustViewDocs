@@ -3,9 +3,12 @@
 export type Pt = [number, number];
 
 const star = (n: number, inner: number): Pt[] => {
+  // Normalised (0..1) polygon points, scaled to the shape's box when drawn
   const out: Pt[] = [];
   for (let i = 0; i < n * 2; i++) {
+    // Even points sit on the outer radius, odd ones on the inner radius
     const r = i % 2 === 0 ? 0.5 : 0.5 * inner;
+    // Start at the top (-90 degrees) and step half a point each time
     const a = -Math.PI / 2 + (i * Math.PI) / n;
     out.push([0.5 + r * Math.cos(a), 0.5 + r * Math.sin(a)]);
   }
@@ -43,17 +46,22 @@ export const ROUND = new Set(["roundRect", "flowChartTerminator", "round1Rect", 
 export const ELLIPSE = new Set(["ellipse", "flowChartConnector", "donut", "flowChartOr"]);
 
 export function polyPath(pts: Pt[], x: number, y: number, w: number, h: number, rot: number, flipH: boolean, flipV: boolean): string {
+  // Rotation happens about the shape centre, after flipping
   const cx = x + w / 2, cy = y + h / 2;
+  // Degrees -> radians
   const r = (rot * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r);
   const num = (n: number) => Math.round(n * 100) / 100;
   return pts.map(([u, v], i) => {
+    // Normalised point -> slide coordinates, with horizontal/vertical flips
     let px = x + (flipH ? 1 - u : u) * w, py = y + (flipV ? 1 - v : v) * h;
+    // Rotate around the centre
     if (rot) { const dx = px - cx, dy = py - cy; px = cx + dx * cos - dy * sin; py = cy + dx * sin + dy * cos; }
     return `${i ? "L" : "M"}${num(px)} ${num(py)}`;
   }).join(" ") + " Z";
 }
 
 export function ellipsePath(x: number, y: number, w: number, h: number): string {
+  // An ellipse as two SVG arcs (a single arc cannot draw a full circle)
   const rx = w / 2, ry = h / 2, cx = x + rx, cy = y + ry;
   const n = (v: number) => Math.round(v * 100) / 100;
   return `M${n(cx - rx)} ${n(cy)} A${n(rx)} ${n(ry)} 0 1 0 ${n(cx + rx)} ${n(cy)} A${n(rx)} ${n(ry)} 0 1 0 ${n(cx - rx)} ${n(cy)} Z`;

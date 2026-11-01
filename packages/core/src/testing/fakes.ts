@@ -29,11 +29,13 @@ const blank = (w: number, h: number): Scene => ({ width: w, height: h, backgroun
 
 export function fakeWord(pages = 3): WordHandle {
   return {
+    // A word handle returning blank letter-size pages, enough for service and UI tests
     kind: "word", pageCount: pages,
     pageSize: () => ({ w: 612, h: 792 }),
     renderScene: () => blank(612, 792),
     links: () => [], textRuns: () => [],
     outline: () => [{ title: "Intro", index: 0, level: 1, children: [] }],
+    // Deterministic search: only the word "hello" matches
     find: (q) => (q === "hello" ? [{ index: 0, rect: { x: 0, y: 0, w: 10, h: 10 }, text: "hello" }] : []),
     plainText: () => "hello world",
     info: () => ({ kind: "word", warnings: [], missingFonts: [] }),
@@ -43,7 +45,9 @@ export function fakeWord(pages = 3): WordHandle {
 
 export function fakeSlides(hidden: number[] = [], clicks: Record<number, number> = {}, count = 4): SlidesHandle {
   return {
+    // A slides handle with configurable hidden slides and click counts
     kind: "slides", slideCount: count, slideSize: { w: 960, h: 540 },
+    // Titles are generated so tests can assert outline and hidden-slide behaviour
     slideInfo: (i) => ({ hidden: hidden.includes(i), title: `Slide ${i + 1}` }),
     clickCount: (i) => clicks[i] ?? 0,
     renderScene: () => blank(960, 540),
@@ -60,8 +64,10 @@ export class FakeDocumentEngine implements DocumentEngine {
   disposed = 0;
   constructor(private readonly make: (req: OpenRequest) => DocumentHandle | Promise<DocumentHandle> = () => fakeWord()) {}
   async open(req: OpenRequest): Promise<DocumentHandle> {
+    // Record every open request so tests can assert what the service sent
     this.opened.push(req);
     const h = await this.make(req);
+    // Wrap dispose to count calls: tests verify handles are released on close/reload
     const dispose = h.dispose.bind(h);
     h.dispose = () => { this.disposed++; dispose(); };
     return h;

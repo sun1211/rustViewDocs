@@ -4,6 +4,8 @@ import { formatValue, isDateFormat, generalNumber } from "../src/sheet/numfmt.js
 const f = (v: number | string, code: string, date1904 = false) => formatValue(v, code, { date1904 }).text;
 
 describe("numfmt numbers", () => {
+  // Table of [value, format code, expected text] checked against Excel's documented behaviour
+  // Table: [value, format code, expected text]
   it.each([
     [1234.5, "General", "1234.5"],
     [0.1 + 0.2, "General", "0.3"],
@@ -34,23 +36,29 @@ describe("numfmt numbers", () => {
     [1.25, "0.0#", "1.25"],
   ])("%s with %s", (v, code, out) => expect(f(v, code)).toBe(out));
 
+  // A colour tag such as [Red] is reported separately from the text
   it("colours", () => expect(formatValue(-3, "0;[Red]-0").color).toBe("#ff0000"));
+  // Conditional sections choose by value
   it("conditions", () => {
     expect(f(150, "[>=100]\"big\";\"small\"")).toBe("big");
     expect(f(5, "[>=100]\"big\";\"small\"")).toBe("small");
   });
+  // Text values use the @ section; with no text section the string is shown unchanged
   it("text section", () => {
     expect(f("hi", "@")).toBe("hi");
     expect(f("hi", '0;0;0;"t:"@')).toBe("t:hi");
     expect(f("hi", "0.00")).toBe("hi");
   });
+  // General format boundaries
   it("generalNumber", () => {
     expect(generalNumber(100)).toBe("100");
     expect(generalNumber(1e-10)).toBe("1E-10");
   });
 });
 
+// Dates: serial numbers rendered through date/time codes
 describe("numfmt dates", () => {
+  // Table: [serial date, format code, expected text]
   it.each([
     [45000, "m/d/yyyy", "3/15/2023"],
     [45000, "yyyy-mm-dd", "2023-03-15"],
@@ -61,11 +69,13 @@ describe("numfmt dates", () => {
     [0.5, "hh:mm:ss", "12:00:00"],
     [1.5, "[h]:mm", "36:00"],
     [1, "yyyy-mm-dd", "1900-01-01"],
+    // Excel's fake leap day: serial 60 is a date that never existed
     [60, "yyyy-mm-dd", "1900-02-29"],
     [61, "yyyy-mm-dd", "1900-03-01"],
     [0.000011574, "mm:ss.0", "00:01.0"],
   ])("%s with %s", (v, code, out) => expect(f(v, code)).toBe(out));
 
+  // The Mac date system starts at 1904-01-01
   it("1904 system", () => expect(f(0, "yyyy-mm-dd", true)).toBe("1904-01-01"));
   it("detects date formats", () => {
     expect(isDateFormat("yyyy-mm-dd")).toBe(true);
