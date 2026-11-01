@@ -79,6 +79,8 @@ export interface ParaProps {
   readonly borders?: { readonly top?: BorderLine; readonly bottom?: BorderLine; readonly left?: BorderLine; readonly right?: BorderLine };
   /** The paragraph's lines are skipped by line numbering (w:suppressLineNumbers). */
   readonly suppressLineNumbers?: boolean;
+  /** Right-to-left paragraph (w:bidi): lines start at the right and are reordered by the bidi algorithm. */
+  readonly bidi?: boolean;
 }
 
 /** A paragraph. */

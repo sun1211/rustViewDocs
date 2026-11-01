@@ -147,6 +147,9 @@ function borderLine(e: XNode | undefined): BorderLine | undefined {
 function applyPPr(p: MutablePara, pPr: XNode | undefined): void {
   // No paragraph properties: keep what the cascade gave us
   if (!pPr) return;
+  // Direction: right-to-left paragraphs (on/off property)
+  const bidi = kid(pPr, "bidi");
+  if (bidi) { const v = attr(bidi, "val"); p.bidi = v === undefined || v === "1" || v === "on" || v === "true"; }
   // Alignment: start/end map to left/right, both/distribute to justify
   const jc = attr(kid(pPr, "jc"), "val");
   if (jc) p.align = jc === "center" ? "center" : jc === "right" || jc === "end" ? "right" : jc === "both" || jc === "distribute" ? "justify" : "left";

@@ -888,6 +888,7 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 |---|---|
 | Product name and scope `@viewdocs/*` (working names) | Owner |
 | Project licence | Owner (ADR 0001) |
+| Complex-script shaping through `harfbuzzjs` (WASM) and Noto fonts | Owner (ADR 0019, **Proposed**) |
 | How the engine gets a background runtime on React Native (bare workflow) and how fast Hermes runs it | Spike T1 |
 | Memory and first-layout time limits per platform; file size caps | Spike T2 |
 | Draw lists painted by the platform instead of engine bitmaps (`engineApiVersion` 2) | Spike T3 |

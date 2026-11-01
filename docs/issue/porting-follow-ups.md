@@ -284,3 +284,40 @@ stand on the text baseline; display equations take their own line with `m:jc`. E
    for ascent/descent. Size: S.
 3. Apply `w:rPr` inside `m:r` through the existing `applyRPr`, and map `m:scr` to the Unicode math alphanumerics. S.
 4. Display wrapping at binary operators per `m:brkBin` (reference `rows.rs`). Size: M.
+
+---
+
+## 10. Right-to-left text and complex scripts: **partial** + **Owner** decision
+
+**What was done.** `fonts/bidi.ts` implements the Unicode bidi algorithm (UAX #9): character classes from a compact
+range table, weak types W1–W7, neutrals N1–N2, implicit levels I1–I2, the line-end reset L1, visual order L2 and
+mirroring L4. Word paragraphs with `w:bidi` start at the right margin (Word's `left`/`right` alignment means
+start/end there), and any line holding right-to-left text is split into level runs and drawn in visual order.
+
+**Gaps and why.**
+
+- **No shaping (Owner decision).** Arabic letters are not joined (no initial/medial/final forms, no lam-alef), and
+  Indic and Southeast Asian scripts are not reordered or combined. This needs an OpenType shaper (GSUB/GPOS). ADR 0018
+  §6 reserves it for its own ADR; **ADR 0019** (status *proposed*) suggests `harfbuzzjs` behind `fonts/shape.ts` plus
+  OFL Noto fonts, because the bundled Liberation/Carlito/Caladea fonts have no Arabic or Indic glyphs at all. Adding a
+  WebAssembly dependency and new font assets is the owner's call (supply chain, size budget, mobile runtime support).
+- **Reduced algorithm**: explicit embeddings, overrides and isolates (U+202A–U+202E, U+2066–U+2069) are treated as
+  neutrals, bracket pairs (N0) are not matched, and levels are resolved per line instead of per paragraph. Word
+  documents mark direction with `w:bidi`/`w:rtl` rather than control characters, so this rarely shows.
+- **Right-to-left layout details**: indents, first-line indents, list labels and tab stops are not mirrored in
+  `w:bidi` paragraphs; table direction (`w:bidiVisual`) and section direction (`w:rtlGutter`, `w:textDirection`) are not
+  read. `w:rtl` runs and complex-script run properties (`w:cs`, `w:szCs`, `w:bCs`) are not used.
+- **Text layer order**: the text runs of a reordered line hold the visual order, so copying Hebrew text from a page
+  gives it reversed and search must match the drawn order.
+- **Only Word**: slide text boxes (`a:pPr rtl="1"`) and sheet cells (`readingOrder`) are not reordered.
+- **Verify**: the swap of `left`/`right` alignment in right-to-left paragraphs follows how Word is known to write
+  them; check it against a real Hebrew or Arabic document saved by Word.
+
+**Suggested solution.**
+
+1. Owner: accept or change ADR 0019. Then implement `fonts/shape.ts`, glyph-id text items and the Noto fonts. Size: L.
+2. Mirror paragraph indents, labels and tabs for `w:bidi`; read `w:bidiVisual` for tables. Size: S–M.
+3. Keep the logical text in the text layer (store a logical-to-visual map per run so copy and search use the logical
+   string). Size: S.
+4. Reuse `visualLine` for slide paragraphs with `rtl="1"` and for sheet cells with right-to-left reading order. M.
+5. Explicit embeddings/isolates and N0 brackets: complete the algorithm when a document needs it. Size: M.

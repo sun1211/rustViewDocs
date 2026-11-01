@@ -5,6 +5,7 @@
 import type { LinkRegion, LinkTarget, TextRun, WordView } from "@viewdocs/core";
 import type { FontSpec, Scene, SceneItem } from "../scene/scene.js";
 import { offsetItem, scalePath } from "../scene/offset.js";
+import { bidiClass, bidiLevels, needsBidi, reverseRun, visualOrder, type BidiClass } from "../fonts/bidi.js";
 import { DEFAULT_RUN, type Block, type BorderLine, type FloatPos, type Inline, type Measurer, type PageBorderEdge, type PageBorders, type Para, type RunStyle, type SectionProps, type TabStop, type Table, type VectorDraw, type VectorResult, type Watermark, type WordModel } from "./model.js";
 
 /** Text metrics provider (the engine's FontDb). */
@@ -385,12 +386,14 @@ export class WordLayout {
       line_(bd.left, x0 + props.left - 2, boxTop, x0 + props.left - 2, boxTop + boxH);
       line_(bd.right, x0 + width - props.right + 2, boxTop, x0 + width - props.right + 2, boxTop + boxH);
     }
-    // 2. Horizontal shift for alignment; justify spreads free space over inner spaces
+    // 2. Horizontal shift for alignment; justify spreads free space over inner spaces. Right-to-left paragraphs
+    // start at the right: Word stores their "left" as the start side, so left and right swap
     let shift = 0, extra = 0;
+    const align = props.bidi ? (props.align === "left" ? "right" : props.align === "right" ? "left" : props.align === "justify" && (f.isLast || line.endsWithBreak) ? "right" : props.align) : props.align;
     // The line's own text area excludes the wrap indents
     const lineAvail = avail - line.inL - line.inR, used = line.width - props.left - line.inL;
-    if (props.align === "center") shift = (lineAvail - used) / 2;
-    else if (props.align === "right") shift = lineAvail - used;
+    if (align === "center") shift = (lineAvail - used) / 2;
+    else if (align === "right") shift = lineAvail - used;
     else if (props.align === "justify" && !f.isLast && !line.endsWithBreak) {
       const spaces = line.placed.filter((pl, i) => pl.atom.k === "space" && i > 0 && i < line.placed.length - 1).length;
       const free = width - props.right - line.inR - line.width;
@@ -400,14 +403,21 @@ export class WordLayout {
     const xs: number[] = [];
     let seen = 0;
     for (let i = 0; i < line.placed.length; i++) { const pl = line.placed[i]!; xs.push(pl.x + shift + extra * seen); if (pl.atom.k === "space" && i > 0) seen++; }
+    // Right-to-left text: the atoms are split into level runs and put in visual order (UAX #9)
+    let placed = line.placed;
+    if (props.bidi || line.placed.some((pl) => (pl.atom.k === "word" || pl.atom.k === "space") && needsBidi(pl.atom.text))) {
+      const v = this.visualLine(line.placed, xs, props.bidi ? 1 : 0);
+      placed = v.placed;
+      xs.splice(0, xs.length, ...v.xs);
+    }
     // 3. Baseline: line top + half the extra leading + ascent
     const baseline = top + Math.max(0, (lh - (line.ascent + line.descent + line.gap)) / 2) + line.gap / 2 + line.ascent;
     const runText: string[] = [];
     const edges: number[] = [];
     // Walk the placed atoms: pictures, breaks and tabs are handled one by one, text atoms are merged into runs
     let i = 0;
-    while (i < line.placed.length) {
-      const pl = line.placed[i]!;
+    while (i < placed.length) {
+      const pl = placed[i]!;
       const a = pl.atom;
       const px = x0 + xs[i]!;
       if (a.k === "image") {
@@ -432,12 +442,12 @@ export class WordLayout {
       }
       // Merge neighbouring atoms with the same style and link, as long as they are contiguous
       let j = i, text = "", w = 0;
-      while (j < line.placed.length) {
-        const b = line.placed[j]!.atom;
+      while (j < placed.length) {
+        const b = placed[j]!.atom;
         if (b.k === "tab" || b.k === "br" || b.k === "image" || b.style !== a.style || b.link !== a.link) break;
-        if (j > i && Math.abs(xs[j]! - (xs[j - 1]! + line.placed[j - 1]!.w)) > 0.01) break;
+        if (j > i && Math.abs(xs[j]! - (xs[j - 1]! + placed[j - 1]!.w)) > 0.01) break;
         if ((b.k === "word" && b.field) || (a.k === "word" && a.field)) { if (j > i) break; }
-        text += b.text; w += line.placed[j]!.w; j++;
+        text += b.text; w += placed[j]!.w; j++;
       }
       // Live fields show the page number or count known at draw time
       if (a.k === "word" && a.field) { text = String(a.field === "page" ? sink.page + 1 : sink.pages); w = this.m.measure(text, a.font); }
@@ -460,6 +470,58 @@ export class WordLayout {
     if (joined.trim() && edges.length === joined.length + 1) {
       sink.runs.push({ rect: { x: edges[0]!, y: top, w: edges[edges.length - 1]! - edges[0]!, h: lh }, text: joined, edgesPt: edges });
     }
+  }
+
+  /**
+   * The line's atoms in visual order: each text atom is split where its bidi level changes, the pieces are reordered
+   * (UAX #9 L2) and right-to-left pieces are reversed and mirrored for drawing. Positions restart at the line's left
+   * edge, every piece keeping its advance (justified space included). Engine: not in the reference as code (it uses
+   * the unicode-bidi crate); see fonts/bidi.ts for what is reduced.
+   */
+  private visualLine(placed: readonly Placed[], xs: readonly number[], para: 0 | 1): { placed: Placed[]; xs: number[] } {
+    // 1. Characters with their classes; objects are neutral, tabs separate segments, breaks are paragraph-level
+    const classes: BidiClass[] = [], owner: number[] = [];
+    placed.forEach((pl, i) => {
+      const a = pl.atom;
+      if (a.k === "word" || a.k === "space") for (const ch of a.text) { classes.push(bidiClass(ch.codePointAt(0) ?? 0)); owner.push(i); }
+      else { classes.push(a.k === "tab" ? "S" : a.k === "br" ? "B" : "ON"); owner.push(i); }
+    });
+    const levels = bidiLevels(classes, para);
+    // 2. Pieces: runs of one level inside each atom, with their advance (the last piece takes the rounding rest)
+    interface Piece { pl: Placed; level: number; adv: number }
+    const pieces: Piece[] = [];
+    let ci = 0;
+    placed.forEach((pl, i) => {
+      const a = pl.atom, adv = i + 1 < placed.length ? xs[i + 1]! - xs[i]! : pl.w;
+      if (a.k !== "word" && a.k !== "space") { pieces.push({ pl, level: levels[ci++] ?? para, adv }); return; }
+      // Consecutive characters of one level form a run
+      const chars = [...a.text], runs: { text: string; level: number }[] = [];
+      for (const ch of chars) {
+        const lv = levels[ci++] ?? para, last = runs[runs.length - 1];
+        if (last && last.level === lv) last.text += ch; else runs.push({ text: ch, level: lv });
+      }
+      // One run keeps the atom; several are measured one by one
+      if (runs.length === 1) { pieces.push({ pl, level: runs[0]!.level, adv }); return; }
+      let used = 0;
+      runs.forEach((r, k) => {
+        const w = this.m.measure(r.text, a.font), pa = k === runs.length - 1 ? Math.max(0, adv - used) : w;
+        used += w;
+        pieces.push({ pl: { x: pl.x, atom: { ...a, text: r.text, w }, w }, level: r.level, adv: pa });
+      });
+    });
+    // 3. Visual order; right-to-left text pieces draw their characters reversed and mirrored
+    const order = visualOrder(pieces.map((p) => p.level));
+    const outP: Placed[] = [], outX: number[] = [];
+    // Pieces are laid left to right from the line's first position, each by its advance
+    let x = xs[0] ?? 0;
+    for (const k of order) {
+      const p = pieces[k]!, a = p.pl.atom;
+      const atom = p.level % 2 === 1 && (a.k === "word" || a.k === "space") ? { ...a, text: reverseRun(a.text) } : a;
+      outP.push({ x, atom, w: p.pl.w });
+      outX.push(x);
+      x += p.adv;
+    }
+    return { placed: outP, xs: outX };
   }
 
   /** Link string → target: "#bookmark" is internal, everything else a URL (policy is applied in core). */
