@@ -836,9 +836,9 @@ Legend: ✅ full · ◐ reduced · — not applicable. The authoritative per-pla
 | Reference (Rust source) | engine-ts module | Core module / service | Desktop | Web | Mobile |
 |---|---|---|---|---|---|
 | Open dispatch, password flow (`$WORDCRAFT engine/io.rs`, `$GRIDCRAFT engine/io.rs`, `$DECKCRAFT engine/cmd/file.rs`) | `engine.ts`, `package/{opc,cfb,xml}`, `crypto/*` | `DocumentService`, `formats/detect-kind` | ✅ | ✅ | ✅ |
-| Page layout and rasterisation (`$WORDCRAFT layout`, `render`) | `word/{docx,layout,handle}`, `scene/*`, `raster/*`, `fonts/*`, `image/*` | `WordHandle` + `RenderService`, `features/paged-view`, `features/render-plan` | ✅ | ✅ | ◐ |
+| Page layout (text wrap around floats, charts and SmartArt in documents) and rasterisation (`$WORDCRAFT layout`, `render`) | `word/{docx,layout,handle}`, `scene/*`, `raster/*`, `fonts/*`, `image/*` | `WordHandle` + `RenderService`, `features/paged-view`, `features/render-plan` | ✅ | ✅ | ◐ |
 | Other Word inputs (`$WORDCRAFT docbin`, `formats`) | `formats/{doc,rtf,odt,html,markdown,text}` | same `WordHandle` | ✅ | ✅ | ✅ |
-| Slide rendering (`$DECKCRAFT render`, `model`, `text`) | `slides/{deck,render,shapes,theme}`, `chart/chart` | `SlidesHandle` + `RenderService` | ✅ | ✅ | ◐ |
+| Slide rendering, SmartArt drawings, shadows (`$DECKCRAFT render`, `model`, `text`) | `slides/{deck,render,shapes,theme}`, `chart/chart`, `scene/offset` | `SlidesHandle` + `RenderService` | ✅ | ✅ | ◐ |
 | Slide show, animations, transitions (`$DECKCRAFT anim`) | `slides/{anim,handle}` (`show` controller, `frame(t)`) | `SlideShowService`, `features/slide-show` | ✅ | ✅ | ◐ |
 | Slide media (`$DECKCRAFT media` replaced by platform players) | `slides/handle` `media()` | `MediaHost` | ✅ | ✅ | ✅ |
 | Cell data, number formats, conditional formats (`$GRIDCRAFT numfmt`, `engine/display.rs`, `engine/cf.rs`) | `sheet/{xlsx,xlsb,xls,ods,csv,numfmt,cf,handle}` | `SheetHandle` + `SheetService` | ✅ | ✅ | ✅ |

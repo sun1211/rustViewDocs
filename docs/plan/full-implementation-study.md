@@ -58,7 +58,8 @@ switch needed no change in core.
 | F-WORD-23 | Legacy `.doc` (Word 97-2003 binary: text, paragraphs, character formatting) | `docbin` | todo | done (text + basic formatting) |
 | F-WORD-24 | `.rtf`, `.odt`, `.html`, `.md`, `.txt` import | `formats` | todo | done (structure + basic formatting) |
 | F-WORD-25 | Missing-font report | `fonts` substitution | todo | done |
-| F-WORD-26 | Charts, SmartArt, equations (OMML), WordArt, EMF/WMF, drop caps, line numbers, hyphenation, bidi/vertical text, page borders, watermarks | `layout`, `metafile`, OMML | todo | **out** for this round: listed in §5 with reasons |
+| F-WORD-26 | Equations (OMML), WordArt, EMF/WMF, drop caps, line numbers, hyphenation, bidi/vertical text, page borders, watermarks | `layout`, `metafile`, OMML | todo | **out** for this round: listed in §5 with reasons |
+| F-WORD-27 | Charts and SmartArt in documents (inline and anchored), drawn from vector primitives | `layout` graphic frames, chart crate | todo | done (§8) |
 
 ### 2.2 Slides (DeckCraft §3)
 
@@ -79,7 +80,8 @@ switch needed no change in core.
 | F-SLIDES-13 | Media items (audio/video bytes + rectangle) | `Presentation.media` | todo | done |
 | F-SLIDES-14 | Hit test, text runs, links (url, slide jump, actions), find, outline | `place_slide` | done | keep |
 | F-SLIDES-15 | Missing-font report, embedded fonts | `fonts::missing_fonts` | todo | report only |
-| F-SLIDES-16 | Effects (shadow, glow, soft edge, reflection, 3-D), Morph, SmartArt, WordArt warp, EMF/WMF | `render` effects | todo | **out** (§5) |
+| F-SLIDES-16 | Effects (shadow, glow, soft edge, reflection, 3-D), Morph, WordArt warp, EMF/WMF | `render` effects | todo | outer shadow done (§8); the rest **out** (§5) |
+| F-SLIDES-17 | SmartArt (from the drawing saved with the diagram) | pptx diagram fallback | todo | done (§8) |
 
 ### 2.3 Sheets (GridCraft §1, §7)
 
@@ -203,9 +205,9 @@ three **out** ids (F-WORD-26, F-SLIDES-16, F-SHEET-15) are listed in `tools/trac
 
 | Group | Done | Reduced (what is missing) |
 |---|---|---|
-| Word | F-WORD-01…13, 15…22, 25 | F-WORD-14: floating pictures are positioned by their anchor but text does not wrap around them. F-WORD-23 (`.doc`): text, paragraphs, tables, hyperlink fields and character formatting; no pictures, and styles only map heading levels. F-WORD-24 (`.rtf/.odt/.html/.md/.txt`): structure and basic formatting |
-| Slides | F-SLIDES-01…10, 13, 14 | F-SLIDES-11: appear, fade, fly-in, wipe and zoom are drawn; other presets fall back to fade. F-SLIDES-12: cut, fade, push, cover, pull/uncover, wipe, split, blinds, dissolve/random bars and zoom are drawn; shape-based transitions (circle, diamond, plus, wheel, wedge, strips) share a radial reveal. F-SLIDES-15: missing fonts are reported, embedded fonts are not loaded |
-| Sheets | F-SHEET-01…10, 12, 14 | F-SHEET-11: about 145 functions; an array result shows its top-left value (no spill). F-SHEET-13 (`.ods/.xls/.xlsb`): values, strings, formulas (ODS), number formats (xlsb), merges, sizes, hidden lines, freeze (xls, xlsb); no conditional formats, charts or comments from these formats |
+| Word | F-WORD-01…22, 25, 27 (§8) | F-WORD-14 (updated §8): tight and through wrapping behave like square. F-WORD-23 (`.doc`): text, paragraphs, tables, hyperlink fields and character formatting; no pictures, and styles only map heading levels. F-WORD-24 (`.rtf/.odt/.html/.md/.txt`): structure and basic formatting |
+| Slides | F-SLIDES-01…10, 13, 14, 17 (§8) | F-SLIDES-11 and F-SLIDES-12 (updated §8): colour emphases, motion paths, 3-D transitions and Morph are not drawn (3-D transitions cross-fade). F-SLIDES-15: missing fonts are reported, embedded fonts are not loaded. F-SLIDES-16: outer shadows only |
+| Sheets | F-SHEET-01…10, 12, 14 | F-SHEET-11: about 145 functions; array results spill (§8). F-SHEET-13 (`.ods/.xls/.xlsb`): values, strings, formulas (ODS), number formats (xlsb), merges, sizes, hidden lines, freeze (xls, xlsb); no conditional formats, charts or comments from these formats |
 | Core | F-CORE-01…17 | — |
 
 ### 7.1 Verification on 2026-11-01
@@ -223,3 +225,37 @@ three **out** ids (F-WORD-26, F-SLIDES-16, F-SHEET-15) are listed in `tools/trac
 §6 says goldens come from `tools/golden-generator` and the pinned engine. That is not done: there is no Rust
 oracle on this machine. Rendering is covered by pixel probes in the engine tests and by tile-versus-full-page
 `compareImages` checks.
+
+---
+
+## 8. Porting round after ADR 0018 (2026-11-01)
+
+With TypeScript as the engine, the reduced and out-of-scope items of §7 are porting work in `engine-ts`. This round:
+
+| Id | What changed | Reference |
+|---|---|---|
+| F-SLIDES-11 | Animation state now has separate x/y scale, rotation, a clip box in the shape's own space and patterned masks; effects move relative to the shape's box. Added split, box, circle, diamond, plus, wheel, wedge, blinds, checkerboard, random bars, dissolve, strips, peek, float, rise, grow & turn, swivel, bounce, expand, stretch, spinner; emphases spin, grow/shrink and transparency keep their end state, teeter and wave play. | `$DECKCRAFT anim::effects`, `model::anim::ANIMATIONS`, `pptx::maps` subtypes |
+| F-SLIDES-12 | Transitions read their option (`orient`, `dir`, `spokes`, `thruBlk`, p15 `prst`); push/pan, cover, uncover/pull/reveal and wipe follow the direction (diagonals included); split/doors/window in and out; circle, diamond, plus, wheel/clock (spokes, counter-clockwise), wedge, blinds, checker, comb, strips, random bars, dissolve, zoom in/out, flash and fades through black. 3-D transitions (cube, gallery, vortex, …) still cross-fade. | `$DECKCRAFT anim::transition`, `model::anim::TRANSITIONS` |
+| F-SLIDES-16 | Outer shadows on shapes and pictures: offset, direction, blur (three box passes), colour with alpha. Glow, soft edges, reflection and 3-D are still reported, not drawn. | `$DECKCRAFT` render effects |
+| F-SLIDES-17 | SmartArt is drawn from the `dsp:drawing` part saved with the diagram, inside its frame, as one hit area and one animation target. | pptx diagram fallback |
+| F-WORD-27 | Charts (shared chart renderer) and SmartArt (the slide renderer's drawing code) inside `w:drawing`, inline or anchored; SmartArt text joins the page text layer. Path data is now translated command by command, which also fixes pie charts embedded in slides at an offset. | `$WORDCRAFT layout` graphic frames |
+| F-WORD-14 | Square, tight and through wrapping keep text out of the object's box plus its wrap distances; lines beside the box get indents, and move below it when less than 48 pt would remain. Tight and through wrap like square (no contour wrap). | `$WORDCRAFT layout::float` |
+| F-SHEET-11 | Array results spill into neighbouring cells on recalculation; occupied cells give `#SPILL!`; spills of the previous pass are cleared first. | `$GRIDCRAFT calc` dynamic arrays |
+
+Verification after this round: `pnpm check` clean (typecheck, lint, boundaries with the new engine layering rule,
+comments, trace with 76 ids and 2 exemptions, assets) and `pnpm test` 25 files, 296 tests.
+
+### 8.1 Remaining backlog, in the order planned
+
+| Item | Ids | Size | Notes |
+|---|---|---|---|
+| RC4 (CryptoAPI) decryption for `.doc` and `.xls` | F-WORD-22, F-SHEET-12 | S–M | MD5 + RC4; fixture generator in tests |
+| Embedded fonts (`.odttf` in docx, `.fntdata` in pptx) | F-WORD-25, F-SLIDES-15 | S–M | de-obfuscation, then `FontDb` per document |
+| Drop caps, page borders, watermarks, line numbers | F-WORD-26 | S–M each | layout additions |
+| EMF/WMF pictures | F-WORD-26, F-SLIDES-16 | M–L | port `$WORDCRAFT metafile` |
+| `.doc` pictures and style sheet; `.ods/.xls/.xlsb` comments and conditional formats | F-WORD-23, F-SHEET-13 | M | reader work |
+| Colour emphases (tint), motion paths | F-SLIDES-11 | M | scene items need a tint channel |
+| Glow, soft edges, reflection | F-SLIDES-16 | M | builds on the shadow mask code |
+| Equations (OMML) | F-WORD-26 | L | math layout |
+| Complex-script shaping and bidi | F-WORD-26 | L | `harfbuzzjs` by its own ADR (ADR 0018 §6) |
+| 3-D transitions, Morph | F-SLIDES-12, F-SLIDES-16 | L | mesh rendering; likely after spike T3 |
