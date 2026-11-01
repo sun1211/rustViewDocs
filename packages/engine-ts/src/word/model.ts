@@ -106,6 +106,8 @@ export interface WordModel {
   /** Font families the document asks for. */
   readonly fonts: ReadonlySet<string>;
   readonly sourceFormat: string;
+  /** The file was password-protected and decrypted by its own reader (legacy formats). */
+  readonly encrypted?: boolean;
 }
 
 /** Default page: US Letter with one-inch margins. */

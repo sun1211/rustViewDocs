@@ -1,9 +1,11 @@
 // Legacy Word 97-2003 binary (.doc) → Word model. Engine: $WORDCRAFT docbin (FIB, piece table, CHPX/PAPX FKPs).
 // Reads text through the piece table, character formatting (bold, italic, underline, strike, size, colour),
 // paragraph formatting (alignment, indents, spacing, headings), tables (cell/row marks), fields (result text,
-// HYPERLINK targets). Pictures are reported as skipped. Encrypted (RC4) .doc files are not supported.
+// HYPERLINK targets). Pictures are reported as skipped. Password-protected files (XOR obfuscation, RC4, RC4
+// CryptoAPI) are decrypted after the password is verified (Engine: $WORDCRAFT docbin::crypt, lib.rs read_encrypted).
 
-import { CorruptDocumentError, UnsupportedFormatError } from "@viewdocs/core";
+import { CorruptDocumentError, NeedsPasswordError } from "@viewdocs/core";
+import { decryptRanges, openRc4, openXor } from "../crypto/rc4.js";
 import type { CompoundFile } from "../package/cfb.js";
 import { DEFAULT_PARA, DEFAULT_RUN, DEFAULT_SECTION, type Block, type Inline, type ParaProps, type RunStyle, type TableRow, type WordModel } from "../word/model.js";
 import { decodeCp1252 } from "./decode-text.js";
@@ -121,18 +123,30 @@ function paraProps(p: Props): ParaProps & { inTable: boolean; rowEnd: boolean } 
 }
 
 /** Reads a .doc compound file. */
-export function readDoc(cf: CompoundFile): WordModel {
+export function readDoc(cf: CompoundFile, password?: string): WordModel {
   // The WordDocument stream carries the FIB and the text
-  const word = cf.stream("WordDocument");
-  if (!word || word.length < 0x200) throw new CorruptDocumentError("WordDocument stream");
+  const word0 = cf.stream("WordDocument");
+  if (!word0 || word0.length < 0x200) throw new CorruptDocumentError("WordDocument stream");
+  let word: Uint8Array = word0;
   const u32 = (o: number): number => ((word[o] ?? 0) | ((word[o + 1] ?? 0) << 8) | ((word[o + 2] ?? 0) << 16) | ((word[o + 3] ?? 0) << 24)) >>> 0;
   // 1. FIB: signature, encryption flag, table stream choice, text length, CLX and bin-table locations
   if (u16(word.subarray(0, 2)) !== 0xa5ec) throw new CorruptDocumentError("FIB signature");
   const flags = u16(word.subarray(0x0a, 0x0c));
-  if (flags & 0x0100) throw new UnsupportedFormatError("doc-encrypted", true);
   // Formatting and the piece table live in the 0Table or 1Table stream
-  const table = cf.stream(flags & 0x0200 ? "1Table" : "0Table");
-  if (!table) throw new CorruptDocumentError("table stream");
+  const table0 = cf.stream(flags & 0x0200 ? "1Table" : "0Table");
+  if (!table0) throw new CorruptDocumentError("table stream");
+  let table: Uint8Array = table0;
+  // Encrypted (fEncrypted): verify the password (XOR verifier in lKey, or the RC4 header at the start of the Table
+  // stream), then decrypt WordDocument past its first 68 plain bytes and the Table stream past its header
+  const encrypted = (flags & 0x0100) !== 0;
+  if (encrypted) {
+    if (password === undefined) throw new NeedsPasswordError();
+    const cipher = flags & 0x8000 ? openXor(u32(0x0e), password) : openRc4(table, 0, password);
+    word = Uint8Array.from(word);
+    table = Uint8Array.from(table);
+    decryptRanges(word, cipher, 512, [[68, word.length]]);
+    decryptRanges(table, cipher, 512, [[cipher.kind === "rc4" ? cipher.headerEnd : 0, table.length]]);
+  }
   const ccpText = u32(0x4c);
   const fcClx = u32(0x1a2), lcbClx = u32(0x1a6);
   const fcChpx = u32(0xfa), lcbChpx = u32(0xfe), fcPapx = u32(0x102), lcbPapx = u32(0x106);
@@ -204,7 +218,9 @@ export function readDoc(cf: CompoundFile): WordModel {
     else inl.push(link ? { t: "text", text: ch, style: curStyle, link } : { t: "text", text: ch, style: curStyle });
   }
   flushTable();
-  return { blocks: blocks.length ? blocks : [{ t: "p", props: DEFAULT_PARA, inlines: [{ t: "text", text: "", style: DEFAULT_RUN }], bookmarks: [] }], finalSection: { ...DEFAULT_SECTION }, footnotes: new Map(), endnotes: new Map(), comments: new Map(), warnings, fonts: new Set(["Times New Roman"]), sourceFormat: "doc" };
+  // Text after the last paragraph mark still forms a paragraph (truncated or hand-made files)
+  if (inl.length) blocks.push({ t: "p", props: { ...DEFAULT_PARA }, inlines: inl, bookmarks: [] });
+  return { blocks: blocks.length ? blocks : [{ t: "p", props: DEFAULT_PARA, inlines: [{ t: "text", text: "", style: DEFAULT_RUN }], bookmarks: [] }], finalSection: { ...DEFAULT_SECTION }, footnotes: new Map(), endnotes: new Map(), comments: new Map(), warnings, fonts: new Set(["Times New Roman"]), sourceFormat: "doc", ...(encrypted ? { encrypted } : {}) };
 }
 
 /** True when two file positions fall in the same CHPX run. */

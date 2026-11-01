@@ -20,7 +20,7 @@ export function openSheetFormat(format: string, bytes: Uint8Array, deps: OpenDep
     case "xlsx": if (!pkg) throw new UnsupportedFormatError(format); wb = readXlsx(pkg); break;
     case "xlsb": if (!pkg) throw new UnsupportedFormatError(format); wb = readXlsb(pkg); break;
     case "ods": if (!pkg) throw new UnsupportedFormatError(format); wb = readOds(pkg); break;
-    case "xls": if (!cf) throw new UnsupportedFormatError(format, true); wb = readXls(cf); break;
+    case "xls": if (!cf) throw new UnsupportedFormatError(format, true); wb = readXls(cf, deps.password); break;
     case "csv": case "tsv": wb = readCsv(format, bytes, deps.limits.maxCellWindow * 100); break;
     default: throw new UnsupportedFormatError(format);
   }

@@ -83,6 +83,8 @@ export interface WorkbookModel {
   date1904: boolean;
   warnings: Map<string, number>;
   sourceFormat: string;
+  /** The file was password-protected and decrypted by its own reader (legacy formats). */
+  encrypted?: boolean;
 }
 
 /** An empty sheet with Excel defaults (64 × 20 px cells). */

@@ -3,7 +3,8 @@
 // merges, column widths, row heights, hidden rows/columns/sheets, frozen panes, gridlines and the 1904 date mode.
 // Formula text (parsed token streams) is not reconstructed; cached values are shown. Encrypted .xls is refused.
 
-import { CorruptDocumentError, UnsupportedFormatError, type StyleRecord } from "@viewdocs/core";
+import { CorruptDocumentError, NeedsPasswordError, UnsupportedFormatError, type StyleRecord } from "@viewdocs/core";
+import { decryptRanges, openRc4 } from "../crypto/rc4.js";
 import { decodeCp1252 } from "../formats/decode-text.js";
 import type { CompoundFile } from "../package/cfb.js";
 import { BASE_STYLE, emptySheet, setCell, type Raw, type SheetModel, type WorkbookModel } from "./model.js";
@@ -42,6 +43,38 @@ function records(b: Uint8Array, start = 0): Rec[] {
     p += 4 + len;
   }
   return out;
+}
+
+/** Records stored unencrypted in an encrypted BIFF8 stream ([MS-XLS] 2.2.10): BOF, FILEPASS, INTERFACEHDR, USREXCL, FILELOCK, RRDINFO, RRDHEAD. */
+const PLAIN_RECORDS = new Set([0x0809, 0x002f, 0x00e1, 0x0194, 0x0195, 0x0196, 0x0138]);
+
+/**
+ * Decrypts a password-protected BIFF8 Workbook stream (RC4 or RC4 CryptoAPI in FILEPASS). Record headers stay plain;
+ * record data after FILEPASS is decrypted with a keystream positioned by stream offset and re-keyed every 1024 bytes;
+ * BOUNDSHEET keeps its 4-byte stream position plain. XOR obfuscation (FILEPASS type 0) is not supported.
+ * Engine: not in $GRIDCRAFT (it reports encrypted .xls); written from [MS-XLS] 2.2.10 and [MS-OFFCRYPTO] 2.3.6-2.3.7.
+ */
+function decryptBiff(raw: Uint8Array, password: string | undefined): { stream: Uint8Array; encrypted: boolean } {
+  // FILEPASS can only appear in the globals substream, before its EOF
+  const recs = records(raw);
+  let fp: Rec | undefined;
+  for (const r of recs) { if (r.type === 0x000a) break; if (r.type === 0x002f) { fp = r; break; } }
+  if (!fp) return { stream: raw, encrypted: false };
+  if (password === undefined) throw new NeedsPasswordError();
+  // wEncryptionType 0 = XOR obfuscation, 1 = RC4 (the header with its version follows)
+  const kind = (fp.data[0] ?? 0) | ((fp.data[1] ?? 0) << 8);
+  if (kind !== 1) throw new UnsupportedFormatError("xls-xor-obfuscation", true);
+  const cipher = openRc4(fp.data, 2, password);
+  // Encrypted ranges: the data of every later record except the plain ones
+  const ranges: [number, number][] = [];
+  for (const r of recs) {
+    if (r.offset <= fp.offset || PLAIN_RECORDS.has(r.type)) continue;
+    const start = r.offset + 4 + (r.type === 0x0085 ? 4 : 0);
+    ranges.push([start, r.offset + 4 + r.data.length]);
+  }
+  const stream = Uint8Array.from(raw);
+  decryptRanges(stream, cipher, 1024, ranges);
+  return { stream, encrypted: true };
 }
 
 /** XLUnicodeString-style string at `o` with a `cch` already read; returns text and the new offset. */
@@ -91,9 +124,11 @@ function readSst(sst: Rec, conts: readonly Rec[]): string[] {
 }
 
 /** Reads a .xls compound file. */
-export function readXls(cf: CompoundFile): WorkbookModel {
-  const stream = cf.stream("Workbook") ?? cf.stream("Book");
-  if (!stream) throw new CorruptDocumentError("Workbook stream");
+export function readXls(cf: CompoundFile, password?: string): WorkbookModel {
+  const raw = cf.stream("Workbook") ?? cf.stream("Book");
+  if (!raw) throw new CorruptDocumentError("Workbook stream");
+  // A FILEPASS record in the globals means the rest of the stream is encrypted: decrypt before parsing
+  const { stream, encrypted } = decryptBiff(raw, password);
   const recs = records(stream);
   const first = recs[0];
   // BIFF8 BOF with version 0x0600; older BIFF versions are not supported
@@ -110,7 +145,7 @@ export function readXls(cf: CompoundFile): WorkbookModel {
     const rec = recs[i]!, r = new R(rec.data);
     if (rec.type === 0x000a) break;
     switch (rec.type) {
-      case 0x002f: throw new UnsupportedFormatError("xls-encrypted", true);
+      case 0x002f: break; // FILEPASS: already handled by decryptBiff
       case 0x0022: date1904 = r.u16(0) === 1; break;
       case 0x0031: {
         // FONT: height (twips), italic/strike flags, colour index, weight, underline, name
@@ -151,7 +186,7 @@ export function readXls(cf: CompoundFile): WorkbookModel {
   // 2. Each worksheet substream from its BOF position
   const sheets: WorkbookModel["sheets"] = sheetsMeta.map((meta) => ({ meta: { name: meta.name, visibility: meta.visibility }, model: readSheet(stream, meta.pos, meta.name, strings) }));
   if (sheets.length === 0) throw new CorruptDocumentError("no worksheets");
-  return { sheets, styles: styles.length ? styles : [BASE_STYLE], names: new Map(), date1904, warnings: new Map(), sourceFormat: "xls" };
+  return { sheets, styles: styles.length ? styles : [BASE_STYLE], names: new Map(), date1904, warnings: new Map(), sourceFormat: "xls", ...(encrypted ? { encrypted } : {}) };
 }
 
 /** One worksheet substream. */

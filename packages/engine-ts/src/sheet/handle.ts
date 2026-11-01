@@ -195,7 +195,7 @@ export function createSheetHandle(wb: WorkbookModel, deps: { readonly limits: Op
   const views = wb.sheets.map((s) => new SheetView(s.model, wb));
   // Validates a sheet index from outside the engine
   const view = (i: number): SheetView => { const v = views[i]; if (!Number.isInteger(i) || !v) throw new ValidationError("sheet"); return v; };
-  const info: DocumentInfo = { kind: "sheet", sourceFormat: wb.sourceFormat, encrypted: deps.encrypted, ...(wb.title ? { title: wb.title } : {}), ...(wb.author ? { author: wb.author } : {}) };
+  const info: DocumentInfo = { kind: "sheet", sourceFormat: wb.sourceFormat, encrypted: deps.encrypted || wb.encrypted === true, ...(wb.title ? { title: wb.title } : {}), ...(wb.author ? { author: wb.author } : {}) };
   let disposed = false;
   return {
     kind: "sheet", info, missingFonts: [],

@@ -16,7 +16,11 @@ import { readRtf } from "../formats/rtf.js";
 import { readText } from "../formats/text.js";
 
 /** Shared dependencies of the open path. */
-export interface OpenDeps { readonly fonts: FontDb; readonly images: ImageCache; readonly limits: OpenLimits; readonly encrypted: boolean }
+export interface OpenDeps {
+  readonly fonts: FontDb; readonly images: ImageCache; readonly limits: OpenLimits; readonly encrypted: boolean;
+  /** Password for legacy formats that decrypt inside their reader (.doc, .xls); memory only. */
+  readonly password?: string | undefined;
+}
 
 /** Reads a Word-kind format and returns its handle. */
 export function openWordFormat(format: string, bytes: Uint8Array, deps: OpenDeps, cf?: CompoundFile, pkg?: OpcPackage): WordHandle {
@@ -25,7 +29,7 @@ export function openWordFormat(format: string, bytes: Uint8Array, deps: OpenDeps
   switch (format) {
     case "docx": if (!pkg) throw new UnsupportedFormatError(format); model = readDocx(pkg, deps.limits); break;
     case "odt": if (!pkg) throw new UnsupportedFormatError(format); model = readOdt(pkg); break;
-    case "doc": if (!cf) throw new UnsupportedFormatError(format, true); model = readDoc(cf); break;
+    case "doc": if (!cf) throw new UnsupportedFormatError(format, true); model = readDoc(cf, deps.password); break;
     case "rtf": model = readRtf(bytes); break;
     case "html": model = readHtml(bytes); break;
     case "md": model = readMarkdown(bytes); break;

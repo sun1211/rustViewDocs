@@ -41,7 +41,7 @@ export function createWordHandle(model: WordModel, deps: { readonly fonts: FontD
   };
   // Fonts the document uses that the font pack cannot supply
   const missingFonts = deps.fonts.missing(model.fonts);
-  const info: DocumentInfo = { kind: "word", sourceFormat: model.sourceFormat, encrypted: deps.encrypted, ...(model.title ? { title: model.title } : {}), ...(model.author ? { author: model.author } : {}) };
+  const info: DocumentInfo = { kind: "word", sourceFormat: model.sourceFormat, encrypted: deps.encrypted || model.encrypted === true, ...(model.title ? { title: model.title } : {}), ...(model.author ? { author: model.author } : {}) };
   const raster = (i: number, scale: number, area: RectPt | undefined, signal?: AbortSignal): Bitmap => {
     // Bail before any work if already cancelled
     if (signal?.aborted) throw new CancelledError();

@@ -61,7 +61,7 @@ export class TsDocumentEngine implements DocumentEngine {
   private dispatch(bytes: Uint8Array, req: EngineOpenRequest, encrypted: boolean): EngineDocument {
     // Detect from content; deps are shared by every reader
     const d = detectKind(bytes, req.name);
-    const deps = { fonts: this.fonts, images: this.images, limits: req.limits, encrypted };
+    const deps = { fonts: this.fonts, images: this.images, limits: req.limits, encrypted, password: req.password };
     // 2. OLE: an encrypted OOXML package (decrypt, then route the inner ZIP) or a legacy binary
     if (d.container === "ole") {
       const cf = parseCfb(bytes, req.limits.maxPartBytes);

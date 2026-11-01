@@ -721,8 +721,8 @@ What `@viewdocs/engine-ts` reads (`TS_CAPABILITIES`); confirmed by corpus tests 
 
 | Kind | Read | Not supported |
 |---|---|---|
-| word | `.docx` `.docm` `.dotx` `.dotm`, legacy `.doc` `.dot`, `.rtf`, `.odt`, `.html`, `.md`, `.txt`; password-protected `.docx` (Agile, Standard) | `.pages`, `.wps`, `.tex`, Word 2003 XML and Flat OPC `.xml` (in the reference engine, not ported yet); RC4-encrypted `.doc` |
-| sheet | `.xlsx` `.xlsm` (macros ignored), `.xlsb`, `.ods`, legacy `.xls` (BIFF8), `.csv` `.tsv`; password-protected `.xlsx` | `.numbers`, pivot interactivity; RC4-encrypted `.xls` |
+| word | `.docx` `.docm` `.dotx` `.dotm`, legacy `.doc` `.dot`, `.rtf`, `.odt`, `.html`, `.md`, `.txt`; password-protected `.docx` (Agile, Standard) and `.doc` (XOR obfuscation, RC4, RC4 CryptoAPI) | `.pages`, `.wps`, `.tex`, Word 2003 XML and Flat OPC `.xml` (in the reference engine, not ported yet) |
+| sheet | `.xlsx` `.xlsm` (macros ignored), `.xlsb`, `.ods`, legacy `.xls` (BIFF8), `.csv` `.tsv`; password-protected `.xlsx` (Agile, Standard) and `.xls` (RC4, RC4 CryptoAPI) | `.numbers`, pivot interactivity; `.xls` with XOR obfuscation |
 | slides | `.pptx` `.ppsx` `.potx` | password-protected `.pptx`, legacy `.ppt`, `.odp` |
 
 ### 9.2 Contracts and fixtures

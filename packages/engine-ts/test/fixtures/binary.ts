@@ -133,3 +133,115 @@ export function encryptAgile(pkg: Uint8Array, password: string, spin = 1000): Ui
   const size = cat(le32(pkg.length), le32(0));
   return cfb({ EncryptionInfo: info, EncryptedPackage: cat(size, ...segs) });
 }
+
+// ---- Legacy RC4 encryption (written independently of the engine: node:crypto hashes, a local RC4) ----
+
+/** RC4 keystream XORed over data (test-only implementation). */
+function rc4(key: Uint8Array, data: Uint8Array): Uint8Array {
+  // Key scheduling, then the output loop
+  const s = Array.from({ length: 256 }, (_, i) => i);
+  let j = 0;
+  for (let i = 0; i < 256; i++) { j = (j + s[i]! + key[i % key.length]!) & 255; [s[i], s[j]] = [s[j]!, s[i]!]; }
+  // Output loop: advance, swap, XOR one keystream byte per data byte
+  const out = Uint8Array.from(data);
+  let a = 0, b = 0;
+  for (let k = 0; k < out.length; k++) { a = (a + 1) & 255; b = (b + s[a]!) & 255; [s[a], s[b]] = [s[b]!, s[a]!]; out[k] = out[k]! ^ s[(s[a]! + s[b]!) & 255]!; }
+  return out;
+}
+const md5 = (...p: Uint8Array[]): Uint8Array => new Uint8Array(createHash("md5").update(cat(...p)).digest());
+const sha1 = (...p: Uint8Array[]): Uint8Array => new Uint8Array(createHash("sha1").update(cat(...p)).digest());
+const utf16 = (s: string): Uint8Array => cat(...[...s].map((c) => le16(c.charCodeAt(0))));
+
+/** A legacy encryption header (RC4 1.1 or RC4 CryptoAPI 4.2 with a 40- or 128-bit key) and its per-block keys. */
+export function legacyHeader(scheme: "rc4" | "cryptoapi" | "cryptoapi40", password: string): { header: Uint8Array; key: (block: number) => Uint8Array } {
+  const salt = randomBytes(16), verifier = randomBytes(16);
+  if (scheme === "rc4") {
+    // Key base: MD5 of 16 × (first 5 bytes of MD5(password) + salt), cut to 5 bytes; block key: MD5(base + block)
+    const h0 = md5(utf16(password)).subarray(0, 5);
+    const base = md5(...Array.from({ length: 16 }, () => cat(h0, salt))).subarray(0, 5);
+    const key = (b: number): Uint8Array => md5(base, le32(b));
+    const enc = rc4(key(0), cat(verifier, md5(verifier)));
+    return { header: cat(le16(1), le16(1), salt, enc), key };
+  }
+  // CryptoAPI: SHA-1 key derivation; the header names RC4 + SHA-1 and the key size
+  const bits = scheme === "cryptoapi40" ? 40 : 128;
+  const base = sha1(salt, utf16(password));
+  const key = (b: number): Uint8Array => { const k = sha1(base, le32(b)).subarray(0, bits / 8); return bits === 40 ? cat(k, new Uint8Array(11)) : k; };
+  const encHeader = cat(le32(0x04), le32(0), le32(0x6801), le32(0x8004), le32(bits), le32(1), le32(0), le32(0), le16(0));
+  const enc = rc4(key(0), cat(verifier, sha1(verifier)));
+  return { header: cat(le16(4), le16(2), le32(0x04), le32(encHeader.length), encHeader, le32(16), salt, enc.subarray(0, 16), le32(20), enc.subarray(16)), key };
+}
+
+/** XORs the keystream into the given ranges of a stream, re-keying every `block` bytes by absolute position. */
+function encryptRanges(data: Uint8Array, key: (b: number) => Uint8Array, block: number, ranges: [number, number][]): Uint8Array {
+  const out = Uint8Array.from(data);
+  // Each byte's keystream comes from its block's key at its offset inside the block (slow but obviously right)
+  for (const [s, e] of ranges) for (let i = s; i < e; i++) {
+    const b = Math.floor(i / block);
+    out[i] = out[i]! ^ rc4(key(b), new Uint8Array(block))[i - b * block]!;
+  }
+  return out;
+}
+
+/** A password-protected .doc (RC4 or CryptoAPI): header at the start of 1Table, streams encrypted in 512-byte blocks. */
+export function docEncrypted(text: string, password: string, scheme: "rc4" | "cryptoapi" | "cryptoapi40"): Uint8Array {
+  const { header, key } = legacyHeader(scheme, password);
+  const body = new TextEncoder().encode(text);
+  const fib = new Uint8Array(0x400);
+  // fWhichTblStm (1Table) and fEncrypted; the CLX follows the encryption header in the table stream
+  fib.set(le16(0xa5ec), 0); fib.set(le16(0x00c1), 2); fib.set(le16(0x0300), 0x0a);
+  fib.set(le32(body.length), 0x4c);
+  // One compressed piece of text at 0x400
+  const pcd = cat(le16(0), le32((0x400 * 2) | 0x40000000), le16(0));
+  const plc = cat(le32(0), le32(body.length), pcd);
+  const clx = cat(Uint8Array.of(0x02), le32(plc.length), plc);
+  fib.set(le32(header.length), 0x1a2); fib.set(le32(clx.length), 0x1a6);
+  const word = cat(fib, body), table = cat(header, clx);
+  // Encrypt WordDocument past the plain FIB start and the table past the encryption header
+  return cfb({
+    WordDocument: encryptRanges(word, key, 512, [[68, word.length]]),
+    "1Table": encryptRanges(table, key, 512, [[header.length, table.length]]),
+  });
+}
+
+/** A password-protected .doc with Word's XOR obfuscation, given the verifier and array (computed by the caller). */
+export function docObfuscated(text: string, lKey: number, array: Uint8Array): Uint8Array {
+  const body = new TextEncoder().encode(text);
+  const fib = new Uint8Array(0x400);
+  // fEncrypted + fObfuscated + 1Table; lKey holds the verifier
+  fib.set(le16(0xa5ec), 0); fib.set(le16(0x00c1), 2); fib.set(le16(0x8300), 0x0a); fib.set(le32(lKey), 0x0e);
+  fib.set(le32(body.length), 0x4c);
+  const pcd = cat(le16(0), le32((0x400 * 2) | 0x40000000), le16(0));
+  const plc = cat(le32(0), le32(body.length), pcd);
+  const clx = cat(Uint8Array.of(0x02), le32(plc.length), plc);
+  fib.set(le32(0), 0x1a2); fib.set(le32(clx.length), 0x1a6);
+  // Obfuscation: XOR with the array except zero bytes and bytes equal to the array element
+  const xor = (d: Uint8Array, from: number): Uint8Array => d.map((b, i) => (i < from || b === 0 || b === array[i % 16] ? b : b ^ array[i % 16]!));
+  return cfb({ WordDocument: xor(cat(fib, body), 68), "1Table": xor(clx, 0) });
+}
+
+/** A password-protected .xls: FILEPASS after the globals BOF, record data encrypted in 1024-byte blocks. */
+export function xlsEncrypted(password: string, scheme: "rc4" | "cryptoapi"): Uint8Array {
+  const { header, key } = legacyHeader(scheme, password);
+  const filepass = rec(0x2f, cat(le16(1), header));
+  // Same workbook as xls(), with FILEPASS second; BOUNDSHEET's position accounts for it
+  const bof = (dt: number): Uint8Array => rec(0x809, cat(le16(0x600), le16(dt), new Uint8Array(12)));
+  const sst = rec(0xfc, cat(le32(2), le32(2), le16(5), Uint8Array.of(0), new TextEncoder().encode("Hello"), le16(5), Uint8Array.of(0), new TextEncoder().encode("World")));
+  // Shared strings, one XF, one font, then the BOUNDSHEET pointing at the sheet substream
+  const xf = rec(0xe0, new Uint8Array(20));
+  const font = rec(0x31, cat(le16(220), le16(0), le16(0x7fff), le16(400), new Uint8Array(6), short("Arial")));
+  const globals = (pos: number): Uint8Array => cat(bof(5), filepass, font, xf, rec(0x85, cat(le32(pos), Uint8Array.of(0, 0), short("Data"))), sst, rec(0x0a, new Uint8Array()));
+  const pos = globals(0).length;
+  const sheet = cat(bof(0x10), rec(0xfd, cat(le16(0), le16(0), le16(0), le32(0))), rec(0xfd, cat(le16(0), le16(1), le16(0), le32(1))), rec(0x0a, new Uint8Array()));
+  const stream = cat(globals(pos), sheet);
+  // Encrypted ranges: data of every record after FILEPASS except BOF; BOUNDSHEET keeps its position plain
+  const ranges: [number, number][] = [];
+  let p = 0, seenPass = false;
+  while (p + 4 <= stream.length) {
+    const type = stream[p]! | (stream[p + 1]! << 8), len = stream[p + 2]! | (stream[p + 3]! << 8);
+    if (seenPass && type !== 0x809) ranges.push([p + 4 + (type === 0x85 ? 4 : 0), p + 4 + len]);
+    if (type === 0x2f) seenPass = true;
+    p += 4 + len;
+  }
+  return cfb({ Workbook: encryptRanges(stream, key, 1024, ranges) });
+}

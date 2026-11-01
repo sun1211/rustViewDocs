@@ -181,7 +181,7 @@ the next plan after this one and are not started here (convention §1: apps are 
 | Slide effects (blur shadows, glow, 3-D), Morph, SmartArt, WordArt warp, EMF/WMF | DeckCraft `render` effects need a filter pipeline; ported step by step (§8) | ADR 0018 |
 | Pivot rendering, slicers, form controls | GridCraft itself reads but does not fully draw them | research GridCraft §12.4 |
 | Encrypted `.pptx`, legacy `.ppt`, `.odp` | not supported by the engines either | architect §14.2 |
-| Encrypted legacy `.doc`/`.xls` (RC4) | rare; Agile/Standard OOXML first | owner after v1 |
+| ~~Encrypted legacy `.doc`/`.xls` (RC4)~~ | done in §8.1; `.xls` XOR obfuscation still refused | §8.1 |
 | Text shaping for complex scripts (Arabic, Indic), CJK line-break rules | needs a shaping engine (`harfbuzzjs` candidate) | ADR 0018 §6, own ADR |
 | ~~Rust adapters (`engine-wasm`, `engine-napi`, `engine-mobile`)~~ | dropped: TypeScript is the engine | ADR 0018 |
 
@@ -249,7 +249,7 @@ comments, trace with 76 ids and 2 exemptions, assets) and `pnpm test` 25 files, 
 
 | Item | Ids | Size | Notes |
 |---|---|---|---|
-| RC4 (CryptoAPI) decryption for `.doc` and `.xls` | F-WORD-22, F-SHEET-12 | S–M | MD5 + RC4; fixture generator in tests |
+| **Done:** RC4 and RC4 CryptoAPI for `.doc` and `.xls`, Word XOR obfuscation | F-WORD-22, F-SHEET-12 | S–M | `crypto/rc4.ts`; `.xls` XOR obfuscation refused; see `issue/porting-follow-ups.md` |
 | Embedded fonts (`.odttf` in docx, `.fntdata` in pptx) | F-WORD-25, F-SLIDES-15 | S–M | de-obfuscation, then `FontDb` per document |
 | Drop caps, page borders, watermarks, line numbers | F-WORD-26 | S–M each | layout additions |
 | EMF/WMF pictures | F-WORD-26, F-SLIDES-16 | M–L | port `$WORDCRAFT metafile` |

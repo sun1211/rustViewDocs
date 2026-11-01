@@ -1,0 +1,41 @@
+# Porting follow-ups (backlog after ADR 0018)
+
+Things the backlog round (plan §8.1) could not finish or could only partly verify. Each entry says what is
+missing, why, and the suggested solution. Owner decisions are marked **Owner**.
+
+Status values: **open** (not done), **partial** (works, with a named gap), **verify** (done, but not checked
+against files produced by Microsoft Office).
+
+---
+
+## 1. Legacy encryption (`.doc`, `.xls`): **verify** + one **open** gap
+
+**What was done.** `crypto/rc4.ts` implements MD5, RC4, the RC4 (1.1) and RC4 CryptoAPI (2/3/4 . 2) headers with
+password verification, and Word's XOR obfuscation. `.doc` decrypts the WordDocument and Table streams; `.xls`
+decrypts BIFF8 record data after FILEPASS.
+
+**Why it needs a follow-up.**
+
+- The tests use encrypted files built by our own fixture code (`test/fixtures/binary.ts`). The RC4 and MD5/SHA-1
+  steps there are independent of the engine (`node:crypto` hashes, a separate RC4), so a mistake in only one side
+  would show. But both sides follow the same reading of the specifications, so a shared misreading would not.
+- `.doc` follows the reference (`$WORDCRAFT docbin::crypt`), which was tested upstream against real Word files.
+- `.xls` has **no reference**: GridCraft refuses encrypted `.xls`. The rules (keystream by absolute stream
+  position, 1024-byte blocks, BOF/FILEPASS/INTERFACEHDR/USREXCL/FILELOCK/RRDINFO/RRDHEAD and the BOUNDSHEET
+  position left plain) come from [MS-XLS] 2.2.10.
+- The XOR-obfuscation test builds its file with the engine's own `xorVerifier`/`xorArray`, so it only checks the
+  plumbing, not the key derivation.
+- **Open:** `.xls` files protected with XOR obfuscation (FILEPASS type 0) are refused with
+  `UnsupportedFormatError("xls-xor-obfuscation")`. Excel has not written them since Excel 97's default changed;
+  the method needs per-record rotation rules that have no reference implementation here.
+
+**Suggested solution.**
+
+1. Add redistributable samples to the corpus: one `.doc` and one `.xls` saved by Word/Excel with "Encrypt with
+   password" (RC4 CryptoAPI is Office 2003+'s default), plus a Word 95-style XOR-obfuscated `.doc`. The owner or a
+   contributor with Office creates them; record the password in `MANIFEST.md`.
+2. Add one test per sample: wrong password refused, right password opens, text/cells equal.
+3. If an `.xls` sample fails, compare with `msoffcrypto-tool` (MIT, Python) on the same file to locate the
+   difference (block size, plain records, position base).
+4. `.xls` XOR obfuscation: implement only if a real file turns up ([MS-XLS] 2.2.10.2 and [MS-OFFCRYPTO] 2.3.7.2,
+   method 1 with record-type rotation).
