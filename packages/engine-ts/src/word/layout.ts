@@ -4,14 +4,11 @@
 
 import type { LinkRegion, LinkTarget, TextRun, WordView } from "@viewdocs/core";
 import type { FontSpec, Scene, SceneItem } from "../scene/scene.js";
-import { DEFAULT_RUN, type Block, type BorderLine, type FloatPos, type Inline, type Para, type RunStyle, type SectionProps, type TabStop, type Table, type WordModel } from "./model.js";
+import { offsetItem, scalePath } from "../scene/offset.js";
+import { DEFAULT_RUN, type Block, type BorderLine, type FloatPos, type Inline, type Measurer, type Para, type RunStyle, type SectionProps, type TabStop, type Table, type VectorDraw, type VectorResult, type WordModel } from "./model.js";
 
 /** Text metrics provider (the engine's FontDb). */
-export interface Measurer {
-  measure(text: string, font: FontSpec): number;
-  edges(text: string, font: FontSpec): number[];
-  vertical(font: FontSpec): { readonly ascent: number; readonly descent: number; readonly lineGap: number };
-}
+export type { Measurer } from "./model.js";
 
 /** One laid-out page. */
 export interface PageResult { readonly scene: Scene; readonly links: readonly LinkRegion[]; readonly runs: readonly TextRun[] }
@@ -64,7 +61,7 @@ type Atom =
   | { k: "space"; text: string; w: number; style: RunStyle; font: FontSpec; link?: string }
   | { k: "tab"; style: RunStyle; font: FontSpec; leader: string; w: number }
   | { k: "br"; kind: "line" | "page" | "column" }
-  | { k: "image"; w: number; h: number; mime: string; bytes: Uint8Array; link?: string; crop?: { l: number; t: number; r: number; b: number } };
+  | { k: "image"; w: number; h: number; mime: string; bytes: Uint8Array; link?: string; crop?: { l: number; t: number; r: number; b: number }; draw?: VectorDraw };
 
 interface Placed { x: number; atom: Atom; w: number }
 interface Line { placed: Placed[]; width: number; ascent: number; descent: number; gap: number; endsWithBreak: boolean; hasImage: boolean; breakAfter: "none" | "page" | "column"; maxSize: number }
@@ -145,6 +142,13 @@ export class WordLayout {
           // Inline pictures wider than the text area are scaled down proportionally
           const s = Math.min(1, maxWidth / i.w);
           atoms.push({ k: "image", w: i.w * s, h: i.h * s, mime: i.mime, bytes: i.bytes, ...(i.link ? { link: i.link } : {}), ...(i.crop ? { crop: i.crop } : {}) });
+          break;
+        }
+        case "vector": {
+          // Charts and SmartArt flow like pictures; their primitives are drawn at the placed position
+          if (i.float) { floats.push(i); break; }
+          const s = Math.min(1, maxWidth / i.w);
+          atoms.push({ k: "image", w: i.w * s, h: i.h * s, mime: "", bytes: EMPTY, draw: s < 1 ? scaled(i.draw, s) : i.draw, ...(i.link ? { link: i.link } : {}) });
           break;
         }
       }
@@ -348,7 +352,9 @@ export class WordLayout {
       const a = pl.atom;
       const px = x0 + xs[i]!;
       if (a.k === "image") {
-        sink.items.push({ type: "image", x: px, y: baseline - a.h, w: a.w, h: a.h, mime: a.mime, bytes: a.bytes, ...(a.crop ? { crop: a.crop } : {}) });
+        // Vector objects emit their primitives at the picture position; pictures emit one image item
+        if (a.draw) emitVector(sink.items, sink.runs, a.draw(this.m), px, baseline - a.h);
+        else sink.items.push({ type: "image", x: px, y: baseline - a.h, w: a.w, h: a.h, mime: a.mime, bytes: a.bytes, ...(a.crop ? { crop: a.crop } : {}) });
         if (a.link) sink.links.push({ rect: { x: px, y: top, w: a.w, h: lh }, target: this.linkTarget(a.link) });
         i++; continue;
       }
@@ -613,7 +619,7 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
     pg.foot.h += ex.h;
     const x = pg.sec.left + columnX(pg);
     u.draw(pg.sink, x, y);
-    if (u.floats) for (const f of u.floats) drawFloat(pg, f, x, y);
+    if (u.floats) for (const f of u.floats) drawFloat(pg, f, x, y, m);
     for (const nm of pg.sink.marks.splice(0)) if (!anchors.has(nm)) anchors.set(nm, pages.length - 1);
     if (u.heading) headings.push({ ...u.heading, page: pages.length - 1 });
     y += u.h;
@@ -670,19 +676,60 @@ function columnX(pg: { readonly sec: SectionProps; col: number }): number {
   return pg.col * (c.width + c.space);
 }
 
-/** Places a floating picture by its anchor (text does not wrap around it in this engine). */
-function drawFloat(pg: { readonly sec: SectionProps; readonly sink: Sink }, f: Inline, colX: number, paraY: number): void {
-  if (f.t !== "image" || !f.float) return;
-  const p: FloatPos = f.float, sec = pg.sec;
+/** Empty byte array for vector atoms (they carry a draw function instead of picture bytes). */
+const EMPTY = new Uint8Array(0);
+
+/** A vector drawing shrunk by s (inline objects wider than the text area). */
+function scaled(draw: VectorDraw, s: number): VectorDraw {
+  return (m) => {
+    // Primitives and text-run geometry shrink together so selection still matches the drawing
+    const r = draw(m);
+    return { items: r.items.map((it) => scaleItem(it, s)), runs: (r.runs ?? []).map((t) => ({ ...t, rect: { x: t.rect.x * s, y: t.rect.y * s, w: t.rect.w * s, h: t.rect.h * s }, edgesPt: t.edgesPt.map((e) => e * s) })) };
+  };
+}
+
+/** Emits a vector object's primitives and text runs, moved to (x, y). */
+function emitVector(items: SceneItem[], runs: TextRun[], r: VectorResult, x: number, y: number): void {
+  for (const it of r.items) items.push(offsetItem(it, x, y));
+  // Text runs join the page's text layer (selection, copy, find)
+  for (const t of r.runs ?? []) runs.push({ ...t, rect: { ...t.rect, x: t.rect.x + x, y: t.rect.y + y }, edgesPt: t.edgesPt.map((e) => e + x) });
+}
+
+/** Scales one primitive about the origin (path data number by number; arcs keep their flags). */
+function scaleItem(it: SceneItem, s: number): SceneItem {
+  // Positions and sizes scale about the origin; text scales its font too
+  switch (it.type) {
+    case "rect": return { ...it, x: it.x * s, y: it.y * s, w: it.w * s, h: it.h * s };
+    case "image": return { ...it, x: it.x * s, y: it.y * s, w: it.w * s, h: it.h * s };
+    case "text": return { ...it, x: it.x * s, y: it.y * s, width: it.width * s, font: { ...it.font, size: it.font.size * s } };
+    case "line": return { ...it, x1: it.x1 * s, y1: it.y1 * s, x2: it.x2 * s, y2: it.y2 * s };
+    // Path coordinates and radii scale; arc rotation and flags do not
+    case "path": return { ...it, d: scalePath(it.d, s) };
+  }
+}
+
+/** Page position of a floating object from its anchor (relative origin, then alignment or offset). */
+function floatBox(sec: SectionProps, p: FloatPos, w: number, h: number, colX: number, paraY: number): { x: number; y: number } {
   const contentW = sec.w - sec.left - sec.right, contentH = sec.h - sec.top - sec.bottom;
   // Horizontal: relative origin and width, then alignment or offset
   const [ox, ow] = p.relH === "page" ? [0, sec.w] : p.relH === "margin" ? [sec.left, contentW] : [colX, contentW];
-  const x = p.alignH === "center" ? ox + (ow - f.w) / 2 : p.alignH === "right" ? ox + ow - f.w : p.alignH === "left" ? ox : ox + p.x;
+  const x = p.alignH === "center" ? ox + (ow - w) / 2 : p.alignH === "right" ? ox + ow - w : p.alignH === "left" ? ox : ox + p.x;
   // Vertical: page, margin, or the paragraph/line where the anchor sits
-  const [oy, oh] = p.relV === "page" ? [0, sec.h] : p.relV === "margin" ? [sec.top, contentH] : [paraY, f.h];
-  const y = p.alignV === "center" ? oy + (oh - f.h) / 2 : p.alignV === "bottom" ? oy + oh - f.h : p.alignV === "top" ? oy : oy + p.y;
-  const item: SceneItem = { type: "image", x, y, w: f.w, h: f.h, mime: f.mime, bytes: f.bytes, ...(f.crop ? { crop: f.crop } : {}) };
-  (p.behind ? pg.sink.behind : pg.sink.items).push(item);
+  const [oy, oh] = p.relV === "page" ? [0, sec.h] : p.relV === "margin" ? [sec.top, contentH] : [paraY, h];
+  const y = p.alignV === "center" ? oy + (oh - h) / 2 : p.alignV === "bottom" ? oy + oh - h : p.alignV === "top" ? oy : oy + p.y;
+  return { x, y };
+}
+
+
+/** Places a floating object by its anchor (wrapping text around it is handled by the paginator). */
+function drawFloat(pg: { readonly sec: SectionProps; readonly sink: Sink }, f: Inline, colX: number, paraY: number, m: Measurer): void {
+  if ((f.t !== "image" && f.t !== "vector") || !f.float) return;
+  const p: FloatPos = f.float;
+  const { x, y } = floatBox(pg.sec, f.float, f.w, f.h, colX, paraY);
+  const into = p.behind ? pg.sink.behind : pg.sink.items;
+  // Vector objects (charts, SmartArt) emit their primitives and text runs; pictures one image
+  if (f.t === "vector") { emitVector(into, pg.sink.runs, f.draw(m), x, y); return; }
+  into.push({ type: "image", x, y, w: f.w, h: f.h, mime: f.mime, bytes: f.bytes, ...(f.crop ? { crop: f.crop } : {}) });
 }
 
 /** Comment balloons in the right margin (markup view); a narrow margin gets a marker instead. */

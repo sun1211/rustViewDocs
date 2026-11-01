@@ -5,7 +5,11 @@ import { CorruptDocumentError, type OpenLimits } from "@viewdocs/core";
 import { mimeForPart, type OpcPackage } from "../package/opc.js";
 import { attr, kid, kids, numAttr, onOff, path, textOf, type XNode } from "../package/xml.js";
 import { emuToPt, hex6, twipToPt } from "../color.js";
-import { DEFAULT_PARA, DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type FloatPos, type Inline, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TableCell, type WordModel } from "./model.js";
+import { chartDrawing } from "../chart/chart.js";
+import { offsetItem } from "../scene/offset.js";
+import { diagramTree, drawDiagram } from "../slides/render.js";
+import { parseTheme } from "../slides/theme.js";
+import { DEFAULT_PARA, DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type FloatPos, type Inline, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TableCell, type VectorDraw, type WordModel } from "./model.js";
 
 /** Largest picture accepted (bytes). */
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
@@ -32,7 +36,9 @@ class Ctx {
   /** Comment ranges currently open (commentRangeStart … commentRangeEnd). */
   readonly openComments: number[] = [];
   readonly commentIds = new Map<string, number>();
-  constructor(readonly pkg: OpcPackage, readonly part: string, readonly limits: OpenLimits) {}
+  /** The main document part (header/footer/note contexts change `part` but keep this). */
+  readonly main: string;
+  constructor(readonly pkg: OpcPackage, readonly part: string, readonly limits: OpenLimits) { this.main = part; }
   /** Counts a warning code. */
   warn(code: string): void { this.warnings.set(code, (this.warnings.get(code) ?? 0) + 1); }
 }
@@ -263,8 +269,46 @@ function numberLabel(ctx: Ctx, numId: string, ilvl: number): { label: string; le
   return { label, ...geo };
 }
 
+/**
+ * A chart (c:chart) or SmartArt (dgm:relIds) inside a w:drawing, drawn from vector primitives.
+ * Charts reuse the shared chart renderer; SmartArt uses the drawing Word saves with the diagram (diagramDrawing).
+ */
+function loadVector(ctx: Ctx, drawing: XNode, w: number, h: number): VectorDraw | undefined {
+  // Chart: the chart part of this part's relationships
+  const chartRef = descendant(drawing, "chart");
+  if (chartRef) {
+    const rel = ctx.pkg.relById(ctx.part, attr(chartRef, "r:id") ?? attr(chartRef, "id"));
+    const cx = rel && !rel.external ? ctx.pkg.xml(rel.target) : undefined;
+    if (!cx) return undefined;
+    return () => ({ items: chartDrawing(cx, w, h).drawing.items.map((it) => offsetItem(it, 0, 0)) });
+  }
+  // SmartArt: the data part names its drawing (dataModelExt relId); else this part's only diagram drawing
+  const ids = descendant(drawing, "relIds");
+  if (!ids) return undefined;
+  const dm = ctx.pkg.relById(ctx.part, attr(ids, "r:dm") ?? attr(ids, "dm"));
+  const data = dm && !dm.external ? ctx.pkg.xml(dm.target) : undefined;
+  const extId = attr(descendant(data, "dataModelExt"), "relId");
+  const rel = (extId ? ctx.pkg.relById(ctx.part, extId) : undefined) ?? ctx.pkg.rels(ctx.part).find((r) => r.type.endsWith("diagramDrawing") && !r.external);
+  const tree = rel && !rel.external ? diagramTree(ctx.pkg, rel.target) : undefined;
+  if (!rel || !tree) return undefined;
+  // Colours and fonts come from the document's theme (Word maps bg1/tx1 like PowerPoint's default map)
+  const themeRel = ctx.pkg.relsOfType(ctx.main, "theme")[0];
+  const theme = parseTheme(themeRel ? ctx.pkg.xml(themeRel.target) : undefined, undefined);
+  const part = rel.target;
+  return (m) => drawDiagram(ctx.pkg, part, tree, theme, m);
+}
+
 /** A picture from a w:drawing (inline or anchored). External links are never fetched. */
 function loadImage(ctx: Ctx, drawing: XNode): Inline | undefined {
+  // Charts and SmartArt first: they have no picture of their own
+  const ext0 = descendant(drawing, "extent");
+  const w0 = emuToPt(numAttr(ext0, "cx") ?? 0), h0 = emuToPt(numAttr(ext0, "cy") ?? 0);
+  const anchor0 = kid(drawing, "anchor");
+  if (w0 > 0 && h0 > 0 && w0 < 5000 && h0 < 5000) {
+    const draw = loadVector(ctx, drawing, w0, h0);
+    const float0 = anchor0 && !kid(anchor0, "wrapTopAndBottom") ? floatPos(anchor0) : undefined;
+    if (draw) return { t: "vector", w: w0, h: h0, draw, ...(float0 ? { float: float0 } : {}) };
+  }
   const blip = descendant(drawing, "blip");
   const rid = attr(blip, "embed");
   const ext = descendant(drawing, "extent");
@@ -359,7 +403,7 @@ function runsOf(ctx: Ctx, n: XNode, style: RunStyle, link: string | undefined, o
             out.push({ t: "noteref", num: refs.get(id)!, kind: foot ? "foot" : "end", style: { ...ms, vert: "sup" } });
           } else if (k.name === "drawing") {
             const img = loadImage(ctx, k);
-            if (img) out.push(link && img.t === "image" ? { ...img, link } : img);
+            if (img) out.push(link && (img.t === "image" || img.t === "vector") ? { ...img, link } : img);
           } else if (k.name === "pict" || k.name === "object") ctx.warn("object-not-drawn");
         }
         break;

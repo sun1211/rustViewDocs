@@ -10,6 +10,7 @@ import { mimeForPart } from "../package/opc.js";
 import { attr, kid, kids, numAttr, path, textOf, type XNode } from "../package/xml.js";
 import { offsetItem } from "../scene/offset.js";
 import type { FontSpec, Paint, Scene, SceneItem, Shadow } from "../scene/scene.js";
+import type { OpcPackage } from "../package/opc.js";
 import { allDesc, findDesc, phOf, type Deck } from "./deck.js";
 import { ELLIPSE, LINES, POLY, ROUND, ellipsePath, polyPath } from "./shapes.js";
 import { colorOf, fillOf, lineOf, parseTheme, type Fill, type Theme } from "./theme.js";
@@ -18,6 +19,9 @@ import { colorOf, fillOf, lineOf, parseTheme, type Fill, type Theme } from "./th
 export interface PlacedShape { readonly shapeId: number; readonly rect: RectPt; readonly link?: LinkRegion }
 /** Everything a slide render produces. */
 export interface SlideRender { readonly scene: Scene; readonly links: LinkRegion[]; readonly runs: TextRun[]; readonly shapes: PlacedShape[]; readonly media: MediaItem[] }
+
+/** The font metrics slide text needs (the font database, or the Word layout's measurer). */
+type TextMetrics = Pick<FontDb, "measure" | "edges" | "vertical">;
 
 interface Xf { x: number; y: number; w: number; h: number; rot: number; flipH: boolean; flipV: boolean }
 interface GroupMap { ox: number; oy: number; sx: number; sy: number }
@@ -106,7 +110,7 @@ interface Ctx {
   readonly masterPh: XNode[];
   readonly masterStyles: XNode | undefined;
   readonly deck: Deck;
-  readonly fonts: FontDb;
+  readonly fonts: TextMetrics;
   readonly maxMediaBytes: number;
   /** Shape id stamped on every item emitted while drawing a shape (animation targeting). */
   shape: number | undefined;
@@ -606,6 +610,25 @@ function background(node: XNode | undefined, t: Theme): string | undefined {
   // Style reference: the theme background colour given with the reference
   const ref = kid(bg, "bgRef");
   return ref ? colorOf(ref, t) : undefined;
+}
+
+/**
+ * Draws a DrawingML shape tree (a SmartArt drawing part) into a w × h box at the origin, outside any slide.
+ * Used by Word documents, whose SmartArt is stored the same way. Rels of `part` resolve pictures inside it.
+ */
+export function drawDiagram(pkg: OpcPackage, part: string, tree: XNode, theme: Theme, fonts: TextMetrics): { items: SceneItem[]; runs: TextRun[] } {
+  // A deck-shaped context with no slides, masters or layouts: only the drawing's own shapes are drawn
+  const deck: Deck = { pkg, size: { w: 0, h: 0 }, slides: [], warnings: new Map(), sections: [], fonts: new Set(), customShows: new Map() };
+  const items: SceneItem[] = [];
+  const out: SlideRender = { scene: { width: 0, height: 0, items }, links: [], runs: [], shapes: [], media: [] };
+  const c: Ctx = { out, items, theme, slideIndex: 0, part, layoutPh: [], masterPh: [], masterStyles: undefined, deck, fonts, maxMediaBytes: 0, shape: undefined };
+  drawTree(c, tree, { ox: 0, oy: 0, sx: 1, sy: 1 }, 1);
+  return { items, runs: out.runs };
+}
+
+/** The shape tree of a drawing part, if the part is a SmartArt drawing (`dsp:drawing`). */
+export function diagramTree(pkg: OpcPackage, part: string): XNode | undefined {
+  return kid(pkg.xml(part), "spTree");
 }
 
 /** Renders one slide to a scene plus links, text runs, shapes and media. */

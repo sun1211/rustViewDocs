@@ -1,6 +1,22 @@
 // Word document model shared by every Word-kind reader (docx, doc, rtf, odt, html, md, txt).
 // Engine: $WORDCRAFT doc (pure-data model), reduced to what the TS layout draws.
 
+import type { TextRun } from "@viewdocs/core";
+import type { FontSpec, SceneItem } from "../scene/scene.js";
+
+/** Text measurement the layout (and vector drawings with text) need: the font database's metrics. */
+export interface Measurer {
+  measure(text: string, font: FontSpec): number;
+  edges(text: string, font: FontSpec): number[];
+  vertical(font: FontSpec): { readonly ascent: number; readonly descent: number; readonly lineGap: number };
+}
+
+/** A vector object drawn at the origin: primitives plus the text runs it placed (for the text layer). */
+export interface VectorResult { readonly items: readonly SceneItem[]; readonly runs?: readonly TextRun[] }
+
+/** Draws a vector object (chart, SmartArt) into its w × h box at the origin, in points. */
+export type VectorDraw = (m: Measurer) => VectorResult;
+
 /** Character formatting after style resolution. */
 export interface RunStyle {
   readonly font: string; readonly size: number; readonly bold: boolean; readonly italic: boolean;
@@ -28,6 +44,8 @@ export type Inline =
   | { readonly t: "tab"; readonly style: RunStyle }
   | { readonly t: "br"; readonly kind: "line" | "page" | "column"; readonly style: RunStyle }
   | { readonly t: "image"; readonly w: number; readonly h: number; readonly mime: string; readonly bytes: Uint8Array; readonly link?: string; readonly float?: FloatPos; readonly crop?: { readonly l: number; readonly t: number; readonly r: number; readonly b: number } }
+  /** A chart or SmartArt drawn from vector primitives (positioned like a picture). */
+  | { readonly t: "vector"; readonly w: number; readonly h: number; readonly draw: VectorDraw; readonly link?: string; readonly float?: FloatPos }
   /** Field start: `live` fields (PAGE/NUMPAGES) have no stored result. */
   | { readonly t: "field-begin"; readonly instr: string; readonly live?: "page" | "pages"; readonly style: RunStyle }
   | { readonly t: "field-end" }
