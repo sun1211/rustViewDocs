@@ -3,7 +3,8 @@
 Read `docs/convention.md` (rules) and `docs/architect.md` (design) before changing code. Short version:
 
 - All non-UI, non-engine logic lives in `@viewdocs/core` (layers: domain → formats → features → services → stores).
-- Office parsing happens only in an engine adapter (`@viewdocs/engine-ts` per ADR 0016, later the Rust adapters).
+- Office parsing happens only in the engine `@viewdocs/engine-ts` (ADR 0018: TypeScript is the engine; the Rust
+  sources in `docs/research/` are the read-only reference). Engine coding rules: convention §11.6.
 - View-only: no write/save API anywhere. Documents are hostile input: limits, typed errors, no fetching.
 - No `null`, no `any`, no `console.*`, no TS `enum`, named exports, `.js` relative imports, JSDoc on exports.
 - Inline step comments in every function (§7.1): `pnpm check:comments`.

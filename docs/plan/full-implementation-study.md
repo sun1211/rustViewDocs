@@ -14,17 +14,16 @@ reason and where it is decided).
 
 ## 1. Constraint that shapes everything
 
-The architecture says Office files are parsed, laid out and rasterised **only in the Rust engine** (convention §0.2,
-§11.1, §18). This machine has no Rust toolchain (`cargo`, `rustc`, `wasm-pack` absent; checked again for this study), so
-the Rust adapters cannot be built or tested here. The work therefore keeps the **Path B** engine of the research docs
-as an adapter package, `@viewdocs/engine-ts`, recorded as a convention deviation in
-[`adr/0016-typescript-engine-adapter.md`](../adr/0016-typescript-engine-adapter.md):
+**Update 2026-11-01: [ADR 0018](../adr/0018-typescript-is-the-engine.md) makes TypeScript the engine.** The Rust
+engines are the read-only behaviour reference (revisions in `research/UPSTREAM.md`); `@viewdocs/engine-ts` is the
+product engine, not a temporary adapter. Items that §5 below left "for the Rust engine" are now porting work in
+`engine-ts`, tracked in §8.
 
-- it implements the same `DocumentEngine` contract (architect §4.4) as `engine-wasm`/`engine-napi`/`engine-mobile`;
-- Office parsing stays **inside that one adapter package**, never in core, UI or apps;
-- it runs the same `document-engine.contract.ts` suite, so a Rust adapter can replace it without any core change;
-- Word and Slides return **bitmaps** (`Bitmap { width, height, rgba }`, straight alpha) as ADR 0008 requires, so the
-  adapter includes a software rasteriser and a TrueType glyph renderer fed by the OFL font pack (`@viewdocs/fonts`).
+History: when this study was written the architecture said Office files are parsed only in the Rust engine, and the
+machine had no Rust toolchain, so `engine-ts` was introduced as a stopgap by ADR 0016 (now superseded). It already
+implemented the same `DocumentEngine` contract (architect §4.4), returned bitmaps through its own software
+rasteriser and TrueType renderer (ADR 0008), and ran the same `document-engine.contract.ts` suite, which is why the
+switch needed no change in core.
 
 ---
 
@@ -130,7 +129,7 @@ as an adapter package, `@viewdocs/engine-ts`, recorded as a convention deviation
 
 | Rule | Where it is broken now | Fix |
 |---|---|---|
-| §0.2, §11.1, §18: no Office parsing in TS outside the engine | `@viewdocs/engine-ts` | ADR 0016 (deviation, scoped to the adapter) |
+| §0.2, §11.1, §18: no Office parsing outside the engine | `@viewdocs/engine-ts` | ADR 0016, then ADR 0018 (TypeScript is the engine) |
 | §0.5, §6 dependency table: `node → core` only | `@viewdocs/node` depends on `engine-ts` and ships a CLI | move the developer CLI to `tools/viewdocs-dev` (ADR 0017); `apps/cli` stays Phase 7 |
 | §3 layout: `turbo.json`, `.nvmrc`, `.npmrc`, `.editorconfig`, `.gitattributes`, `eslint.config.js`, `.dependency-cruiser.cjs`, `CLAUDE.md`, `AGENTS.md`, `docs/README.md`, `docs/adr/` | missing | add |
 | §2 TS flags: `exactOptionalPropertyTypes` | off | on |
@@ -176,13 +175,13 @@ the next plan after this one and are not started here (convention §1: apps are 
 
 | Feature | Why not now | Where it is decided |
 |---|---|---|
-| Word charts/SmartArt/OMML/WordArt/EMF-WMF, drop caps, hyphenation, line numbers, bidi and vertical text, page borders, watermarks | each is a large engine subsystem (WordCraft `layout` 24k lines, `metafile` 3.6k); the Rust engine provides them when Phase R lands | ADR 0016 (temporary engine) |
-| Slide effects (blur shadows, glow, 3-D), Morph, SmartArt, WordArt warp, EMF/WMF | DeckCraft `render` effects need a filter pipeline | ADR 0016 |
+| Word charts/SmartArt/OMML/WordArt/EMF-WMF, drop caps, hyphenation, line numbers, bidi and vertical text, page borders, watermarks | each is a large engine subsystem (WordCraft `layout` 36k lines, `metafile` 3.6k); ported step by step in `engine-ts` (§8) | ADR 0018 |
+| Slide effects (blur shadows, glow, 3-D), Morph, SmartArt, WordArt warp, EMF/WMF | DeckCraft `render` effects need a filter pipeline; ported step by step (§8) | ADR 0018 |
 | Pivot rendering, slicers, form controls | GridCraft itself reads but does not fully draw them | research GridCraft §12.4 |
 | Encrypted `.pptx`, legacy `.ppt`, `.odp` | not supported by the engines either | architect §14.2 |
 | Encrypted legacy `.doc`/`.xls` (RC4) | rare; Agile/Standard OOXML first | owner after v1 |
-| Text shaping for complex scripts (Arabic, Indic), CJK line-break rules | needs a shaping engine (HarfRust in the Rust path) | Phase R |
-| Rust adapters (`engine-wasm`, `engine-napi`, `engine-mobile`) | no Rust toolchain here | spikes S1–S3 |
+| Text shaping for complex scripts (Arabic, Indic), CJK line-break rules | needs a shaping engine (`harfbuzzjs` candidate) | ADR 0018 §6, own ADR |
+| ~~Rust adapters (`engine-wasm`, `engine-napi`, `engine-mobile`)~~ | dropped: TypeScript is the engine | ADR 0018 |
 
 ---
 

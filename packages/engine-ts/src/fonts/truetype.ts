@@ -1,6 +1,6 @@
 // TrueType (glyf) font reader: metrics, character map and glyph outlines. Fonts come from the OFL pack or the
 // system (never from the network). Every offset is bounds-checked: font files are untrusted input too.
-// Engine: $WORDCRAFT fonts (skrifa) / $DECKCRAFT fonts — this is a minimal TS equivalent for Path B (ADR 0016).
+// Engine: $WORDCRAFT fonts (skrifa) / $DECKCRAFT fonts — a minimal TypeScript port (ADR 0018).
 
 /** One contour point in font units; `on` = on-curve. */
 export interface GlyphPoint { readonly x: number; readonly y: number; readonly on: boolean }

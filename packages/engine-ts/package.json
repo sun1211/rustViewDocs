@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "TypeScript DocumentEngine adapter (ADR 0016): parses, lays out and rasterises Office files.",
+  "description": "The ViewDocs document engine (ADR 0018): parses, lays out and rasterises Office files in TypeScript.",
   "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
   "files": ["dist"],
   "scripts": { "build": "tsc -b" },

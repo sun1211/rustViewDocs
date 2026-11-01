@@ -1,6 +1,6 @@
 # 0016: A TypeScript engine adapter (`@viewdocs/engine-ts`) until the Rust adapters exist
 
-- Status: accepted (temporary; superseded when spikes S1–S3 deliver the Rust adapters)
+- Status: superseded by 0018 (TypeScript is the engine)
 - Date: 2026-11-01
 - Deciders: owner
 

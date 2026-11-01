@@ -1,6 +1,6 @@
 // Word layout: blocks → line units → pages (or one continuous page in web view).
 // Engine: $WORDCRAFT layout::layout (line breaking, tabs, pagination, tables, notes, headers/footers, floats) —
-// a reduced TypeScript equivalent (ADR 0016). Units are points.
+// a reduced TypeScript port (ADR 0018). Units are points.
 
 import type { LinkRegion, LinkTarget, TextRun, WordView } from "@viewdocs/core";
 import type { FontSpec, Scene, SceneItem } from "../scene/scene.js";

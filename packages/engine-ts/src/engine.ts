@@ -1,4 +1,4 @@
-// TsDocumentEngine: the DocumentEngine contract implemented in TypeScript (ADR 0016).
+// TsDocumentEngine: the DocumentEngine contract implemented in TypeScript (ADR 0018).
 // Engine: open dispatch of $WORDCRAFT engine/io.rs, $GRIDCRAFT engine/io.rs open_bytes_with, $DECKCRAFT pptx::import_checked.
 
 import {
@@ -15,7 +15,7 @@ import { createSlidesHandle } from "./slides/handle.js";
 import { readPptx } from "./slides/deck.js";
 import { openWordFormat } from "./word/open.js";
 
-/** What this engine reads (architect §9.1, ADR 0016). */
+/** What this engine reads (architect §9.1, ADR 0018). */
 export const TS_CAPABILITIES: EngineCapabilities = {
   word: { formats: ["docx", "doc", "rtf", "odt", "html", "md", "txt"], password: true, legacy: ["doc"], recalc: false },
   sheet: { formats: ["xlsx", "xlsb", "xls", "ods", "csv", "tsv"], password: true, legacy: ["xls"], recalc: true },

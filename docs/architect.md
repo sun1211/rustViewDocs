@@ -16,23 +16,26 @@ It has two aims:
 - Build **desktop (Windows, macOS, Linux), web and mobile (iOS, Android)** apps that use core directly.
 
 The structure, rules, test strategy and planning process are adapted from ShareX
-(`/Users/tam/data/ai/shareX/docs/architect.md`, cited as `$SHAREX`). The functionality to port comes from three
-open-source Rust engines studied in [`research/`](research/): **WordCraft** (documents), **DeckCraft** (presentations)
-and **GridCraft** (spreadsheets), cited as `$WORDCRAFT`, `$DECKCRAFT`, `$GRIDCRAFT`.
+(`/Users/tam/data/ai/shareX/docs/architect.md`, cited as `$SHAREX`). The functionality is **ported to TypeScript**
+from three open-source Rust engines studied in [`research/`](research/): **WordCraft** (documents), **DeckCraft**
+(presentations) and **GridCraft** (spreadsheets), cited as `$WORDCRAFT`, `$DECKCRAFT`, `$GRIDCRAFT`. The Rust code is
+the behaviour reference at the revisions in [`research/UPSTREAM.md`](research/UPSTREAM.md); the engine that ships is
+`@viewdocs/engine-ts` ([ADR 0018](adr/0018-typescript-is-the-engine.md)).
 
 | Document | Answers |
 |---|---|
 | `architect.md` (this) | How the system fits together and why |
-| [`convention.md`](convention.md) | Repo-wide code rules (boundaries, engine and OS access, TypeScript, Rust, rendering, testing) |
+| [`convention.md`](convention.md) | Repo-wide code rules (boundaries, engine and OS access, TypeScript, engine coding rules, rendering, testing) |
 | [`research/wordcraft-study-and-port.md`](research/wordcraft-study-and-port.md) | What WordCraft does, which crates to keep, how to scaffold and port, how to study the source |
 | [`research/deckcraft-study-and-port.md`](research/deckcraft-study-and-port.md) | The same for presentations (fonts, slide show, media) |
 | [`research/gridcraft-study-and-port.md`](research/gridcraft-study-and-port.md) | The same for spreadsheets (data API, grid painting, recalculation) |
 | [`research/craft-anything-study-and-port.md`](research/craft-anything-study-and-port.md) | How file/format detection and AI-assisted "rebuild" work; reusable detection ideas |
 | [`plan/`](plan/), [`adr/`](adr/), [`testing/`](testing/), [`design/`](design/), [`flow/`](flow/), [`review/`](review/), [`issue/`](issue/) | Phases and task cards, decision records, test strategy, UI design, behaviour specs, reviews, issues (folders exist; content is written as each phase starts) |
 
-**Status:** Phase 0 (design). No application code exists yet. **Desktop is the first app to build**, because it has
-the strongest engine support (native threads, system fonts) and is the platform where fidelity can be verified
-first.
+**Status:** core, the TypeScript engine (`@viewdocs/engine-ts`), the Node adapters and the data packages exist and
+pass their contract suites (feature status in [`plan/full-implementation-study.md`](plan/full-implementation-study.md)
+§7). No app exists yet. **Desktop is the first app to build**, because it has the most memory and CPU, system fonts,
+and is the platform where fidelity can be verified first.
 
 **Markers:**
 
@@ -40,9 +43,9 @@ first.
   `DocumentEngine` interface, `engineApiVersion`). Change only through an ADR.
 - **Proposed**: the intended design. A spike or ADR confirms it.
 
-**Evidence level of the research:** the three engine studies were done by reading source; **nothing has been
-compiled or run yet**. Every claim about engine behaviour that matters for a decision is therefore checked by a spike
-(§14.3) before it becomes a Contract.
+**Evidence level of the research:** the three Rust engine studies were done by reading source; the Rust code has not
+been compiled here. What the viewer does is defined by the TypeScript port and its tests; claims about speed and
+mobile feasibility are checked by spikes (§14.3) before they become a Contract.
 
 ---
 
@@ -50,22 +53,23 @@ compiled or run yet**. Every claim about engine behaviour that matters for a dec
 
 | Platform | App | UI tech | Where the engine runs | Parity target | Status |
 |---|---|---|---|---|---|
-| Desktop (Windows, macOS, Linux) | `apps/desktop` | Electron renderer (React DOM) | Electron **utility process** (native Node addon); fallback WASM in a worker | **Full** (all three document kinds, all viewer features) | **First** |
-| Web | `apps/web` | React DOM SPA / PWA | Web Worker running the **WASM** engine | Full viewing; smaller size limits, bundled fonts only | Second |
-| Mobile (iOS, Android) | `apps/mobile` | React Native (bare, no Expo) + Skia | **Native module** (Rust static library); WASM only if the spike shows the JS engine can run it | Viewing with tighter memory and size limits | Third |
-| CLI | `apps/cli` | none (Node) | Node addon | Render a page/slide/sheet to PNG, dump text, run the golden corpus (test harness) | Fourth (small) |
+| Desktop (Windows, macOS, Linux) | `apps/desktop` | Electron renderer (React DOM) | `@viewdocs/engine-ts` in an Electron **utility process** | **Full** (all three document kinds, all viewer features) | **First** |
+| Web | `apps/web` | React DOM SPA / PWA | `@viewdocs/engine-ts` in a **Web Worker** | Full viewing; smaller size limits, bundled fonts only | Second |
+| Mobile (iOS, Android) | `apps/mobile` | React Native (bare, no Expo) + Skia | `@viewdocs/engine-ts` on a **background JavaScript runtime** (Proposed, spike T1) | Viewing with tighter memory and size limits | Third |
+| CLI | `apps/cli` | none (Node) | `@viewdocs/engine-ts` in process | Render a page/slide/sheet to PNG, dump text, run the golden corpus (test harness) | Fourth (small) |
 
-**The central problem:** the document engines are **Rust**, the application is **TypeScript**, and three platforms run
-Rust in three different ways (native addon, WASM, mobile native library). The architecture answers it the way
-ShareX answered "capture is an OS privilege":
+**The central problem:** Office files are large, complex and hostile, and the same viewer must run on three
+platforms with very different CPU, memory and threading. The architecture answers it the way ShareX answered
+"capture is an OS privilege":
 
-1. **Core never touches the engine's binary form or the OS.** It owns the logic that is plain TypeScript (what to
+1. **Core never touches the engine's internals or the OS.** It owns the logic that is plain TypeScript (what to
    show, which pages to render, caching, search planning, selection geometry, grid layout math, slide-show
    navigation, policies) and calls **capability interfaces** (§4.4). The key one is `DocumentEngine`.
 2. **What a platform or engine supports is data** (`PlatformCapabilities`, `EngineCapabilities`, §4.5). The UI
    reads it to show, disable or hide features. Shared code never branches on the platform.
-3. **The engine is a black box with a versioned API.** Everything above it is replaceable (for example a future
-   pure-TypeScript engine for one document kind) without touching apps.
+3. **The engine is a black box with a versioned API.** It is one pure TypeScript package that runs unchanged on
+   Node, browsers and Hermes, always off the UI thread. A faster implementation of one hot path (for example WASM
+   for rasterisation) could replace a module inside it without touching core or apps (ADR 0018).
 
 ---
 
@@ -75,9 +79,9 @@ ShareX answered "capture is an OS privilege":
 
 | # | Attribute | Meaning | Mechanisms |
 |---|---|---|---|
-| 1 | **Safe with hostile files** | A malformed or malicious document never crashes the app, hangs it, exhausts memory, reaches the network or runs code | Engine isolated in a worker/utility process with limits; bounded readers; no macro/OLE execution; no external fetch; link policy (§10) |
+| 1 | **Safe with hostile files** | A malformed or malicious document never crashes the app, hangs it, exhausts memory, reaches the network or runs code | Engine isolated in a worker/utility process/background runtime with limits; bounded readers; no macro/OLE execution; no external fetch; link policy (§10) |
 | 2 | **Never alter the user's file** | The viewer cannot modify, save over or lock-corrupt a document | No write API exists in the engine contract; files opened read-only (§9.3) |
-| 3 | **Fidelity** | The page, slide or sheet looks like what Office shows, as closely as the engines allow | Engine choice; metric-compatible fonts (§4.7); golden corpus and tolerance (§9, `testing/`) |
+| 3 | **Fidelity** | The page, slide or sheet looks like what Office shows | Port of the reference engines feature by feature (`F-…` ids); metric-compatible fonts (§4.7); golden corpus and tolerance (§9, `testing/`) |
 | 4 | **Privacy** | Document content never leaves the device; no telemetry; no accounts | No network adapter in the interface set; redaction in logs; document passwords never persisted |
 | 5 | **Responsiveness** | Fast first paint, smooth scroll and zoom, cancelable work | Lazy page/tile rendering, LRU cache, stale-request cancellation, worker isolation (§7.2) |
 | 6 | **Reuse across platforms** | Apps compose core; they never reimplement logic | `packages/core` owns all non-UI logic; interfaces + contract suites; boundary CI |
@@ -86,18 +90,20 @@ ShareX answered "capture is an OS privilege":
 
 ### 2.2 Constraints
 
-- `packages/core` runs on **Node (Electron main, utility processes, CLI), browsers/Web Workers (renderer, web) and
-  Hermes (React Native)**. It compiles with `"lib": ["ES2022"]` and **no DOM or Node types**.
+- `packages/core` **and `packages/engine-ts`** run on **Node (Electron main, utility processes, CLI),
+  browsers/Web Workers (renderer, web) and Hermes (React Native)**. Both compile with `"lib": ["ES2022"]` and **no DOM
+  or Node types**.
 - **View only.** No editing, no saving, no export that changes the source. Printing and "save as PDF/PNG of the
   view" are allowed later (they write new files; they never write the source).
 - **No network by default.** The viewer needs none. External links open in the system browser after a policy
   check (§10).
 - **Fonts:** Office documents use proprietary fonts. The project never bundles them; it substitutes
   metric-compatible open fonts (§4.7).
-- **Licences:** the three engines are MIT OR Apache-2.0 (as read from their manifests). ViewDocs keeps their
-  notices and an attribution row for every bundled asset and font (ADR 0001, **Proposed**: the project's own
-  licence is decided by the owner).
-- **Rust toolchain:** engines require Rust 1.95+ (WordCraft/DeckCraft/GridCraft root manifests).
+- **Licences:** the three reference engines are MIT OR Apache-2.0 (as read from their manifests). Ported code
+  keeps their notices (ADR 0001, **Proposed**: the project's own licence is decided by the owner) and every bundled
+  asset and font has an attribution row.
+- **One language:** the whole product, engine included, is TypeScript (ADR 0018). There is no Rust, WASM or native
+  engine build.
 
 ---
 
@@ -121,22 +127,18 @@ flowchart LR
       uidom["@viewdocs/ui-dom"]
       uinat["@viewdocs/ui-native"]
       react["@viewdocs/react"]
-      ew["@viewdocs/engine-wasm"]
-      en["@viewdocs/engine-napi"]
-      em["@viewdocs/engine-mobile"]
+      eng["@viewdocs/engine-ts"]
       node["@viewdocs/node"]
       fonts["@viewdocs/fonts"]
       tokens["@viewdocs/tokens"]
       i18n["@viewdocs/i18n"]
     end
-    rust[["engine/ (Rust workspace)<br/>word · slides · sheet"]]
   end
   subgraph External
     os[["OS: file system, file dialogs, default browser, print, share sheet"]]
     store["Update feed / app stores"]
   end
   user --> d & w & m & c
-  ew & en & em --> rust
   d --> os
   d --> store
 ```
@@ -145,16 +147,14 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-  d["apps/desktop"] --> uidom & core & proto & react & en & ew & node & fonts & tokens & i18n
-  w["apps/web"] --> uidom & core & proto & react & ew & fonts & tokens & i18n
-  m["apps/mobile"] --> uinat & core & react & em & fonts & tokens & i18n
-  c["apps/cli"] --> core & en & node & fonts
+  d["apps/desktop"] --> uidom & core & proto & react & eng & node & fonts & tokens & i18n
+  w["apps/web"] --> uidom & core & proto & react & eng & fonts & tokens & i18n
+  m["apps/mobile"] --> uinat & core & react & eng & fonts & tokens & i18n
+  c["apps/cli"] --> core & eng & node & fonts
   uidom["@viewdocs/ui-dom"] --> react --> core
   uinat["@viewdocs/ui-native"] --> react
   proto["@viewdocs/protocol"] --> core
-  ew["@viewdocs/engine-wasm"] --> core
-  en["@viewdocs/engine-napi"] --> core
-  em["@viewdocs/engine-mobile"] --> core
+  eng["@viewdocs/engine-ts"] --> core
   node["@viewdocs/node"] --> core
 ```
 
@@ -179,20 +179,16 @@ There is **no** upload destination, account, cloud storage or AI service in v1.
 | `@viewdocs/react` | UI bindings | Hooks over services/stores (`useDocument`, `usePage`, `useSheetWindow`, `useSearch`, `useOutline`, `useSlideShow`, `useViewSettings`, `useCapabilities`, `useRecents`), provider. No DOM or React Native imports | `core`, `protocol`, React |
 | `@viewdocs/ui-dom` | UI (DOM) | App shell, document tabs/windows, paged viewer (Word, Slides), thumbnail strip, outline pane, sheet viewer with canvas grid painter, slide-show screen, search bar, dialogs (password, warnings, link confirm), text layer. **Shared by desktop renderer and web** | `react`, `tokens`, `i18n`, core pure layers |
 | `@viewdocs/ui-native` | UI (React Native) | The same screens for mobile: pager/list of pages, Skia grid painter, gestures, native sheets | `react`, `tokens`, `i18n`, core pure layers, React Native, `react-native-skia` |
-| `@viewdocs/engine-wasm` | Adapter | `DocumentEngine` over the three WASM modules (`word.wasm`, `slides.wasm`, `sheet.wasm`) inside a Worker; lazy loading per kind; transferable buffers | `core` (interfaces) |
-| `@viewdocs/engine-napi` | Adapter (Node) | `DocumentEngine` over the native addon (napi-rs) with a thread pool; prebuilt binaries per OS/arch | `core` (interfaces) |
-| `@viewdocs/engine-mobile` | Adapter (RN) | `DocumentEngine` over the native module (JSI/UniFFI) for iOS and Android | `core` (interfaces), React Native |
+| **`@viewdocs/engine-ts`** | Engine | **The document engine** (ADR 0018): the only code that parses, lays out and rasterises Office files. Implements `DocumentEngine` for Word, Slides and Sheets; pure TypeScript, no platform APIs; runs off the UI thread on every platform | `core` (interfaces, domain types), `fflate` |
 | `@viewdocs/node` | Adapters (Node) | `NodeFileSystem` (read-only open), `NodeKeyValueStore`, `NodeProcessLauncher`, log sink, system-font discovery | `core`, Node libs |
 | `@viewdocs/fonts` | Data | OFL font pack (metric-compatible substitutes), manifest with licences, substitution table mirror | — |
 | `@viewdocs/tokens` | Design data | Theme tokens (light/dark, paper colours, accent), spacing/type scale | — |
 | `@viewdocs/i18n` | Content data | UI catalogs, plural rules (English source) | — |
 
-The **Rust workspace** `engine/` is not a pnpm package. It builds artifacts (`.wasm`, `.node`, static libraries)
-consumed by the three adapter packages (§4.8).
-
-**Why the engine adapters are three packages and not one:** each has a different native toolchain, binary format and
-release story, and apps import only the ones they ship (convention §6). **Why `@viewdocs/node` exists:** desktop
-main and the CLI need the same Node adapters (ShareX ADR 0013 precedent).
+**Why the engine is one package:** the same TypeScript runs on every platform, so there is nothing to split by
+target. Where it runs (utility process, Web Worker, background runtime) is decided by a thin host in each app's
+composition root, not by a separate package (§4.8). **Why `@viewdocs/node` exists:** desktop main and the CLI need
+the same Node adapters (ShareX ADR 0013 precedent).
 
 ### 4.2 `@viewdocs/core` internal layers
 
@@ -246,7 +242,7 @@ enforces it (`convention.md` §5.1).
 // ---- the document engine -----------------------------------------------------
 export type DocumentKind = "word" | "sheet" | "slides"
 
-/** The only door to Rust. Implemented by engine-wasm, engine-napi, engine-mobile. */
+/** The only door to Office parsing. Implemented by @viewdocs/engine-ts (ADR 0018). */
 export interface DocumentEngine {
   readonly engineApiVersion: number                    // Contract: bumped on any breaking change
   readonly capabilities: EngineCapabilities           // per kind: formats, password, show, recalc…
@@ -348,14 +344,15 @@ export interface ViewInteraction {
 widths in. Branded types prevent mixing (convention §7).
 
 **Bitmaps** are `Bitmap { width, height, rgba: Uint8Array }` with **straight (non-premultiplied) alpha**, matching
-`Rendered::to_straight()` in WordCraft and `Image::to_straight()` in DeckCraft. They cross the engine and protocol
-boundaries as transferable buffers, never base64 or number arrays.
+`Rendered::to_straight()` in WordCraft and `Image::to_straight()` in DeckCraft. They cross the worker/process and
+protocol boundaries as transferable buffers, never base64 or number arrays. A draw-list output for platform painters
+is **Proposed** for `engineApiVersion` 2 (ADR 0018, spike T3).
 
 **Adapter matrix:**
 
 | Interface | Desktop main / utility (Node) | Desktop renderer | Web | Mobile | CLI |
 |---|---|---|---|---|---|
-| `DocumentEngine` | `engine-napi` (utility process) with `engine-wasm` fallback | — (via protocol) | `engine-wasm` (Worker) | `engine-mobile` | `engine-napi` |
+| `DocumentEngine` | `engine-ts` in the utility process | — (via protocol) | `engine-ts` in a Web Worker | `engine-ts` on a background runtime (spike T1) | `engine-ts` in process |
 | `FileSource` | Electron dialogs + `NodeFileSystem` (read-only) | — | File System Access API / `<input type=file>` / drag-drop | document picker + share intent | argv paths |
 | `FontProvider` | OS fonts via `@viewdocs/node` | — | none (bundled pack only) | none or platform fonts (spike S4) | OS fonts |
 | `LinkLauncher` | `shell.openExternal` | — | `window.open` with `noopener` | `Linking` | — |
@@ -366,9 +363,9 @@ boundaries as transferable buffers, never base64 or number arrays.
 | `ViewInteraction` | forwards to renderer dialogs | dialogs in `ui-dom` | dialogs in `ui-dom` | native sheets | flags / fail |
 
 Every adapter runs the matching `@viewdocs/core/testing` contract suite. `document-engine.contract.ts` runs the **same
-corpus** against all three engine adapters (§9.2).
+corpus** against `engine-ts` on every runtime it ships on: Node, a browser worker and Hermes (§9.2).
 
-### 4.5 Platform and engine capabilities (**Proposed**; confirmed by spikes S1–S5)
+### 4.5 Platform and engine capabilities (**Proposed**; confirmed by spikes T1–T3, S4, S5)
 
 Differences are data. The UI reads them and hides or disables features; shared code never branches on platform.
 **UI rule:** a feature **unsupported on this platform** is hidden; a feature supported but **unavailable now**
@@ -451,41 +448,43 @@ families; none bundles Calibri/Cambria/Aptos, by licence).
   families DeckCraft's substitution table names (Merriweather, Montserrat, Poppins, Open Sans) and a CJK family
   decided in spike S4. Every file has an attribution row.
 - `FontService` registers the pack with the engine at startup (`DocumentEngine.registerFonts`), then the OS fonts
-  where the platform allows (`FontProvider`). **Web and mobile have no system-font scan in the engines**, so the pack
-  is mandatory there.
+  where the platform allows (`FontProvider`). **Web and mobile have no system-font access**, so the pack is mandatory
+  there.
 - Fonts embedded in a document are loaded by the engine per document. Missing fonts are reported in
   `missingFonts` and shown once per document ("n fonts substituted").
 - Proprietary fonts are never bundled (convention §0, rule 9).
 
-### 4.8 The Rust workspace `engine/` (**Proposed**)
+### 4.8 The engine package `@viewdocs/engine-ts`
 
 ```
-engine/
-├── UPSTREAM.md                 revision, date and licence of each vendored engine; sync procedure
-├── Cargo.toml                  one workspace (resolver 3); pinned toolchain (rust-toolchain.toml)
-├── crates/
-│   ├── word/    geom doc fonts metafile proof layout render docx docbin formats     (from $WORDCRAFT)
-│   ├── slides/  geom color metafile model fonts text anim render pptx format         (from $DECKCRAFT)
-│   ├── sheet/   core numfmt formula functions model calc xlsx chart                  (from $GRIDCRAFT)
-│   └── viewer-*/               façade crates: viewer-word, viewer-slides, viewer-sheet (open + the §4.4 operations)
-├── bindings/
-│   ├── wasm/    one wasm-bindgen crate per kind → word.wasm, slides.wasm, sheet.wasm
-│   ├── napi/    napi-rs addon exposing the three façades
-│   └── mobile/  JSI/UniFFI module exposing the three façades
-├── assets/      fonts, hyphenation, spelling (WordCraft layout, kept at the depth `include_bytes!` expects)
-└── tools/       scaffold.py (verified in research), golden generator, corpus runner
+packages/engine-ts/src/
+├── engine.ts       TsDocumentEngine: detect, open dispatch (OLE → decrypt or legacy; text formats; ZIP), capabilities
+├── index.ts        createTsEngine(): the public entry
+├── package/        foundation: xml (bounded parser), opc (ZIP parts and relationships, limits), cfb (OLE compound files)
+├── crypto/         foundation: SHA-1/256/384/512, AES, ECMA-376 Agile and Standard decryption
+├── image/          foundation: PNG, JPEG (baseline + progressive), GIF, BMP decoders with pixel limits
+├── fonts/          foundation: TrueType parser, font database, metric-compatible substitution, measurement
+├── raster/         foundation: path flattening and the signed-area software rasteriser
+├── scene/          foundation: scene model (draw items in points), paper themes, scene → bitmap
+├── color.ts        foundation: colour helpers and unit conversions
+├── chart/          shared by kinds: chart model → drawing primitives
+├── formats/        Word inputs other than docx: doc, rtf, odt, html, markdown, text
+├── word/           docx reader, model, layout (pagination, tables, notes, columns, floats), WordHandle
+├── slides/         pptx reader, themes, preset shapes, slide renderer, animations and transitions, SlidesHandle
+└── sheet/          xlsx/xlsb/xls/ods/csv readers, number formats, conditional formats, formula engine, SheetHandle
 ```
 
-- **One module per document kind**, loaded lazily. Reasons: the three engines each keep a process-wide font
-  database (`FontDb::global()`), so combining them in one module duplicates font data; kinds are used one at a time;
-  bundle size stays small on web and mobile.
-- Crate names keep their upstream prefix (`wordcraft-*`, `deckcraft-*`, `gridcraft-*`) until a rename ADR; the three
-  families coexist because the names differ. Their shared third-party versions (e.g. `vello_cpu 0.2`, `kurbo 0.13`,
-  `harfrust 0.13`, `skrifa 0.47`, `quick-xml 0.41`, `zip 3`) match in the three manifests; spike S1 confirms they
-  resolve together.
-- What is removed from each engine is listed in the research docs (editor session, UI, MCP, write paths, media
-  codecs for slides, PDF writer). Removal happens in small commits with the compiler as the guard.
-- The upstream **documentation stays outside the build** (`docs/research/<engine>/` is read-only reference).
+- **Layering:** foundation folders (`package`, `crypto`, `image`, `fonts`, `raster`, `scene`) never import the kind
+  folders (`word`, `slides`, `sheet`, `chart`, `formats`); dependency-cruiser enforces it.
+- **Lazy work:** a handle parses on open and lays out or renders on first use; sheet cells are fetched in windows;
+  rendered slide scenes are cached with a bound.
+- **The host is not the engine.** Each app wraps `createTsEngine()` in its own worker or process host in the
+  composition root and exposes the same `DocumentEngine` through `@viewdocs/protocol` messages. The engine itself
+  knows nothing about workers, processes or transports.
+- **Porting rule:** each module names the reference it ports (`// Engine: $DECKCRAFT anim::Timeline`). Behaviour the
+  viewer does not need (editing, commands, MCP, UI, PDF writing, media codecs) is not ported (convention §11.6).
+- The reference sources stay outside the build (`docs/research/<engine>/` is read-only; revisions in
+  `research/UPSTREAM.md`).
 
 ---
 
@@ -545,7 +544,7 @@ flowchart LR
     svc --> host
   end
   subgraph Eng["utilityProcess: engine"]
-    napi["@viewdocs/engine-napi — open, layout, render (thread pool)"]
+    eng["@viewdocs/engine-ts — open, layout, render"]
   end
   subgraph Pre["preload (contextBridge)"]
     bridge["window.viewdocsBridge: send/onMessage only"]
@@ -563,7 +562,8 @@ flowchart LR
 - **The engine runs in a utility process**, never in main or the renderer. If it crashes or exceeds its limits it is
   restarted and only the affected document shows an error (§10).
 - Page bitmaps move main ↔ renderer as transferable buffers; the renderer draws them on `<canvas>` (`ImageData`).
-- **Fallback:** `engine-wasm` in a worker if the native addon is unavailable (e.g. unsupported architecture).
+- Several documents may share one engine process; a second process can be started for a document that needs a
+  long layout so other documents stay responsive (decided with the measurements of spike T2).
 - Windows: file associations for the supported extensions through the installer; macOS: document types in
   `Info.plist`, Open Recent, notarized DMG; Linux: `.desktop` file with MIME types, AppImage/deb.
 
@@ -571,17 +571,20 @@ flowchart LR
 
 | Area | Implementation | Notes |
 |---|---|---|
-| Engine | `engine-wasm` in a Web Worker, per-kind lazy modules | No threads in the engines' WASM builds (`render::default_threads()` is 0 on web, as read in research) |
+| Engine | `engine-ts` in a Web Worker | One worker per document kind or per document; the main thread only draws |
 | Open | File System Access API, `<input type=file>`, drag-drop, PWA File Handling | Files never uploaded; read in the page |
-| Fonts | Bundled OFL pack only | No system-font scan on wasm |
-| Size limits | Lower defaults (decided in spike S2) | Show a clear message when exceeded |
+| Fonts | Bundled OFL pack only | Browsers do not expose system font files |
+| Size limits | Lower defaults (decided in spike T2) | Show a clear message when exceeded |
 | Entry points | PWA install, File Handling | |
 
 ### 6.3 Mobile (`apps/mobile`)
 
 - UI in React Native with `@viewdocs/ui-native`; page list/pager with pinch zoom; Skia grid painter for sheets.
-- Engine via `engine-mobile`. **Open risk (spike S3):** I believe the default RN JavaScript engine does not run
-  WebAssembly, so the WASM route is probably unavailable and a native library is needed per ABI. This is unverified.
+- Engine: `engine-ts` on a **background JavaScript runtime** so layout never blocks the UI thread (for example a
+  second Hermes runtime through a worklet/worker library). **Open risk (spike T1):** which library gives a
+  background runtime in the bare workflow, how bytes cross into it, and how fast Hermes (no JIT on iOS) lays out and
+  renders. Fallback if no background runtime is viable: run on the JS thread in small time-sliced steps with
+  tighter limits.
 - Memory is the constraint: small bitmap cache, tile rendering at high zoom, thumbnails at low scale, lower file
   limits.
 - Entry points: open-in / share intent (Android), share extension and Files integration (iOS).
@@ -589,7 +592,7 @@ flowchart LR
   (`ios/`, `android/`), Metro, CocoaPods and Gradle. Native integration (the engine module, share extension, intent
   filters, file-type registration, signing) is configured directly in Xcode and Gradle files, not through config
   plugins. Libraries are chosen for bare-workflow support (document picker, clipboard, print, MMKV, Skia). The React
-  Native version and architecture (new architecture/JSI) are fixed by ADR 0011 after spike S3. Metro needs the
+  Native version and architecture (new architecture/JSI) are fixed by ADR 0011 after spike T1. Metro needs the
   monorepo settings that go with `node-linker=hoisted` (watch folders, `unstable_enableSymlinks`-style options as
   the chosen version requires).
 
@@ -662,8 +665,9 @@ page/slide/window.
 5. The UI draws it; the overlay layer draws selection, search hits and link regions from engine geometry.
 
 At high zoom, `renderArea` tiles for the visible rectangle replace whole-page bitmaps. Layout of a Word document is
-done by the engine at open time (research: `layout()` lays out all pages at once); first-layout time on a large
-document is a budgeted metric (§11), measured in spike S2.
+done by the engine on first use (all pages at once, as the reference `layout()` does); first-layout time on a large
+document is a budgeted metric (§11), measured in spike T2. Incremental layout is the planned lever if the budget is
+missed.
 
 ### 7.3 Sheet pipeline
 
@@ -674,8 +678,8 @@ document is a budgeted metric (§11), measured in spike S2.
 3. The painter (canvas or Skia) draws fills, borders, text with overflow rules, conditional formats, sparklines;
    charts are drawn from the engine's drawing primitives; images from bytes.
 4. Selection and copy-as-TSV are computed in core from the cached window.
-5. Recalculation is **off by default**: cached values from the file are shown (the engine's no-recalc open path);
-   the user may request it (capability-gated).
+5. Recalculation is **off by default**: cached values from the file are shown; the user may request it
+   (capability-gated).
 
 ### 7.4 Slide show
 
@@ -700,8 +704,9 @@ handle, keeps the view state where possible (same page/zoom) and disposes the ol
 
 ## 8. Extensibility
 
-- **Engines are replaceable per kind** behind `DocumentEngine`. A future pure-TypeScript or alternative engine only
-  has to pass the contract suite.
+- **The engine is replaceable** behind `DocumentEngine`, and modules inside it are replaceable behind their own
+  boundaries (for example a WASM rasteriser or `harfbuzzjs` shaping, each by ADR). A replacement only has to pass
+  the contract suite and the goldens.
 - **Format support is data** (`formats/support`); adding a format the engine already reads is a data and test change.
 - **Fonts are a pack**; adding a family is a manifest row plus an attribution row.
 - There is **no plugin API** in v1.
@@ -712,13 +717,13 @@ handle, keeps the view state where possible (same page/zoom) and disposes the ol
 
 ### 9.1 Supported formats (Contract: read-only)
 
-Derived from the engine studies; confirmed by corpus tests per spike S5.
+What `@viewdocs/engine-ts` reads (`TS_CAPABILITIES`); confirmed by corpus tests per spike S5.
 
 | Kind | Read | Not supported |
 |---|---|---|
-| word | `.docx` `.docm` `.dotx` `.dotm`, legacy `.doc` `.dot`, `.rtf`, `.odt`, `.html`, `.md`, `.tex`, `.txt`; Word 2003 XML and Flat OPC `.xml`; password-protected `.docx`/`.doc` | `.pages`, `.wps`, binary `.doc` writing (irrelevant) |
-| sheet | `.xlsx` `.xlsm` (macros ignored), `.xlsb`, `.ods`, legacy `.xls` (BIFF8), `.csv` `.tsv`; password-protected workbooks | `.numbers`, pivot interactivity |
-| slides | `.pptx` (and `.deckcraft` if kept), outline `.txt`/`.md`/`.rtf` as slides (optional) | password-protected `.pptx`, legacy `.ppt`, `.odp` |
+| word | `.docx` `.docm` `.dotx` `.dotm`, legacy `.doc` `.dot`, `.rtf`, `.odt`, `.html`, `.md`, `.txt`; password-protected `.docx` (Agile, Standard) | `.pages`, `.wps`, `.tex`, Word 2003 XML and Flat OPC `.xml` (in the reference engine, not ported yet); RC4-encrypted `.doc` |
+| sheet | `.xlsx` `.xlsm` (macros ignored), `.xlsb`, `.ods`, legacy `.xls` (BIFF8), `.csv` `.tsv`; password-protected `.xlsx` | `.numbers`, pivot interactivity; RC4-encrypted `.xls` |
+| slides | `.pptx` `.ppsx` `.potx` | password-protected `.pptx`, legacy `.ppt`, `.odp` |
 
 ### 9.2 Contracts and fixtures
 
@@ -728,13 +733,13 @@ Derived from the engine studies; confirmed by corpus tests per spike S5.
 | Service protocol | `protocolVersion` | `@viewdocs/protocol` | client N ↔ host N tests |
 | `settings.json` | `version` | `services/settings` | `fixtures/settings/` |
 | Supported-format matrix | data version | `formats/support` | `fixtures/corpus/` per format |
-| Golden renders | engine revision recorded in `engine/UPSTREAM.md` | `testing/compare-images` | `fixtures/golden/` + tolerance in the manifest |
+| Golden renders | `engine-ts` commit recorded in the golden manifest | `testing/compare-images` | `fixtures/golden/` + tolerance in the manifest |
 | Link policy, size limits | unit tests | `formats/links`, `formats/limits` | unit tests |
 
 **Rules** (convention §14): readers accept every version; writers emit the current one; unknown fields are preserved.
 The **corpus** contains only documents we may redistribute (created for the project or under a clear licence) with a
-`MANIFEST.md` row each. Goldens are produced by the engine at the pinned revision (the **oracle** for regression, not
-a claim of identity with Microsoft Office).
+`MANIFEST.md` row each. Goldens are produced by `engine-ts` at a pinned commit (the **oracle** for regression).
+Fidelity is checked separately against reference renders from Office or LibreOffice, with a recorded tolerance.
 
 ### 9.3 Never alter the source
 
@@ -749,14 +754,14 @@ read-only; the engine receives bytes, not a path. Printing and "export the view"
 
 | Boundary | Untrusted input | Controls |
 |---|---|---|
-| The document file | Arbitrary bytes: zip bombs, deep XML, huge dimensions, crafted fonts and images, malformed OLE | Engine readers are bounded (zip entry/total sizes, XML depth/elements, grid limits) as read in the research; **plus** ViewDocs limits (`OpenLimits`: file size, time, memory), engine in an isolated worker/utility process, kill-and-restart on breach |
+| The document file | Arbitrary bytes: zip bombs, deep XML, huge dimensions, crafted fonts and images, malformed OLE | Engine readers are bounded (zip entry/total sizes and ratio, XML depth, grid limits, pixel limits, sector-chain checks) and tested by the hostile corpus; **plus** `OpenLimits` (file size, time, memory), engine in an isolated worker/utility process, kill-and-restart on breach |
 | Embedded content | Macros (VBA), OLE objects, external relationships, linked images/workbooks, scripts in HTML import | **Never executed, never fetched.** Macro parts are ignored; HTML input is rendered by the engine, never by a browser |
 | Links | `javascript:`, `file:`, custom schemes, phishing | Scheme allow-list (`http`, `https`, `mailto`), confirmation, no auto-open |
 | Renderer ↔ main (desktop) | Compromised renderer | `contextIsolation`, `sandbox`, no `nodeIntegration`, zod-validated IPC, CSP, no remote content in privileged windows |
 | Embedded media | Media bytes from the file | Played by the platform's media stack inside the renderer sandbox; no network URLs; the user can disable autoplay |
 | Passwords | Document passwords | In memory only, passed to the engine, cleared on close, never logged, never in settings or recents |
 | Logs, crash reports | Leakage | Never log document text, file contents, full paths, passwords; `redact` before every sink |
-| Native addon / mobile module | Memory safety | Engine is safe Rust; bindings crates are the only place with `unsafe` (convention §11.6); panics are caught at the boundary and surface as typed errors |
+| Engine code | Bugs reachable from crafted files (exceptions, runaway loops, huge allocations) | Memory-safe language; every loop and recursion over document structure is bounded; sizes are checked before allocation; only typed errors leave the engine (convention §11.6); a stuck engine is killed by the host's deadline |
 
 ### 10.2 Secrets
 
@@ -767,20 +772,20 @@ There are **no persistent secrets**. If a feature ever needs one (e.g. a future 
 
 ## 11. Cross-cutting
 
-- **Performance budgets (Proposed, verified in spikes S2/S3):** open to first page visible: < 1.5 s for a
+- **Performance budgets (Proposed, verified in spikes T1/T2):** open to first page visible: < 1.5 s for a
   10-page, < 5 MB document on desktop; page switch (cached) < 16 ms; uncached page render < 150 ms at 1080p;
   scroll at 60 fps with only cached bitmaps drawn; sheet scroll draws from the band cache without engine calls on
   the hot path; memory: < 400 MB resident on desktop for a 200-page document, < 150 MB bitmap cache on mobile.
 - **Cancellation:** every open, render, find and recalc takes an `AbortSignal`; scrolling away cancels pending
   renders; closing a document aborts everything for it.
-- **Threading:** desktop main stays light; the engine runs in the utility process (thread pool); the renderer only
-  draws. Web: the engine in a Worker. Mobile: engine calls on a background thread, never the JS thread.
-- **Isolation and recovery:** an engine panic, hang or out-of-memory surfaces as `EngineError`/`TimeoutError` for
-  that document; the engine process is restarted; other documents are unaffected.
+- **Threading:** desktop main stays light; the engine runs in the utility process; the renderer only draws. Web:
+  the engine in a Worker. Mobile: the engine on a background runtime, never the UI JS thread (spike T1).
+- **Isolation and recovery:** an engine bug, hang or out-of-memory surfaces as `EngineError`/`TimeoutError` for
+  that document; the engine process or worker is restarted; other documents are unaffected.
 - **i18n:** `@viewdocs/i18n` catalogs (English source), ICU plurals; CI checks missing keys. Document text is never
   translated.
 - **Theming:** `@viewdocs/tokens` → CSS variables (DOM) / theme object (RN); system light/dark; dark paper inverts
-  lightness in the engine renderer (research: `RenderOptions.dark`) while pictures stay unchanged.
+  lightness in the engine renderer (reference: `RenderOptions.dark`) while pictures stay unchanged.
 - **Accessibility:** a hidden **text layer** from engine `textRuns` gives selection, find-in-page and screen-reader
   access for rasterised pages; keyboard navigation for pages, slides and cells; ARIA roles for lists, tabs and the
   grid (`role=grid`, with the visible window mirrored); reduced-motion setting for slide transitions.
@@ -795,7 +800,6 @@ There are **no persistent secrets**. If a feature ever needs one (e.g. a future 
 viewDocs/
 ├── CLAUDE.md  AGENTS.md
 ├── docs/                     architect.md · convention.md · research/ · plan/ · adr/ · testing/ · design/ · flow/ · review/ · issue/
-├── engine/                   Rust workspace (§4.8): crates/ · bindings/ · assets/ · tools/ · UPSTREAM.md
 ├── apps/
 │   ├── desktop/              Electron: src/main · src/preload · src/renderer · src/engine (utility) · build/
 │   ├── web/                  Vite React SPA/PWA           [Phase 5]
@@ -803,23 +807,21 @@ viewDocs/
 │   └── cli/                  Node CLI                     [Phase 7]
 ├── packages/
 │   ├── core/  protocol/  react/  ui-dom/  ui-native/
-│   ├── engine-wasm/  engine-napi/  engine-mobile/  node/
+│   ├── engine-ts/  node/
 │   ├── fonts/  tokens/  i18n/
-├── tools/                    gen-fixtures, golden-generator, import-catalogs, check-comments, check-trace
+├── tools/                    viewdocs-dev, check-comments, check-trace, check-assets; later gen-fixtures, golden-generator
 └── package.json / pnpm-workspace.yaml / tsconfig.base.json / turbo.json / .dependency-cruiser.cjs / eslint.config.js
 ```
 
-- **Workspace:** pnpm + Turborepo for TypeScript; Cargo for `engine/`; ESM everywhere; TypeScript `strict`.
-- **Engine build:** `pnpm build:engine` runs cargo for the three targets (wasm, napi per OS/arch, mobile ABIs) and
-  places artifacts where the adapter packages expect them; prebuilt artifacts are cached in CI.
+- **Workspace:** pnpm + Turborepo; ESM everywhere; TypeScript `strict`. The engine is built like every other package
+  (`tsc -b`); there is no native or WASM build.
 - **CI (Proposed order):**
-  1. install → boundaries → typecheck → lint (incl. render rule and comments check)
-  2. Rust: `cargo fmt --check`, `clippy -D warnings`, `cargo test` for the engine workspace, wasm build check
-  3. `core` unit + fixture tests on Node, then browser (Vitest browser mode), then Hermes (compat job)
-  4. engine adapter contract suites on the **corpus + hostile corpus**, on ubuntu, macOS, Windows
-  5. golden-image comparison (wasm vs napi vs goldens)
-  6. `ui-dom` component tests · 7. desktop E2E (Playwright-Electron) · 8. web E2E (Playwright)
-  9. mobile unit + Maestro smoke · 10. i18n check · 11. packaging (signed on release tags)
+  1. install → boundaries → typecheck → lint (incl. render rule and comments check) → trace and assets checks
+  2. `core` and `engine-ts` unit + fixture tests on Node, then browser (Vitest browser mode), then Hermes (compat job)
+  3. engine contract suite on the **corpus + hostile corpus** on Node, browser and Hermes, on ubuntu, macOS, Windows
+  4. golden-image comparison (engine output vs goldens; later software rasteriser vs platform painters, ADR 0018)
+  5. `ui-dom` component tests · 6. desktop E2E (Playwright-Electron) · 7. web E2E (Playwright)
+  8. mobile unit + Maestro smoke · 9. i18n check · 10. packaging (signed on release tags)
 - **Delivery:** desktop via electron-builder (NSIS + DMG + AppImage/deb) with electron-updater; web as a static PWA;
   mobile via TestFlight / Play internal.
 
@@ -828,10 +830,10 @@ viewDocs/
 ## 13. Functional migration map (engine → core → platforms)
 
 Legend: ✅ full · ◐ reduced · — not applicable. The authoritative per-platform scope is the §4.5 table.
-The "engine-ts module" column names where the area lives in the current TypeScript adapter
-(`packages/engine-ts/src`, ADR 0016). A Rust adapter replaces that column without touching the core column.
+"Reference" names the Rust code that defines the behaviour; "engine-ts module" names where the port lives
+(`packages/engine-ts/src`, ADR 0018).
 
-| Engine area (source) | engine-ts module (ADR 0016) | Core module / service | Desktop | Web | Mobile |
+| Reference (Rust source) | engine-ts module | Core module / service | Desktop | Web | Mobile |
 |---|---|---|---|---|---|
 | Open dispatch, password flow (`$WORDCRAFT engine/io.rs`, `$GRIDCRAFT engine/io.rs`, `$DECKCRAFT engine/cmd/file.rs`) | `engine.ts`, `package/{opc,cfb,xml}`, `crypto/*` | `DocumentService`, `formats/detect-kind` | ✅ | ✅ | ✅ |
 | Page layout and rasterisation (`$WORDCRAFT layout`, `render`) | `word/{docx,layout,handle}`, `scene/*`, `raster/*`, `fonts/*`, `image/*` | `WordHandle` + `RenderService`, `features/paged-view`, `features/render-plan` | ✅ | ✅ | ◐ |
@@ -862,20 +864,23 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 | ADR | Decision |
 |---|---|
 | 0001 | Project licence and attribution of the MIT OR Apache-2.0 engines (**owner decision**) |
-| 0002 | Monorepo `apps/*` + `packages/*` + `engine/`; pnpm + Turborepo + Cargo |
+| 0002 | Monorepo `apps/*` + `packages/*` + `tools/*`; pnpm + Turborepo (Cargo removed by 0018) |
 | 0003 | **All non-UI, non-engine functionality in `@viewdocs/core`**, layered `domain → formats → features → services → stores` |
 | 0004 | Platform and engine differences are **data** (`PlatformCapabilities`, `EngineCapabilities`) |
 | 0005 | The engine is reached only through `DocumentEngine`; interfaces + contract suites for every adapter |
 | 0006 | Apps consume services through `@viewdocs/protocol`; renderer never touches Node, the engine or the OS |
-| 0007 | Engines are Rust, one module per document kind, three adapter packages (wasm, napi, mobile) |
-| 0008 | Word and Slides render to bitmaps in the engine; **Sheets are data drawn by TypeScript** |
+| 0007 | ~~Engines are Rust, one module per document kind, three adapter packages~~ superseded by 0018 |
+| 0008 | Word and Slides render to bitmaps in the engine; **Sheets are data drawn by TypeScript** (draw lists Proposed by 0018) |
 | 0009 | View-only: no write API in any interface (§9.3) |
 | 0010 | No persistent secrets; document passwords in memory only |
-| 0011 | Desktop = Electron with the engine in a utility process; mobile = bare React Native (no Expo) + native module |
+| 0011 | Desktop = Electron with the engine in a utility process; mobile = bare React Native (no Expo), engine on a background runtime |
 | 0012 | Fonts: OFL metric-compatible pack, never proprietary fonts |
-| 0013 | Rust workspace rules, `unsafe` exception limited to binding crates (convention §11.6) |
-| 0014 | Vendoring and syncing the three engines (`engine/UPSTREAM.md`) |
+| 0013 | ~~Rust workspace rules~~ superseded by 0018 (engine rules are convention §11.6) |
+| 0014 | ~~Vendoring the three engines~~ superseded by 0018 (reference revisions in `research/UPSTREAM.md`) |
 | 0015 | Golden images from the engine oracle; tolerance policy |
+| 0016 | ~~TypeScript engine as a temporary adapter~~ superseded by 0018 |
+| 0017 | Developer CLI lives in `tools/viewdocs-dev` |
+| 0018 | **TypeScript is the document engine** (`@viewdocs/engine-ts`); Rust engines are the read-only reference |
 
 ### 14.2 Pending
 
@@ -883,9 +888,10 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 |---|---|
 | Product name and scope `@viewdocs/*` (working names) | Owner |
 | Project licence | Owner (ADR 0001) |
-| Does the mobile JS engine run the WASM engine? If not, the native-module route is mandatory | Spike S3 |
-| Whether the three Rust families share one workspace without version conflicts | Spike S1 |
-| Memory and first-layout time limits per platform; file size caps | Spike S2 |
+| How the engine gets a background runtime on React Native (bare workflow) and how fast Hermes runs it | Spike T1 |
+| Memory and first-layout time limits per platform; file size caps | Spike T2 |
+| Draw lists painted by the platform instead of engine bitmaps (`engineApiVersion` 2) | Spike T3 |
+| Complex-script shaping library (`harfbuzzjs` or other) | ADR after the first right-to-left or Indic corpus file |
 | CJK and extra font families in the pack | Spike S4 |
 | Fidelity tolerance and the redistributable corpus | Spike S5 |
 | Legacy `.ppt`/`.odp` and encrypted `.pptx` (not supported by the engine today) | Owner after v1 |
@@ -895,25 +901,26 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 
 | Spike | Question | Exit criterion |
 |---|---|---|
-| S1 | **Engine scaffold:** vendor the three Rust families with `scaffold.py`, compile them in one workspace, build wasm and napi artifacts | `cargo check`/`test` baseline recorded; `word.wasm`, `slides.wasm`, `sheet.wasm` and one `.node` addon load in Node; a docx, a pptx and an xlsx render/return data |
-| S2 | **Performance and limits:** first-layout time, memory and render latency on large documents (200 pages, 50 MB deck, 1M-row CSV) on wasm and napi | Budgets of §11 met or revised with data; limits recorded |
-| S3 | **Mobile:** run the engine on iOS and Android (WASM if possible, else native library); bitmap handoff; size of the binary per ABI | One page, one slide and one sheet window shown on both OSes; binary size and speed recorded |
-| S4 | **Fonts:** registration on wasm and mobile; correct line breaks and page counts with Carlito/Caladea/Liberation; CJK choice | Same page count as the reference viewer on the corpus; licence rows complete |
-| S5 | **Fidelity and oracle:** build the redistributable corpus and goldens; define tolerance; compare wasm vs napi output | Cross-backend renders within tolerance; hostile corpus never crashes or hangs |
+| T1 | **Mobile runtime:** run `engine-ts` on a background JavaScript runtime in a bare React Native app on iOS and Android; move bytes in and bitmaps out without copies where possible | One page, one slide and one sheet window shown on both OSes; open and render times recorded on a mid-range device |
+| T2 | **Performance and limits:** first-layout time, memory and render latency on large documents (200 pages, 50 MB deck, 1M-row CSV) on Node, a browser worker and Hermes | Budgets of §11 met or revised with data; limits recorded; hot paths profiled |
+| T3 | **Draw lists:** paint the engine scene with Canvas2D and Skia; compare with the software rasteriser | Same pixels within tolerance on the corpus; speed and memory compared; decision recorded as an ADR 0008 amendment |
+| S4 | **Fonts:** registration on every runtime; correct line breaks and page counts with Carlito/Caladea/Liberation; CJK choice | Same page count as the reference viewer on the corpus; licence rows complete |
+| S5 | **Fidelity and oracle:** build the redistributable corpus, goldens and reference renders; define tolerance | Engine renders within tolerance of the references; hostile corpus never crashes or hangs on any runtime |
 
 ---
 
 ## 15. Risks
 
-1. **Engines are alpha** (WordCraft ~60% of Word parity; DeckCraft ~55%; GridCraft ~75% by their own estimates);
-   known limits are in their parity docs. Some files will render imperfectly.
-2. **Fonts** (§4.7) change line breaks and page counts; web and mobile have no system fonts.
-3. **Mobile feasibility** (spike S3) is the largest unknown.
-4. **First-layout time** for large Word documents (the engine lays out the whole document at open).
-5. **Three Rust families in one workspace** may conflict on dependency versions or toolchains (spike S1).
+1. **Fidelity depends on porting effort.** The reference engines are alpha themselves (WordCraft ~60% of Word
+   parity; DeckCraft ~55%; GridCraft ~75% by their own estimates), and the port covers a subset of them (feature
+   status in `plan/`). Some files will render imperfectly.
+2. **Speed in JavaScript** (spike T2), especially first layout of large Word documents and recalculation.
+3. **Mobile** (spike T1): a background runtime in bare React Native and Hermes speed without a JIT on iOS.
+4. **Fonts** (§4.7) change line breaks and page counts; web and mobile have no system fonts.
+5. **Complex scripts** (Arabic, Indic) need a shaping library that is not chosen yet.
 6. **Unsupported inputs** the market expects: encrypted `.pptx`, legacy `.ppt`.
-7. **Security surface** of a native addon in the desktop app (mitigated by the utility process and bounded readers).
-8. **Maintenance of a vendored fork** (sync policy, ADR 0014).
+7. **Drift from the reference:** upstream fixes are not picked up automatically; moving to a newer reference
+   revision is a deliberate change (`research/UPSTREAM.md`).
 
 ---
 
@@ -921,9 +928,9 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 
 | Phase | Deliverable | Platforms |
 |---|---|---|
-| 0 | Monorepo, boundaries, CI, ADRs, spikes S1–S5, corpus plan | — |
-| 1 | `@viewdocs/core` foundations (domain, detect, interfaces, fakes, render-plan, paged-view); engine scaffold for **Word**; `engine-wasm` and `engine-napi` for Word; CLI-style harness renders a docx to PNG | all (tests on Node/browser/Hermes) |
-| 2 | **Slides** engine + core features (show, links, media), then **Sheets** engine + `grid-view` + painters; contract suites for all three kinds | all |
+| 0 | Monorepo, boundaries, CI, ADRs, spikes T1–T3, S4, S5, corpus plan | — |
+| 1 | `@viewdocs/core` foundations; `@viewdocs/engine-ts` for **Word**; developer CLI renders a docx to PNG (**done**) | all (tests on Node; browser and Hermes jobs next) |
+| 2 | **Slides** and **Sheets** in `engine-ts` + core features (show, links, media, grid-view); contract suites for all three kinds (**done**; remaining features tracked in `plan/`) | all |
 | 3 | Desktop app: shell, open/recent/associations, paged viewer, text layer, search, outline, thumbnails, sheet viewer, slide show | desktop |
 | 4 | Hardening: hostile corpus, limits, recovery, accessibility, i18n | desktop |
 | 5 | Web (PWA) | web |
@@ -937,14 +944,15 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 | Term | Meaning |
 |---|---|
 | Kind | `word`, `sheet` or `slides`: which engine and viewer handle a document |
-| Engine | The Rust code (vendored from WordCraft, DeckCraft, GridCraft) behind `DocumentEngine` |
+| Engine | `@viewdocs/engine-ts`, the TypeScript port of WordCraft, DeckCraft and GridCraft behind `DocumentEngine` |
+| Reference | The Rust engines in `docs/research/<engine>/` at the revisions in `research/UPSTREAM.md`; they define the behaviour the port follows |
 | Handle | The engine object for one open document; disposed on close |
 | Bitmap | Straight-alpha RGBA pixels produced by the engine for a page/slide/tile |
 | Window (sheet) | A rectangular range of cells fetched for display |
 | Capability table | Data describing what a platform or engine supports; the UI hides or disables features from it |
 | Contract | A format or interface fixed externally or by ViewDocs that must be read/written identically |
 | Contract suite | Shared tests every adapter must pass |
-| Oracle | The engine at a pinned revision used to produce golden images |
+| Oracle | `engine-ts` at a pinned commit, used to produce golden images |
 | Corpus | The redistributable set of test documents |
 | `$WORDCRAFT`, `$DECKCRAFT`, `$GRIDCRAFT`, `$CRAFT_ANYTHING` | `docs/research/wordcraft`, `…/deckcraft`, `…/gridcraft`, `…/craft-anything` |
 | `$SHAREX` | `/Users/tam/data/ai/shareX/docs`, the project this structure is adapted from |

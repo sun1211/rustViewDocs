@@ -1,6 +1,5 @@
-// The engine contract (architect §4.4; ADR 0005). Implemented by engine adapters: engine-ts today (ADR 0016),
-// engine-wasm, engine-napi and engine-mobile when the Rust builds exist. Adding an operation needs an ADR and an
-// `engineApiVersion` bump (convention §11.1).
+// The engine contract (architect §4.4; ADR 0005). Implemented by the document engine `@viewdocs/engine-ts`
+// (ADR 0018) and by the test fake. Adding an operation needs an ADR and an `engineApiVersion` bump (convention §11.1).
 
 import type { Bitmap, DocumentInfo, DocumentKind, EngineDetection, FindHit, FindOptions, FontFile, Hit, LinkRegion, OpenLimits, OutlineItem, Pos, TextRun, Warning } from "../domain/models.js";
 import type { CellInfo, CellRange, CellView, SheetGeometry, SheetObjects, SheetSummary, StyleRecord } from "../domain/sheet.js";
