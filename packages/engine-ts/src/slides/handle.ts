@@ -43,7 +43,9 @@ export function createSlidesHandle(deck: Deck, deps: SlidesDeps): SlidesHandle {
     const r = render(i);
     const groups = deck.slides[i]!.groups;
     // Undefined step = the normal (fully built) view
-    const states = step === undefined ? undefined : shapeStates(groups, step, t, deck.size.w, deck.size.h);
+    // Shape boxes are the animation pivots and the reference for clips and masks
+    const boxes = new Map(r.shapes.map((sh) => [sh.shapeId, sh.rect] as const));
+    const states = step === undefined ? undefined : shapeStates(groups, step, t, deck.size.w, deck.size.h, boxes);
     try {
       return renderScene(r.scene, { scale, ...(states ? { state: (id: number) => states.get(id) } : {}), ...(signal ? { signal } : {}) }, deps.fonts, deps.images);
     } catch (e) {
@@ -109,7 +111,7 @@ export function createSlidesHandle(deck: Deck, deps: SlidesDeps): SlidesHandle {
       if (tr && prevSlide !== undefined && timeMs < tr.durationMs) {
         const from = raster(prevSlide, scale, undefined, 0, signal);
         const to = raster(st.slide, scale, 0, 0, signal);
-        return compositeTransition(tr.type, from, to, timeMs / Math.max(1, tr.durationMs));
+        return compositeTransition(tr.type, from, to, timeMs / Math.max(1, tr.durationMs), tr.option);
       }
       // 2. Animations of this step's group, timed after the transition
       return raster(st.slide, scale, st.click, timeMs - (tr && prevSlide !== undefined ? tr.durationMs : 0), signal);

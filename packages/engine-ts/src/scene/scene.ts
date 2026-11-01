@@ -31,13 +31,39 @@ export type SceneItem = (
 /** A page or slide. */
 export interface Scene { readonly width: number; readonly height: number; readonly background?: string; readonly items: readonly SceneItem[] }
 
-/** Per-shape animation state applied while rasterising (DeckCraft `RenderOpts.state`). */
+/** A rectangle in scene points. */
+export interface BoxPt { readonly x: number; readonly y: number; readonly w: number; readonly h: number }
+
+/**
+ * Patterned reveal used by entrance/exit effects, evaluated in the shape's own space (u, v ∈ 0..1).
+ * `inward` closes from the outside towards the centre instead of opening from it.
+ */
+export interface ShapeMask {
+  readonly kind: "box" | "circle" | "diamond" | "plus" | "split" | "wheel" | "wedge" | "blinds" | "checker" | "bars" | "dissolve";
+  /** Revealed fraction 0..1. */
+  readonly frac: number;
+  readonly inward?: boolean;
+  /** Bands or bars run vertically (split, blinds, bars) / squares advance downwards (checker). */
+  readonly vertical?: boolean;
+  /** Number of wheel spokes. */
+  readonly spokes?: number;
+}
+
+/** Per-shape animation state applied while rasterising (DeckCraft `anim::AnimState`). */
 export interface ShapeState {
   readonly visible: boolean;
   readonly opacity: number;
+  /** Offset in points. */
   readonly dx: number;
   readonly dy: number;
-  readonly scale: number;
-  /** Visible fraction for wipe effects (0..1) and its direction. */
-  readonly reveal?: { readonly frac: number; readonly from: "left" | "right" | "top" | "bottom" };
+  /** Scale about the box centre. */
+  readonly sx: number;
+  readonly sy: number;
+  /** Rotation in degrees, clockwise, about the box centre (images keep their orientation). */
+  readonly rotate: number;
+  /** Visible part as fractions of the box: [left, top, right, bottom]. Moves with the shape. */
+  readonly clip?: readonly [number, number, number, number];
+  readonly mask?: ShapeMask;
+  /** The whole shape's box (pivot and clip reference); default the item's own box. */
+  readonly box?: BoxPt;
 }

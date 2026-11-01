@@ -7,6 +7,8 @@ export interface TransitionInfo {
   readonly type: string;
   readonly durationMs: number;
   readonly advanceOnClick: boolean;
+  /** Variant as read from the file: orientation and direction (`vert-out`, `l`, `ru`), spokes, `throughBlack`. */
+  readonly option?: string;
   readonly advanceAfterMs?: number;
 }
 

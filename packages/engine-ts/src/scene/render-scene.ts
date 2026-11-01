@@ -7,7 +7,7 @@ import { flattenPath, type Polyline, type Transform } from "../raster/path.js";
 import { decodeImage, type DecodedImage } from "../image/decode.js";
 import type { FontDb } from "../fonts/font-db.js";
 import type { GlyphOutline } from "../fonts/truetype.js";
-import type { Paint, Scene, SceneItem, ShapeState } from "./scene.js";
+import type { BoxPt, Paint, Scene, SceneItem, ShapeMask, ShapeState } from "./scene.js";
 import { PAPER_COLORS, mapColor } from "./paper.js";
 
 /** Rendering options. */
@@ -52,9 +52,10 @@ export function renderScene(scene: Scene, o: RenderOptions, fonts: FontDb, image
     if (++n % 200 === 0 && o.signal?.aborted) throw o.signal.reason;
     const st = it.shape !== undefined ? o.state?.(it.shape) : undefined;
     if (st && (!st.visible || st.opacity <= 0)) continue;
-    // 3. Per-shape animation: translate/scale about the item, multiply alpha, clip for wipes
-    const t = st ? shapeTransform(base, st, itemBox(it)) : base;
-    drawItem(canvas, it, t, paper, st?.opacity ?? 1, fonts, images, st?.reveal ? clipFor(st.reveal, itemBox(it), t) : undefined);
+    // 3. Per-shape animation: offset, scale and rotation about the shape box, alpha, clip and mask
+    const box = st?.box ?? itemBox(it);
+    const t = st ? compose(base, shapeMatrix(st, box)) : base;
+    drawItem(canvas, it, t, paper, st?.opacity ?? 1, fonts, images, st && (st.clip || st.mask) ? visibility(st, box, t) : undefined);
   }
   return { width: w, height: h, rgba: canvas.rgba };
 }
@@ -66,36 +67,115 @@ function itemBox(it: SceneItem): { x: number; y: number; w: number; h: number } 
     case "rect": case "image": return { x: it.x, y: it.y, w: it.w, h: it.h };
     case "line": return { x: Math.min(it.x1, it.x2), y: Math.min(it.y1, it.y2), w: Math.abs(it.x2 - it.x1), h: Math.abs(it.y2 - it.y1) };
     case "text": return { x: it.x, y: it.y - it.font.size, w: it.width, h: it.font.size * 1.2 };
-    case "path": return { x: 0, y: 0, w: 0, h: 0 };
+    case "path": return pathBox(it.d);
   }
 }
 
-/** Composes the animation offset and scale (about the item's centre) with the base transform. */
-function shapeTransform(base: Transform, st: ShapeState, box: { x: number; y: number; w: number; h: number }): Transform {
+/** Bounding box of the coordinate pairs in path data (control points included; good enough for pivots). */
+function pathBox(d: string): BoxPt {
+  // Every number pair is a point; arcs contribute their end points
+  const nums = d.match(/-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) ?? [];
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let i = 0; i + 1 < nums.length && i < 20_000; i += 2) {
+    const x = Number(nums[i]), y = Number(nums[i + 1]);
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  // No points: an empty box at the origin
+  return Number.isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 0, h: 0 };
+}
+
+/** m1 ∘ m2: apply m2 first, then m1. */
+function compose(m1: Transform, m2: Transform): Transform {
+  // Standard affine product: columns of m2 mapped through m1, translations added
+  return {
+    a: m1.a * m2.a + m1.c * m2.b, b: m1.b * m2.a + m1.d * m2.b,
+    c: m1.a * m2.c + m1.c * m2.d, d: m1.b * m2.c + m1.d * m2.d,
+    e: m1.a * m2.e + m1.c * m2.f + m1.e, f: m1.b * m2.e + m1.d * m2.f + m1.f,
+  };
+}
+
+/** Inverse of an affine transform (identity when singular, which only happens for zero scale). */
+function invert(m: Transform): Transform {
+  const det = m.a * m.d - m.b * m.c;
+  if (!det) return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+  return { a: m.d / det, b: -m.b / det, c: -m.c / det, d: m.a / det, e: (m.c * m.f - m.d * m.e) / det, f: (m.b * m.e - m.a * m.f) / det };
+}
+
+/** Animation matrix in scene points: x' = c + d + R·S·(x − c), with c the box centre. */
+function shapeMatrix(st: ShapeState, box: BoxPt): Transform {
   const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
-  // x' = base(scale·(x − c) + c + d)
-  const s = st.scale;
-  return { a: base.a * s, b: 0, c: 0, d: base.d * s, e: base.a * (cx - s * cx + st.dx) + base.e, f: base.d * (cy - s * cy + st.dy) + base.f };
+  // Rotation (clockwise in y-down space) times the per-axis scale
+  const r = (st.rotate * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r);
+  const a = cos * st.sx, b = sin * st.sx, c = -sin * st.sy, d = cos * st.sy;
+  return { a, b, c, d, e: cx + st.dx - (a * cx + c * cy), f: cy + st.dy - (b * cx + d * cy) };
 }
 
-/** Device-space clip rectangle for a wipe reveal. */
-function clipFor(rv: NonNullable<ShapeState["reveal"]>, box: { x: number; y: number; w: number; h: number }, t: Transform): { x0: number; y0: number; x1: number; y1: number } {
-  // The box in device pixels; the reveal clips everything past the revealed fraction
-  const x0 = box.x * t.a + t.e, y0 = box.y * t.d + t.f, x1 = (box.x + box.w) * t.a + t.e, y1 = (box.y + box.h) * t.d + t.f;
-  const f = Math.min(1, Math.max(0, rv.frac));
-  // Half-planes are open on three sides
-  switch (rv.from) {
-    case "left": return { x0: -1e9, y0: -1e9, x1: x0 + (x1 - x0) * f, y1: 1e9 };
-    case "right": return { x0: x1 - (x1 - x0) * f, y0: -1e9, x1: 1e9, y1: 1e9 };
-    case "top": return { x0: -1e9, y0: -1e9, x1: 1e9, y1: y0 + (y1 - y0) * f };
-    case "bottom": return { x0: -1e9, y0: y1 - (y1 - y0) * f, x1: 1e9, y1: 1e9 };
+/** Deterministic hash of a cell index to 0..1 (dissolve and random bars must not flicker between frames). */
+function hash01(i: number, j = 0): number {
+  let h = (Math.imul(i | 0, 73856093) ^ Math.imul(j | 0, 19349663)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0x5bd1e995) >>> 0;
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
+
+/** Whether a point in shape space (u, v ∈ 0..1 across the box) is revealed by the mask. */
+function maskHas(m: ShapeMask, u: number, v: number): boolean {
+  const f = Math.min(1, Math.max(0, m.frac)), dx = u - 0.5, dy = v - 0.5;
+  // Distance-like shapes open from the centre (or close towards it when inward)
+  const radial = (r: number): boolean => (m.inward ? r >= 1 - f : r <= f);
+  switch (m.kind) {
+    case "box": return radial(Math.max(Math.abs(dx), Math.abs(dy)) * 2);
+    case "circle": return radial(Math.hypot(dx, dy) * Math.SQRT2);
+    case "diamond": return radial(Math.abs(dx) + Math.abs(dy));
+    case "plus": return radial(Math.min(Math.abs(dx), Math.abs(dy)) * 2);
+    case "split": return radial((m.vertical ? Math.abs(dx) : Math.abs(dy)) * 2);
+    case "wheel": case "wedge": {
+      // Angle clockwise from 12 o'clock, 0..1 of a turn
+      const a = (Math.atan2(dx, -dy) / (2 * Math.PI) + 1) % 1;
+      if (m.kind === "wedge") return Math.min(a, 1 - a) * 2 <= f;
+      const sector = 1 / Math.max(1, m.spokes ?? 1);
+      return (a % sector) / sector <= f;
+    }
+    // Six slats; vertical slats advance across, horizontal ones downwards
+    case "blinds": return ((m.vertical ? u : v) * 6) % 1 <= f;
+    case "checker": {
+      // 8 × 8 squares; alternate rows (or columns) start half a square later
+      const along = m.vertical ? v : u, across = m.vertical ? u : v;
+      const offset = (Math.floor(across * 8) % 2) * 0.5;
+      return ((along * 8 + offset) % 1) <= f;
+    }
+    case "bars": return hash01(Math.floor((m.vertical ? u : v) * 240)) <= f;
+    case "dissolve": return hash01(Math.floor(u * 48), Math.floor(v * 48)) <= f;
   }
 }
+
+/** Device-space visibility test for a shape's clip rectangle and mask (both move with the shape). */
+function visibility(st: ShapeState, box: BoxPt, t: Transform): (x: number, y: number) => boolean {
+  // Device pixel → scene point before the animation → fractions of the box
+  // Inverse once per item; the test below runs per pixel
+  const inv = invert(t);
+  const w = box.w || 1, h = box.h || 1;
+  return (x, y) => {
+    // Device pixel → shape space before the animation moved it
+    const sx = inv.a * x + inv.c * y + inv.e, sy = inv.b * x + inv.d * y + inv.f;
+    const u = (sx - box.x) / w, v = (sy - box.y) / h;
+    // Clip rectangle first (cheap), then the patterned mask
+    if (st.clip && (u < st.clip[0] || v < st.clip[1] || u > st.clip[2] || v > st.clip[3])) return false;
+    return st.mask ? maskHas(st.mask, u, v) : true;
+  };
+}
+
+/** Uniform scale factor of a transform along x (stroke widths, image sizes). */
+const xScale = (t: Transform): number => Math.hypot(t.a, t.b);
+/** Uniform scale factor of a transform along y. */
+const yScale = (t: Transform): number => Math.hypot(t.c, t.d);
+
+/** Transparent pixel used outside clips. */
+const CLEAR: Rgba = { r: 0, g: 0, b: 0, a: 0 };
 
 /** A paint function for a colour or gradient, with paper mapping, opacity and an optional clip. */
-function paintOf(p: Paint, paper: PaperTheme, opacity: number, box: { x0: number; y0: number; x1: number; y1: number }, clip?: { x0: number; y0: number; x1: number; y1: number }): PaintFn {
-  // Wrap a paint in the reveal clip when there is one
-  const clipped = (f: PaintFn): PaintFn => (clip ? (x, y) => (x < clip.x0 || x > clip.x1 || y < clip.y0 || y > clip.y1 ? { r: 0, g: 0, b: 0, a: 0 } : f(x, y)) : f);
+function paintOf(p: Paint, paper: PaperTheme, opacity: number, box: { x0: number; y0: number; x1: number; y1: number }, inside?: (x: number, y: number) => boolean): PaintFn {
+  // Wrap a paint in the animation's visibility test when there is one
+  const clipped = (f: PaintFn): PaintFn => (inside ? (x, y) => (inside(x, y) ? f(x, y) : CLEAR) : f);
   if (typeof p === "string") { const c = parseColor(mapColor(p, paper), opacity); return clipped(() => c); }
   // Linear gradient: project the pixel onto the gradient axis through the box centre
   const stops = p.stops.map((s) => ({ pos: s.pos, c: parseColor(mapColor(s.color, paper), opacity) })).sort((a, b) => a.pos - b.pos);
@@ -133,9 +213,9 @@ function rectPath(x: number, y: number, w: number, h: number, r = 0): string {
 }
 
 /** Draws one item. */
-function drawItem(c: Canvas, it: SceneItem, t: Transform, paper: PaperTheme, opacity: number, fonts: FontDb, images: ImageCache, clip?: { x0: number; y0: number; x1: number; y1: number }): void {
+function drawItem(c: Canvas, it: SceneItem, t: Transform, paper: PaperTheme, opacity: number, fonts: FontDb, images: ImageCache, clip?: (x: number, y: number) => boolean): void {
   // Stroke widths scale with the transform but never vanish; dashes scale with the width
-  const sw = (w: number | undefined): number => Math.max(0.5, (w ?? 1) * t.a);
+  const sw = (w: number | undefined): number => Math.max(0.5, (w ?? 1) * xScale(t));
   const dash = (on: boolean | undefined, w: number): readonly number[] | undefined => (on ? [w * 4, w * 3] : undefined);
   switch (it.type) {
     // Rectangles: optional rounded corners, fill then stroke
@@ -160,10 +240,13 @@ function drawItem(c: Canvas, it: SceneItem, t: Transform, paper: PaperTheme, opa
     case "image": {
       // Images: decoded once per byte array; undecodable ones show a grey placeholder
       const img = images.get(it.bytes);
-      const x = it.x * t.a + t.e, y = it.y * t.d + t.f;
+      // Images stay axis-aligned: placed at their transformed centre with the transformed size
+      const w = it.w * xScale(t), h = it.h * yScale(t);
+      const cx = t.a * (it.x + it.w / 2) + t.c * (it.y + it.h / 2) + t.e, cy = t.b * (it.x + it.w / 2) + t.d * (it.y + it.h / 2) + t.f;
+      const x = cx - w / 2, y = cy - h / 2;
       // Undecodable images draw a neutral placeholder box so the layout stays visible
-      if (!img) { c.fillRectFast(x, y, x + it.w * t.a, y + it.h * t.d, () => parseColor("#e0e0e0", opacity)); return; }
-      c.drawImage(img, x, y, it.w * t.a, it.h * t.d, it.crop, opacity);
+      if (!img) { c.fillRectFast(x, y, x + w, y + h, () => parseColor("#e0e0e0", opacity)); return; }
+      c.drawImage(img, x, y, w, h, it.crop, opacity);
       return;
     }
     case "text":
@@ -173,9 +256,9 @@ function drawItem(c: Canvas, it: SceneItem, t: Transform, paper: PaperTheme, opa
 }
 
 /** Draws text glyph by glyph from TrueType outlines, with synthetic bold/italic, underline and strikethrough. */
-function drawText(c: Canvas, it: Extract<SceneItem, { type: "text" }>, t: Transform, paper: PaperTheme, opacity: number, fonts: FontDb, clip?: { x0: number; y0: number; x1: number; y1: number }): void {
+function drawText(c: Canvas, it: Extract<SceneItem, { type: "text" }>, t: Transform, paper: PaperTheme, opacity: number, fonts: FontDb, clip?: (x: number, y: number) => boolean): void {
   const color = parseColor(mapColor(it.color, paper), opacity);
-  const paint: PaintFn = clip ? (x, y) => (x < clip.x0 || x > clip.x1 || y < clip.y0 || y > clip.y1 ? { r: 0, g: 0, b: 0, a: 0 } : color) : () => color;
+  const paint: PaintFn = clip ? (x, y) => (clip(x, y) ? color : CLEAR) : () => color;
   const face = fonts.resolve(it.font.family, it.font.bold, it.font.italic);
   // Anchor: middle/end shift the start by the measured width
   const width = fonts.measure(it.text, it.font);
@@ -189,8 +272,8 @@ function drawText(c: Canvas, it: Extract<SceneItem, { type: "text" }>, t: Transf
     for (const ch of it.text) {
       const g = face.font.glyphId(ch.codePointAt(0) ?? 32);
       if (prev >= 0) x += face.font.kerning(prev, g) * k;
-      // Glyph space (y up) → scene points (y down) → device pixels
-      const gt: Transform = { a: t.a * k, b: 0, c: -t.a * k * shear, d: -t.d * k, e: t.a * x + t.e, f: t.d * it.y + t.f };
+      // Glyph space (y up) → scene points (y down, italic shear) → device pixels (any affine, rotation included)
+      const gt = compose(t, { a: k, b: 0, c: -k * shear, d: -k, e: x, f: it.y });
       const outline = face.font.outline(g);
       if (outline) polys.push(...outlinePolys(outline, gt));
       x += face.font.advance(g) * k + (face.syntheticBold ? it.font.size * 0.02 : 0);
@@ -199,7 +282,7 @@ function drawText(c: Canvas, it: Extract<SceneItem, { type: "text" }>, t: Transf
     if (polys.length) {
       c.fillPolylines(polys, paint);
       // Synthetic bold: stroke the outline thinly to thicken the glyphs
-      if (face.syntheticBold) c.strokePolylines(polys.map((p) => ({ ...p, closed: true })), Math.max(0.6, it.font.size * 0.035 * t.a), paint);
+      if (face.syntheticBold) c.strokePolylines(polys.map((p) => ({ ...p, closed: true })), Math.max(0.6, it.font.size * 0.035 * xScale(t)), paint);
     }
   } else {
     // No font at all: draw a light bar so text positions remain visible

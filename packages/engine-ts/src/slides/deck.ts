@@ -14,6 +14,10 @@ export interface Effect {
   readonly subtype: number;
   readonly durMs: number;
   readonly delayMs: number;
+  /** animEffect filter (`circle(in)`, `wheel(4)`, …) naming the shape of shape-style effects. */
+  readonly filter?: string;
+  /** Effect amount: spin degrees, grow/shrink scale (1.5 = 150 %), transparency (0.5 = 50 %). */
+  readonly amount?: number;
 }
 /** Effects started by one click (group 0 = effects that start automatically when the slide appears). */
 export interface ClickGroup { readonly effects: readonly Effect[]; readonly durationMs: number; readonly auto: boolean }
@@ -94,8 +98,27 @@ function readTransition(t: XNode | undefined): TransitionInfo | undefined {
   // p14 transitions carry an explicit duration in ms; older ones a speed class
   const durMs = numAttr(t, "dur") ?? (spd === "slow" ? 1000 : spd === "med" ? 750 : 500);
   const after = numAttr(t, "advTm");
-  const type = kids(t).find((k) => !["sndAc", "extLst"].includes(k.name))?.name ?? "cut";
-  return { type, durationMs: Math.min(durMs, 10_000), advanceOnClick: attr(t, "advClick") !== "0", ...(after !== undefined ? { advanceAfterMs: Math.min(after, 3_600_000) } : {}) };
+  const kind = kids(t).find((k) => !["sndAc", "extLst"].includes(k.name));
+  // p15 preset transitions name their kind in `prst`; others are the element name
+  const type = kind?.name === "prstTrans" ? attr(kind, "prst") ?? "fade" : kind?.name ?? "cut";
+  // Variant: orientation + direction, spokes, or "throughBlack"
+  const option = [attr(kind, "orient"), attr(kind, "dir"), attr(kind, "spokes"), attr(kind, "thruBlk") === "1" || attr(kind, "thruBlk") === "true" ? "throughBlack" : undefined].filter((x): x is string => !!x).join("-");
+  return { type, durationMs: Math.min(durMs, 10_000), advanceOnClick: attr(t, "advClick") !== "0", ...(option ? { option } : {}), ...(after !== undefined ? { advanceAfterMs: Math.min(after, 3_600_000) } : {}) };
+}
+
+/** Amount of an emphasis: animRot `by` (degrees), animScale `by` (scale factor) or a set opacity (transparency). */
+function effectAmount(eff: XNode): number | undefined {
+  // Spin: rotation by n 60000ths of a degree
+  const rot = numAttr(findDesc(eff, (x) => x.name === "animRot"), "by");
+  if (rot !== undefined && Number.isFinite(rot)) return rot / 60000;
+  // Grow/Shrink: the x scale of animScale/by in thousandths of a percent
+  const by = kid(findDesc(eff, (x) => x.name === "animScale"), "by");
+  const sx = numAttr(by, "x");
+  if (sx !== undefined && Number.isFinite(sx) && sx > 0) return sx / 100000;
+  // Transparency: a set of style.opacity to a value; the amount is 1 − that opacity
+  const set = findDesc(eff, (x) => x.name === "set" && textOf(findDesc(x, (y) => y.name === "attrName")).trim() === "style.opacity");
+  const val = Number(attr(findDesc(set, (x) => x.name === "strVal"), "val"));
+  return set && Number.isFinite(val) ? 1 - Math.min(1, Math.max(0, val)) : undefined;
 }
 
 /** Builds click groups from p:timing (main sequence): each top-level par of the main sequence is one group. */
@@ -120,7 +143,13 @@ function readTiming(slide: XNode): ClickGroup[] {
         const durs = allDesc(eff, (x) => x.name === "cTn" && /^\d+$/.test(attr(x, "dur") ?? ""), 64).map((x) => Number(attr(x, "dur")));
         const own = Number(attr(kid(kid(eff, "stCondLst"), "cond"), "delay") ?? 0) || 0;
         const cls = attr(eff, "presetClass");
-        effects.push({ shape: spid, cls: cls === "exit" ? "exit" : cls === "emph" ? "emph" : cls === "path" ? "path" : "entr", preset: numAttr(eff, "presetID") ?? 1, subtype: numAttr(eff, "presetSubtype") ?? 0, durMs: Math.min(Math.max(...durs, 1), 60_000), delayMs: Math.min(offset + own, 60_000) });
+        // Shape filter and amount (spin angle in 60000ths of a degree, scale in 1/1000 %, opacity as text)
+        const filter = attr(findDesc(eff, (x) => x.name === "animEffect"), "filter");
+        const amount = effectAmount(eff);
+        effects.push({
+          shape: spid, cls: cls === "exit" ? "exit" : cls === "emph" ? "emph" : cls === "path" ? "path" : "entr", preset: numAttr(eff, "presetID") ?? 1, subtype: numAttr(eff, "presetSubtype") ?? 0,
+          durMs: Math.min(Math.max(...durs, 1), 60_000), delayMs: Math.min(offset + own, 60_000), ...(filter ? { filter } : {}), ...(amount !== undefined ? { amount } : {}),
+        });
       }
     }
     const durationMs = effects.reduce((a, e) => Math.max(a, e.delayMs + e.durMs), 0);
