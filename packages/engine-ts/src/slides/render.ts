@@ -10,7 +10,7 @@ import { mimeForPart } from "../package/opc.js";
 import { attr, kid, kids, numAttr, path, textOf, type XNode } from "../package/xml.js";
 import { metafileItems, parseMetafile } from "../image/metafile.js";
 import { offsetItem } from "../scene/offset.js";
-import type { FontSpec, Paint, Scene, SceneItem, Shadow } from "../scene/scene.js";
+import type { FontSpec, Glow, Paint, Reflection, Scene, SceneItem, Shadow } from "../scene/scene.js";
 import type { OpcPackage } from "../package/opc.js";
 import { allDesc, findDesc, phOf, type Deck } from "./deck.js";
 import { ELLIPSE, LINES, POLY, ROUND, ellipsePath, polyPath } from "./shapes.js";
@@ -334,12 +334,45 @@ function shadowOf(spPr: XNode | undefined, t: Theme): Shadow | undefined {
   return { dx: Math.cos(dir) * dist, dy: Math.sin(dir) * dist, blur, color };
 }
 
+/** Effects drawn by the scene renderer, read from a:effectLst. */
+interface ShapeEffects { shadow?: Shadow; glow?: Glow; softEdge?: number; reflection?: Reflection }
+
+/** Effect-list children the renderer draws; others are reported with `effect-not-drawn`. */
+const DRAWN_EFFECTS = new Set(["outerShdw", "glow", "softEdge", "reflection"]);
+
+/**
+ * Outer shadow, glow, soft edges and reflection of a shape (a:effectLst). Sizes are EMU, alphas and positions in
+ * thousandths of a percent. Engine: $DECKCRAFT model style::Effects (Glow, soft_edge, Reflection).
+ */
+function effectsOf(spPr: XNode | undefined, t: Theme): ShapeEffects {
+  const lst = kid(spPr, "effectLst"), out: ShapeEffects = {};
+  const shadow = shadowOf(spPr, t);
+  if (shadow) out.shadow = shadow;
+  // Glow: radius and colour (Office's default glow colours carry an alpha)
+  const gl = kid(lst, "glow"), grad = Math.min(150, Math.max(0, (numAttr(gl, "rad") ?? 0) / EMU_PER_PT));
+  if (gl && grad > 0) out.glow = { radius: grad, color: colorOf(gl, t) ?? "#ffff00" };
+  // Soft edges: the radius of the fade inside the outline
+  const se = Math.min(150, Math.max(0, (numAttr(kid(lst, "softEdge"), "rad") ?? 0) / EMU_PER_PT));
+  if (se > 0) out.softEdge = se;
+  // Reflection: schema defaults are full opacity at the start, none at the end, over the whole height
+  const rf = kid(lst, "reflection");
+  if (rf) {
+    const pct = (name: string, d: number): number => Math.min(1, Math.max(0, (numAttr(rf, name) ?? d) / 100000));
+    out.reflection = {
+      blur: Math.min(100, Math.max(0, (numAttr(rf, "blurRad") ?? 0) / EMU_PER_PT)), startA: pct("stA", 100000), endA: pct("endA", 0),
+      endPos: Math.max(0.01, pct("endPos", 100000)), dist: Math.min(200, Math.max(0, (numAttr(rf, "dist") ?? 0) / EMU_PER_PT)),
+      scale: Math.min(2, Math.max(0.01, Math.abs(numAttr(rf, "sy") ?? 100000) / 100000)),
+    };
+  }
+  return out;
+}
+
 /** Draws a geometry with paint and outline. */
 function drawGeometry(c: Ctx, prst: string, spPr: XNode | undefined, xf: Xf, fill: Paint | undefined, stroke: string | undefined, sw: number, dash: boolean): void {
-  // Shared paint/outline properties (and the shape's shadow), then the geometry by preset family
+  // Shared paint/outline properties (and the shape's effects), then the geometry by preset family
   const rect = { x: xf.x, y: xf.y, w: xf.w, h: xf.h };
-  const shadow = shadowOf(spPr, c.theme);
-  const stroked = stroke ? { stroke, strokeWidth: sw, ...(dash ? { dash } : {}), ...(shadow ? { shadow } : {}) } : shadow ? { shadow } : {};
+  const fx = effectsOf(spPr, c.theme);
+  const stroked = { ...(stroke ? { stroke, strokeWidth: sw, ...(dash ? { dash } : {}) } : {}), ...fx };
   const filled = fill ? { fill } : {};
   if (!fill && !stroke) return;
   // Ellipses as SVG arcs, known presets as polygons, custom geometry as its own paths
@@ -380,8 +413,8 @@ function drawShape(c: Ctx, sp: XNode, g: GroupMap): void {
   const stroke = ln ? (ln.none ? undefined : ln.color ?? lnRefColor) : (numAttr(kid(style, "lnRef"), "idx") ?? 0) > 0 ? lnRefColor : undefined;
   const sw = ln?.width ?? 1;
   const prst = attr(kid(spPr, "prstGeom"), "prst") ?? (kid(spPr, "custGeom") ? "custGeom" : "rect");
-  // Outer shadows are drawn; other effects (glow, soft edges, reflection, 3-D) are reported once
-  if (kids(kid(spPr, "effectLst")).some((e) => e.name !== "outerShdw")) c.deck.warnings.set("effect-not-drawn", (c.deck.warnings.get("effect-not-drawn") ?? 0) + 1);
+  // Outer shadows, glow, soft edges and reflection are drawn; other effects (inner shadows, blur, 3-D) are reported
+  if (kids(kid(spPr, "effectLst")).some((e) => !DRAWN_EFFECTS.has(e.name))) c.deck.warnings.set("effect-not-drawn", (c.deck.warnings.get("effect-not-drawn") ?? 0) + 1);
   if (LINES.has(prst) || sp.name === "cxnSp") {
     // Lines go corner to corner honouring flips; arrowheads at either end
     const x1 = xf.flipH ? xf.x + xf.w : xf.x, x2 = xf.flipH ? xf.x : xf.x + xf.w, y1 = xf.flipV ? xf.y + xf.h : xf.y, y2 = xf.flipV ? xf.y : xf.y + xf.h;
@@ -457,11 +490,11 @@ function drawPic(c: Ctx, pic: XNode, g: GroupMap): void {
   // Picture crop (a:srcRect) in thousandths of a percent of each edge
   const sr = path(pic, "blipFill", "srcRect");
   const crop = sr ? { l: (numAttr(sr, "l") ?? 0) / 100000, t: (numAttr(sr, "t") ?? 0) / 100000, r: (numAttr(sr, "r") ?? 0) / 100000, b: (numAttr(sr, "b") ?? 0) / 100000 } : undefined;
-  const shadow = shadowOf(kid(pic, "spPr"), c.theme);
+  const fx = effectsOf(kid(pic, "spPr"), c.theme);
   // EMF/WMF pictures are drawn from their records; everything else through the image decoders
   const meta = bytes && (mime === "image/x-emf" || mime === "image/x-wmf") ? parseMetafile(bytes) : undefined;
   if (meta && meta.items.length) for (const it of metafileItems(meta, rect)) emit(c, it);
-  else if (bytes && mime && bytes.length < 32 * 1024 * 1024 && mime !== "image/svg+xml" && !meta) emit(c, { type: "image", ...rect, mime, bytes, ...(crop ? { crop } : {}), ...(shadow ? { shadow } : {}) });
+  else if (bytes && mime && bytes.length < 32 * 1024 * 1024 && mime !== "image/svg+xml" && !meta) emit(c, { type: "image", ...rect, mime, bytes, ...(crop ? { crop } : {}), ...fx });
   else { emit(c, { type: "rect", ...rect, fill: "#eeeeee", stroke: "#bbbbbb", strokeWidth: 0.5 }); c.deck.warnings.set("image-skipped", (c.deck.warnings.get("image-skipped") ?? 0) + 1); }
   // Embedded video/audio: a:videoFile/a:audioFile (link) or p14:media (embed) → bytes for the UI's player
   const nvPr = path(pic, "nvPicPr", "nvPr");

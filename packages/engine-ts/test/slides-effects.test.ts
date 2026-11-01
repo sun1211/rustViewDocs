@@ -182,6 +182,41 @@ describe("slide effects", () => {
     expect(h.warnings.find((w) => w.code === "effect-not-drawn")).toBeUndefined();
   });
 
+  it("[F-SLIDES-16] draws glow, soft edges and reflections", async () => {
+    /** A red 200 pt square at (100, 100) pt with the given effect list. */
+    const withFx = (fx: string): Promise<SlidesHandle> => deck(pptxOf([{ tree: rectShape(3, 100 * EMU, 100 * EMU, 200 * EMU, 200 * EMU, "FF0000").replace("</a:solidFill></p:spPr>", `</a:solidFill><a:effectLst>${fx}</a:effectLst></p:spPr>`) }]));
+    // Glow of 12 pt in blue: blue just outside the square, gone 20 pt out, the square still red
+    const glow = await withFx(`<a:glow rad="${12 * EMU}"><a:srgbClr val="0000FF"/></a:glow>`);
+    const g = await glow.render({ slide: 0, scale: 1 });
+    const [gr, , gb] = pixel(g, 303, 200);
+    expect(gb).toBeGreaterThan(200);
+    expect(gr).toBeLessThan(160);
+    expect(pixel(g, 322, 200).slice(0, 3)).toEqual([255, 255, 255]);
+    expect(isRed(g, 200, 200)).toBe(true);
+    // Soft edges of 20 pt: nearly white on the outline, full red well inside
+    const soft = await (await withFx(`<a:softEdge rad="${20 * EMU}"/>`)).render({ slide: 0, scale: 1 });
+    expect(pixel(soft, 101, 200)[1]).toBeGreaterThan(200);
+    expect(isRed(soft, 200, 200)).toBe(true);
+    const mid = pixel(soft, 110, 200)[1];
+    expect(mid).toBeGreaterThan(20);
+    expect(mid).toBeLessThan(230);
+    // Reflection at 50 % fading to nothing over its height: pink just below the square, white far below
+    const refl = await withFx('<a:reflection stA="50000" endA="0" endPos="100000" dist="0" dir="5400000" sy="-100000" algn="bl" rotWithShape="0"/>');
+    const rb = await refl.render({ slide: 0, scale: 1 });
+    const [rr, rg] = pixel(rb, 200, 303);
+    expect(rr).toBeGreaterThan(240);
+    expect(rg).toBeGreaterThan(100);
+    expect(rg).toBeLessThan(160);
+    expect(pixel(rb, 200, 495)[1]).toBeGreaterThan(245);
+    expect(isRed(rb, 200, 200)).toBe(true);
+    // A blurred reflection spreads past its sides; the sharp one does not
+    const blurred = await (await withFx(`<a:reflection blurRad="${8 * EMU}" stA="50000" endA="0" endPos="100000" sy="-100000"/>`)).render({ slide: 0, scale: 1 });
+    expect(pixel(blurred, 97, 320)[1]).toBeLessThan(252);
+    expect(pixel(rb, 97, 320)[1]).toBe(255);
+    // None of these is reported as an effect that is not drawn
+    for (const h of [glow, refl]) expect(h.warnings.find((w) => w.code === "effect-not-drawn")).toBeUndefined();
+  });
+
   it("[F-SLIDES-17] draws SmartArt from its saved drawing, as one shape", async () => {
     const frame = `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Diagram"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${100 * EMU}" y="${100 * EMU}"/><a:ext cx="${300 * EMU}" cy="${200 * EMU}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram"><dgm:relIds xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" r:dm="rId2" r:lo="rId3" r:qs="rId4" r:cs="rId5"/></a:graphicData></a:graphic></p:graphicFrame>`;
     const data = `<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" ${P_NS}><dgm:ptLst/><dgm:extLst><a:ext uri="x"><dsp:dataModelExt xmlns:dsp="http://schemas.microsoft.com/office/drawing/2008/diagram" relId="rId6"/></a:ext></dgm:extLst></dgm:dataModel>`;

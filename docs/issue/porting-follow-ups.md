@@ -217,3 +217,35 @@ colour of the shape (gradient stops, outline, text) instead of the reference's s
 2. Easing: read `accel`/`decel` into the effect and port `$DECKCRAFT anim::easing::ease` (plus repeat/auto-reverse
    in the progress computation). Size: S.
 3. `rAng` and `p:by` colours: small additions to `motion()` and `emphasis()` once a sample needs them. Size: S.
+
+---
+
+## 8. Shape effects: **partial**
+
+**What was done.** Besides outer shadows, shapes and pictures on slides now draw `a:glow` (a blurred widened
+silhouette, sized as the reference measured on PowerPoint's export), `a:softEdge` (the item drawn into a layer whose
+alpha ramps from 0 on the outline to 1 at the radius) and `a:reflection` (the layer mirrored below the shape with the
+start/end alpha, end position, distance, vertical scale and blur). Effects no longer reported as `effect-not-drawn`.
+
+**Gaps and why.**
+
+- **Text is not reflected or feathered.** The scene keeps a shape's geometry and its text as separate items, and the
+  effects are attached to the geometry item. PowerPoint reflects the whole shape including text.
+- **Rotated shapes** reflect about the bottom of their device bounding box and straight down (`dir`, `algn`,
+  `rotWithShape` and `kx`/`ky` skews are not used), because the reflection is built from the item's layer in device
+  space.
+- **Inner shadows** (`a:innerShdw`), preset shadows (`a:prstShdw`), `a:blur`, `a:fillOverlay` and text effects on
+  runs (glow, shadow and outline effects in `a:rPr/a:effectLst`) are still reported, not drawn.
+- **Effects from the theme** (`p:style/a:effectRef` into the theme's effect style list) are not resolved; only effects
+  written on the shape are drawn.
+- **3-D** (`a:scene3d`, `a:sp3d`: bevels, extrusion, camera) and **WordArt warps** (`a:prstTxWarp`) remain out of
+  scope (plan §5): they need a mesh renderer and a text-on-path layout.
+
+**Suggested solution.**
+
+1. Group items per shape in the scene (a `group` item, or a per-shape item range) so the effect layer covers the
+   geometry and its text together; then reflection and soft edges include the text. Size: M.
+2. Inner shadow: the inverse coverage, offset and blurred, clipped to the shape (reuse `blurAlpha` and the layer).
+   Size: S.
+3. Theme effect styles: resolve `effectRef idx` against `a:effectStyleLst` with `effectsOf`. Size: S.
+4. Text effects: attach `glow`/`shadow` to text items and draw them from the glyph outlines. Size: S–M.

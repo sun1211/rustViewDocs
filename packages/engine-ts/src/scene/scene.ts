@@ -15,6 +15,15 @@ export type Paint = string | Gradient;
 /** An outer shadow: offset and blur radius in points, colour with optional alpha (#rrggbbaa). */
 export interface Shadow { readonly dx: number; readonly dy: number; readonly blur: number; readonly color: string }
 
+/** A glow: a soft halo of `radius` points around the item's silhouette, colour with optional alpha. */
+export interface Glow { readonly radius: number; readonly color: string }
+
+/**
+ * A reflection: the item mirrored below itself, `dist` points away, scaled vertically by `scale`, fading from
+ * opacity `startA` to `endA` over the fraction `endPos` of its height, blurred by `blur` points.
+ */
+export interface Reflection { readonly blur: number; readonly startA: number; readonly endA: number; readonly endPos: number; readonly dist: number; readonly scale: number }
+
 /** One display-list item. `shape` groups items for per-shape animation state (slides). */
 export type SceneItem = (
   | { readonly type: "rect"; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly fill?: Paint; readonly stroke?: string; readonly strokeWidth?: number; readonly radius?: number; readonly dash?: boolean }
@@ -35,7 +44,12 @@ export type SceneItem = (
       /** Already-decoded pixels (metafile bitmaps); used instead of decoding `bytes`. */
       readonly pixels?: { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
     }
-) & { readonly shape?: number; readonly shadow?: Shadow };
+) & {
+  readonly shape?: number; readonly shadow?: Shadow; readonly glow?: Glow;
+  /** Soft edges: the item fades out over this many points inside its outline. */
+  readonly softEdge?: number;
+  readonly reflection?: Reflection;
+};
 
 /** A page or slide. */
 export interface Scene { readonly width: number; readonly height: number; readonly background?: string; readonly items: readonly SceneItem[] }

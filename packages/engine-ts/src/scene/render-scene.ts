@@ -7,7 +7,7 @@ import { flattenPath, type Polyline, type Transform } from "../raster/path.js";
 import { decodeImage, type DecodedImage } from "../image/decode.js";
 import type { FontDb } from "../fonts/font-db.js";
 import type { GlyphOutline } from "../fonts/truetype.js";
-import type { BoxPt, Paint, Scene, SceneItem, ShapeMask, ShapeState, Shadow } from "./scene.js";
+import type { BoxPt, Glow, Paint, Reflection, Scene, SceneItem, ShapeMask, ShapeState, Shadow } from "./scene.js";
 import { PAPER_COLORS, mapColor } from "./paper.js";
 import { tintItem } from "./tint.js";
 
@@ -56,7 +56,7 @@ export function renderScene(scene: Scene, o: RenderOptions, fonts: FontDb, image
     // 3. Per-shape animation: offset, scale and rotation about the shape box, alpha, clip, mask and colour tints
     const box = st?.box ?? itemBox(it);
     const t = st ? compose(base, shapeMatrix(st, box)) : base;
-    drawItem(canvas, st?.tints?.length ? tintItem(it, st.tints) : it, t, paper, st?.opacity ?? 1, fonts, images, st && (st.clip || st.mask) ? visibility(st, box, t) : undefined);
+    drawWithEffects(canvas, st?.tints?.length ? tintItem(it, st.tints) : it, t, paper, st?.opacity ?? 1, fonts, images, st && (st.clip || st.mask) ? visibility(st, box, t) : undefined);
   }
   return { width: w, height: h, rgba: canvas.rgba };
 }
@@ -252,6 +252,135 @@ function drawShadow(c: Canvas, polys: readonly Polyline[], sh: Shadow, t: Transf
   const mask = new Uint8Array(a.length);
   for (let i = 0; i < a.length; i++) mask[i] = Math.min(255, Math.round(a[i]!));
   c.drawMask(mask, mw, mh, x0, y0, parseColor(mapColor(sh.color, paper), opacity));
+}
+
+/** Device outline of a shape item (rectangles, paths, pictures); empty for text and lines. */
+function silhouette(it: SceneItem, t: Transform): Polyline[] {
+  // Rectangles and pictures by their box (with rounded corners), paths by their closed subpaths
+  if (it.type === "rect") return flattenPath(rectPath(it.x, it.y, it.w, it.h, it.radius), t).map((p) => ({ ...p, closed: true }));
+  if (it.type === "image") return flattenPath(rectPath(it.x, it.y, it.w, it.h), t).map((p) => ({ ...p, closed: true }));
+  return it.type === "path" ? flattenPath(it.d, t) : [];
+}
+
+/** The item without its effects (drawn inside an effect layer). */
+function plainItem(it: SceneItem): SceneItem {
+  // Copy and drop the effect fields; the rest of the item stays as it is
+  const { shadow: _s, glow: _g, softEdge: _e, reflection: _r, ...rest } = it;
+  return rest;
+}
+
+/**
+ * Draws an item with its effects: outer shadow, glow under it, soft edges feathering it and a reflection below it.
+ * Items without glow, soft edges or reflection go straight to drawItem (which draws their shadow).
+ */
+function drawWithEffects(c: Canvas, it: SceneItem, t: Transform, paper: PaperTheme, opacity: number, fonts: FontDb, images: ImageCache, clip?: (x: number, y: number) => boolean): void {
+  if (!it.glow && !it.softEdge && !it.reflection) { drawItem(c, it, t, paper, opacity, fonts, images, clip); return; }
+  const polys = silhouette(it, t), closed = polys.filter((p) => p.pts.length >= 6);
+  if (!closed.length) { drawItem(c, it, t, paper, opacity, fonts, images, clip); return; }
+  const filled = it.type === "image" || ((it.type === "rect" || it.type === "path") && it.fill !== undefined);
+  const stroked = (it.type === "rect" || it.type === "path") && it.stroke !== undefined;
+  // 1. Shadow and glow go under the item
+  if (it.shadow && (filled || stroked)) drawShadow(c, closed, it.shadow, t, paper, opacity);
+  if (it.glow && (filled || stroked)) drawGlow(c, filled ? closed : polys, it.glow, t, paper, opacity, filled);
+  // 2. The item into a layer the size of its device box (a stroke margin added; columns limited to the canvas)
+  const plain = plainItem(it), bb = bboxOf(closed);
+  const pad = Math.ceil((stroked && (it.type === "rect" || it.type === "path") ? (it.strokeWidth ?? 1) * xScale(t) : 0) / 2) + 2;
+  const x0 = Math.max(0, Math.floor(bb.x0) - pad), x1 = Math.min(c.width, Math.ceil(bb.x1) + pad), y0 = Math.floor(bb.y0) - pad, y1 = Math.ceil(bb.y1) + pad;
+  const lw = x1 - x0, lh = y1 - y0;
+  if (lw <= 0 || lh <= 0 || lw * lh > MAX_SHADOW_PIXELS) { drawItem(c, plain, t, paper, opacity, fonts, images, clip); return; }
+  const layer = new Canvas(lw, lh);
+  drawItem(layer, plain, compose({ a: 1, b: 0, c: 0, d: 1, e: -x0, f: -y0 }, t), paper, 1, fonts, images, clip ? (x, y) => clip(x + x0, y + y0) : undefined);
+  const local = closed.map((p) => ({ ...p, pts: p.pts.map((v, i) => (i % 2 === 0 ? v - x0 : v - y0)) }));
+  // 3. Soft edges fade the layer towards the outline, then the layer is composited with the item's opacity
+  if (it.softEdge) feather(layer, local, it.softEdge * xScale(t));
+  c.drawImage(layer, x0, y0, lw, lh, undefined, opacity);
+  // 4. The reflection mirrors the layer about the shape's bottom edge
+  if (it.reflection) drawReflection(c, layer, x0, y0, bb.y0, bb.y1, it.reflection, xScale(t), opacity);
+}
+
+/**
+ * Glow: the silhouette (filled when the item is filled, else its outline) stroked 0.95 × radius wide and blurred
+ * with σ ≈ 0.17 × radius, so it is half strength about half the radius out and gone by the radius.
+ * Engine: $DECKCRAFT render::renderer cast_effects (glow), measured there on PowerPoint's export.
+ */
+function drawGlow(c: Canvas, polys: readonly Polyline[], g: Glow, t: Transform, paper: PaperTheme, opacity: number, filled: boolean): void {
+  // Glow size in device pixels and the scratch mask around the silhouette
+  const rad = g.radius * xScale(t);
+  let r = Math.max(0, Math.round(0.17 * rad));
+  const bb = bboxOf(polys), m = Math.ceil(rad * 0.5 + 3 * r + 2);
+  const x0 = Math.max(0, Math.floor(bb.x0) - m), y0 = Math.max(0, Math.floor(bb.y0) - m);
+  const x1 = Math.min(c.width, Math.ceil(bb.x1) + m), y1 = Math.min(c.height, Math.ceil(bb.y1) + m);
+  const mw = x1 - x0, mh = y1 - y0;
+  if (mw <= 0 || mh <= 0 || rad <= 0) return;
+  if (mw * mh > MAX_SHADOW_PIXELS) r = 0;
+  // Coverage: the widened outline, plus the inside for filled items
+  const scratch = new Canvas(mw, mh);
+  const local = polys.map((p) => ({ ...p, pts: p.pts.map((v, i) => (i % 2 === 0 ? v - x0 : v - y0)) }));
+  if (filled) scratch.fillPolylines(local, () => SOLID);
+  scratch.strokePolylines(local, rad * 0.95, () => SOLID);
+  const a = new Float32Array(mw * mh);
+  for (let i = 0; i < a.length; i++) a[i] = scratch.rgba[i * 4 + 3]!;
+  blurAlpha(a, mw, mh, r);
+  // The blurred coverage is painted in the glow colour (its alpha included)
+  const mask = new Uint8Array(a.length);
+  for (let i = 0; i < a.length; i++) mask[i] = Math.min(255, Math.round(a[i]!));
+  c.drawMask(mask, mw, mh, x0, y0, parseColor(mapColor(g.color, paper), opacity));
+}
+
+/**
+ * Soft edges: multiplies the layer's alpha by a ramp that is 0 on the outline and 1 at `rad` pixels inside it. The
+ * ramp is the shape's coverage blurred with σ = rad / 2 and remapped from [0.5, Φ(2)] to [0, 1].
+ * Engine: $DECKCRAFT render::renderer draw_feather (soft_edge); there a blurred inset layer, here a remapped blur.
+ */
+function feather(layer: Canvas, polys: readonly Polyline[], rad: number): void {
+  // Coverage of the shape with a margin of three blur radii, so the blur's clamped edges stay empty
+  const w = layer.width, h = layer.height, r = Math.max(1, Math.round(rad / 2)), m = 3 * r + 1, cw = w + 2 * m, chh = h + 2 * m;
+  if (cw * chh > MAX_SHADOW_PIXELS) return;
+  const cov = new Canvas(cw, chh);
+  cov.fillPolylines(polys.map((p) => ({ ...p, pts: p.pts.map((v) => v + m) })), () => SOLID);
+  const a = new Float32Array(cw * chh);
+  for (let i = 0; i < a.length; i++) a[i] = cov.rgba[i * 4 + 3]! / 255;
+  blurAlpha(a, cw, chh, r);
+  // Remap: the outline (half coverage after the blur) becomes 0, two σ inside becomes 1
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const f = Math.min(1, Math.max(0, (a[(y + m) * cw + x + m]! - 0.5) / 0.477)), i = (y * w + x) * 4 + 3;
+    layer.rgba[i] = Math.round(layer.rgba[i]! * f);
+  }
+}
+
+/**
+ * Reflection: the layer flipped about the shape's bottom edge (`top`..`bottom` device rows), `dist` below it and
+ * scaled by `scale`, its opacity fading from startA to endA over endPos of the shape's height, then blurred.
+ * Engine: $DECKCRAFT render::renderer cast_effects (reflection). Deliberate difference: the end alpha and the
+ * vertical scale are used and the reference's fixed 60 % opacity is not.
+ */
+function drawReflection(c: Canvas, layer: Canvas, x0: number, y0: number, top: number, bottom: number, rf: Reflection, k: number, opacity: number): void {
+  const w = layer.width, h = layer.height, shapeH = Math.max(1, bottom - top);
+  // Blur radius (σ ≈ half the blur distance, as in the reference) and a margin of three radii for its spread
+  const r = Math.min(64, Math.round(rf.blur * k * 0.5)), m = r > 0 ? 3 * r + 1 : 0, bw = w + 2 * m, bh = h + 2 * m;
+  if (bw * bh > MAX_SHADOW_PIXELS) return;
+  // Flipped rows, premultiplied so the blur does not darken the edges, with the fade per row
+  const n4 = bw * bh, ch = [new Float32Array(n4), new Float32Array(n4), new Float32Array(n4), new Float32Array(n4)] as const;
+  for (let j = 0; j < h; j++) {
+    // Row j of the reflection is source row h-1-j; its distance from the bottom edge sets the fade
+    const src = h - 1 - j, v = Math.max(0, (bottom - (y0 + src + 0.5)) / shapeH);
+    const fade = v <= rf.endPos ? rf.startA + (rf.endA - rf.startA) * (v / rf.endPos) : 0;
+    for (let x = 0; x < w; x++) {
+      const si = (src * w + x) * 4, di = (j + m) * bw + x + m, al = (layer.rgba[si + 3]! / 255) * fade;
+      ch[0][di] = layer.rgba[si]! * al; ch[1][di] = layer.rgba[si + 1]! * al; ch[2][di] = layer.rgba[si + 2]! * al; ch[3][di] = al * 255;
+    }
+  }
+  // Blur all four channels alike
+  if (r > 0) for (const a of ch) blurAlpha(a, bw, bh, r);
+  // Back to straight alpha
+  const rgba = new Uint8Array(n4 * 4);
+  for (let i = 0; i < n4; i++) {
+    const al = ch[3][i]!, n = al > 0 ? 255 / al : 0;
+    rgba[i * 4] = Math.round(ch[0][i]! * n); rgba[i * 4 + 1] = Math.round(ch[1][i]! * n); rgba[i * 4 + 2] = Math.round(ch[2][i]! * n); rgba[i * 4 + 3] = Math.round(al);
+  }
+  // Placement: a source row y lands at bottom + dist + (bottom − y) × scale; the margin extends it on every side
+  const dist = rf.dist * k, topY = bottom + dist + (bottom - (y0 + h)) * rf.scale;
+  c.drawImage({ width: bw, height: bh, rgba }, x0 - m, topY - m * rf.scale, bw, bh * rf.scale, undefined, opacity);
 }
 
 /** Opaque white used to paint shadow coverage. */

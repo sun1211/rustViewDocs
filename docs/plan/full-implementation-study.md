@@ -85,7 +85,7 @@ switch needed no change in core.
 | F-SLIDES-13 | Media items (audio/video bytes + rectangle) | `Presentation.media` | todo | done |
 | F-SLIDES-14 | Hit test, text runs, links (url, slide jump, actions), find, outline | `place_slide` | done | keep |
 | F-SLIDES-15 | Missing-font report, embedded fonts | `fonts::missing_fonts` | todo | report only |
-| F-SLIDES-16 | Effects (shadow, glow, soft edge, reflection, 3-D), Morph, WordArt warp | `render` effects | todo | outer shadow done (§8); the rest **out** (§5) |
+| F-SLIDES-16 | Effects (shadow, glow, soft edge, reflection, 3-D), Morph, WordArt warp | `render` effects | todo | outer shadow (§8), glow, soft edges, reflection (§8.1) done; 3-D, Morph and WordArt warp **out** (§5) |
 | F-SLIDES-17 | SmartArt (from the drawing saved with the diagram) | pptx diagram fallback | todo | done (§8) |
 | F-SLIDES-18 | EMF and WMF pictures on slides | `metafile` crate | todo | done (§8.1) |
 
@@ -212,7 +212,7 @@ three **out** ids (F-WORD-26, F-SLIDES-16, F-SHEET-15) are listed in `tools/trac
 | Group | Done | Reduced (what is missing) |
 |---|---|---|
 | Word | F-WORD-01…22, 25, 27 (§8) | F-WORD-14 (updated §8): tight and through wrapping behave like square. F-WORD-23 (`.doc`): text, paragraphs, tables, hyperlink fields, the style sheet, fonts and inline pictures; floating drawn objects are not drawn. F-WORD-24 (`.rtf/.odt/.html/.md/.txt`): structure and basic formatting |
-| Slides | F-SLIDES-01…10, 13, 14, 17 (§8) | F-SLIDES-11 and F-SLIDES-12 (updated §8, §8.1): 3-D transitions and Morph are not drawn (3-D transitions cross-fade). F-SLIDES-15: embedded fonts load (plain or uncompressed EOT); MicroType Express-compressed ones do not. F-SLIDES-16: outer shadows only |
+| Slides | F-SLIDES-01…10, 13, 14, 17 (§8) | F-SLIDES-11 and F-SLIDES-12 (updated §8, §8.1): 3-D transitions and Morph are not drawn (3-D transitions cross-fade). F-SLIDES-15: embedded fonts load (plain or uncompressed EOT); MicroType Express-compressed ones do not. F-SLIDES-16: outer shadows, glow, soft edges and reflections; no inner shadows, 3-D or WordArt warp |
 | Sheets | F-SHEET-01…10, 12, 14 | F-SHEET-11: about 145 functions; array results spill (§8). F-SHEET-13 (`.ods/.xls/.xlsb`): values, strings, formulas (ODS), number formats (xlsb), merges, sizes, hidden lines, freeze (xls, xlsb), comments (all three), conditional formats (ODS only); no charts from these formats |
 | Core | F-CORE-01…17 | — |
 
@@ -265,7 +265,7 @@ comments, trace with 76 ids and 2 exemptions, assets) and `pnpm test` 25 files, 
 | **Done:** `.doc` style sheet, font table and inline pictures | F-WORD-23 | M | floating drawn objects still skipped; see `issue/porting-follow-ups.md` |
 | **Done:** `.ods` annotations and calcext conditional formats; `.xls` notes; `.xlsb` comments | F-SHEET-13 | M | not in the reference; written from ODF 1.3, [MS-XLS] and [MS-XLSB]. `.xls`/`.xlsb` conditional formats need a binary formula decoder; see `issue/porting-follow-ups.md` |
 | **Done:** colour emphases (fill/font/line/object colour, colour pulse, complementary, darken, lighten, desaturate, bold flash) and motion paths; effects on one shape compose | F-SLIDES-11 | M | `scene/tint.ts`, `slides/motion.ts`; gaps (paragraph builds, easing, path rotation) in `issue/porting-follow-ups.md` |
-| Glow, soft edges, reflection | F-SLIDES-16 | M | builds on the shadow mask code |
+| **Done:** glow, soft edges, reflection on shapes and pictures | F-SLIDES-16 | M | `drawWithEffects` in `scene/render-scene.ts` (effect layer per item); gaps in `issue/porting-follow-ups.md` |
 | Equations (OMML) | F-WORD-26 | L | math layout |
 | Complex-script shaping and bidi | F-WORD-26 | L | `harfbuzzjs` by its own ADR (ADR 0018 §6) |
 | 3-D transitions, Morph | F-SLIDES-12, F-SLIDES-16 | L | mesh rendering; likely after spike T3 |
