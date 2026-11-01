@@ -68,6 +68,8 @@ export interface ParaProps {
   readonly shade?: string; readonly heading?: number; readonly label?: string;
   readonly tabs: readonly TabStop[];
   readonly borders?: { readonly top?: BorderLine; readonly bottom?: BorderLine; readonly left?: BorderLine; readonly right?: BorderLine };
+  /** The paragraph's lines are skipped by line numbering (w:suppressLineNumbers). */
+  readonly suppressLineNumbers?: boolean;
 }
 
 /** A paragraph. */
@@ -92,7 +94,12 @@ export interface SectionProps {
   readonly titlePg?: boolean; readonly headerDist?: number; readonly footerDist?: number;
   /** Page borders: per edge a line and its distance (points) from the page edge or from the text. */
   readonly pageBorders?: PageBorders;
+  /** Line numbering (w:lnNumType): every `countBy`-th line numbered in the left margin. */
+  readonly lineNumbers?: LineNumbering;
 }
+
+/** Line numbering of a section: first number, step, distance from the text (points) and when it restarts. */
+export interface LineNumbering { readonly start: number; readonly countBy: number; readonly distance: number; readonly restart: "page" | "section" | "continuous" }
 
 /** One page-border edge: the line and its distance in points. */
 export interface PageBorderEdge { readonly line: BorderLine; readonly space: number }

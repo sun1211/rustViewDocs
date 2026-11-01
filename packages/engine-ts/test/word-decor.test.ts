@@ -24,4 +24,28 @@ describe("word page decorations", () => {
     expect(isRed(t, 72 - 4, 400)).toBe(true);
     expect(isRed(t, 24, 400)).toBe(false);
   });
+
+  it("[F-WORD-29] numbers lines in the left margin, skipping suppressed paragraphs", async () => {
+    // Five one-line paragraphs; the third suppresses numbering; every line is counted (countBy 1)
+    const body = ["One", "Two", "Skipped", "Three", "Four"].map((t, i) => p(t, i === 2 ? "<w:suppressLineNumbers/>" : "")).join("");
+    const h = (await openBytes("n.docx", docxBody(body, '<w:lnNumType w:countBy="1" w:distance="360"/>'))) as WordHandle;
+    const b = await h.render({ page: 0, scale: 2 });
+    // Ink in the margin band (between the page edge and the 18 pt gap before the text) beside a line
+    const inkBeside = (text: string): boolean => {
+      const r = h.textRuns(0).find((x) => x.text === text)!;
+      for (let y = r.rect.y * 2; y < (r.rect.y + r.rect.h) * 2; y++) for (let x = 20 * 2; x < (72 - 18) * 2; x++) if (pixel(b, x, y)[0] < 128) return true;
+      return false;
+    };
+    expect(["One", "Two", "Three", "Four"].map(inkBeside)).toEqual([true, true, true, true]);
+    expect(inkBeside("Skipped")).toBe(false);
+    // countBy 2: only even numbers are shown
+    const even = (await openBytes("n.docx", docxBody(body, '<w:lnNumType w:countBy="2"/>'))) as WordHandle;
+    const eb = await even.render({ page: 0, scale: 2 });
+    const inkAt = (text: string): boolean => {
+      const r = even.textRuns(0).find((x) => x.text === text)!;
+      for (let y = r.rect.y * 2; y < (r.rect.y + r.rect.h) * 2; y++) for (let x = 20 * 2; x < (72 - 18) * 2; x++) if (pixel(eb, x, y)[0] < 128) return true;
+      return false;
+    };
+    expect(["One", "Two", "Three", "Four"].map(inkAt)).toEqual([false, true, false, true]);
+  });
 });

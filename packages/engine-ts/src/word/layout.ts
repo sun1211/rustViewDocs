@@ -53,6 +53,8 @@ interface Unit {
   /** Splits a tall row so its first part fits `avail`; undefined when it cannot split. */
   split?: (avail: number) => [Unit, Unit] | undefined;
   floats?: readonly Inline[];
+  /** Body paragraph lines: where the baseline sits below the unit's top, and whether numbering skips the line. */
+  lineNumber?: { readonly baseline: number; readonly suppress: boolean };
   /** First line of a paragraph only: lays the paragraph out again with text kept out of wrap boxes. */
   relayout?: (exclude: Exclusion) => Unit[];
   draw(sink: Sink, x: number, y: number): void;
@@ -336,6 +338,8 @@ export class WordLayout {
         marks: isFirst ? p.bookmarks : [],
         footnotes: notes(line),
         para: { id, line: idx, lines: lines.length, widow: props.widowControl, keepLines: props.keepLines },
+        // Baseline below the unit top: spacing, border, wrap drop, then the line's own centring (as drawLine does)
+        lineNumber: { baseline: before + bTop + line.drop + Math.max(0, (lh - (line.ascent + line.descent + line.gap)) / 2) + line.gap / 2 + line.ascent, suppress: props.suppressLineNumbers === true },
         ...(isFirst && props.heading && text ? { heading: { title: text, level: props.heading } } : {}),
         ...(isFirst && floats.length ? { floats } : {}),
         // A paragraph laid out without wrap boxes can be laid out again around them (once)
@@ -619,6 +623,8 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
     return newPage(sec);
   };
   let lastTable = -1;
+  // Line numbering counter and the page/section it last counted on (restart rules)
+  let lineNo = 0, lineNoPage = -1, lineNoSec: SectionProps | undefined;
   const queue = [...flat];
   for (let i = 0; i < queue.length; i++) {
     const { u, sec } = queue[i]!;
@@ -679,6 +685,17 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
     pg.foot.h += ex.h;
     const x = pg.sec.left + columnX(pg);
     u.draw(pg.sink, x, y);
+    // Line numbers in the left margin, right-aligned `distance` before the text
+    const ln = pg.sec.lineNumbers;
+    if (ln && u.lineNumber && !u.lineNumber.suppress && !web) {
+      if ((ln.restart === "page" && lineNoPage !== pages.length - 1) || (ln.restart === "section" && lineNoSec !== sec)) lineNo = 0;
+      lineNoPage = pages.length - 1; lineNoSec = sec;
+      const n = ln.start + lineNo++;
+      if (n % ln.countBy === 0) {
+        const text = String(n), font: FontSpec = { family: DEFAULT_RUN.font, size: DEFAULT_RUN.size, bold: false, italic: false };
+        pg.sink.items.push({ type: "text", x: x - ln.distance, y: y + u.lineNumber.baseline, text, font, color: "#000000", width: m.measure(text, font), anchor: "end" });
+      }
+    }
     if (u.floats) for (const f of u.floats) drawFloat(pg, f, x, y, m);
     for (const nm of pg.sink.marks.splice(0)) if (!anchors.has(nm)) anchors.set(nm, pages.length - 1);
     if (u.heading) headings.push({ ...u.heading, page: pages.length - 1 });

@@ -169,6 +169,7 @@ function applyPPr(p: MutablePara, pPr: XNode | undefined): void {
   const kl = onOff(kid(pPr, "keepLines")); if (kl !== undefined) p.keepLines = kl;
   const pb = onOff(kid(pPr, "pageBreakBefore")); if (pb !== undefined) p.pageBreakBefore = pb;
   const wc = onOff(kid(pPr, "widowControl")); if (wc !== undefined) p.widowControl = wc;
+  const sl = onOff(kid(pPr, "suppressLineNumbers")); if (sl !== undefined) p.suppressLineNumbers = sl;
   const shd = hex6(attr(kid(pPr, "shd"), "fill")); if (shd) p.shade = shd;
   // Tab stops: positions in twips with alignment and leader; "clear" removes an inherited stop
   const tabs = kid(pPr, "tabs");
@@ -480,6 +481,16 @@ function parseSectPr(ctx: Ctx, s: XNode | undefined): SectionProps {
   if (hd) out.header = hd; if (ft) out.footer = ft; if (fh) out.firstHeader = fh; if (ff) out.firstFooter = ff;
   const pb = pageBordersOf(kid(s, "pgBorders"));
   if (pb) out.pageBorders = pb;
+  // Line numbering: w:start is the number before the first line; distance in twips (Word's automatic = 18 pt)
+  const ln = kid(s, "lnNumType");
+  if (ln && (numAttr(ln, "countBy") ?? 1) > 0) {
+    const r = attr(ln, "restart");
+    out.lineNumbers = {
+      start: Math.max(0, numAttr(ln, "start") ?? 0) + 1, countBy: Math.min(100, Math.max(1, numAttr(ln, "countBy") ?? 1)),
+      distance: numAttr(ln, "distance") ? Math.min(144, twipToPt(numAttr(ln, "distance")!)) : 18,
+      restart: r === "continuous" ? "continuous" : r === "newSection" ? "section" : "page",
+    };
+  }
   return out;
 }
 
