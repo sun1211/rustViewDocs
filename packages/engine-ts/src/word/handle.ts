@@ -1,7 +1,7 @@
 // WordHandle over the TS layout (architect §4.4): bitmaps, view switching, hit testing, selection, text, find.
 
 import {
-  CancelledError, ValidationError, buildOutlineTree, findInText, positionAt, selectionRects, selectionText,
+  CancelledError, ValidationError, WARNING_CODES, buildOutlineTree, findInText, positionAt, selectionRects, selectionText,
   type Bitmap, type DocumentInfo, type FindHit, type FindOptions, type Hit, type LinkRegion, type OutlineItem, type PointPt, type Pos,
   type RectPt, type SizePt, type TextRun, type Warning, type WarningCode, type WordHandle, type WordView, type AreaRenderRequest, type PageRenderRequest,
 } from "@viewdocs/core";
@@ -21,7 +21,8 @@ function plain(blocks: readonly Block[], out: string[]): void {
 
 /** Converts the reader's warning counts to core warnings (unknown codes are dropped). */
 export function toWarnings(map: ReadonlyMap<string, number>): Warning[] {
-  const known = new Set<string>(["image-skipped", "object-not-drawn", "chart-not-drawn", "part-missing", "sheet-skipped", "pages-truncated", "fonts-substituted", "effect-not-drawn", "feature-not-supported", "repaired"]);
+  // Only codes core knows (and the UI can translate) leave the engine
+  const known = new Set<string>(WARNING_CODES);
   return [...map].filter(([c]) => known.has(c)).map(([code, count]) => ({ code: code as WarningCode, count }));
 }
 

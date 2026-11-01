@@ -39,3 +39,28 @@ decrypts BIFF8 record data after FILEPASS.
    difference (block size, plain records, position base).
 4. `.xls` XOR obfuscation: implement only if a real file turns up ([MS-XLS] 2.2.10.2 and [MS-OFFCRYPTO] 2.3.7.2,
    method 1 with record-type rotation).
+
+---
+
+## 2. Embedded fonts: **partial**
+
+**What was done.** Word `.odttf` parts are de-obfuscated with their `w:fontKey` and PowerPoint `.fntdata` parts are
+unwrapped (plain TrueType or uncompressed Embedded OpenType). They go into a per-document font database
+(`FontDb.withDocumentFonts`), so they never leak into other documents.
+
+**Gaps and why.**
+
+- **MicroType Express (MTX) compressed EOT** `.fntdata` parts are not loaded; they produce the `font-not-loaded`
+  warning. MTX is a compression format (W3C submission, 2008) with its own Lempel-Ziv variant and glyph-table
+  transformation. The reference (`$DECKCRAFT fonts::embedded_sfnt`) does not decode it either.
+- **CFF-flavoured OpenType** (`OTTO` header) faces are accepted by the unwrapping step but cannot be drawn:
+  `fonts/truetype.ts` only reads `glyf` outlines, so `FontDb.add` skips them and text falls back to a substitute.
+- Fonts embedded in `.doc` (Word 97-2003 stores them in the `ObjectPool`) and in `.odt` are not read.
+
+**Suggested solution.**
+
+1. CFF: add a CFF/CFF2 charstring interpreter (Type 2 charstrings → cubic outlines) behind `parseTrueType`
+   (`fonts/cff.ts`); the rasteriser already flattens cubics. Size: M. Test with an OFL CFF font (Source Sans 3).
+2. MTX: port a decoder (reference: the W3C MTX submission; `libeot` is MPL-2.0 and can guide the port). Size: M–L.
+   Only worth it once a real deck with MTX fonts is in the corpus.
+3. `.odt`: read `office:font-face-decls` with `svg:font-face-src` parts in `Fonts/`; small once needed.

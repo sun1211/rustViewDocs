@@ -618,7 +618,7 @@ function background(node: XNode | undefined, t: Theme): string | undefined {
  */
 export function drawDiagram(pkg: OpcPackage, part: string, tree: XNode, theme: Theme, fonts: TextMetrics): { items: SceneItem[]; runs: TextRun[] } {
   // A deck-shaped context with no slides, masters or layouts: only the drawing's own shapes are drawn
-  const deck: Deck = { pkg, size: { w: 0, h: 0 }, slides: [], warnings: new Map(), sections: [], fonts: new Set(), customShows: new Map() };
+  const deck: Deck = { pkg, size: { w: 0, h: 0 }, slides: [], warnings: new Map(), sections: [], fonts: new Set(), customShows: new Map(), embeddedFonts: [] };
   const items: SceneItem[] = [];
   const out: SlideRender = { scene: { width: 0, height: 0, items }, links: [], runs: [], shapes: [], media: [] };
   const c: Ctx = { out, items, theme, slideIndex: 0, part, layoutPh: [], masterPh: [], masterStyles: undefined, deck, fonts, maxMediaBytes: 0, shape: undefined };

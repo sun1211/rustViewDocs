@@ -18,7 +18,7 @@ export type PaperTheme = (typeof PAPER_THEMES)[number];
 /** Reasons a reader skipped or approximated something; translated by the UI via `@viewdocs/i18n`. */
 export const WARNING_CODES = [
   "image-skipped", "object-not-drawn", "chart-not-drawn", "part-missing", "sheet-skipped", "pages-truncated",
-  "fonts-substituted", "effect-not-drawn", "feature-not-supported", "repaired",
+  "fonts-substituted", "effect-not-drawn", "feature-not-supported", "repaired", "font-not-loaded",
 ] as const;
 /** A warning code. */
 export type WarningCode = (typeof WARNING_CODES)[number];

@@ -37,5 +37,7 @@ export function openWordFormat(format: string, bytes: Uint8Array, deps: OpenDeps
     default: throw new UnsupportedFormatError(format);
   }
   // The handle lays out lazily on first use
-  return createWordHandle(model, { fonts: deps.fonts, images: deps.images, maxPages: deps.limits.maxPages, encrypted: deps.encrypted });
+  // Embedded fonts are visible to this document only
+  const fonts = model.embeddedFonts?.length ? deps.fonts.withDocumentFonts(model.embeddedFonts) : deps.fonts;
+  return createWordHandle(model, { fonts, images: deps.images, maxPages: deps.limits.maxPages, encrypted: deps.encrypted });
 }

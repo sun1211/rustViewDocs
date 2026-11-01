@@ -1,11 +1,12 @@
 // DOCX reader: document, styles, numbering, notes, comments, headers/footers, relationships → WordModel.
 // Engine: $WORDCRAFT docx reader (docx/src/read/*), doc::resolve (style cascade), doc::numbering.
 
-import { CorruptDocumentError, type OpenLimits } from "@viewdocs/core";
+import { CorruptDocumentError, type FontFile, type OpenLimits } from "@viewdocs/core";
 import { mimeForPart, type OpcPackage } from "../package/opc.js";
 import { attr, kid, kids, numAttr, onOff, path, textOf, type XNode } from "../package/xml.js";
 import { emuToPt, hex6, twipToPt } from "../color.js";
 import { chartDrawing } from "../chart/chart.js";
+import { MAX_EMBEDDED_FONT_BYTES, deobfuscateFont, fontKey } from "../fonts/embedded.js";
 import { offsetItem } from "../scene/offset.js";
 import { diagramTree, drawDiagram } from "../slides/render.js";
 import { parseTheme } from "../slides/theme.js";
@@ -604,6 +605,41 @@ function readNotes(ctx: Ctx, partName: string | undefined, tag: string, refs: Re
 }
 
 /** Reads a .docx package into the Word model. */
+/** The four embed slots of a font in the font table and the style each one holds. */
+const EMBEDS: readonly [string, FontFile["style"]][] = [["embedRegular", "regular"], ["embedBold", "bold"], ["embedItalic", "italic"], ["embedBoldItalic", "bold-italic"]];
+
+/**
+ * Fonts embedded through the font table (w:font/w:embed*): each part de-obfuscated with its w:fontKey.
+ * At most 64 faces and the package part limit in total. Engine: $WORDCRAFT docx::fonts::fonts_within.
+ */
+function readEmbeddedFonts(pkg: OpcPackage, root: string, limits: OpenLimits): FontFile[] {
+  // The font table part hangs off the main document; its own relationships name the font parts
+  const tablePart = pkg.relsOfType(root, "fontTable")[0]?.target;
+  const table = tablePart ? pkg.xml(tablePart) : undefined;
+  if (!table || !tablePart) return [];
+  const out: FontFile[] = [];
+  let budget = limits.maxPartBytes;
+  // One face per (font, slot); relationships of the font table part point at the .odttf parts
+  for (const f of kids(table, "font")) {
+    const family = attr(f, "name");
+    if (!family) continue;
+    for (const [slot, style] of EMBEDS) {
+      const e = kid(f, slot);
+      const rel = e ? pkg.relById(tablePart, attr(e, "r:id") ?? attr(e, "id")) : undefined;
+      if (!e || !rel || rel.external || out.length >= 64) continue;
+      const bytes = pkg.bytes(rel.target);
+      if (!bytes || bytes.length > MAX_EMBEDDED_FONT_BYTES || bytes.length > budget) continue;
+      // A missing key means the part is stored plain; a malformed key makes the face unusable
+      const keyText = attr(e, "fontKey");
+      const key = keyText ? fontKey(keyText) : undefined;
+      if (keyText && !key) continue;
+      budget -= bytes.length;
+      out.push({ id: `embedded:${rel.target}:${style}`, family, style, bytes: key ? deobfuscateFont(bytes, key) : bytes });
+    }
+  }
+  return out;
+}
+
 export function readDocx(pkg: OpcPackage, limits: OpenLimits): WordModel {
   // 1. Main part from the package relationships (a bad target falls back to the conventional path)
   const declared = pkg.relsOfType("", "officeDocument")[0]?.target;
@@ -645,5 +681,6 @@ export function readDocx(pkg: OpcPackage, limits: OpenLimits): WordModel {
   const endnotes = readNotes(ctx, rel("endnotes") ?? (pkg.has("word/endnotes.xml") ? "word/endnotes.xml" : undefined), "endnote", ctx.enRefs);
   const core = pkg.xml("docProps/core.xml");
   const title = textOf(kid(core, "title")), author = textOf(kid(core, "creator"));
-  return { blocks, finalSection, footnotes, endnotes, comments, warnings: ctx.warnings, fonts: ctx.fonts, sourceFormat: "docx", ...(title ? { title } : {}), ...(author ? { author } : {}) };
+  const embeddedFonts = readEmbeddedFonts(pkg, root, limits);
+  return { blocks, finalSection, footnotes, endnotes, comments, warnings: ctx.warnings, fonts: ctx.fonts, sourceFormat: "docx", ...(title ? { title } : {}), ...(author ? { author } : {}), ...(embeddedFonts.length ? { embeddedFonts } : {}) };
 }

@@ -1,7 +1,7 @@
 // Word document model shared by every Word-kind reader (docx, doc, rtf, odt, html, md, txt).
 // Engine: $WORDCRAFT doc (pure-data model), reduced to what the TS layout draws.
 
-import type { TextRun } from "@viewdocs/core";
+import type { FontFile, TextRun } from "@viewdocs/core";
 import type { FontSpec, SceneItem } from "../scene/scene.js";
 
 /** Text measurement the layout (and vector drawings with text) need: the font database's metrics. */
@@ -108,6 +108,8 @@ export interface WordModel {
   readonly sourceFormat: string;
   /** The file was password-protected and decrypted by its own reader (legacy formats). */
   readonly encrypted?: boolean;
+  /** Fonts embedded in the document (de-obfuscated), loaded for this document only. */
+  readonly embeddedFonts?: readonly FontFile[];
 }
 
 /** Default page: US Letter with one-inch margins. */

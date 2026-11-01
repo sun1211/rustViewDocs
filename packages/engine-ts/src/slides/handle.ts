@@ -21,13 +21,15 @@ export function createSlidesHandle(deck: Deck, deps: SlidesDeps): SlidesHandle {
   // Rendered slide scenes are cached (up to 64): scenes, links, hit tests and text share one render
   const cache = new Map<number, SlideRender>();
   let disposed = false;
+  // Embedded fonts are visible to this deck only
+  const fonts = deck.embeddedFonts.length ? deps.fonts.withDocumentFonts(deck.embeddedFonts) : deps.fonts;
   const check = (i: number): void => { if (!Number.isInteger(i) || i < 0 || i >= deck.slides.length) throw new ValidationError("slide"); };
   const render = (i: number): SlideRender => {
     // Rendered slide scenes are cached; the oldest is dropped past 64 entries
     check(i);
     let r = cache.get(i);
     if (!r) {
-      r = renderSlide(deck, i, deps.fonts, deps.limits.maxMediaBytes);
+      r = renderSlide(deck, i, fonts, deps.limits.maxMediaBytes);
       cache.set(i, r);
       // Evict the oldest render to bound memory
       if (cache.size > 64) cache.delete(cache.keys().next().value ?? 0);
@@ -47,7 +49,7 @@ export function createSlidesHandle(deck: Deck, deps: SlidesDeps): SlidesHandle {
     const boxes = new Map(r.shapes.map((sh) => [sh.shapeId, sh.rect] as const));
     const states = step === undefined ? undefined : shapeStates(groups, step, t, deck.size.w, deck.size.h, boxes);
     try {
-      return renderScene(r.scene, { scale, ...(states ? { state: (id: number) => states.get(id) } : {}), ...(signal ? { signal } : {}) }, deps.fonts, deps.images);
+      return renderScene(r.scene, { scale, ...(states ? { state: (id: number) => states.get(id) } : {}), ...(signal ? { signal } : {}) }, fonts, deps.images);
     } catch (e) {
       if (signal?.aborted) throw new CancelledError();
       throw e;
@@ -122,10 +124,10 @@ export function createSlidesHandle(deck: Deck, deps: SlidesDeps): SlidesHandle {
   return {
     kind: "slides", info,
     get warnings(): readonly Warning[] {
-      const missing = deps.fonts.missing(deck.fonts);
+      const missing = fonts.missing(deck.fonts);
       return [...toWarnings(deck.warnings), ...(missing.length ? [{ code: "fonts-substituted" as const, count: missing.length }] : [])];
     },
-    get missingFonts(): readonly string[] { return deps.fonts.missing(deck.fonts); },
+    get missingFonts(): readonly string[] { return fonts.missing(deck.fonts); },
     slideCount: deck.slides.length,
     slideSize: deck.size,
     slideInfo(i): SlideInfo {

@@ -1,7 +1,8 @@
 // PPTX package → deck model: slide list, layouts/masters, notes, sections, hidden slides, comments, custom shows,
 // transitions and the animation timeline (click groups). Engine: $DECKCRAFT pptx::import_checked, model, anim.
 
-import { CorruptDocumentError, type TransitionInfo } from "@viewdocs/core";
+import { CorruptDocumentError, type FontFile, type TransitionInfo } from "@viewdocs/core";
+import { MAX_EMBEDDED_FONT_BYTES, embeddedSfnt } from "../fonts/embedded.js";
 import type { OpcPackage } from "../package/opc.js";
 import { attr, kid, kids, numAttr, path, textOf, type XNode } from "../package/xml.js";
 import { EMU_PER_PT } from "../color.js";
@@ -49,6 +50,8 @@ export interface Deck {
   readonly sections: readonly { readonly name: string; readonly slides: readonly number[] }[];
   readonly fonts: Set<string>;
   readonly customShows: ReadonlyMap<string, readonly number[]>;
+  /** Fonts embedded in the presentation (p:embeddedFontLst), loaded for this deck only. */
+  readonly embeddedFonts: readonly FontFile[];
 }
 
 /** Iterative depth-first search for the first matching descendant. */
@@ -232,5 +235,18 @@ export function readPptx(pkg: OpcPackage): Deck {
   for (const cs of kids(kid(pres, "custShowLst"), "custShow")) customShows.set(attr(cs, "name") ?? `Show ${customShows.size + 1}`, kids(kid(cs, "sldLst"), "sld").map((s) => rids.indexOf(attr(s, "r:id") ?? attr(s, "id") ?? "")).filter((i) => i >= 0));
   const core = pkg.xml("docProps/core.xml");
   const title = textOf(kid(core, "title")), author = textOf(kid(core, "creator"));
-  return { pkg, size, slides, warnings, sections, fonts: new Set(), customShows, ...(title ? { title } : {}), ...(author ? { author } : {}) };
+  // Embedded fonts: plain sfnt or uncompressed EOT parts per style slot (MicroType Express parts are skipped)
+  const embeddedFonts: FontFile[] = [];
+  for (const e of kids(kid(pres, "embeddedFontLst"), "embeddedFont").slice(0, 64)) {
+    const family = attr(kid(e, "font"), "typeface")?.trim();
+    if (!family) continue;
+    for (const [slot, style] of [["regular", "regular"], ["bold", "bold"], ["italic", "italic"], ["boldItalic", "bold-italic"]] as const) {
+      const rel = pkg.relById(rootRel, attr(kid(e, slot), "r:id") ?? attr(kid(e, slot), "id"));
+      const data = rel && !rel.external ? pkg.bytes(rel.target) : undefined;
+      const sfnt = data && data.length <= MAX_EMBEDDED_FONT_BYTES ? embeddedSfnt(data) : undefined;
+      if (sfnt) embeddedFonts.push({ id: `embedded:${rel!.target}`, family, style, bytes: sfnt });
+      else if (data) warnings.set("font-not-loaded", (warnings.get("font-not-loaded") ?? 0) + 1);
+    }
+  }
+  return { pkg, size, slides, warnings, sections, fonts: new Set(), customShows, embeddedFonts, ...(title ? { title } : {}), ...(author ? { author } : {}) };
 }

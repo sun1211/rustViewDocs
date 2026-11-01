@@ -206,7 +206,7 @@ three **out** ids (F-WORD-26, F-SLIDES-16, F-SHEET-15) are listed in `tools/trac
 | Group | Done | Reduced (what is missing) |
 |---|---|---|
 | Word | F-WORD-01…22, 25, 27 (§8) | F-WORD-14 (updated §8): tight and through wrapping behave like square. F-WORD-23 (`.doc`): text, paragraphs, tables, hyperlink fields and character formatting; no pictures, and styles only map heading levels. F-WORD-24 (`.rtf/.odt/.html/.md/.txt`): structure and basic formatting |
-| Slides | F-SLIDES-01…10, 13, 14, 17 (§8) | F-SLIDES-11 and F-SLIDES-12 (updated §8): colour emphases, motion paths, 3-D transitions and Morph are not drawn (3-D transitions cross-fade). F-SLIDES-15: missing fonts are reported, embedded fonts are not loaded. F-SLIDES-16: outer shadows only |
+| Slides | F-SLIDES-01…10, 13, 14, 17 (§8) | F-SLIDES-11 and F-SLIDES-12 (updated §8): colour emphases, motion paths, 3-D transitions and Morph are not drawn (3-D transitions cross-fade). F-SLIDES-15: embedded fonts load (plain or uncompressed EOT); MicroType Express-compressed ones do not. F-SLIDES-16: outer shadows only |
 | Sheets | F-SHEET-01…10, 12, 14 | F-SHEET-11: about 145 functions; array results spill (§8). F-SHEET-13 (`.ods/.xls/.xlsb`): values, strings, formulas (ODS), number formats (xlsb), merges, sizes, hidden lines, freeze (xls, xlsb); no conditional formats, charts or comments from these formats |
 | Core | F-CORE-01…17 | — |
 
@@ -250,7 +250,7 @@ comments, trace with 76 ids and 2 exemptions, assets) and `pnpm test` 25 files, 
 | Item | Ids | Size | Notes |
 |---|---|---|---|
 | **Done:** RC4 and RC4 CryptoAPI for `.doc` and `.xls`, Word XOR obfuscation | F-WORD-22, F-SHEET-12 | S–M | `crypto/rc4.ts`; `.xls` XOR obfuscation refused; see `issue/porting-follow-ups.md` |
-| Embedded fonts (`.odttf` in docx, `.fntdata` in pptx) | F-WORD-25, F-SLIDES-15 | S–M | de-obfuscation, then `FontDb` per document |
+| **Done:** embedded fonts (`.odttf` in docx, `.fntdata` in pptx), per-document font database | F-WORD-25, F-SLIDES-15 | S–M | MicroType Express and CFF faces not loaded; see `issue/porting-follow-ups.md` |
 | Drop caps, page borders, watermarks, line numbers | F-WORD-26 | S–M each | layout additions |
 | EMF/WMF pictures | F-WORD-26, F-SLIDES-16 | M–L | port `$WORDCRAFT metafile` |
 | `.doc` pictures and style sheet; `.ods/.xls/.xlsb` comments and conditional formats | F-WORD-23, F-SHEET-13 | M | reader work |

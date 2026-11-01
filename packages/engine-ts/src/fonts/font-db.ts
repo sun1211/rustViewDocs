@@ -20,11 +20,23 @@ export interface ResolvedFace { readonly font: TrueTypeFont; readonly syntheticB
 /** Style key of a face. */
 const styleKey = (bold: boolean, italic: boolean): string => (bold ? "b" : "") + (italic ? "i" : "");
 
-/** Registered fonts by family and style. */
+/** Registered fonts by family and style. A child database (document-embedded fonts) falls back to its parent. */
 export class FontDb {
   private readonly families = new Map<string, Map<string, TrueTypeFont>>();
   private readonly ids = new Set<string>();
   private readonly resolved = new Map<string, ResolvedFace | undefined>();
+
+  constructor(private readonly parent?: FontDb) {}
+
+  /**
+   * A database for one document: its embedded fonts first, then everything registered here. Embedded fonts never
+   * leak into other documents. Engine: $WORDCRAFT docx::fonts::embedded_fonts, $DECKCRAFT engine::fonts::install_embedded_fonts.
+   */
+  withDocumentFonts(fonts: readonly FontFile[]): FontDb {
+    // Nothing embedded (or nothing parseable): the shared database itself
+    const child = new FontDb(this);
+    return child.add(fonts) > 0 ? child : this;
+  }
 
   /** Adds fonts; unparseable fonts are skipped (returns how many were added). */
   add(fonts: readonly FontFile[]): number {
@@ -50,8 +62,8 @@ export class FontDb {
     return n;
   }
 
-  /** True when the family itself (not a substitute) is registered. */
-  has(family: string): boolean { return this.families.has(family.toLowerCase()); }
+  /** True when the family itself (not a substitute) is registered here or in the parent. */
+  has(family: string): boolean { return this.families.has(family.toLowerCase()) || (this.parent?.has(family) ?? false); }
 
   /** Resolves a requested face: exact family → substitute → generic class → any font. */
   resolve(family: string, bold: boolean, italic: boolean): ResolvedFace | undefined {
@@ -59,6 +71,15 @@ export class FontDb {
     const key = `${family.toLowerCase()}|${styleKey(bold, italic)}`;
     if (this.resolved.has(key)) return this.resolved.get(key);
     const fam = family.toLowerCase();
+    // A document database answers only for its own families; everything else is the parent's resolution
+    if (this.parent) {
+      const own = this.families.get(fam);
+      const exact = own?.get(styleKey(bold, italic));
+      const base = own ? exact ?? own.get(styleKey(false, italic)) ?? own.get(styleKey(bold, false)) ?? own.get("") ?? [...own.values()][0] : undefined;
+      const out = base ? { font: base, syntheticBold: !exact && bold && !base.bold, syntheticItalic: !exact && italic && !base.italic } : this.parent.resolve(family, bold, italic);
+      this.resolved.set(key, out);
+      return out;
+    }
     const generic = /mono|courier|consol/i.test(fam) ? "liberation mono" : /serif|times|roman|georgia|garamond|cambria|book/i.test(fam) && !/sans/i.test(fam) ? "liberation serif" : "carlito";
     const candidates = [fam, (SUBSTITUTES[fam] ?? "").toLowerCase(), generic, "liberation sans", ...this.families.keys()];
     let out: ResolvedFace | undefined;
