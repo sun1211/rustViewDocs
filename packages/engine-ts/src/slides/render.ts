@@ -8,6 +8,7 @@ import { EMU_PER_PT, mix } from "../color.js";
 import type { FontDb } from "../fonts/font-db.js";
 import { mimeForPart } from "../package/opc.js";
 import { attr, kid, kids, numAttr, path, textOf, type XNode } from "../package/xml.js";
+import { offsetItem } from "../scene/offset.js";
 import type { FontSpec, Paint, Scene, SceneItem } from "../scene/scene.js";
 import { allDesc, findDesc, phOf, type Deck } from "./deck.js";
 import { ELLIPSE, LINES, POLY, ROUND, ellipsePath, polyPath } from "./shapes.js";
@@ -476,16 +477,6 @@ function drawFrame(c: Ctx, gf: XNode, g: GroupMap): void {
     c.deck.warnings.set("object-not-drawn", (c.deck.warnings.get("object-not-drawn") ?? 0) + 1);
   } finally {
     c.shape = undefined;
-  }
-}
-
-/** Moves a drawing primitive by (dx, dy). */
-function offsetItem(it: import("@viewdocs/core").DrawItem, dx: number, dy: number): SceneItem {
-  switch (it.type) {
-    case "rect": case "image": case "text": return { ...it, x: it.x + dx, y: it.y + dy } as SceneItem;
-    case "line": return { ...it, x1: it.x1 + dx, y1: it.y1 + dy, x2: it.x2 + dx, y2: it.y2 + dy };
-    // Path coordinates are absolute pairs: shift every x/y pair
-    case "path": return { ...it, d: it.d.replace(/(-?[\d.]+)[ ,](-?[\d.]+)/g, (_m, a: string, b: string) => `${Number(a) + dx} ${Number(b) + dy}`) };
   }
 }
 
