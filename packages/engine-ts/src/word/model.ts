@@ -47,7 +47,11 @@ export type Inline =
   | { readonly t: "br"; readonly kind: "line" | "page" | "column"; readonly style: RunStyle }
   | { readonly t: "image"; readonly w: number; readonly h: number; readonly mime: string; readonly bytes: Uint8Array; readonly link?: string; readonly float?: FloatPos; readonly crop?: { readonly l: number; readonly t: number; readonly r: number; readonly b: number } }
   /** A chart or SmartArt drawn from vector primitives (positioned like a picture). */
-  | { readonly t: "vector"; readonly w: number; readonly h: number; readonly draw: VectorDraw; readonly link?: string; readonly float?: FloatPos }
+  | {
+      readonly t: "vector"; readonly w: number; readonly h: number; readonly draw: VectorDraw; readonly link?: string; readonly float?: FloatPos;
+      /** Size known only with font metrics (drop caps): measured when the layout places the object; dx shifts it. */
+      readonly fit?: (m: Measurer) => { readonly w: number; readonly h: number; readonly dx?: number };
+    }
   /** Field start: `live` fields (PAGE/NUMPAGES) have no stored result. */
   | { readonly t: "field-begin"; readonly instr: string; readonly live?: "page" | "pages"; readonly style: RunStyle }
   | { readonly t: "field-end" }

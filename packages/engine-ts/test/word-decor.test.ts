@@ -48,4 +48,33 @@ describe("word page decorations", () => {
     };
     expect(["One", "Two", "Three", "Four"].map(inkAt)).toEqual([false, true, false, true]);
   });
+
+  it("[F-WORD-30] drops a capital letter through three lines and wraps text beside it", async () => {
+    // Word stores the cap as its own framed paragraph (here 40 pt), then the paragraph it introduces
+    const cap = '<w:p><w:pPr><w:framePr w:dropCap="drop" w:lines="3" w:hSpace="72" w:wrap="around" w:vAnchor="text" w:hAnchor="text"/></w:pPr><w:r><w:rPr><w:sz w:val="80"/><w:color w:val="FF0000"/></w:rPr><w:t>W</w:t></w:r></w:p>';
+    const words = Array.from({ length: 120 }, (_, i) => `w${i}`).join(" ");
+    const h = (await openBytes("d.docx", docxBody(cap + p(words)))) as WordHandle;
+    const runs = h.textRuns(0);
+    // No separate paragraph for the letter; the first three lines start after the cap, later lines at the margin
+    expect(runs.some((r) => r.text === "W")).toBe(false);
+    expect(runs.slice(0, 3).every((r) => r.rect.x > 72 + 25)).toBe(true);
+    expect(runs.slice(4).every((r) => Math.abs(r.rect.x - 72) < 0.5)).toBe(true);
+    // The red letter is drawn at the start of the paragraph
+    const b = await h.render({ page: 0, scale: 2 });
+    let red = 0;
+    for (let y = 72 * 2; y < 120 * 2; y++) for (let x = 72 * 2; x < 110 * 2; x++) { const [r, g] = pixel(b, x, y); if (r > 180 && g < 90) red++; }
+    expect(red).toBeGreaterThan(200);
+  });
+
+  it("[F-WORD-30] hangs a margin drop cap left of the text without indenting it", async () => {
+    // A two-line margin cap (28 pt)
+    const cap = '<w:p><w:pPr><w:framePr w:dropCap="margin" w:lines="2"/></w:pPr><w:r><w:rPr><w:sz w:val="56"/><w:color w:val="FF0000"/></w:rPr><w:t>M</w:t></w:r></w:p>';
+    const h = (await openBytes("d.docx", docxBody(cap + p("Margin cap paragraph text")))) as WordHandle;
+    // The text keeps the margin; the red letter is drawn in the left margin
+    expect(h.textRuns(0)[0]?.rect.x).toBeCloseTo(72, 0);
+    const b = await h.render({ page: 0, scale: 2 });
+    let red = 0;
+    for (let y = 72 * 2; y < 110 * 2; y++) for (let x = 20 * 2; x < 72 * 2; x++) { const [r, g] = pixel(b, x, y); if (r > 180 && g < 90) red++; }
+    expect(red).toBeGreaterThan(100);
+  });
 });

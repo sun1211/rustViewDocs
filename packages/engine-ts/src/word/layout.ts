@@ -160,7 +160,12 @@ export class WordLayout {
         }
         case "vector": {
           // Charts and SmartArt flow like pictures; their primitives are drawn at the placed position
-          if (i.float) { floats.push(i); break; }
+          if (i.float) {
+            // Objects sized by font metrics (drop caps) are measured now, before they claim a wrap box
+            const f = i.fit?.(this.m);
+            floats.push(f ? { ...i, w: f.w, h: f.h, float: { ...i.float, x: i.float.x + (f.dx ?? 0) } } : i);
+            break;
+          }
           const s = Math.min(1, maxWidth / i.w);
           atoms.push({ k: "image", w: i.w * s, h: i.h * s, mime: "", bytes: EMPTY, draw: s < 1 ? scaled(i.draw, s) : i.draw, ...(i.link ? { link: i.link } : {}) });
           break;

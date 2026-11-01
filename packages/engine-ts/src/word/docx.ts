@@ -10,7 +10,7 @@ import { MAX_EMBEDDED_FONT_BYTES, deobfuscateFont, fontKey } from "../fonts/embe
 import { offsetItem } from "../scene/offset.js";
 import { diagramTree, drawDiagram } from "../slides/render.js";
 import { parseTheme } from "../slides/theme.js";
-import { DEFAULT_PARA, DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type FloatPos, type PageBorderEdge, type PageBorders, type Inline, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TableCell, type VectorDraw, type WordModel } from "./model.js";
+import { DEFAULT_PARA, DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type FloatPos, type PageBorderEdge, type PageBorders, type Inline, type Measurer, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TableCell, type VectorDraw, type WordModel } from "./model.js";
 
 /** Largest picture accepted (bytes). */
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
@@ -37,6 +37,8 @@ class Ctx {
   /** Comment ranges currently open (commentRangeStart … commentRangeEnd). */
   readonly openComments: number[] = [];
   readonly commentIds = new Map<string, number>();
+  /** A drop-cap paragraph waiting for the paragraph it introduces. */
+  pendingCap: { para: Para; mode: "drop" | "margin"; lines: number; hSpace: number } | undefined;
   /** The main document part (header/footer/note contexts change `part` but keep this). */
   readonly main: string;
   constructor(readonly pkg: OpcPackage, readonly part: string, readonly limits: OpenLimits) { this.main = part; }
@@ -527,10 +529,59 @@ function tableBorders(ctx: Ctx, tblPr: XNode | undefined): boolean {
 function parseBlocks(ctx: Ctx, parent: XNode, out: Block[], depth: number): void {
   // Paragraphs, tables (depth-limited) and transparent wrappers whose children are inlined
   for (const n of kids(parent)) {
-    if (n.name === "p") out.push(parsePara(ctx, n));
-    else if (n.name === "tbl" && depth < 8) out.push(parseTable(ctx, n, depth));
-    else if (n.name === "sdt" || n.name === "sdtContent" || n.name === "ins" || n.name === "customXml") parseBlocks(ctx, n, out, depth);
+    if (n.name === "p") {
+      // A drop-cap frame paragraph becomes a floating letter at the start of the paragraph that follows it
+      const cap = dropCapOf(n);
+      const para = parsePara(ctx, n);
+      if (cap && ctx.pendingCap === undefined) { ctx.pendingCap = { para, ...cap }; continue; }
+      out.push(ctx.pendingCap ? withDropCap(ctx.pendingCap, para) : para);
+      ctx.pendingCap = undefined;
+    } else {
+      // Anything else after a drop cap: the cap stays an ordinary paragraph
+      if (ctx.pendingCap) { out.push(ctx.pendingCap.para); ctx.pendingCap = undefined; }
+      if (n.name === "tbl" && depth < 8) out.push(parseTable(ctx, n, depth));
+      else if (n.name === "sdt" || n.name === "sdtContent" || n.name === "ins" || n.name === "customXml") parseBlocks(ctx, n, out, depth);
+    }
   }
+  // A drop cap at the end of a real container (body, cell, header) stays as text; wrappers pass it on
+  if (ctx.pendingCap && !["sdt", "sdtContent", "ins", "customXml"].includes(parent.name)) { out.push(ctx.pendingCap.para); ctx.pendingCap = undefined; }
+}
+
+/** A drop cap's frame properties (w:framePr dropCap, lines, hSpace in twips), if the paragraph is one. */
+function dropCapOf(p: XNode): { mode: "drop" | "margin"; lines: number; hSpace: number } | undefined {
+  const fp = kid(kid(p, "pPr"), "framePr");
+  // Only "drop" and "margin" frames are drop caps; other frames are ordinary text frames
+  const mode = attr(fp, "dropCap");
+  if (mode !== "drop" && mode !== "margin") return undefined;
+  return { mode, lines: Math.min(10, Math.max(1, numAttr(fp, "lines") ?? 3)), hSpace: twipToPt(Math.min(14400, Math.max(0, numAttr(fp, "hSpace") ?? 0))) };
+}
+
+/**
+ * Attaches a drop cap to the paragraph it introduces: the letter is a floating vector object, `lines` lines tall,
+ * that text wraps around ("drop") or that hangs in the margin ("margin"). Engine: $WORDCRAFT layout ParaLayout.drop_cap.
+ */
+function withDropCap(cap: { para: Para; mode: "drop" | "margin"; lines: number; hSpace: number }, next: Para): Para {
+  // The letter and its run style; the following paragraph's first run sets the line height it spans
+  const letter = cap.para.inlines.map((i) => (i.t === "text" ? i.text : "")).join("").trim();
+  const st = cap.para.inlines.find((i): i is Extract<Inline, { t: "text" }> => i.t === "text")?.style ?? DEFAULT_RUN;
+  const body = next.inlines.find((i): i is Extract<Inline, { t: "text" }> => i.t === "text")?.style ?? DEFAULT_RUN;
+  if (!letter) return next;
+  const font = { family: st.font, size: st.size, bold: st.bold, italic: st.italic };
+  const bodyFont = { family: body.font, size: body.size, bold: false, italic: false };
+  const gap = Math.max(cap.mode === "drop" ? 2 : 0, cap.hSpace);
+  // Line height and baseline of the n-th body line, from the body font's metrics
+  const metrics = (m: Measurer): { lh: number; base: number } => {
+    const v = m.vertical(bodyFont), lh = (v.ascent + v.descent + v.lineGap) * next.props.lineMul;
+    return { lh, base: (cap.lines - 1) * lh + v.lineGap / 2 + v.ascent };
+  };
+  const inline: Inline = {
+    t: "vector", w: font.size * letter.length, h: font.size * 1.2,
+    // Letter width plus the gap; height of the lines it drops through; margin caps hang left of the text
+    fit: (m) => { const w = m.measure(letter, font) + gap; return { w, h: metrics(m).lh * cap.lines, ...(cap.mode === "margin" ? { dx: -w } : {}) }; },
+    draw: (m) => ({ items: [{ type: "text", x: 0, y: metrics(m).base, text: letter, font, color: st.color ?? "#000000", width: m.measure(letter, font) }] }),
+    float: { relH: "column", relV: "paragraph", x: 0, y: 0, behind: false, ...(cap.mode === "drop" ? { wrap: { left: 0, right: 0, top: 0, bottom: 0 } } : {}) },
+  };
+  return { ...next, inlines: [inline, ...next.inlines] };
 }
 
 /** A paragraph: properties (defaults < style chain < direct), heading level, list label, inlines. */
