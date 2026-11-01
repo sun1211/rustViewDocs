@@ -12,7 +12,11 @@ export type Raw = { t: "n"; v: number } | { t: "s"; v: string } | { t: "b"; v: b
 
 /** A cell: value, style id, and the formula text (shared formulas are expanded to their own text). */
 /** A cell: value, style id, formula text, and (ODS) the producer's display text when no Excel format exists. */
-export interface Cell { raw: Raw; style: number; formula?: string; display?: string }
+export interface Cell {
+  raw: Raw; style: number; formula?: string; display?: string;
+  /** Set on cells filled by a dynamic-array formula's spill (recalculation only); points at the formula cell. */
+  spillOf?: Cell;
+}
 
 /** A conditional-format rule (GridCraft engine/cf.rs kinds). */
 export interface CfRule {

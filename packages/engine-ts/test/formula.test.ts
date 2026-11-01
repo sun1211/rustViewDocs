@@ -5,6 +5,7 @@ import { evaluate, rawToScalar, type EvalCtx } from "../src/sheet/formula/eval.j
 import { FErr } from "../src/sheet/formula/value.js";
 import { FUNCTIONS } from "../src/sheet/formula/functions.js";
 import { emptySheet, setCell, BASE_STYLE, type WorkbookModel } from "../src/sheet/model.js";
+import { recalcWorkbook } from "../src/sheet/formula/recalc.js";
 
 // A small workbook: A1:A5 = 1..5, B1:B5 = names, C1 = "2024-01-31" as a serial
 const sheet = emptySheet("S");
@@ -44,5 +45,42 @@ describe("[F-SHEET-11] formulas", () => {
     expect(() => parseFormula("x".repeat(10_000))).toThrow();
     // A whole-column reference over an empty area stays bounded
     expect(ev("SUM(A:A)")).toBe(15);
+  });
+});
+
+describe("[F-SHEET-11] dynamic arrays", () => {
+  /** A one-sheet workbook from (row, col, raw or formula) entries. */
+  const book = (cellsIn: [number, number, number | string][]): WorkbookModel => {
+    const m = emptySheet("T");
+    for (const [r, c, v] of cellsIn) setCell(m, r, c, typeof v === "string" && v.startsWith("=") ? { raw: { t: "n", v: 0 }, style: 0, formula: v.slice(1) } : { raw: typeof v === "number" ? { t: "n", v } : { t: "s", v }, style: 0 });
+    return { sheets: [{ meta: { name: "T", visibility: "visible" }, model: m }], styles: [BASE_STYLE], names: new Map(), date1904: false, warnings: new Map(), sourceFormat: "xlsx" };
+  };
+  /** Raw value of a cell after recalculation. */
+  const at = (w: WorkbookModel, r: number, c: number): unknown => { const x = w.sheets[0]!.model.rows.get(r)?.get(c)?.raw; return x && "v" in x ? x.v : undefined; };
+
+  it("spills an array result into the cells below and to the right", () => {
+    // A1:A3 = 1..3; C1 = A1:A3*10 spills down; E1 = an array constant spills across and down
+    const w = book([[0, 0, 1], [1, 0, 2], [2, 0, 3], [0, 2, "=A1:A3*10"], [0, 4, "={1,2;3,4}"]]);
+    recalcWorkbook(w, undefined, () => 0, () => false);
+    expect([at(w, 0, 2), at(w, 1, 2), at(w, 2, 2)]).toEqual([10, 20, 30]);
+    expect([at(w, 0, 4), at(w, 0, 5), at(w, 1, 4), at(w, 1, 5)]).toEqual([1, 2, 3, 4]);
+    // Formulas below can read spilled values
+    const w2 = book([[0, 0, 1], [1, 0, 2], [0, 1, "=A1:A2+1"], [5, 1, "=SUM(B1:B2)"]]);
+    recalcWorkbook(w2, undefined, () => 0, () => false);
+    expect(at(w2, 5, 1)).toBe(5);
+  });
+
+  it("shows #SPILL! when the spill range is occupied, and clears old spills on the next pass", () => {
+    // C1 = A1:A2 would spill into C2, which holds text
+    const w = book([[0, 0, 1], [1, 0, 2], [0, 2, "=A1:A2"], [1, 2, "in the way"]]);
+    recalcWorkbook(w, undefined, () => 0, () => false);
+    expect(at(w, 0, 2)).toBe("#SPILL!");
+    expect(at(w, 1, 2)).toBe("in the way");
+    // Without the blocker the result spills; a second pass does not see its own spill as a blocker
+    // Remove the blocker; two passes prove the old spill is cleared first
+    w.sheets[0]!.model.rows.get(1)!.delete(2);
+    recalcWorkbook(w, undefined, () => 0, () => false);
+    recalcWorkbook(w, undefined, () => 0, () => false);
+    expect([at(w, 0, 2), at(w, 1, 2)]).toEqual([1, 2]);
   });
 });
