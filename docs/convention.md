@@ -19,7 +19,7 @@ Platform-specific rules live in per-platform conventions:
 
 | Platform | Convention | Status |
 |---|---|---|
-| Desktop (`apps/desktop`, Electron: Windows, macOS, Linux) | `desktop/convention.md` (written when Phase 3 starts) | **First** |
+| Desktop (`apps/desktop`, Electron: Windows, macOS, Linux) | [`desktop/convention.md`](desktop/convention.md) | **Active** |
 | Web (`apps/web`) | `web/README.md`, convention written when Phase 5 starts | Future |
 | Mobile (`apps/mobile`, bare React Native, no Expo) | `mobile/README.md`, convention written when Phase 6 starts | Future |
 | CLI (`apps/cli`) | `cli/README.md`, written when Phase 7 starts | Future |
@@ -78,7 +78,7 @@ name changes (architect §14.2), rename it once, everywhere.
 
 | Target | Folder | Status |
 |---|---|---|
-| **Desktop** (Windows, macOS, Linux) | `apps/desktop` | **First** (Phases 3–4) |
+| **Desktop** (Windows, macOS, Linux) | `apps/desktop` | **Active** (Phase 3 done; Phase 4 hardening open) |
 | Web | `apps/web` | Future (Phase 5) |
 | Mobile (iOS, Android) | `apps/mobile` | Future (Phase 6) |
 | CLI | `apps/cli` | Future (Phase 7) |
@@ -347,7 +347,7 @@ A header JSDoc says what a symbol is for. That alone is not enough to follow, tr
 This applies to every `.ts`/`.tsx` file in packages and apps and to every tool script (`.mjs`).
 
 **Enforcement (not optional).** The rule applies to every implementation, code change, PR and new file, including
-tests and `tools/*.mjs`. It is machine-checked by `pnpm check:comments` (`tools/check-comments.mjs`) at four points:
+tests, `.tsx` components, `apps/*` and `tools/*.mjs`. It is machine-checked by `pnpm check:comments` (`tools/check-comments.mjs`) at four points:
 
 1. **Claude Code:** a PostToolUse hook (`.claude/settings.json`) checks each edited file and feeds violations back.
 2. **Commit:** `.githooks/pre-commit` (installed by `pnpm i` via `prepare`) checks the staged files.
@@ -355,7 +355,7 @@ tests and `tools/*.mjs`. It is machine-checked by `pnpm check:comments` (`tools/
 4. **CI / PR:** the CI workflow runs `pnpm check`; the PR template has a comments checkbox.
 
 **Implemented today:** `tools/check-comments.mjs` (run with `pnpm check:comments`, included in `pnpm check`) parses every
-`.ts` file under `packages/*/src` and `packages/*/test` with the TypeScript compiler. **Rule: every function whose body spans
+`.ts` and `.tsx` file under `packages/*/src`, `packages/*/test`, `apps/*/{src,scripts,e2e,test}` and `tools` with the TypeScript compiler. **Rule: every function whose body spans
 6 or more lines needs at least `floor(lines / 10) + 1` inline comment lines inside it** (tests included). A header JSDoc does not
 count. The Claude Code hook, pre-commit hook and CI step listed above are still to be wired (`.claude/settings.json`,
 `.githooks/pre-commit`, workflow); until then run `pnpm check:comments` before every commit. There is no baseline: the whole

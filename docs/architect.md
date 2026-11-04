@@ -34,8 +34,9 @@ the behaviour reference at the revisions in [`research/UPSTREAM.md`](research/UP
 
 **Status:** core, the TypeScript engine (`@viewdocs/engine-ts`), the Node adapters and the data packages exist and
 pass their contract suites (feature status in [`plan/full-implementation-study.md`](plan/full-implementation-study.md)
-§7). No app exists yet. **Desktop is the first app to build**, because it has the most memory and CPU, system fonts,
-and is the platform where fidelity can be verified first.
+§7). The UI layers (`@viewdocs/protocol`, `@viewdocs/react`, `@viewdocs/ui-dom`) and the **desktop app** (`apps/desktop`,
+Electron) exist and are verified end to end ([`plan/desktop-app-plan.md`](plan/desktop-app-plan.md), [ADR 0020](adr/0020-desktop-process-model.md)).
+Web and mobile are later phases.
 
 **Markers:**
 
@@ -559,11 +560,15 @@ flowchart LR
 
 - **The renderer never imports Node, Electron or native modules.** It sees services only through the bridge
   (ShareX ADR 0006).
-- **The engine runs in a utility process**, never in main or the renderer. If it crashes or exceeds its limits it is
-  restarted and only the affected document shows an error (§10).
-- Page bitmaps move main ↔ renderer as transferable buffers; the renderer draws them on `<canvas>` (`ImageData`).
-- Several documents may share one engine process; a second process can be started for a document that needs a
-  long layout so other documents stay responsive (decided with the measurements of spike T2).
+- **Core services and the engine run together in one utility process** ([ADR 0020](adr/0020-desktop-process-model.md)),
+  never in main or the renderer: engine handles have synchronous methods, so the services that hold them must live next
+  to them. Main keeps windows, dialogs, clipboard, the OS browser and launch arguments. If the process crashes it is
+  restarted and the window reloads; the app stays up (§10).
+- The renderer is connected to that process by a `MessagePort` that main creates; `@viewdocs/protocol` runs over it.
+  Bitmaps are structured-cloned typed arrays; the renderer draws them on `<canvas>` (`ImageData`) and caches them.
+- The renderer never sees a file path: the engine process swaps paths for per-session tokens (`engine/masked-viewer.ts`).
+- Several documents share the engine process; a second process can be started for a document that needs a long layout
+  so other documents stay responsive (decided with the measurements of spike T2).
 - Windows: file associations for the supported extensions through the installer; macOS: document types in
   `Info.plist`, Open Recent, notarized DMG; Linux: `.desktop` file with MIME types, AppImage/deb.
 
@@ -615,6 +620,9 @@ changes and CI.
 | Slide-show screen, presenter view | `$DECKCRAFT anim` | Full-screen canvas; bitmaps from `SlideShow.frame(t)`; media via `MediaHost` |
 | Dialogs: password, warnings, external-link confirm, large file | `ViewInteraction` | Thin dialogs answering the interaction requests |
 | Search bar, status bar, zoom controls | — | Capability-driven |
+
+Implementation status of this table: every row exists in `packages/ui-dom` (`components/`, `viewers/`, `screens/`) and is
+shown in `apps/desktop`; the presenter view and print are not built (`plan/desktop-app-plan.md` §4).
 
 ---
 
@@ -846,6 +854,11 @@ Legend: ✅ full · ◐ reduced · — not applicable. The authoritative per-pla
 | Charts and sparklines (`$GRIDCRAFT chart` primitives) | `chart/chart`, `sheet/handle` `objects()` | `SheetHandle.objects` + `features/draw/svg` + painters | ✅ | ✅ | ✅ |
 | Recalculation (`$GRIDCRAFT calc`, `functions`) | `sheet/formula/{ast,eval,functions,recalc,dates,value}` | `SheetService.recalc` (optional) | ✅ | ◐ | ◐ |
 | Hit testing, selection, text (`$WORDCRAFT layout::hit`, `$DECKCRAFT text`) | `word/handle`, `slides/handle` (runs with glyph edges) | `SelectionService`, `features/selection` | ✅ | ✅ | ◐ |
+| The viewer as one API for a UI (open, render, search, sheet windows, show, settings) | — | `ViewerApi`, `ViewerService`, `DialogQueue`, `createViewer` (`core/services`) | ✅ | ✅ | ✅ |
+| Service RPC (requests, cancellation, pushed snapshots, validation) | — | `@viewdocs/protocol` | ✅ | ✅ | ✅ |
+| Hooks: page and tile bitmaps, sheet windows, search, outline, show | — | `@viewdocs/react` | ✅ | ✅ | — |
+| Screens and components of the design system, canvas grid painter, paged viewer, slide show | — | `@viewdocs/ui-dom` | ✅ | ✅ | — |
+| Desktop shell: windows, dialogs, clipboard, links, launch and drop, engine process | — | `apps/desktop` | ✅ | — | — |
 | Outline (`$WORDCRAFT layout::outline`, `$DECKCRAFT sections`) | `word/layout` headings, slide titles, sheet names | `OutlineService`, `features/outline` | ✅ | ✅ | ✅ |
 | Font substitution and embedded fonts (`$WORDCRAFT fonts`, `$DECKCRAFT fonts`) | `fonts/{truetype,font-db}` | `FontService`, `@viewdocs/fonts` | ✅ | ◐ (pack only) | ◐ |
 | Comments, tracked changes display (`$WORDCRAFT LayoutOptions`) | `word/layout` (markup, field codes, view modes, paper) | `ViewService` markup toggles | ✅ | ✅ | ✅ |
@@ -881,6 +894,7 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 | 0016 | ~~TypeScript engine as a temporary adapter~~ superseded by 0018 |
 | 0017 | Developer CLI lives in `tools/viewdocs-dev` |
 | 0018 | **TypeScript is the document engine** (`@viewdocs/engine-ts`); Rust engines are the read-only reference |
+| 0020 | **Desktop process model:** services and engine in one utility process; protocol to the renderer; path-masking; new UI packages and dependencies |
 
 ### 14.2 Pending
 
