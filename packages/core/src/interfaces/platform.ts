@@ -16,6 +16,8 @@ export interface PickRequest { readonly kinds: readonly DocumentKind[]; readonly
 export interface FileSource {
   pick(req: PickRequest, signal?: AbortSignal): Promise<readonly OpenedFile[] | undefined>;
   read(file: OpenedFile, signal?: AbortSignal): Promise<Uint8Array>;
+  /** Describes a file by its opaque id (name and current size), so a recent file can be checked against the limits before reading. */
+  describe?(id: string): Promise<OpenedFile>;
   watch?(file: OpenedFile, listener: () => void): Unsubscribe;
 }
 

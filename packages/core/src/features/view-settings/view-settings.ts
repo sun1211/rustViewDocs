@@ -7,6 +7,7 @@ import { clampZoom } from "../paged-view/zoom.js";
 /** Defaults used on first run and for invalid stored values. */
 export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
   zoom: 1, layout: "continuous", paper: "light", appTheme: "system", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false,
+  showSidebar: true, showStatusBar: true,
 };
 
 /** Applies a patch; zoom is clamped so stored garbage cannot break layout. */

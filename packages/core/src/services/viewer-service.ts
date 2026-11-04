@@ -1,0 +1,595 @@
+// The viewer facade: implements `ViewerApi` over the document, render, view, sheet, selection, search, outline, link and
+// slide-show services, so a UI never touches an engine handle (architect §4.6, convention §0.1).
+// Engine: $WORDCRAFT engine/io.rs (open), $GRIDCRAFT engine/io.rs (open), $DECKCRAFT engine/cmd/file.rs (open).
+import { assertNever } from "../domain/assert-never.js";
+import type { Bitmap, FindHit, FindOptions, LinkTarget, OpenLimits, OutlineItem, Pos, ViewSettings } from "../domain/models.js";
+import type { CellInfo, CellRange, CellView, SheetGeometry, SheetObjects, StyleRecord } from "../domain/sheet.js";
+import type { MediaItem, ShowStartOptions, ShowStep, SlideInfo } from "../domain/slides.js";
+import type { PointPt, RectPt, SizePt } from "../domain/units.js";
+import type { WordView } from "../domain/word.js";
+import { CancelledError, NotFoundError, ValidationError, describeError, isCancelled } from "../errors/index.js";
+import type { PlatformCapabilities } from "../features/capabilities/capabilities.js";
+import type { EngineDocument, SlidesHandle, WordHandle } from "../interfaces/document-engine.js";
+import type { FileSource, OpenedFile, Unsubscribe } from "../interfaces/platform.js";
+import type { DocumentEvent, DocumentService, OpenDocument } from "./document-service.js";
+import { Emitter } from "./events.js";
+import type { LinkService } from "./link-service.js";
+import type { OutlineService } from "./outline-service.js";
+import type { RecentFilesService } from "./recent-files-service.js";
+import type { RenderService } from "./render-service.js";
+import type { SearchService } from "./search-service.js";
+import type { SelectionService } from "./selection-service.js";
+import type { SettingsService } from "./settings-service.js";
+import type { SheetService } from "./sheet-service.js";
+import type { PresenterData, SlideShowService } from "./slide-show-service.js";
+import type { ViewService } from "./view-service.js";
+import type { DialogQueue } from "./viewer-dialogs.js";
+import type { LinkResult, PageContent, SearchDirection, SearchOutcome, SearchStep, SelectionRect, ViewerApi, ViewerDocument, ViewerFailure, ViewerShow, ViewerSnapshot } from "./viewer-api.js";
+
+/** Collaborators of the facade; `createViewer` builds them once for every app. */
+export interface ViewerDeps {
+  readonly documents: DocumentService;
+  readonly render: RenderService;
+  readonly views: ViewService;
+  readonly sheets: SheetService;
+  readonly selection: SelectionService;
+  readonly search: SearchService;
+  readonly outline: OutlineService;
+  readonly links: LinkService;
+  readonly show: SlideShowService;
+  readonly settings: SettingsService;
+  readonly recents: RecentFilesService;
+  readonly files: FileSource;
+  readonly dialogs: DialogQueue;
+  readonly capabilities: PlatformCapabilities;
+  readonly limits: OpenLimits;
+}
+
+/** Documents are addressed by id; this is the one place that turns an id into an engine handle. */
+export class ViewerService implements ViewerApi {
+  private readonly changes = new Emitter<ViewerSnapshot>();
+  private readonly revisions = new Map<string, number>();
+  private readonly sizes = new Map<string, readonly SizePt[]>();
+  private activeId: string | undefined;
+  private failure: ViewerFailure | undefined;
+  private opening: readonly string[] = [];
+  private lastAttempt: OpenedFile | undefined;
+  private showState: ViewerShow | undefined;
+  private revision = 0;
+  private publishQueued = false;
+
+  constructor(private readonly deps: ViewerDeps) {
+    // 1. Document lifecycle drives the list, the active document and the failure state
+    deps.documents.onEvent((e) => this.onDocumentEvent(e));
+    // 2. Dialog queue changes (password asked, answered…) reach the UI through the snapshot
+    deps.dialogs.onChange(() => this.publish());
+    // 3. Slide-show steps (including timer-driven ones) update the show state
+    deps.show.onEvent((e) => {
+      this.showState = e.type === "step" ? { docId: e.docId, step: e.step, stepStartedAt: e.startedAt } : undefined;
+      this.publish();
+    });
+  }
+
+  // ---- state ------------------------------------------------------------------------------------
+
+  /** Current state. */
+  async snapshot(): Promise<ViewerSnapshot> { return this.buildSnapshot(); }
+
+  /** Subscribes to state changes. */
+  onChange(listener: (snapshot: ViewerSnapshot) => void): Unsubscribe { return this.changes.on(listener); }
+
+  /** Builds the snapshot from the services' current state. */
+  private buildSnapshot(): ViewerSnapshot {
+    // Everything the UI renders comes from service state, never from engine handles
+    // Documents are described one by one; settings and recents are read as they are now
+    const { documents, settings, recents, dialogs, capabilities } = this.deps;
+    return {
+      revision: this.revision,
+      documents: documents.list().map((d) => this.describe(d)),
+      activeId: this.activeId,
+      opening: this.opening,
+      failure: this.failure,
+      view: settings.view,
+      recents: recents.list(),
+      capabilities,
+      dialog: dialogs.current(),
+      show: this.showState,
+    };
+  }
+
+  /** Metadata of one open document; counts come from the handle, content never does. */
+  private describe(d: OpenDocument): ViewerDocument {
+    // Word documents report the view that the engine was last given
+    const base = { id: d.id, name: d.file.name, sizeBytes: d.file.size, kind: d.kind, info: d.info, warnings: d.warnings, missingFonts: d.missingFonts, changedOnDisk: this.changedOnDisk.has(d.id), revision: this.revisions.get(d.id) ?? 0 };
+    const h = d.handle;
+    // Counts and kind-specific fields depend on the handle type
+    switch (h.kind) {
+      case "word": return { ...base, count: h.pageCount, word: this.deps.views.get(d.id)?.word ?? { mode: "print", markup: true, fieldCodes: false, paper: "light" } };
+      case "slides": return { ...base, count: h.slideCount, slideSize: h.slideSize };
+      case "sheet": return { ...base, count: h.sheets.length, sheets: h.sheets };
+      default: return assertNever(h);
+    }
+  }
+
+  private readonly changedOnDisk = new Set<string>();
+
+  /** Emits one snapshot per tick however many changes happened in it (coalescing keeps the UI calm). */
+  private publish(): void {
+    // Several changes in one tick (open, dialog, recents) produce one snapshot
+    // Bump now so a snapshot built later in the tick is newer than the last one sent
+    this.revision += 1;
+    if (this.publishQueued) return;
+    this.publishQueued = true;
+    queueMicrotask(() => {
+      this.publishQueued = false;
+      this.changes.emit(this.buildSnapshot());
+    });
+  }
+
+  /** Reacts to document lifecycle events (state transitions opening → open | failed, open → closed). */
+  private onDocumentEvent(e: DocumentEvent): void {
+    switch (e.type) {
+      case "opening":
+        // Show progress for the file, and forget an older failure
+        this.opening = [...this.opening, e.fileName];
+        this.failure = undefined;
+        break;
+      case "opened":
+        // Register the view before the first render, then make the document active
+        this.opening = removeOne(this.opening, e.doc.file.name);
+        this.attachView(e.doc);
+        this.activeId = e.doc.id;
+        break;
+      case "failed":
+        // Cancellation is not an error for the UI (convention §10)
+        this.opening = removeOne(this.opening, e.fileName);
+        if (!isCancelled(e.error)) {
+          this.failure = { fileName: e.fileName, error: describeError(e.error), ...(this.lastAttempt ? { file: this.lastAttempt } : {}) };
+        }
+        break;
+      case "closed":
+        this.dropDocument(e.id);
+        break;
+      case "changed-on-disk":
+        this.changedOnDisk.add(e.id);
+        break;
+      case "reloaded":
+        // The new document replaces the old one; the old one's "closed" event already cleaned up
+        this.changedOnDisk.delete(e.previousId);
+        this.activeId = e.doc.id;
+        break;
+    }
+    this.publish();
+  }
+
+  /** Creates the view state of a new document and applies the saved preferences to its engine view. */
+  private attachView(doc: OpenDocument): void {
+    // Preferences saved since start-up apply to the new document's markup, field codes and paper
+    const { views, settings } = this.deps;
+    views.attach(doc.id, doc.handle);
+    this.revisions.set(doc.id, 0);
+    // The ViewService was built with the preferences of start-up; bring Word views up to date with the current ones
+    if (doc.handle.kind === "word") {
+      const v = settings.view;
+      views.setWordView(doc.id, doc.handle, { markup: v.showMarkup, fieldCodes: v.showFieldCodes, paper: v.paper });
+    }
+  }
+
+  /** Ends the session: refuses pending dialogs and closes every document (the host calls this on quit). */
+  dispose(): void {
+    // Dialogs first, so an open waiting on a password stops before its document is torn down
+    this.deps.dialogs.cancelAll();
+    this.deps.documents.closeAll();
+  }
+
+  /** Frees everything cached for a closed document. */
+  private dropDocument(id: string): void {
+    const { render, sheets, search, selection, outline, show, links } = this.deps;
+    // 1. Services drop their caches and per-document state
+    render.invalidate(id);
+    sheets.drop(id);
+    search.clear(id);
+    selection.clear(id);
+    outline.invalidate(id);
+    show.stop(id);
+    links.forget(id);
+    // 2. Local bookkeeping
+    this.revisions.delete(id);
+    this.sizes.delete(id);
+    this.changedOnDisk.delete(id);
+    // 3. When the active document closed, activate the last remaining one
+    if (this.activeId === id) {
+      const left = this.deps.documents.list().filter((d) => d.id !== id);
+      this.activeId = left[left.length - 1]?.id;
+    }
+  }
+
+  // ---- documents --------------------------------------------------------------------------------
+
+  /** Shows the picker and opens the chosen files one after another. */
+  async pickAndOpen(signal?: AbortSignal): Promise<void> {
+    let picked: readonly OpenedFile[] | undefined;
+    try {
+      picked = await this.deps.files.pick({ kinds: ["word", "sheet", "slides"], multiple: true }, signal);
+    } catch (e) {
+      // A chosen file that vanished or cannot be read fails here (describing it); show it like any failed open
+      if (isCancelled(e)) return;
+      this.failure = { fileName: "", error: describeError(e) };
+      this.publish();
+      return;
+    }
+    // The user cancelled the dialog: nothing to do
+    if (!picked || picked.length === 0) return;
+    await this.openFiles(picked, signal);
+  }
+
+  /** Opens files; failures become the snapshot's `failure` instead of exceptions (the UI shows them). */
+  async openFiles(files: readonly OpenedFile[], signal?: AbortSignal): Promise<void> {
+    for (const file of files) {
+      this.lastAttempt = file;
+      try {
+        // 1. The document service runs the whole pipeline: limits, read, detect, engine open, password loop
+        const doc = await this.deps.documents.open(file, signal);
+        // 2. Remember the file (name and opaque id only, never content)
+        this.deps.recents.add(file.name, file.id, doc.kind);
+      } catch {
+        // Already reported through the "failed" event, which sets `failure`; one bad file must not stop the rest
+      }
+    }
+    this.publish();
+  }
+
+  /** Opens a recent file by its opaque id (the host resolves it again; it may no longer exist). */
+  async openRecent(sourceId: string, signal?: AbortSignal): Promise<void> {
+    const recent = this.deps.recents.list().find((r) => r.sourceId === sourceId);
+    if (!recent) throw new NotFoundError("recent file");
+    // The id is the host's opaque handle. Its current size comes from the file source so the size limits apply before
+    // any byte is read (a size of 0 would skip the hard limit); a file that is gone fails here with a typed error
+    const describe = this.deps.files.describe;
+    let file: OpenedFile;
+    try {
+      file = describe ? await describe.call(this.deps.files, recent.sourceId) : { id: recent.sourceId, name: recent.name, size: Number.MAX_SAFE_INTEGER };
+    } catch (e) {
+      // The file moved, was deleted or is not readable: show it as a failed open (with the name) instead of rejecting the call
+      if (isCancelled(e)) return;
+      this.failure = { fileName: recent.name, error: describeError(e) };
+      this.publish();
+      return;
+    }
+    await this.openFiles([file], signal);
+  }
+
+  /** Makes a document active. */
+  async activate(docId: string): Promise<void> {
+    this.open(docId);
+    this.activeId = docId;
+    this.publish();
+  }
+
+  /** Closes a document. */
+  async close(docId: string): Promise<void> {
+    this.deps.documents.close(docId);
+  }
+
+  /** Reloads a document from disk. */
+  async reload(docId: string, signal?: AbortSignal): Promise<void> {
+    this.open(docId);
+    await this.deps.documents.reload(docId, signal);
+  }
+
+  /** Forgets the last failed open. */
+  async dismissFailure(): Promise<void> {
+    this.failure = undefined;
+    this.publish();
+  }
+
+  /** Hides the "changed on disk" notice (the user chose to keep the version they have). */
+  async dismissChange(docId: string): Promise<void> {
+    // The document must exist; the next change event raises the notice again
+    this.open(docId);
+    this.changedOnDisk.delete(docId);
+    this.publish();
+  }
+
+  /** Answers a dialog. */
+  async answerDialog(id: string, answer: string | boolean | undefined): Promise<void> {
+    this.deps.dialogs.answer(id, answer);
+  }
+
+  // ---- paged documents ---------------------------------------------------------------------------
+
+  /** Page or slide sizes in points (cached until the Word view changes). */
+  async pageSizes(docId: string): Promise<readonly SizePt[]> {
+    // Sizes are computed once per layout; they only change when the Word view changes
+    const h = this.paged(docId);
+    let sizes = this.sizes.get(docId);
+    if (!sizes) {
+      // Slides share one size; Word pages may differ (sections)
+      sizes = h.kind === "slides" ? Array.from({ length: h.slideCount }, () => h.slideSize) : Array.from({ length: h.pageCount }, (_, i) => h.pageSize(i));
+      this.sizes.set(docId, sizes);
+    }
+    return sizes;
+  }
+
+  /** Renders a page or slide (cached by the render service). */
+  async renderPage(docId: string, index: number, scale: number, signal?: AbortSignal): Promise<Bitmap> {
+    const h = this.paged(docId);
+    this.checkIndex(index, countOf(h));
+    return this.deps.render.render(docId, h, index, scale, this.deps.views.viewHash(docId), undefined, signal);
+  }
+
+  /** Renders a tile of a Word page. */
+  async renderTile(docId: string, page: number, scale: number, area: RectPt, signal?: AbortSignal): Promise<Bitmap> {
+    const h = this.word(docId);
+    this.checkIndex(page, h.pageCount);
+    return this.deps.render.renderTile(docId, h, page, scale, area, this.deps.views.viewHash(docId), signal);
+  }
+
+  /** Thumbnail of a page or slide. */
+  async thumbnail(docId: string, index: number, signal?: AbortSignal): Promise<Bitmap> {
+    const h = this.paged(docId);
+    this.checkIndex(index, countOf(h));
+    return this.deps.render.thumbnail(docId, h, index, signal);
+  }
+
+  /** Text runs and link regions of a page or slide. */
+  async pageContent(docId: string, index: number): Promise<PageContent> {
+    const h = this.paged(docId);
+    this.checkIndex(index, countOf(h));
+    return { runs: h.textRuns(index), links: h.links(index) };
+  }
+
+  /** Slide metadata for all slides. */
+  async slideInfos(docId: string): Promise<readonly SlideInfo[]> {
+    const h = this.slides(docId);
+    return Array.from({ length: h.slideCount }, (_, i) => h.slideInfo(i));
+  }
+
+  /** Media of a slide. */
+  async media(docId: string, index: number): Promise<readonly MediaItem[]> {
+    const h = this.slides(docId);
+    this.checkIndex(index, h.slideCount);
+    return h.media(index);
+  }
+
+  // ---- selection ---------------------------------------------------------------------------------
+
+  /** Text position under a point. */
+  async positionAt(docId: string, index: number, pt: PointPt): Promise<Pos | undefined> {
+    const h = this.paged(docId);
+    this.checkIndex(index, countOf(h));
+    return this.deps.selection.positionAt(h, index, pt);
+  }
+
+  /** Sets a text selection and returns its rectangles. */
+  async selectText(docId: string, anchor: Pos, focus: Pos): Promise<readonly SelectionRect[]> {
+    // The selection service stores the selection; the rectangles are derived from the handle
+    const h = this.paged(docId);
+    const { selection } = this.deps;
+    selection.selectText(docId, anchor, focus);
+    const sel = selection.get(docId);
+    return sel ? selection.rects(h, sel) : [];
+  }
+
+  /** Selects cells. */
+  async selectCells(docId: string, sheet: number, range: CellRange): Promise<void> {
+    this.sheet(docId);
+    this.deps.selection.selectCells(docId, sheet, range);
+  }
+
+  /** Clears the selection. */
+  async clearSelection(docId: string): Promise<void> {
+    this.deps.selection.clear(docId);
+  }
+
+  /** Copies the selection to the clipboard. */
+  async copySelection(docId: string): Promise<boolean> {
+    return this.deps.selection.copy(docId, this.open(docId).handle);
+  }
+
+  // ---- search, outline, links ---------------------------------------------------------------------
+
+  /** Finds a query; superseded searches resolve with the newest result's empty placeholder. */
+  async search(docId: string, query: string, options: FindOptions, signal?: AbortSignal): Promise<SearchOutcome> {
+    const handle = this.open(docId).handle;
+    // On sheets, hits inside hidden rows or columns cannot be shown or selected, so they are not offered
+    const accept = handle.kind === "sheet" ? (hit: FindHit): boolean => this.isShownCell(docId, handle, hit) : undefined;
+    const session = await this.deps.search.search(docId, handle, query, options, signal, accept);
+    // A newer search replaced this one: report cancellation so the UI ignores it
+    if (!session && query.trim() !== "") throw new CancelledError();
+    return session ? { query: session.query, hits: session.hits, position: session.position } : { query: "", hits: [], position: -1 };
+  }
+
+  /** True unless the hit is a cell in a hidden row or column (those have no area on screen). */
+  private isShownCell(docId: string, handle: Extract<EngineDocument, { kind: "sheet" }>, hit: FindHit): boolean {
+    if (hit.kind !== "cell") return true;
+    const m = this.deps.sheets.metrics(docId, handle, hit.sheet);
+    return m.rowH(hit.row) > 0 && m.colW(hit.col) > 0;
+  }
+
+  /** Steps to the next or previous hit. */
+  async searchStep(docId: string, direction: SearchDirection): Promise<SearchStep> {
+    const session = this.deps.search.session(docId);
+    // No search yet: a step has nothing to move over
+    if (!session) return { query: "", total: 0, position: -1, current: undefined };
+    const current = direction === "next" ? session.next() : session.previous();
+    return { query: session.query, total: session.hits.length, position: session.position, current };
+  }
+
+  /** Clears the search. */
+  async clearSearch(docId: string): Promise<void> {
+    this.deps.search.clear(docId);
+  }
+
+  /** The outline tree. */
+  async outline(docId: string): Promise<readonly OutlineItem[]> {
+    return this.deps.outline.outline(docId, this.open(docId).handle);
+  }
+
+  /** Applies the link policy to a link. */
+  async activateLink(docId: string, target: LinkTarget): Promise<LinkResult> {
+    // Bookmarks resolve through the outline: a heading with the same title is the best target the viewer can name
+    const tree = this.deps.outline.outline(docId, this.open(docId).handle);
+    const bookmarkPage = (name: string): number | undefined => findOutlinePage(tree, name);
+    return this.deps.links.activate(docId, target, bookmarkPage);
+  }
+
+  // ---- sheets ------------------------------------------------------------------------------------
+
+  /** Cell styles of the workbook. */
+  async sheetStyles(docId: string): Promise<readonly StyleRecord[]> { return this.sheet(docId).styles(); }
+
+  /** Geometry of a sheet. */
+  async sheetGeometry(docId: string, sheet: number): Promise<SheetGeometry> {
+    return this.deps.sheets.metrics(docId, this.sheet(docId), sheet).geo;
+  }
+
+  /** Cells in a range. */
+  async sheetWindow(docId: string, sheet: number, range: CellRange): Promise<readonly CellView[]> {
+    return this.deps.sheets.window(docId, this.sheet(docId), sheet, range);
+  }
+
+  /** Objects of a sheet. */
+  async sheetObjects(docId: string, sheet: number): Promise<SheetObjects> {
+    return this.deps.sheets.objects(docId, this.sheet(docId), sheet);
+  }
+
+  /** One cell's details. */
+  async cellInfo(docId: string, sheet: number, row: number, col: number): Promise<CellInfo> {
+    return this.deps.sheets.cellInfo(this.sheet(docId), sheet, row, col);
+  }
+
+  /** Recalculates formulas. */
+  async recalc(docId: string, sheet: number | undefined, signal?: AbortSignal): Promise<void> {
+    await this.deps.sheets.recalc(docId, this.sheet(docId), sheet, signal);
+    // Cached values changed: the UI refetches windows when the revision changes
+    this.revisions.set(docId, (this.revisions.get(docId) ?? 0) + 1);
+    this.publish();
+  }
+
+  // ---- slide show --------------------------------------------------------------------------------
+
+  /** Starts the show. */
+  async startShow(docId: string, options: ShowStartOptions): Promise<ShowStep> {
+    return this.deps.show.start(docId, this.slides(docId), options);
+  }
+
+  /** Next step. */
+  async showNext(docId: string): Promise<ShowStep | undefined> { return this.deps.show.next(docId); }
+
+  /** Previous step. */
+  async showPrevious(docId: string): Promise<ShowStep | undefined> { return this.deps.show.previous(docId); }
+
+  /** Jumps to a slide. */
+  async showGoto(docId: string, slide: number): Promise<ShowStep | undefined> {
+    this.checkIndex(slide, this.slides(docId).slideCount);
+    return this.deps.show.goto(docId, slide);
+  }
+
+  /** Current frame. */
+  async showFrame(docId: string, scale: number, signal?: AbortSignal): Promise<Bitmap | undefined> {
+    return this.deps.show.frame(docId, scale, signal);
+  }
+
+  /** Presenter data. */
+  async showPresenter(docId: string): Promise<PresenterData | undefined> { return this.deps.show.presenter(docId); }
+
+  /** Ends the show. */
+  async stopShow(docId: string): Promise<void> {
+    this.deps.show.stop(docId);
+  }
+
+  // ---- view and settings ---------------------------------------------------------------------------
+
+  /** Changes the Word view; layout, outline, selection and search all refer to the old layout and are reset. */
+  async setWordView(docId: string, patch: Partial<WordView>): Promise<void> {
+    const h = this.word(docId);
+    const { views, outline, selection, search } = this.deps;
+    // 1. The engine re-lays out and the render cache drops the old pixels
+    views.setWordView(docId, h, patch);
+    // 2. Everything derived from the old layout is stale
+    outline.invalidate(docId);
+    selection.clear(docId);
+    search.clear(docId);
+    this.sizes.delete(docId);
+    // 3. Bump the revision so UI caches keyed on it refetch
+    this.revisions.set(docId, (this.revisions.get(docId) ?? 0) + 1);
+    this.publish();
+  }
+
+  /** Updates persisted view preferences. */
+  async updateView(patch: Partial<ViewSettings>): Promise<void> {
+    this.deps.settings.updateView(patch);
+    this.publish();
+  }
+
+  /** Clears the recent list. */
+  async clearRecents(): Promise<void> {
+    this.deps.recents.clear();
+    this.publish();
+  }
+
+  // ---- lookups -----------------------------------------------------------------------------------
+
+  /** The open document or a typed not-found error (an id from outside is never trusted). */
+  private open(docId: string): OpenDocument {
+    const doc = this.deps.documents.get(docId);
+    if (!doc) throw new NotFoundError("document");
+    return doc;
+  }
+
+  /** A page-based handle (Word or Slides). */
+  private paged(docId: string): WordHandle | SlidesHandle {
+    const h = this.open(docId).handle;
+    if (h.kind === "sheet") throw new ValidationError("kind");
+    return h;
+  }
+
+  /** A Word handle. */
+  private word(docId: string): WordHandle {
+    const h = this.open(docId).handle;
+    if (h.kind !== "word") throw new ValidationError("kind");
+    return h;
+  }
+
+  /** A Slides handle. */
+  private slides(docId: string): SlidesHandle {
+    const h = this.open(docId).handle;
+    if (h.kind !== "slides") throw new ValidationError("kind");
+    return h;
+  }
+
+  /** A Sheet handle. */
+  private sheet(docId: string): Extract<EngineDocument, { kind: "sheet" }> {
+    const h = this.open(docId).handle;
+    if (h.kind !== "sheet") throw new ValidationError("kind");
+    return h;
+  }
+
+  /** Validates an index from outside against a count (convention §7: indices are validated at the boundary). */
+  private checkIndex(index: number, count: number): void {
+    if (!Number.isInteger(index) || index < 0 || index >= count) throw new ValidationError("index");
+  }
+}
+
+/** Number of pages or slides of a paged handle. */
+function countOf(h: WordHandle | SlidesHandle): number {
+  return h.kind === "word" ? h.pageCount : h.slideCount;
+}
+
+/** Removes one occurrence of a name from the list of files being opened. */
+function removeOne(list: readonly string[], name: string): readonly string[] {
+  const i = list.indexOf(name);
+  return i < 0 ? list : [...list.slice(0, i), ...list.slice(i + 1)];
+}
+
+/** Finds the page of the first outline entry titled `name` (bookmarks resolve to headings). */
+function findOutlinePage(items: readonly OutlineItem[], name: string): number | undefined {
+  for (const item of items) {
+    // Match this entry first, then look in its children (depth is bounded by the outline's own depth)
+    if (item.title === name && item.target.kind === "page") return item.target.index;
+    const inner = findOutlinePage(item.children, name);
+    if (inner !== undefined) return inner;
+  }
+  return undefined;
+}

@@ -1,10 +1,11 @@
 // Fakes for every interface (convention §12): used by core tests, UI development and E2E (VIEWDOCS_E2E_FAKE_ENGINE).
 
 import type { Bitmap, DocumentInfo, EngineDetection, FontFile, OpenLimits } from "../domain/models.js";
+import type { CellView } from "../domain/sheet.js";
 import type { ShowStartOptions, ShowStep, SlideInfo } from "../domain/slides.js";
-import { NeedsPasswordError, WrongPasswordError } from "../errors/index.js";
+import { NeedsPasswordError, NotFoundError, WrongPasswordError } from "../errors/index.js";
 import { limitsFor } from "../formats/limits.js";
-import { ENGINE_API_VERSION, type DocumentEngine, type EngineCapabilities, type EngineDocument, type EngineOpenRequest, type SlideShowController, type SlidesHandle, type WordHandle } from "../interfaces/document-engine.js";
+import { ENGINE_API_VERSION, type DocumentEngine, type EngineCapabilities, type EngineDocument, type EngineOpenRequest, type SheetHandle, type SlideShowController, type SlidesHandle, type WordHandle } from "../interfaces/document-engine.js";
 import type { Clipboard, Clock, FileSource, KeyValueStore, LinkConfirmRequest, LinkLauncher, OpenedFile, PasswordRequest, SafeUrl, ViewInteraction, WarningsRequest, LargeFileRequest } from "../interfaces/platform.js";
 
 /** Limits used by tests (desktop profile). */
@@ -19,13 +20,34 @@ export function blankBitmap(w: number, h: number): Bitmap {
 /** In-memory read-only file source. */
 export class MemoryFileSource implements FileSource {
   private readonly files = new Map<string, Uint8Array>();
+  private readonly names = new Map<string, string>();
+  private readonly watchers = new Map<string, Set<() => void>>();
   readonly reads: string[] = [];
   /** Adds a file and returns its OpenedFile descriptor. */
   add(id: string, name: string, bytes: Uint8Array): OpenedFile {
     this.files.set(id, bytes);
+    this.names.set(id, name);
     return { id, name, size: bytes.length };
   }
   async pick(): Promise<readonly OpenedFile[] | undefined> { return undefined; }
+  /** Starts watching a file; `touch(id)` simulates it changing on disk. */
+  watch(file: OpenedFile, listener: () => void): () => void {
+    // 1. Listeners of one file share a set, created on first use
+    const set = this.watchers.get(file.id) ?? new Set<() => void>();
+    set.add(listener);
+    this.watchers.set(file.id, set);
+    // 2. Stopping removes only this listener
+    return () => { set.delete(listener); };
+  }
+  /** Simulates a change of the stored file on disk. */
+  touch(id: string): void { for (const l of [...(this.watchers.get(id) ?? [])]) l(); }
+  /** Current size of a stored file, like a real file source's stat. */
+  async describe(id: string): Promise<OpenedFile> {
+    const b = this.files.get(id);
+    // A missing file is the typed "not found" a real file source reports (the path is never in the message)
+    if (!b) throw new NotFoundError("file");
+    return { id, name: this.names.get(id) ?? id, size: b.length };
+  }
   async read(file: OpenedFile): Promise<Uint8Array> {
     // Record reads so tests can prove a size check happened before reading
     this.reads.push(file.id);
@@ -175,6 +197,33 @@ export function fakeSlides(hidden: readonly number[] = [], clicks: Readonly<Reco
     links: () => [], textRuns: () => [], hitTest: () => undefined, media: () => [],
     find: async () => [], outline: () => [],
     show: fakeShow(infos),
+    dispose: () => undefined,
+  };
+}
+
+/** A Sheet handle with two tabs (one hidden) and a small grid: a header row and three rows of numbers in columns A-C. */
+export function fakeSheet(hiddenRows: readonly number[] = []): SheetHandle {
+  // Cell text for the 4 x 3 block: a header row, a label column and numbers
+  // Header "Item/Q1/Q2" then rows of integers; every other cell is empty
+  const text = (r: number, c: number): string => (r === 0 ? ["Item", "Q1", "Q2"][c] ?? "" : c === 0 ? `Row ${r}` : String(r * 10 + c));
+  const cell = (row: number, col: number): CellView => ({ row, col, text: text(row, col), numeric: row > 0 && col > 0, styleId: 0 });
+  return {
+    kind: "sheet", info: { kind: "sheet", sourceFormat: "xlsx", encrypted: false }, warnings: [], missingFonts: [],
+    sheets: [{ name: "Summary", visibility: "visible" }, { name: "Archive", visibility: "hidden" }],
+    styles: () => [{ font: { name: "Carlito", size: 11, bold: false, italic: false, underline: "none", strike: false, color: "#000000" }, borders: {}, align: { h: "general", v: "bottom", wrap: false, shrink: false, indent: 0, rotation: 0 }, numFmt: "General" }],
+    geometry: () => ({ colWidthsCss: new Float32Array(0), rowHeightsCss: new Float32Array(0), defaultColWidthCss: 64, defaultRowHeightCss: 20, hiddenCols: [], hiddenRows: [...hiddenRows], freeze: { rows: 1, cols: 0 }, merges: [], showGridlines: true, showHeadings: true, rightToLeft: false, zoom: 1, usedRows: 4, usedCols: 3 }),
+    // Cells of the 4 x 3 block that fall inside the requested range
+    window: (_sheet, range) => {
+      const out: CellView[] = [];
+      for (let r = range.firstRow; r <= Math.min(range.lastRow, 3); r++) for (let c = range.firstCol; c <= Math.min(range.lastCol, 2); c++) out.push(cell(r, c));
+      return out;
+    },
+    objects: () => ({ charts: [], images: [], comments: [], links: [], sparklines: [], tables: [], autoFilters: [], outline: { rows: [], cols: [] } }),
+    cellInfo: (_sheet, row, col) => ({ raw: text(row, col), text: text(row, col), ...(row > 0 && col > 0 ? { formula: `=${row}*10+${col}` } : {}) }),
+    // "Q1" matches the header cell; "Row" matches the label of each data row
+    find: async (q) => (q === "Q1" ? [{ kind: "cell", sheet: 0, row: 0, col: 1, text: "Q1" }] : q === "Row" ? [1, 2, 3].map((row) => ({ kind: "cell" as const, sheet: 0, row, col: 0, text: `Row ${row}` })) : []),
+    outline: () => [{ title: "Summary", level: 1, target: { kind: "sheet", index: 0 }, children: [] }],
+    recalc: async () => undefined,
     dispose: () => undefined,
   };
 }

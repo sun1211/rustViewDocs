@@ -23,7 +23,7 @@ export class SearchService {
   onResults(listener: (e: SearchEvent) => void): Unsubscribe { return this.events.on(listener); }
 
   /** Searches a document; returns undefined when a newer search replaced this one. The query is never logged. */
-  async search(docId: string, handle: EngineDocument, query: string, opts: FindOptions = {}, signal?: AbortSignal): Promise<SearchSession<FindHit> | undefined> {
+  async search(docId: string, handle: EngineDocument, query: string, opts: FindOptions = {}, signal?: AbortSignal, accept?: (hit: FindHit) => boolean): Promise<SearchSession<FindHit> | undefined> {
     // Cancel the previous search of this document: its result would be stale
     this.running.get(docId)?.abort();
     const controller = new AbortController();
@@ -38,7 +38,9 @@ export class SearchService {
       const hits = await withDeadline((s) => handle.find(q, capped, s), this.limits.maxOpenMillis, "find", controller.signal, this.scheduler);
       // A newer search started while this one ran: drop the result
       if (this.running.get(docId) !== controller) return undefined;
-      const session = new SearchSession(q, hits.slice(0, capped.maxResults));
+      // Hits the caller cannot show (cells in hidden rows or columns) are dropped before they are counted or stepped through
+      const shown = accept ? hits.filter(accept) : hits;
+      const session = new SearchSession(q, shown.slice(0, capped.maxResults));
       this.sessions.set(docId, session);
       this.events.emit({ docId, session });
       return session;

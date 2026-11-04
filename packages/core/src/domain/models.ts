@@ -116,6 +116,10 @@ export interface ViewSettings {
   readonly showFieldCodes: boolean;
   readonly showGridlines: boolean;
   readonly showFormulas: boolean;
+  /** Sidebar (thumbnails, outline) open in Word and Slides; remembered across sessions. */
+  readonly showSidebar: boolean;
+  /** Status bar visible; "Show status bar" in the More menu. */
+  readonly showStatusBar: boolean;
 }
 
 /** How pages are arranged in the paged viewer. */

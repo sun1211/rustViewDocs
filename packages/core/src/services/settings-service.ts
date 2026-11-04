@@ -24,6 +24,9 @@ const viewSchema = z.object({
   showFieldCodes: z.boolean().catch(DEFAULT_VIEW_SETTINGS.showFieldCodes),
   showGridlines: z.boolean().catch(DEFAULT_VIEW_SETTINGS.showGridlines),
   showFormulas: z.boolean().catch(DEFAULT_VIEW_SETTINGS.showFormulas),
+  // Added after the first release: files written before it lack these keys and read as the defaults
+  showSidebar: z.boolean().catch(DEFAULT_VIEW_SETTINGS.showSidebar),
+  showStatusBar: z.boolean().catch(DEFAULT_VIEW_SETTINGS.showStatusBar),
 });
 /** The whole document; `.loose()` keeps unknown keys written by newer versions. */
 const settingsSchema = z.object({

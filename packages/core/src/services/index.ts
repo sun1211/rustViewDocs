@@ -13,3 +13,7 @@ export * from "./font-service.js";
 export * from "./settings-service.js";
 export * from "./app-service.js";
 export * from "./recent-files-service.js";
+export * from "./viewer-dialogs.js";
+export * from "./viewer-api.js";
+export * from "./viewer-service.js";
+export * from "./create-viewer.js";
