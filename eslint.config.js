@@ -4,7 +4,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   // Build output, dependencies and the read-only engine references are never linted
-  { ignores: ["**/dist/**", "**/node_modules/**", "docs/**", "engine/**", "**/*.d.ts", "packages/fonts/**", "packages/i18n/**"] },
+  { ignores: ["**/dist/**", "**/.tsbuild/**", "**/node_modules/**", "docs/**", "engine/**", "**/*.d.ts", "packages/fonts/**", "packages/i18n/**", "apps/**/e2e/screenshots/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -40,8 +40,13 @@ export default tseslint.config(
   },
   {
     // Developer tools and tests may print and use Node freely
-    files: ["tools/**/*.{ts,mjs,js}", "**/test/**/*.ts"],
-    languageOptions: { globals: { process: "readonly", console: "readonly", TextEncoder: "readonly", TextDecoder: "readonly", Buffer: "readonly" } },
+    files: ["tools/**/*.{ts,mjs,js}", "**/test/**/*.{ts,tsx}", "apps/**/{e2e,scripts}/**/*.mjs"],
+    languageOptions: { globals: { process: "readonly", console: "readonly", TextEncoder: "readonly", TextDecoder: "readonly", Buffer: "readonly", document: "readonly", window: "readonly", performance: "readonly", requestAnimationFrame: "readonly" } },
     rules: { "no-console": "off" },
+  },
+  {
+    // End-to-end scripts also hold callbacks that run inside the page (`page.evaluate`), where the browser's globals exist
+    files: ["apps/**/e2e/**/*.mjs"],
+    languageOptions: { globals: { getComputedStyle: "readonly", getSelection: "readonly", MessagePort: "readonly", DataTransfer: "readonly", File: "readonly", DragEvent: "readonly" } },
   },
 );

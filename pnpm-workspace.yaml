@@ -1,3 +1,8 @@
 packages:
+  - "apps/*"
   - "packages/*"
   - "tools/*"
+# Packages whose install scripts may run (pnpm 10 blocks the rest): Electron downloads its binary, esbuild its native build
+onlyBuiltDependencies:
+  - electron
+  - esbuild

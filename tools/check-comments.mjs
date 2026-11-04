@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Enforces convention §7.1: every function body must explain its steps with inline `//` comments.
 // Rule: a function whose body spans >= 6 lines needs at least floor(lines / 10) + 1 comment lines inside it.
-// Usage: node tools/check-comments.mjs [files...]   (no args = every .ts under packages/*/src and packages/*/test, plus tools/**/*.mjs)
+// Usage: node tools/check-comments.mjs [files...]   (no args = every .ts/.tsx under packages/*/src, packages/*/test and apps/*, plus tools/**/*.mjs)
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
@@ -13,13 +13,17 @@ function walk(dir, out) {
     if (name === "node_modules" || name === "dist") continue;
     const p = join(dir, name);
     if (statSync(p).isDirectory()) walk(p, out);
-    else if ((p.endsWith(".ts") && !p.endsWith(".d.ts")) || p.endsWith(".mjs")) out.push(p);
+    else if (((p.endsWith(".ts") || p.endsWith(".tsx")) && !p.endsWith(".d.ts")) || p.endsWith(".mjs")) out.push(p);
   }
 }
 let files = process.argv.slice(2);
 if (files.length === 0) {
   for (const pkg of readdirSync("packages")) for (const sub of ["src", "test"]) {
     try { walk(join("packages", pkg, sub), files); } catch { /* package without that folder */ }
+  }
+  // Apps follow the same rule: source, scripts and end-to-end tests (convention §7.1 covers all code)
+  for (const app of readdirSync("apps")) for (const sub of ["src", "scripts", "e2e", "test"]) {
+    try { walk(join("apps", app, sub), files); } catch { /* app without that folder */ }
   }
   // Tool scripts follow the same rule (convention §7.1 covers all code)
   walk("tools", files);

@@ -24,6 +24,20 @@ module.exports = {
     { name: "engine-foundation-below-kinds", severity: "error", from: { path: "^packages/engine-ts/src/(package|crypto|image|raster|fonts|scene)/" }, to: { path: "^packages/engine-ts/src/(word|slides|sheet|chart|formats)/" } },
     // ADR 0018: the engine is imported only by tools, tests and app composition roots, never by another package
     { name: "engine-not-imported-by-packages", severity: "error", from: { path: "^packages/(?!engine-ts/)[^/]+/src" }, to: { path: "^packages/engine-ts/" } },
+    // §6: protocol depends on core only; react on core and protocol; ui-dom on react, protocol, core, tokens, i18n
+    { name: "protocol-only-core", severity: "error", from: { path: "^packages/protocol/src" }, to: { path: "^packages/(?!core/|protocol/)" } },
+    { name: "react-below-ui", severity: "error", from: { path: "^packages/react/src" }, to: { path: "^packages/(?!core/|protocol/|react/)" } },
+    { name: "ui-dom-allowed-deps", severity: "error", from: { path: "^packages/ui-dom/src" }, to: { path: "^packages/(?!core/|protocol/|react/|ui-dom/|tokens/|i18n/)" } },
+    // §5.4 / §18: UI and hooks never touch Node, Electron or the engine
+    { name: "ui-no-node-or-electron", severity: "error", from: { path: "^packages/(ui-dom|react|protocol)/src" }, to: { dependencyTypes: ["core"] } },
+    { name: "ui-no-electron-package", severity: "error", from: { path: "^packages/(ui-dom|react|protocol)/src" }, to: { path: "node_modules/electron" } },
+    // §6 desktop: the renderer never imports Node, Electron, the engine or the Node adapters (it has only the bridge)
+    { name: "renderer-no-node", severity: "error", from: { path: "^apps/desktop/src/renderer" }, to: { dependencyTypes: ["core"] } },
+    { name: "renderer-no-electron", severity: "error", from: { path: "^apps/desktop/src/renderer" }, to: { path: "(node_modules/electron|^packages/(engine-ts|node)/)" } },
+    // §0.2: the engine is imported only by the engine host (the app's composition root for the engine process)
+    { name: "desktop-engine-only-in-host", severity: "error", from: { path: "^apps/desktop/src/(main|preload|renderer|shared)" }, to: { path: "^packages/(engine-ts|node)/" } },
+    // ADR 0020: no app imports another app
+    { name: "apps-are-independent", severity: "error", from: { path: "^apps/([^/]+)/" }, to: { path: "^apps/([^/]+)/", pathNot: "^apps/$1/" } },
     // No circular imports anywhere
     { name: "no-circular", severity: "error", from: {}, to: { circular: true } },
   ],
