@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "outDir": "dist", "rootDir": "src", "lib": ["ES2022", "DOM", "DOM.Iterable"], "types": [], "jsx": "react-jsx", "resolveJsonModule": true },
+  "include": ["src"],
+  "references": [{ "path": "../core" }, { "path": "../protocol" }, { "path": "../react" }, { "path": "../tokens" }]
+}

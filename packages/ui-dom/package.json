@@ -1,0 +1,17 @@
+{
+  "name": "@viewdocs/ui-dom",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": ["**/*.css"],
+  "description": "Screens and components for the desktop renderer and web (design system: docs/design).",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./styles.css": "./src/styles/viewdocs.css"
+  },
+  "files": ["dist", "src/styles"],
+  "scripts": { "build": "tsc -b", "typecheck": "tsc -b" },
+  "dependencies": { "@viewdocs/core": "workspace:*", "@viewdocs/i18n": "workspace:*", "@viewdocs/protocol": "workspace:*", "@viewdocs/react": "workspace:*", "@viewdocs/tokens": "workspace:*" },
+  "peerDependencies": { "react": "^19.0.0", "react-dom": "^19.0.0" },
+  "devDependencies": { "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0", "react": "^19.2.0", "react-dom": "^19.2.0" }
+}
