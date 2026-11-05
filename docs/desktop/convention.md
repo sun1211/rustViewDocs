@@ -40,6 +40,23 @@ cd apps/desktop && node e2e/run.mjs --spec=08 --update-baselines   # rewrite the
 node apps/desktop/e2e/perf.mjs             # timings on a 177-page document and a 200,000-row sheet (after a build)
 ```
 
+Performance probes (not part of the pass/fail suite; they print numbers, and `issue/desktop-performance.md` says how to read them).
+Every `pnpm bench*` script below rebuilds the desktop app first, so the numbers always belong to the current sources; a number after the
+script name is passed on to the probe:
+
+```bash
+pnpm bench                  # startup + calls + perf + engine in one go, one build
+pnpm bench:startup [runs]   # cold launches: window, first paint, home screen; click to first pixels of Word, Slides, Sheet
+pnpm bench:calls            # every viewer call with its wait and bytes, and the main thread's paint cost
+pnpm bench:calls:retina     # the same at a device scale factor of 2 (19 MiB pages)
+pnpm bench:perf             # 177-page Word document and the 200,000-row sheet: first page, scrolling, jump to the end
+pnpm bench:engine [runs]    # engine phases in plain Node: fonts, open, layout, render, thumbnail
+pnpm bench:digest a.json    # SHA-256 of every fixture's pages, text runs and sheet windows: an optimisation must not change it
+```
+
+The CPU profiles are run by hand (`NODE_OPTIONS="--cpu-prof --cpu-prof-dir=prof" npx vite-node apps/desktop/e2e/profile-open.mjs`;
+`profile-sheet.mjs <file.xlsx>` for a big sheet) and read in the Chrome DevTools performance panel.
+
 ### End-to-end suite
 
 `apps/desktop/e2e/` has one spec file per area, run in file-name order, each with its own app instance (fresh settings folder):

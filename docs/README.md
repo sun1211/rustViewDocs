@@ -9,4 +9,4 @@
 | [research/](research/) | Engine studies; `research/<engine>/` folders are read-only upstream copies |
 | [design/](design/) | Design system (`viewdocs-design-system.html`), deliberate deviations and responsive behaviour |
 | [desktop/convention.md](desktop/convention.md) | Desktop app rules: processes, bridge, CSP, build, test hooks |
-| flow/, review/, issue/ | Behaviour specs, reviews, tracked issues (`issue/desktop-follow-ups.md`, `issue/porting-follow-ups.md`) |
+| flow/, review/, issue/ | Behaviour specs, reviews, tracked issues (`issue/desktop-follow-ups.md`, `issue/desktop-performance.md`, `issue/porting-follow-ups.md`) |

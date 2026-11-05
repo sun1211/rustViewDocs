@@ -196,34 +196,49 @@ baselines (review the images first).
 | F-DESK-149 | The large-file question | E2E `08-visual` | done |
 | F-DESK-150 | Tablet: Word with the sidebar drawer, a workbook, a deck | E2E `08-visual` | done |
 | F-DESK-151 | Phone: home, Word, a workbook, a deck, the More menu | E2E `08-visual` | done |
-| F-DESK-160 | A long Word document (1,500 paragraphs) shows its first page within 5 seconds and says how many pages it has | E2E `09-performance` | done |
+| F-DESK-160 | A long Word document (1,500 paragraphs) shows its first page within 2 seconds and says how many pages it has | E2E `09-performance` | done |
 | F-DESK-161 | Jumping to the end and back shows the target page within 2 seconds | E2E `09-performance` | done |
 | F-DESK-162 | Scrolling through the whole document never blocks a frame for long, and memory stays bounded | E2E `09-performance` | done |
 | F-DESK-163 | Search over the whole long document answers within 3 seconds | E2E `09-performance` | done |
+| F-DESK-164 | A normal Word document shows its first page within 1.5 seconds of the request, and before any thumbnail | E2E `09-performance` | done |
 | F-DESK-120 | The renderer never sees file paths; launch and drop paths are filtered | `test/masked-viewer.test.ts` | done |
+
+### 2.5 Performance work
+
+Found and measured with the probes of `desktop/convention.md`; the findings, numbers and what is left are in
+`issue/desktop-performance.md`. Each id guards one change so that it cannot be undone quietly.
+
+| Id | Feature | Where | Status |
+|---|---|---|---|
+| F-PERF-01 | Background requests (thumbnails) wait for the page being read, run one at a time, and leave the queue the moment they are cancelled | `react/test/react.test.ts` | done |
+| F-PERF-02 | Text metrics (`edges`, `measure`, face lookup) give exactly the numbers of their plain definitions | `engine-ts/test/perf-equivalence.test.ts` | done |
+| F-PERF-03 | The page background fills the canvas with the bytes that compositing it pixel by pixel would give | `engine-ts/test/perf-equivalence.test.ts` | done |
+| F-PERF-04 | The XML parser's fast paths read documents (well-formed and damaged) exactly like the general reader | `engine-ts/test/xml-differential.test.ts` | done |
 
 ## 3. Performance
 
 Measured with `apps/desktop/e2e/perf.mjs` on the development machine (Apple silicon, built app, real engine in the
-utility process). Budgets are architect §11.
+utility process). Budgets are architect §11. The probes, the before and after of the 2026-11-05 tuning and what is still open are in
+`issue/desktop-performance.md`.
 
 | Case | Result | Budget |
 |---|---|---|
-| 177-page Word document (3,000 paragraphs): open to first page | 843 ms | < 1.5 s for a 10-page file |
+| 177-page Word document (3,000 paragraphs): open to first page | 238 ms (820 ms before the tuning of `issue/desktop-performance.md`) | < 1.5 s for a 10-page file |
 | Scroll through all 177 pages (40 steps) | slowest frame 19 ms, 5 page frames mounted | 60 fps, bounded memory |
-| 200,000-row sheet (3.6 MB): open to first paint | 1.3 s | window of cells only |
-| Same sheet: jump to row 199,990 and show its value | 39 ms | no engine call on the scroll hot path |
+| 200,000-row sheet (3.6 MB): open to first paint | 0.8 s (1.3 s before) | window of cells only |
+| Same sheet: jump to row 199,990 and show its value | 36 ms | no engine call on the scroll hot path |
+| Word, 4 pages, cold engine: click to first page | 59 ms (118 ms before) | < 1.5 s for a 10-page file |
 
-The budgets are also enforced by the end-to-end suite (`09-performance`, F-DESK-160…163 and F-DESK-60): first page of the long
-document under 5 s, a jump to the first or last page under 2 s with the target page's own pixels drawn, the slowest frame while
+The budgets are also enforced by the end-to-end suite (`09-performance`, F-DESK-160…164 and F-DESK-60): first page of the long
+document under 2 s, a normal document's first page under 1.5 s and before any thumbnail, a jump to the first or last page under 2 s with the target page's own pixels drawn, the slowest frame while
 scrolling the whole document under 200 ms with at most 12 page frames mounted, a search over 1,500 paragraphs under 3 s, and for
 the 200,000-row sheet: open under 12 s, jump under 3 s, slowest frame under 120 ms. The thresholds leave room for a loaded CI
 machine; the probe above gives the real numbers.
 
 How it is fast: pages are virtualised (only the visible range plus two neighbours exist as elements); bitmaps are cached
 twice (host LRU by bytes, UI LRU by bytes) with a stale bitmap shown stretched while a new zoom renders; requests go
-through a priority queue (visible 0, neighbours 1, thumbnails 2) and are cancelled when a page leaves the viewport
-(never started if still waiting); the render scale is bucketed so small zoom steps reuse bitmaps; above 4096 px per side
+through a priority queue (visible 0, neighbours 1, thumbnails 2: thumbnails wait for the page being read and for a quiet moment, and
+run one at a time) and are cancelled when a page leaves the viewport (never started if still waiting); the render scale is bucketed so small zoom steps reuse bitmaps; above 4096 px per side
 only tiles of the visible part are rendered; sheets fetch 64 × 32 cell tiles inside the used area and paint only the
 visible range from prefix sums; scroll events are handled once per animation frame; snapshots coalesce to one per tick.
 
