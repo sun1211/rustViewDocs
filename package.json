@@ -19,7 +19,15 @@
     "check": "pnpm typecheck && pnpm lint && pnpm check:boundaries && pnpm check:comments && pnpm check:trace && pnpm check:assets",
     "clean": "rm -rf packages/*/dist packages/*/*.tsbuildinfo",
     "desktop": "pnpm --filter @viewdocs/desktop start",
-    "e2e": "pnpm --filter @viewdocs/desktop e2e"
+    "e2e": "pnpm --filter @viewdocs/desktop e2e",
+    "bench": "pnpm bench:build && node apps/desktop/e2e/startup.mjs && node apps/desktop/e2e/calls.mjs && node apps/desktop/e2e/perf.mjs && vite-node apps/desktop/e2e/bench-engine.mjs",
+    "bench:build": "pnpm --filter @viewdocs/desktop build",
+    "bench:startup": "pnpm bench:build && node apps/desktop/e2e/startup.mjs",
+    "bench:calls": "pnpm bench:build && node apps/desktop/e2e/calls.mjs",
+    "bench:calls:retina": "pnpm bench:build && node apps/desktop/e2e/calls.mjs --dpr=2",
+    "bench:perf": "pnpm bench:build && node apps/desktop/e2e/perf.mjs",
+    "bench:engine": "pnpm bench:build && vite-node apps/desktop/e2e/bench-engine.mjs",
+    "bench:digest": "pnpm bench:build && vite-node apps/desktop/e2e/digest-engine.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

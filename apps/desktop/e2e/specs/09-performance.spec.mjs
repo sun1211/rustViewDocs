@@ -1,16 +1,17 @@
 // Performance budgets (architect §11): a long Word document opens at once, any part of it is reachable at once, scrolling
-// never blocks a frame for long, and only the pages near the viewport exist as elements. The thresholds are generous
-// (a loaded CI machine runs two or three times slower than a developer's laptop); a real regression exceeds them by far.
+// never blocks a frame for long, only the pages near the viewport exist as elements, and the page being read is drawn before
+// any thumbnail. The thresholds are generous (a loaded CI machine runs two or three times slower than a developer's laptop,
+// and the real numbers are 5 to 10 times under them); a real regression exceeds them by far.
 import { byId, check, count, dismissIfOpen, expectPage, fixtures, goHome, openFile, page, press, suite, test, textOf } from "../lib/harness.mjs";
 
 await suite("Performance", {}, async () => {
-  await test("[F-DESK-160] a long Word document (1,500 paragraphs) shows its first page within 5 seconds and says how many pages it has", async () => {
+  await test("[F-DESK-160] a long Word document (1,500 paragraphs) shows its first page within 2 seconds and says how many pages it has", async () => {
     // 1. Time from the open request to the first page with pixels
     const started = Date.now();
     await openFile(fixtures().long);
     await byId("page-canvas").first().waitFor({ timeout: 30000 });
     const opened = Date.now() - started;
-    check(opened < 5000, `first page after ${opened} ms`);
+    check(opened < 2000, `first page after ${opened} ms`);
     await dismissIfOpen();
     // 2. The page count is known as soon as the layout is
     const total = Number((await page().locator(".vd-pager__total").textContent()).replace(/\D/g, ""));
@@ -83,5 +84,31 @@ await suite("Performance", {}, async () => {
     check(took < 3000, `search took ${took} ms`);
     await press("Escape");
     await goHome();
+  });
+
+  await test("[F-DESK-164] a normal Word document shows its first page within 1.5 seconds of the request, and before any thumbnail", async () => {
+    // 1. Start a clock in the page, and note when the first page canvas and the first thumbnail canvas appear
+    await page().evaluate(() => {
+      // The observer records the first moment each exists and stops when it has both
+      // (the clock lives on the window so that the check after the open can read it)
+      window.__clock = { t0: performance.now(), page: undefined, thumb: undefined };
+      new MutationObserver((_records, observer) => {
+        // Each DOM change: note the first page canvas and the first thumbnail canvas, once each
+        const clock = window.__clock;
+        const now = performance.now();
+        if (clock.page === undefined && document.querySelector('[data-testid="page-canvas"]')) clock.page = now;
+        if (clock.thumb === undefined && document.querySelector(".vd-thumb__canvas")) clock.thumb = now;
+        // Both seen: nothing more to watch
+        if (clock.page !== undefined && clock.thumb !== undefined) observer.disconnect();
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    // 2. Open the document the way a person does (an 8-page report) and wait until both have appeared
+    await openFile(fixtures().report);
+    await page().waitForFunction(() => window.__clock.page !== undefined && window.__clock.thumb !== undefined, undefined, { timeout: 15000 });
+    const { t0, page: shown, thumb } = await page().evaluate(() => window.__clock);
+    // 3. The page is there in time, and nothing background drew before it
+    check(shown - t0 < 1500, `the first page appeared after ${Math.round(shown - t0)} ms`);
+    check(shown <= thumb, `a thumbnail (${Math.round(thumb - t0)} ms) was drawn before the page (${Math.round(shown - t0)} ms)`);
+    await dismissIfOpen();
   });
 });

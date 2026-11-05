@@ -47,6 +47,6 @@ export default tseslint.config(
   {
     // End-to-end scripts also hold callbacks that run inside the page (`page.evaluate`), where the browser's globals exist
     files: ["apps/**/e2e/**/*.mjs"],
-    languageOptions: { globals: { getComputedStyle: "readonly", getSelection: "readonly", MessagePort: "readonly", DataTransfer: "readonly", File: "readonly", DragEvent: "readonly" } },
+    languageOptions: { globals: { getComputedStyle: "readonly", getSelection: "readonly", MessagePort: "readonly", DataTransfer: "readonly", File: "readonly", DragEvent: "readonly", MutationObserver: "readonly", PerformanceObserver: "readonly", CanvasRenderingContext2D: "readonly" } },
   },
 );
