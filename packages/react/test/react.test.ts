@@ -47,6 +47,64 @@ describe("LoadQueue", () => {
   });
 });
 
+describe("LoadQueue background work", () => {
+  // Thumbnails mount before the page frames, so they reach the queue first; the page the reader sees must still go first
+  it("[F-PERF-01] background work waits for foreground work that arrives after it, and runs one at a time", async () => {
+    // 1. Three thumbnails are queued with room to run all at once; each records when it starts and how many overlap
+    const queue = new LoadQueue(3);
+    const started: string[] = [];
+    let backgroundNow = 0, backgroundMost = 0;
+    const signal = new AbortController().signal;
+    const thumbs = [0, 1, 2].map((i) => queue.enqueue(2, signal, async () => {
+      // Count the thumbnails running at this moment (the most seen must stay at one)
+      started.push(`thumb${i}`);
+      backgroundNow++; backgroundMost = Math.max(backgroundMost, backgroundNow);
+      await new Promise((r) => setTimeout(r, 5));
+      backgroundNow--;
+    }));
+    // 2. The page request comes one tick later, as it does after the viewport has been measured
+    await tick();
+    const page = queue.enqueue(0, signal, async () => { started.push("page"); });
+    await page;
+    // 3. Nothing background has started before the page, and all of it still completes afterwards
+    expect(started).toEqual(["page"]);
+    await Promise.all(thumbs);
+    expect(started).toEqual(["page", "thumb0", "thumb1", "thumb2"]);
+    expect(backgroundMost).toBe(1);
+  });
+
+  it("[F-PERF-01] background work does not start while foreground work is running", async () => {
+    // 1. A foreground task that stays busy, and a thumbnail queued behind it
+    const queue = new LoadQueue(3);
+    const signal = new AbortController().signal;
+    const gate: { open: () => void } = { open: () => undefined };
+    const blocker = new Promise<void>((r) => { gate.open = r; });
+    let thumbStarted = false;
+    const running = queue.enqueue(0, signal, () => blocker);
+    const thumb = queue.enqueue(2, signal, async () => { thumbStarted = true; });
+    // 2. Well past the quiet spell, the foreground task is still running: the thumbnail keeps waiting
+    await new Promise((r) => setTimeout(r, 200));
+    expect(thumbStarted).toBe(false);
+    // 3. Once the foreground task is done (and the quiet spell passed) the thumbnail runs
+    gate.open();
+    await running;
+    await thumb;
+    expect(thumbStarted).toBe(true);
+  });
+
+  it("[F-PERF-01] a background task cancelled while it waits leaves the queue at once", async () => {
+    // 1. A thumbnail waits for its quiet spell
+    const queue = new LoadQueue(3);
+    const gone = new AbortController();
+    const waiting = queue.enqueue(2, gone.signal, async () => undefined);
+    expect(queue.size).toBe(1);
+    // 2. Scrolled away: the rejection and the free slot do not wait for the quiet spell
+    gone.abort();
+    await expect(waiting).rejects.toBeInstanceOf(CancelledError);
+    expect(queue.size).toBe(0);
+  });
+});
+
 describe("document UI state", () => {
   // Patches merge into one document and do not touch the others
   it("[F-REACT-02] starts Word fitted to width, Slides fitted to the page and sheets at 100%", () => {
