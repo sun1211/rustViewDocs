@@ -22,6 +22,8 @@ export interface TrueTypeFont {
   advance(gid: number): number;
   /** Pair kerning in font units (0 when none). */
   kerning(left: number, right: number): number;
+  /** False when the font has no classic kerning pairs, so callers can skip the lookup. */
+  readonly hasKerning: boolean;
   outline(gid: number): GlyphOutline | undefined;
 }
 
@@ -83,10 +85,9 @@ export function parseTrueType(bytes: Uint8Array): TrueTypeFont {
   }
   if (cmap4 < 0 && cmap12 < 0) throw new FontFormatError("cmap");
   const cache = new Map<number, number>();
-  const glyphId = (cp: number): number => {
-    // Memoised per code point
-    const hit = cache.get(cp);
-    if (hit !== undefined) return hit;
+  // Latin-1 (the code points nearly all text uses) in a flat table: -1 = not looked up yet
+  const latin = new Int32Array(256).fill(-1);
+  const lookupGlyph = (cp: number): number => {
     let g = 0;
     if (cmap12 >= 0) {
       // Format 12: sequential groups (start, end, startGlyph), binary search
@@ -113,12 +114,39 @@ export function parseTrueType(bytes: Uint8Array): TrueTypeFont {
     }
     // Glyph ids beyond the glyph count are treated as missing
     if (g >= numGlyphs) g = 0;
+    return g;
+  };
+  const glyphId = (cp: number): number => {
+    // Memoised per code point: a table for Latin-1, a map for the rest
+    if (cp < 256 && cp >= 0) {
+      const hit = latin[cp]!;
+      if (hit >= 0) return hit;
+      // First sight of this Latin-1 character: read the cmap once and keep the answer
+      const g = lookupGlyph(cp);
+      latin[cp] = g;
+      return g;
+    }
+    const hit = cache.get(cp);
+    if (hit !== undefined) return hit;
+    // Anything else goes through the map, filled the same way
+    const g = lookupGlyph(cp);
     cache.set(cp, g);
     return g;
   };
 
-  // 4. Horizontal advances: the last metric repeats for the remaining glyphs
-  const advance = (gid: number): number => r.u16(hmtx + Math.min(gid, numHMetrics - 1) * 4);
+  // 4. Horizontal advances: the last metric repeats for the remaining glyphs (memoised per glyph, -1 = not read yet)
+  let advances: Int32Array | undefined;
+  const advance = (gid: number): number => {
+    // Glyph ids outside the font are read directly (and bounds-checked) like before
+    if (gid < 0 || gid >= numGlyphs) return r.u16(hmtx + Math.min(gid, numHMetrics - 1) * 4);
+    advances ??= new Int32Array(numGlyphs).fill(-1);
+    const hit = advances[gid]!;
+    if (hit >= 0) return hit;
+    // First request for this glyph: read its metric from hmtx and remember it
+    const v = r.u16(hmtx + Math.min(gid, numHMetrics - 1) * 4);
+    advances[gid] = v;
+    return v;
+  };
 
   // 5. Kerning (classic `kern` format 0 only; GPOS kerning is not applied)
   const kernPairs = new Map<number, number>();
@@ -181,7 +209,7 @@ export function parseTrueType(bytes: Uint8Array): TrueTypeFont {
 
   return {
     family: readFamily(r, tables.get("name")) ?? "Unknown", bold, italic, unitsPerEm, ascender, descender, lineGap,
-    glyphId, advance, outline, kerning: (a, b) => kernPairs.get((a << 16) | b) ?? 0,
+    glyphId, advance, outline, kerning: (a, b) => kernPairs.get((a << 16) | b) ?? 0, hasKerning: kernPairs.size > 0,
   };
 }
 

@@ -29,7 +29,30 @@ export class Canvas {
   constructor(readonly width: number, readonly height: number, background?: Rgba) {
     this.rgba = new Uint8Array(width * height * 4);
     // Paper or slide background first (opaque in practice)
-    if (background) this.fillRectFast(0, 0, width, height, () => background);
+    if (background) this.fillBackground(background);
+  }
+
+  /**
+   * Paints the whole (still transparent) canvas with one colour. Every pixel is covered completely and starts at zero, so
+   * all of them end up with the same four bytes: the first pixel goes through `blend` (the exact arithmetic of
+   * `fillRectFast`) and is then replicated. A page-sized background is millions of pixels; this is ~40x faster than
+   * compositing each one, and the result is identical byte for byte.
+   */
+  private fillBackground(background: Rgba): void {
+    const d = this.rgba;
+    if (d.length === 0) return;
+    // 1. One pixel through the normal compositing path (a fully transparent colour leaves the canvas as it is)
+    this.blend(0, background, 1);
+    const r = d[0]!, g = d[1]!, b = d[2]!, a = d[3]!;
+    if ((r | g | b | a) === 0) return;
+    // 2. Replicate it: 32-bit words when the buffer allows (the byte order of the word is the byte order of the pixel,
+    // because the word is read back from the same four bytes), else byte by byte
+    if (d.byteOffset % 4 === 0 && d.length % 4 === 0) {
+      const word = new Uint32Array(d.buffer, d.byteOffset, 1)[0]!;
+      new Uint32Array(d.buffer, d.byteOffset, d.length / 4).fill(word);
+      return;
+    }
+    for (let i = 4; i < d.length; i += 4) { d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = a; }
   }
 
   /** Composites a colour onto one pixel with coverage `cov` (0..1). */

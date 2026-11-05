@@ -25,6 +25,8 @@ export class FontDb {
   private readonly families = new Map<string, Map<string, TrueTypeFont>>();
   private readonly ids = new Set<string>();
   private readonly resolved = new Map<string, ResolvedFace | undefined>();
+  /** Faces by the family exactly as the caller wrote it, then by style slot (bold = 1, italic = 2): no lower-casing or key building on a hit. */
+  private readonly byCaller = new Map<string, ({ readonly face: ResolvedFace | undefined } | undefined)[]>();
 
   constructor(private readonly parent?: FontDb) {}
 
@@ -59,6 +61,7 @@ export class FontDb {
     }
     // New fonts can change earlier resolutions
     this.resolved.clear();
+    this.byCaller.clear();
     return n;
   }
 
@@ -67,6 +70,20 @@ export class FontDb {
 
   /** Resolves a requested face: exact family → substitute → generic class → any font. */
   resolve(family: string, bold: boolean, italic: boolean): ResolvedFace | undefined {
+    // Layout asks for the same few (family, style) pairs millions of times: answer from a table keyed by the caller's string
+    const slot = (bold ? 1 : 0) | (italic ? 2 : 0);
+    let row = this.byCaller.get(family);
+    if (row === undefined) { row = [undefined, undefined, undefined, undefined]; this.byCaller.set(family, row); }
+    const hit = row[slot];
+    if (hit !== undefined) return hit.face;
+    // First sight of this pair: the full lookup (itself memoised), then remember it, misses included
+    const face = this.resolveFull(family, bold, italic);
+    row[slot] = { face };
+    return face;
+  }
+
+  /** The lookup behind `resolve`; memoised per lower-cased family and style. */
+  private resolveFull(family: string, bold: boolean, italic: boolean): ResolvedFace | undefined {
     // Memoised per family and style; candidates: the family, its metric substitute, a generic, then anything
     const key = `${family.toLowerCase()}|${styleKey(bold, italic)}`;
     if (this.resolved.has(key)) return this.resolved.get(key);
@@ -108,29 +125,59 @@ export class FontDb {
   measure(text: string, font: FontSpec): number {
     const face = this.resolve(font.family, font.bold, font.italic);
     if (!face) return heuristicWidth(text, font);
-    const k = font.size / face.font.unitsPerEm;
-    let w = 0, prev = -1;
-    for (const ch of text) {
-      const g = face.font.glyphId(ch.codePointAt(0) ?? 32);
-      // Kerning between neighbouring glyphs, then the glyph advance
-      if (prev >= 0) w += face.font.kerning(prev, g);
-      w += face.font.advance(g);
+    const tt = face.font, kerned = tt.hasKerning, n = text.length;
+    // Walk the code points by index (no iterator objects); a lone surrogate is its own code point, as in `for...of`
+    let w = 0, prev = -1, count = 0;
+    for (let i = 0; i < n; i++) {
+      let cp = text.charCodeAt(i);
+      if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < n) {
+        const lo = text.charCodeAt(i + 1);
+        if (lo >= 0xdc00 && lo <= 0xdfff) { cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00); i++; }
+      }
+      const g = tt.glyphId(cp);
+      // Kerning between neighbouring glyphs, then the glyph advance (font units are integers, so the sum is exact)
+      if (kerned && prev >= 0) w += tt.kerning(prev, g);
+      w += tt.advance(g);
       prev = g;
+      count++;
     }
     // Synthetic bold widens strokes by ~2 % of the size per glyph
-    return w * k + (face.syntheticBold ? [...text].length * font.size * 0.02 : 0);
+    return w * (font.size / tt.unitsPerEm) + (face.syntheticBold ? count * font.size * 0.02 : 0);
   }
 
   /** Character boundaries of `text` starting at x = 0 (length = characters + 1). */
   edges(text: string, font: FontSpec): number[] {
-    const out = [0];
-    let acc = "";
-    // Cumulative widths per prefix keep kerning consistent with `measure`
-    for (const ch of text) { acc += ch; out.push(this.measure(acc, font)); }
-    // UTF-16 offsets: surrogate pairs get the same boundary twice so indexes line up with string offsets
+    const face = this.resolve(font.family, font.bold, font.italic);
+    const n = text.length;
+    // One pass: the boundary after each code point is the running width of everything before it (the same sums, in the
+    // same order, that `measure` of each prefix would compute), so kerning stays consistent with `measure`
     const res: number[] = [0];
-    let i = 0;
-    for (const ch of text) { i++; res.push(out[i] ?? 0); if (ch.length === 2) res.push(out[i] ?? 0); }
+    let w = 0, prev = -1, count = 0;
+    const tt = face?.font, kerned = tt?.hasKerning === true;
+    const k = tt ? font.size / tt.unitsPerEm : 0;
+    for (let i = 0; i < n; i++) {
+      let cp = text.charCodeAt(i), pair = false;
+      if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < n) {
+        const lo = text.charCodeAt(i + 1);
+        if (lo >= 0xdc00 && lo <= 0xdfff) { cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00); i++; pair = true; }
+      }
+      count++;
+      let edge: number;
+      if (face && tt) {
+        const g = tt.glyphId(cp);
+        if (kerned && prev >= 0) w += tt.kerning(prev, g);
+        w += tt.advance(g);
+        prev = g;
+        edge = w * k + (face.syntheticBold ? count * font.size * 0.02 : 0);
+      } else {
+        // No font registered: the heuristic widths, accumulated the same way as `heuristicWidth`
+        w += heuristicAdvance(cp);
+        edge = w * font.size;
+      }
+      // UTF-16 offsets: surrogate pairs get the same boundary twice so indexes line up with string offsets
+      res.push(edge);
+      if (pair) res.push(edge);
+    }
     return res;
   }
 
@@ -144,13 +191,18 @@ export class FontDb {
   }
 }
 
-/** Width estimate for a generic proportional font, used only when no font is registered. */
+/** Advance of one code point in em for a generic proportional font (CJK full width, narrow punctuation, wide capitals). */
+export function heuristicAdvance(c: number): number {
+  // Rough per-class advances in em
+  if (c >= 0x2e80) return 1;
+  if (c === 0x20) return 0.28;
+  const ch = String.fromCodePoint(c);
+  return "il.,;:'|!".includes(ch) ? 0.25 : "fjtrI()[]-".includes(ch) ? 0.33 : "mwMW@%".includes(ch) ? 0.82 : c >= 0x41 && c <= 0x5a ? 0.62 : 0.5;
+}
+
+/** Width estimate for a generic proportional font, used only when no font is registered at all. */
 export function heuristicWidth(text: string, font: FontSpec): number {
   let w = 0;
-  for (const ch of text) {
-    const c = ch.codePointAt(0) ?? 32;
-    // Rough per-class advances in em: CJK full width, narrow punctuation, wide capitals
-    w += c >= 0x2e80 ? 1 : ch === " " ? 0.28 : "il.,;:'|!".includes(ch) ? 0.25 : "fjtrI()[]-".includes(ch) ? 0.33 : "mwMW@%".includes(ch) ? 0.82 : ch >= "A" && ch <= "Z" ? 0.62 : 0.5;
-  }
+  for (const ch of text) w += heuristicAdvance(ch.codePointAt(0) ?? 32);
   return w * font.size;
 }
