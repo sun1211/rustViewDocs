@@ -32,12 +32,89 @@ const local = (n: string) => { const i = n.indexOf(":"); return i < 0 ? n : n.sl
 
 export interface XmlLimits { maxDepth: number; maxNodes: number }
 
+/**
+ * Stores one attribute the way every reader expects it. Namespace declarations are dropped (elements are matched by local
+ * name instead); the local name is set unless an earlier attribute already took it; the qualified name stays addressable too
+ * ("r:id" next to a plain "id" on the same element).
+ */
+function addAttr(attrs: Record<string, string>, key: string, val: string): void {
+  // Namespace declarations carry no data for the readers
+  if (key === "xmlns" || key.startsWith("xmlns:")) return;
+  const k = local(key);
+  // The first attribute with a local name wins; the qualified spelling is always kept
+  if (!(k in attrs)) attrs[k] = val;
+  if (k !== key) attrs[key] = val;
+}
+
+/** Result of reading a well-formed start tag. */
+interface QuickTag { readonly raw: string; readonly attrs: Record<string, string>; readonly selfClose: boolean; /** Index of the closing ">". */ readonly end: number }
+
+/**
+ * Reads a start tag whose text begins at `start` (just after "<") by looking at character codes. It accepts only the plain shape
+ * `name (ws name ws? = ws? "value" | 'value')* ws? /? >` with ASCII names; for anything else it returns `undefined` and the
+ * caller's general reader takes over, so unusual or broken markup is treated exactly as before.
+ */
+function scanStartTag(src: string, start: number, n: number): QuickTag | undefined {
+  let p = start;
+  // 1. The element name runs to whitespace, "/" or ">"
+  for (; p < n; p++) {
+    const c = src.charCodeAt(p);
+    if (c === 62 || c === 47 || c === 32 || (c >= 9 && c <= 13)) break;
+    // Control characters, non-ASCII letters, quotes and "=" in a name are left to the general reader
+    if (c < 32 || c >= 128 || c === 34 || c === 39 || c === 61) return undefined;
+  }
+  if (p === start || p >= n) return undefined;
+  const raw = src.slice(start, p);
+  const attrs: Record<string, string> = {};
+  // 2. Attributes until ">" or "/>"
+  for (;;) {
+    let c = src.charCodeAt(p);
+    // Whitespace between attributes: space, tab, line feed, vertical tab, form feed, carriage return
+    while (c === 32 || (c >= 9 && c <= 13)) c = src.charCodeAt(++p);
+    if (c === 62) return { raw, attrs, selfClose: false, end: p };
+    if (c === 47) return src.charCodeAt(p + 1) === 62 ? { raw, attrs, selfClose: true, end: p + 1 } : undefined;
+    if (p >= n) return undefined;
+    // Attribute name: up to whitespace or "="
+    const nameStart = p;
+    for (; p < n; p++) {
+      c = src.charCodeAt(p);
+      if (c === 61 || c === 32 || (c >= 9 && c <= 13)) break;
+      if (c === 62 || c === 47 || c === 34 || c === 39 || c < 32 || c >= 128) return undefined;
+    }
+    if (p === nameStart || p >= n) return undefined;
+    const key = src.slice(nameStart, p);
+    // "=" with optional whitespace around it, then a quoted value
+    while (c === 32 || (c >= 9 && c <= 13)) c = src.charCodeAt(++p);
+    if (c !== 61) return undefined;
+    c = src.charCodeAt(++p);
+    while (c === 32 || (c >= 9 && c <= 13)) c = src.charCodeAt(++p);
+    if (c !== 34 && c !== 39) return undefined;
+    const close = src.indexOf(c === 34 ? '"' : "'", p + 1);
+    if (close < 0) return undefined;
+    addAttr(attrs, key, decode(src.slice(p + 1, close)));
+    p = close + 1;
+  }
+}
+
+/**
+ * Parses an XML part into a tree. Well-formed start and end tags take a fast path over character codes; anything else is read
+ * by the general reader, so damaged input is judged the same way whichever path it takes (`test/xml-differential.test.ts`).
+ */
 export function parseXml(src: string, limits: XmlLimits = { maxDepth: 256, maxNodes: 5_000_000 }): XNode {
   // Skip a UTF-8 byte-order mark
   let i = src.charCodeAt(0) === 0xfeff ? 1 : 0;
   const n = src.length;
   // Explicit stack of open elements: parsing is iterative so nesting depth cannot overflow the JS stack
   const stack: XNode[] = [];
+  // The qualified name each open element was written with, so a matching end tag is recognised without slicing it out
+  const rawStack: string[] = [];
+  // Local names by qualified name: the same few names (w:p, w:r, w:t, c, row…) repeat for the whole part
+  const names = new Map<string, string>();
+  const localOf = (raw: string): string => {
+    let name = names.get(raw);
+    if (name === undefined) { name = local(raw); names.set(raw, name); }
+    return name;
+  };
   let root: XNode | undefined;
   let nodes = 0;
 
@@ -50,24 +127,26 @@ export function parseXml(src: string, limits: XmlLimits = { maxDepth: 256, maxNo
       const t = src.slice(i, lt);
       stack[stack.length - 1]!.children.push(decode(t));
     }
+    // The character after "<" tells which kind of markup this is
+    const next = src.charCodeAt(lt + 1);
     // Comments are skipped entirely
-    if (src.startsWith("<!--", lt)) {
+    if (next === 33 /* ! */ && src.startsWith("<!--", lt)) {
       const e = src.indexOf("-->", lt + 4);
       if (e < 0) throw corrupt("unterminated XML comment");
       i = e + 3;
     // CDATA is literal text: no entity decoding
-    } else if (src.startsWith("<![CDATA[", lt)) {
+    } else if (next === 33 && src.startsWith("<![CDATA[", lt)) {
       const e = src.indexOf("]]>", lt + 9);
       if (e < 0) throw corrupt("unterminated CDATA");
       if (stack.length) stack[stack.length - 1]!.children.push(src.slice(lt + 9, e));
       i = e + 3;
     // XML declaration and processing instructions carry nothing we render
-    } else if (src.startsWith("<?", lt)) {
+    } else if (next === 63 /* ? */) {
       const e = src.indexOf("?>", lt + 2);
       if (e < 0) throw corrupt("unterminated XML declaration");
       i = e + 2;
     // DOCTYPE: skipped, honouring one level of [ ... ] internal subset. Entities declared there are never expanded (no entity bombs)
-    } else if (src.startsWith("<!", lt)) {
+    } else if (next === 33) {
       // DOCTYPE: skip, honouring one level of [ ... ] internal subset.
       let j = lt + 2, depth = 0;
       for (; j < n; j++) {
@@ -79,46 +158,57 @@ export function parseXml(src: string, limits: XmlLimits = { maxDepth: 256, maxNo
       if (j >= n) throw corrupt("unterminated DOCTYPE");
       i = j + 1;
     // End tag: must match the innermost open element, otherwise the document is malformed
-    } else if (src[lt + 1] === "/") {
+    } else if (next === 47 /* / */) {
+      // Fast path: the end tag is exactly the name the innermost element was opened with, followed by ">"
+      const topRaw = rawStack[rawStack.length - 1];
+      if (topRaw !== undefined && src.startsWith(topRaw, lt + 2) && src.charCodeAt(lt + 2 + topRaw.length) === 62 /* > */) {
+        stack.pop();
+        rawStack.pop();
+        i = lt + 3 + topRaw.length;
+        continue;
+      }
       const e = src.indexOf(">", lt + 2);
       if (e < 0) throw corrupt("unterminated end tag");
       const name = local(src.slice(lt + 2, e).trim());
       // Mismatched or extra end tags mean corrupt input: fail rather than guess
       const top = stack.pop();
+      rawStack.pop();
       if (!top || top.name !== name) throw corrupt("mismatched XML tags");
       i = e + 1;
     } else {
-      // Start tag: scan to the closing '>' while skipping quoted attribute values.
-      // Start tag: scan for the closing ">" while ignoring any ">" inside quoted attribute values
-      let j = lt + 1, quote = "";
-      for (; j < n; j++) {
-        const ch = src[j]!;
-        if (quote) { if (ch === quote) quote = ""; } else if (ch === '"' || ch === "'") quote = ch; else if (ch === ">") break;
-      }
-      if (j >= n) throw corrupt("unterminated start tag");
-      let body = src.slice(lt + 1, j);
-      // "<a/>" has no children and is never pushed on the stack
-      const selfClose = body.endsWith("/");
-      if (selfClose) body = body.slice(0, -1);
-      const sp = body.search(/\s/);
-      const rawName = sp < 0 ? body : body.slice(0, sp);
-      if (!rawName) throw corrupt("empty XML tag name");
-      const node: XNode = { name: local(rawName), attrs: {}, children: [] };
-      if (sp >= 0) {
-        // Matches name="value" and name='value' pairs
-        const re = /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-        let m: RegExpExecArray | null;
-        const rest = body.slice(sp);
-        while ((m = re.exec(rest))) {
-          const key = m[1]!;
-          // Namespace declarations are dropped: element names are matched by local name instead
-          if (key === "xmlns" || key.startsWith("xmlns:")) continue;
-          const k = local(key);
-          const val = decode(m[2] ?? m[3] ?? "");
-          if (!(k in node.attrs)) node.attrs[k] = val;
-          // Prefixed names stay addressable too ("r:id" vs a plain "id" on the same element).
-          if (k !== key) node.attrs[key] = val;
+      // Start tag. Well-formed tags are read in one pass over the characters; anything unusual (odd whitespace, attributes
+      // without quotes, a name with a slash…) goes through the general reader below, which decides what it means
+      const quick = scanStartTag(src, lt + 1, n);
+      let node: XNode, selfClose: boolean, end: number, raw: string;
+      if (quick) {
+        raw = quick.raw;
+        node = { name: localOf(raw), attrs: quick.attrs, children: [] };
+        selfClose = quick.selfClose;
+        end = quick.end;
+      } else {
+        // Start tag: scan for the closing ">" while ignoring any ">" inside quoted attribute values
+        let j = lt + 1, quote = "";
+        for (; j < n; j++) {
+          const ch = src[j]!;
+          if (quote) { if (ch === quote) quote = ""; } else if (ch === '"' || ch === "'") quote = ch; else if (ch === ">") break;
         }
+        if (j >= n) throw corrupt("unterminated start tag");
+        let body = src.slice(lt + 1, j);
+        // "<a/>" has no children and is never pushed on the stack
+        selfClose = body.endsWith("/");
+        if (selfClose) body = body.slice(0, -1);
+        const sp = body.search(/\s/);
+        raw = sp < 0 ? body : body.slice(0, sp);
+        if (!raw) throw corrupt("empty XML tag name");
+        node = { name: localOf(raw), attrs: {}, children: [] };
+        if (sp >= 0) {
+          // Matches name="value" and name='value' pairs
+          const re = /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+          let m: RegExpExecArray | null;
+          const rest = body.slice(sp);
+          while ((m = re.exec(rest))) addAttr(node.attrs, m[1]!, decode(m[2] ?? m[3] ?? ""));
+        }
+        end = j;
       }
       // Node budget: a hostile file with millions of tiny elements cannot exhaust memory
       if (++nodes > limits.maxNodes) throw limitExceeded("maxXmlNodes");
@@ -130,8 +220,9 @@ export function parseXml(src: string, limits: XmlLimits = { maxDepth: 256, maxNo
         // Depth budget: deeply nested elements are refused (limit error, not a crash)
         if (stack.length >= limits.maxDepth) throw limitExceeded("maxXmlDepth");
         stack.push(node);
+        rawStack.push(raw);
       }
-      i = j + 1;
+      i = end + 1;
     }
   }
   // Input ended while elements were still open
