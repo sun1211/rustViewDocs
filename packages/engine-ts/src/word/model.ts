@@ -1,7 +1,7 @@
 // Word document model shared by every Word-kind reader (docx, doc, rtf, odt, html, md, txt).
 // Engine: $WORDCRAFT doc (pure-data model), reduced to what the TS layout draws.
 
-import type { FontFile, TextRun } from "@viewdocs/core";
+import type { FontFile, LinkRegion, TextRun, WordView } from "@viewdocs/core";
 import type { FontSpec, SceneItem } from "../scene/scene.js";
 
 /** Text measurement the layout (and vector drawings with text) need: the font database's metrics. */
@@ -11,11 +11,26 @@ export interface Measurer {
   vertical(font: FontSpec): { readonly ascent: number; readonly descent: number; readonly lineGap: number };
 }
 
-/** A vector object drawn at the origin: primitives plus the text runs it placed (for the text layer). */
-export interface VectorResult { readonly items: readonly SceneItem[]; readonly runs?: readonly TextRun[] }
+/** A vector object drawn at the origin: primitives plus the text runs and links it placed (for the text and link layers). */
+export interface VectorResult { readonly items: readonly SceneItem[]; readonly runs?: readonly TextRun[]; readonly links?: readonly LinkRegion[] }
 
-/** Draws a vector object (chart, SmartArt) into its w × h box at the origin, in points. */
-export type VectorDraw = (m: Measurer) => VectorResult;
+/** Where an object is drawn: the page (0-based), the page count (live fields) and the view (markup, field codes). */
+export interface DrawAt { readonly page: number; readonly pages: number; readonly view: WordView }
+
+/** Draws a vector object (chart, SmartArt, shapes and text boxes) into its w × h box at the origin, in points. */
+export type VectorDraw = (m: Measurer, at?: DrawAt) => VectorResult;
+
+/** How a text box places its text: insets (points), vertical anchor, wrapping, default colour and autofit shrink. */
+export interface TextBody {
+  readonly inset: { readonly l: number; readonly t: number; readonly r: number; readonly b: number };
+  readonly anchor: "t" | "ctr" | "b";
+  /** False for wrap="none": lines are not broken at the box width. */
+  readonly wrap: boolean;
+  /** Text colour for runs that have none (a shape style's font reference, e.g. white on a dark fill). */
+  readonly color?: string;
+  /** Autofit (normAutofit): font scale and line-spacing reduction Word stored after shrinking the text to fit. */
+  readonly shrink?: { readonly fontScale: number; readonly lineReduction: number };
+}
 
 /** Character formatting after style resolution. */
 export interface RunStyle {
@@ -81,6 +96,10 @@ export interface ParaProps {
   readonly suppressLineNumbers?: boolean;
   /** Right-to-left paragraph (w:bidi): lines start at the right and are reordered by the bidi algorithm. */
   readonly bidi?: boolean;
+  /** Id of the paragraph's style (docx): what "the same style" means for contextual spacing. */
+  readonly style?: string;
+  /** Spacing between this paragraph and a neighbour of the same style is dropped (w:contextualSpacing); the reader applies it. */
+  readonly contextual?: boolean;
 }
 
 /** A paragraph. */

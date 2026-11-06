@@ -10,8 +10,9 @@ import { MAX_EMBEDDED_FONT_BYTES, deobfuscateFont, fontKey } from "../fonts/embe
 import { metafileItems, parseMetafile } from "../image/metafile.js";
 import { offsetItem } from "../scene/offset.js";
 import { diagramTree, drawDiagram } from "../slides/render.js";
-import { parseTheme } from "../slides/theme.js";
+import { parseTheme, type Theme } from "../slides/theme.js";
 import { equationInline } from "./math.js";
+import { chooseAlternate, expandAlternates, isShapeDrawing, loadShapes, type ShapeHost } from "./shapes.js";
 import { DEFAULT_PARA, DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type FloatPos, type PageBorderEdge, type PageBorders, type Inline, type Measurer, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TableCell, type VectorDraw, type Watermark, type WordModel } from "./model.js";
 
 /** Largest picture accepted (bytes). */
@@ -40,7 +41,9 @@ class Ctx {
   readonly openComments: number[] = [];
   readonly commentIds = new Map<string, number>();
   /** State shared by the main context and its header/footer/note sub-contexts (they inherit this object). */
-  readonly shared: { watermark?: Watermark } = {};
+  readonly shared: { watermark?: Watermark; theme?: Theme } = {};
+  /** How many text boxes deep the reader is (a text box's paragraphs can hold shapes with text boxes of their own). */
+  shapeDepth = 0;
   /** A drop-cap paragraph waiting for the paragraph it introduces. */
   pendingCap: { para: Para; mode: "drop" | "margin"; lines: number; hSpace: number } | undefined;
   /** The main document part (header/footer/note contexts change `part` but keep this). */
@@ -179,6 +182,7 @@ function applyPPr(p: MutablePara, pPr: XNode | undefined): void {
   const pb = onOff(kid(pPr, "pageBreakBefore")); if (pb !== undefined) p.pageBreakBefore = pb;
   const wc = onOff(kid(pPr, "widowControl")); if (wc !== undefined) p.widowControl = wc;
   const sl = onOff(kid(pPr, "suppressLineNumbers")); if (sl !== undefined) p.suppressLineNumbers = sl;
+  const cs = onOff(kid(pPr, "contextualSpacing")); if (cs !== undefined) p.contextual = cs;
   const shd = hex6(attr(kid(pPr, "shd"), "fill")); if (shd) p.shade = shd;
   // Tab stops: positions in twips with alignment and leader; "clear" removes an inherited stop
   const tabs = kid(pPr, "tabs");
@@ -309,12 +313,42 @@ function loadVector(ctx: Ctx, drawing: XNode, w: number, h: number): VectorDraw 
   return (m) => drawDiagram(ctx.pkg, part, tree, theme, m);
 }
 
+/** What the shape reader needs from this document: package, part, theme, text box parsing and warnings. */
+function shapeHost(ctx: Ctx): ShapeHost {
+  return {
+    pkg: ctx.pkg, part: ctx.part,
+    // The theme is read once per document and shared by every drawing (header contexts inherit `shared`)
+    theme: () => (ctx.shared.theme ??= parseTheme(ctx.pkg.relsOfType(ctx.main, "theme")[0] ? ctx.pkg.xml(ctx.pkg.relsOfType(ctx.main, "theme")[0]!.target) : undefined, undefined)),
+    blocks: (content) => {
+      // Text boxes inside text boxes are followed to a fixed depth; deeper ones are dropped and reported
+      if (ctx.shapeDepth >= 3) { ctx.warn("object-not-drawn"); return []; }
+      // The paragraph holding the shape may be mid drop-cap or mid field: keep that state out of the box and restore it after
+      const cap = ctx.pendingCap, fld = ctx.fld;
+      ctx.pendingCap = undefined; ctx.fld = undefined; ctx.shapeDepth++;
+      try {
+        const out: Block[] = [];
+        parseBlocks(ctx, content, out, 0);
+        return out;
+      } finally { ctx.shapeDepth--; ctx.pendingCap = cap; ctx.fld = fld; }
+    },
+    warn: (code) => ctx.warn(code),
+  };
+}
+
 /** A picture from a w:drawing (inline or anchored). External links are never fetched. */
 function loadImage(ctx: Ctx, drawing: XNode): Inline | undefined {
   // Charts and SmartArt first: they have no picture of their own
   const ext0 = descendant(drawing, "extent");
   const w0 = emuToPt(numAttr(ext0, "cx") ?? 0), h0 = emuToPt(numAttr(ext0, "cy") ?? 0);
   const anchor0 = kid(drawing, "anchor");
+  // Shapes, text boxes and groups: their pictures are members of the drawing, not its payload. A line has no height.
+  if (isShapeDrawing(drawing)) {
+    const draw = w0 >= 0 && h0 >= 0 && (w0 > 0 || h0 > 0) && w0 < 5000 && h0 < 5000 ? loadShapes(shapeHost(ctx), drawing, w0, h0) : undefined;
+    if (!draw) { ctx.warn("object-not-drawn"); return undefined; }
+    // Like pictures: anchored objects are placed by position unless they wrap top-and-bottom (then they flow as a block)
+    const floatS = anchor0 && !kid(anchor0, "wrapTopAndBottom") ? floatPos(anchor0) : undefined;
+    return { t: "vector", w: w0, h: h0, draw, ...(floatS ? { float: floatS } : {}) };
+  }
   if (w0 > 0 && h0 > 0 && w0 < 5000 && h0 < 5000) {
     const draw = loadVector(ctx, drawing, w0, h0);
     const float0 = anchor0 && !kid(anchor0, "wrapTopAndBottom") ? floatPos(anchor0) : undefined;
@@ -389,7 +423,8 @@ function runsOf(ctx: Ctx, n: XNode, style: RunStyle, link: string | undefined, o
         const rs = attr(path(c, "rPr", "rStyle"), "val");
         if (rs) for (const d of chain(ctx, rs)) applyRPr(ctx, st, d.rPr);
         applyRPr(ctx, st, kid(c, "rPr"));
-        for (const k of kids(c)) {
+        // Alternate content inside a run (a drawing and its VML fallback) is replaced by the branch we read
+        for (const k of expandAlternates(kids(c))) {
           if (k.name === "fldChar") {
             // Complex field: begin → instruction → separate → result runs → end
             const ty = attr(k, "fldCharType");
@@ -452,6 +487,8 @@ function runsOf(ctx: Ctx, n: XNode, style: RunStyle, link: string | undefined, o
         out.push({ t: "field-end" });
         break;
       }
+      // Markup compatibility around whole runs: read the chosen branch as if it were written in place
+      case "AlternateContent": { const branch = chooseAlternate(c); if (branch) runsOf(ctx, branch, style, link, out, marks, revision); break; }
       // Tracked changes keep their content, marked for the markup view
       case "ins": case "moveTo": runsOf(ctx, c, style, link, out, marks, "ins"); break;
       case "del": case "moveFrom": runsOf(ctx, c, style, link, out, marks, "del"); break;
@@ -572,10 +609,31 @@ function parseBlocks(ctx: Ctx, parent: XNode, out: Block[], depth: number): void
       if (ctx.pendingCap) { out.push(ctx.pendingCap.para); ctx.pendingCap = undefined; }
       if (n.name === "tbl" && depth < 8) out.push(parseTable(ctx, n, depth));
       else if (n.name === "sdt" || n.name === "sdtContent" || n.name === "ins" || n.name === "customXml") parseBlocks(ctx, n, out, depth);
+      // Alternate content around blocks: read the chosen branch in place
+      else if (n.name === "AlternateContent") { const branch = chooseAlternate(n); if (branch) parseBlocks(ctx, branch, out, depth); }
     }
   }
   // A drop cap at the end of a real container (body, cell, header) stays as text; wrappers pass it on
-  if (ctx.pendingCap && !["sdt", "sdtContent", "ins", "customXml"].includes(parent.name)) { out.push(ctx.pendingCap.para); ctx.pendingCap = undefined; }
+  const wrapper = ["sdt", "sdtContent", "ins", "customXml", "Choice", "Fallback"].includes(parent.name);
+  if (ctx.pendingCap && !wrapper) { out.push(ctx.pendingCap.para); ctx.pendingCap = undefined; }
+  // Contextual spacing needs the neighbours, so it runs once the container's paragraphs are all known
+  if (!wrapper) applyContextualSpacing(out);
+}
+
+/**
+ * w:contextualSpacing: a paragraph that has it adds no space above (below) when the paragraph before (after) it is of the
+ * same style, which is how list items sit snugly. Engine: $WORDCRAFT layout::boxes paragraph_spacing and layout::flow
+ * merge_gap (same per-side rule). Differs: applied here, on neighbours in one container, not while paginating.
+ */
+function applyContextualSpacing(blocks: Block[]): void {
+  for (let i = 0; i < blocks.length; i++) {
+    const cur = blocks[i]!, next = blocks[i + 1];
+    // Only adjacent paragraphs of one known style qualify; tables and unstyled paragraphs break the run
+    if (cur.t !== "p" || next?.t !== "p" || cur.props.style === undefined || cur.props.style !== next.props.style) continue;
+    // Each paragraph drops its own spacing toward the neighbour when it carries the flag
+    if (cur.props.contextual && cur.props.after !== 0) blocks[i] = { ...cur, props: { ...cur.props, after: 0 } };
+    if (next.props.contextual && next.props.before !== 0) blocks[i + 1] = { ...next, props: { ...next.props, before: 0 } };
+  }
 }
 
 /** One property of a CSS-like VML style string ("a:b;c:d"), case-insensitive key. */
@@ -682,6 +740,8 @@ function parsePara(ctx: Ctx, p: XNode): Para {
   const markRs: MutableRun = { ...rs };
   applyRPr(ctx, markRs, kid(pPr, "rPr"));
 
+  // The style id lets contextual spacing recognise neighbours of the same style
+  if (styleId) props.style = styleId;
   // Headings by style name ("heading 1"), Title, or outline level
   const name = (styleChain[styleChain.length - 1]?.name ?? "").toLowerCase();
   const hm = /^heading\s*(\d)$/.exec(name);
@@ -703,7 +763,9 @@ function parsePara(ctx: Ctx, p: XNode): Para {
   const bookmarks: string[] = [];
   runsOf(ctx, p, rs, undefined, inlines, bookmarks);
   // Empty paragraphs keep their height from the paragraph mark's font size
-  if (inlines.length === 0) inlines.push({ t: "text", text: "", style: markRs });
+  // Floating objects do not flow with the text, so a paragraph holding only them is as tall as its mark
+  const flows = inlines.some((i) => !((i.t === "image" || i.t === "vector") && i.float));
+  if (!flows) inlines.push({ t: "text", text: "", style: markRs });
   const para: { -readonly [K in keyof Para]: Para[K] } = { t: "p", props, inlines, bookmarks };
   // A paragraph carrying sectPr ends a section
   const sect = kid(pPr, "sectPr");

@@ -6,7 +6,7 @@ import type { LinkRegion, LinkTarget, TextRun, WordView } from "@viewdocs/core";
 import type { FontSpec, Scene, SceneItem } from "../scene/scene.js";
 import { offsetItem, scalePath } from "../scene/offset.js";
 import { bidiClass, bidiLevels, needsBidi, reverseRun, visualOrder, type BidiClass } from "../fonts/bidi.js";
-import { DEFAULT_RUN, type Block, type BorderLine, type FloatPos, type Inline, type Measurer, type PageBorderEdge, type PageBorders, type Para, type RunStyle, type SectionProps, type TabStop, type Table, type VectorDraw, type VectorResult, type Watermark, type WordModel } from "./model.js";
+import { DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type FloatPos, type Inline, type Measurer, type PageBorderEdge, type PageBorders, type DrawAt, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TextBody, type VectorDraw, type VectorResult, type Watermark, type WordModel } from "./model.js";
 
 /** Text metrics provider (the engine's FontDb). */
 export type { Measurer } from "./model.js";
@@ -422,7 +422,7 @@ export class WordLayout {
       const px = x0 + xs[i]!;
       if (a.k === "image") {
         // Vector objects emit their primitives at the picture position; pictures emit one image item
-        if (a.draw) emitVector(sink.items, sink.runs, a.draw(this.m), px, baseline - a.h + (a.descent ?? 0));
+        if (a.draw) emitVector(sink.items, sink.runs, sink.links, a.draw(this.m, { page: sink.page, pages: sink.pages, view: this.o.view }), px, baseline - a.h + (a.descent ?? 0));
         else sink.items.push({ type: "image", x: px, y: baseline - a.h, w: a.w, h: a.h, mime: a.mime, bytes: a.bytes, ...(a.crop ? { crop: a.crop } : {}) });
         if (a.link) sink.links.push({ rect: { x: px, y: top, w: a.w, h: lh }, target: this.linkTarget(a.link) });
         i++; continue;
@@ -770,7 +770,7 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
         pg.sink.items.push({ type: "text", x: x - ln.distance, y: y + u.lineNumber.baseline, text, font, color: "#000000", width: m.measure(text, font), anchor: "end" });
       }
     }
-    if (u.floats) for (const f of u.floats) drawFloat(pg, f, x, y, m);
+    if (u.floats) for (const f of u.floats) drawFloat(pg, f, x, y, m, o.view);
     for (const nm of pg.sink.marks.splice(0)) if (!anchors.has(nm)) anchors.set(nm, pages.length - 1);
     if (u.heading) headings.push({ ...u.heading, page: pages.length - 1 });
     y += u.h;
@@ -836,26 +836,42 @@ const EMPTY = new Uint8Array(0);
 /** A vector drawing shrunk by s (inline objects wider than the text area). */
 /** A vector drawing moved right by dx (aligned display equations). */
 function shifted(draw: VectorDraw, dx: number): VectorDraw {
-  return (m) => {
-    // Primitives and text runs move together
-    const r = draw(m);
-    return { items: r.items.map((it) => offsetItem(it, dx, 0)), ...(r.runs ? { runs: r.runs.map((t) => ({ ...t, rect: { ...t.rect, x: t.rect.x + dx }, edgesPt: t.edgesPt.map((e) => e + dx) })) } : {}) };
-  };
+  return (m, at) => moved(draw(m, at), dx, 0);
 }
 
 function scaled(draw: VectorDraw, s: number): VectorDraw {
-  return (m) => {
-    // Primitives and text-run geometry shrink together so selection still matches the drawing
-    const r = draw(m);
-    return { items: r.items.map((it) => scaleItem(it, s)), runs: (r.runs ?? []).map((t) => ({ ...t, rect: { x: t.rect.x * s, y: t.rect.y * s, w: t.rect.w * s, h: t.rect.h * s }, edgesPt: t.edgesPt.map((e) => e * s) })) };
+  return (m, at) => {
+    // 1. Draw at full size, passing the page along (text boxes need it for live fields)
+    const r = draw(m, at);
+    // 2. Primitives, text-run and link geometry shrink together so selection and clicks still match the drawing
+    const box = (b: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } => ({ x: b.x * s, y: b.y * s, w: b.w * s, h: b.h * s });
+    // 3. Link and run boxes keep their order; only the numbers scale
+    return {
+      items: r.items.map((it) => scaleItem(it, s)),
+      runs: (r.runs ?? []).map((t) => ({ ...t, rect: box(t.rect), edgesPt: t.edgesPt.map((e) => e * s) })),
+      ...(r.links ? { links: r.links.map((l) => ({ ...l, rect: box(l.rect) })) } : {}),
+    };
   };
 }
 
-/** Emits a vector object's primitives and text runs, moved to (x, y). */
-function emitVector(items: SceneItem[], runs: TextRun[], r: VectorResult, x: number, y: number): void {
-  for (const it of r.items) items.push(offsetItem(it, x, y));
-  // Text runs join the page's text layer (selection, copy, find)
-  for (const t of r.runs ?? []) runs.push({ ...t, rect: { ...t.rect, x: t.rect.x + x, y: t.rect.y + y }, edgesPt: t.edgesPt.map((e) => e + x) });
+/** A vector result moved by (dx, dy): primitives, text runs and link regions together. */
+export function moved(r: VectorResult, dx: number, dy: number): VectorResult {
+  // Text runs and links are in the same space as the primitives, so every box moves by the same offset (edges only in x)
+  const box = (b: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } => ({ ...b, x: b.x + dx, y: b.y + dy });
+  return {
+    items: r.items.map((it) => offsetItem(it, dx, dy)),
+    ...(r.runs ? { runs: r.runs.map((t) => ({ ...t, rect: box(t.rect), edgesPt: t.edgesPt.map((e) => e + dx) })) } : {}),
+    ...(r.links ? { links: r.links.map((l) => ({ ...l, rect: box(l.rect) })) } : {}),
+  };
+}
+
+/** Emits a vector object's primitives, text runs and links, moved to (x, y). */
+function emitVector(items: SceneItem[], runs: TextRun[], links: LinkRegion[], r: VectorResult, x: number, y: number): void {
+  const at = moved(r, x, y);
+  items.push(...at.items);
+  // Text runs join the page's text layer (selection, copy, find); links its click regions
+  runs.push(...(at.runs ?? []));
+  links.push(...(at.links ?? []));
 }
 
 /** Scales one primitive about the origin (path data number by number; arcs keep their flags). */
@@ -864,7 +880,7 @@ function scaleItem(it: SceneItem, s: number): SceneItem {
   switch (it.type) {
     case "rect": return { ...it, x: it.x * s, y: it.y * s, w: it.w * s, h: it.h * s };
     case "image": return { ...it, x: it.x * s, y: it.y * s, w: it.w * s, h: it.h * s };
-    case "text": return { ...it, x: it.x * s, y: it.y * s, width: it.width * s, font: { ...it.font, size: it.font.size * s } };
+    case "text": return { ...it, x: it.x * s, y: it.y * s, width: it.width * s, font: { ...it.font, size: it.font.size * s }, ...(it.origin ? { origin: { x: it.origin.x * s, y: it.origin.y * s } } : {}) };
     case "line": return { ...it, x1: it.x1 * s, y1: it.y1 * s, x2: it.x2 * s, y2: it.y2 * s };
     // Path coordinates and radii scale; arc rotation and flags do not
     case "path": return { ...it, d: scalePath(it.d, s) };
@@ -891,14 +907,71 @@ function wrapBox(sec: SectionProps, f: Inline, colX: number, paraY: number): { x
 }
 
 /** Places a floating object by its anchor (wrapping text around it is handled by the paginator). */
-function drawFloat(pg: { readonly sec: SectionProps; readonly sink: Sink }, f: Inline, colX: number, paraY: number, m: Measurer): void {
+function drawFloat(pg: { readonly sec: SectionProps; readonly sink: Sink }, f: Inline, colX: number, paraY: number, m: Measurer, view: WordView): void {
   if ((f.t !== "image" && f.t !== "vector") || !f.float) return;
   const p: FloatPos = f.float;
   const { x, y } = floatBox(pg.sec, f.float, f.w, f.h, colX, paraY);
   const into = p.behind ? pg.sink.behind : pg.sink.items;
   // Vector objects (charts, SmartArt) emit their primitives and text runs; pictures one image
-  if (f.t === "vector") { emitVector(into, pg.sink.runs, f.draw(m), x, y); return; }
+  if (f.t === "vector") { emitVector(into, pg.sink.runs, pg.sink.links, f.draw(m, { page: pg.sink.page, pages: pg.sink.pages, view }), x, y); return; }
   into.push({ type: "image", x, y, w: f.w, h: f.h, mime: f.mime, bytes: f.bytes, ...(f.crop ? { crop: f.crop } : {}) });
+}
+
+/** Blocks with every run restyled by `style` and every paragraph by `para` (tables recurse; nesting is bounded by the reader). */
+function restyled(blocks: readonly Block[], style: (s: RunStyle) => RunStyle, para: (p: ParaProps) => ParaProps): Block[] {
+  return blocks.map((b): Block => {
+    // Tables restyle their cells' blocks; paragraphs their properties and every inline that carries a run style
+    if (b.t === "tbl") return { ...b, rows: b.rows.map((r) => ({ ...r, cells: r.cells.map((c) => ({ ...c, blocks: restyled(c.blocks, style, para) })) })) };
+    return { ...b, props: para(b.props), inlines: b.inlines.map((i) => ("style" in i ? { ...i, style: style(i.style) } : i)) };
+  });
+}
+
+/**
+ * Lays Word blocks out in a text box of `box.w` × `box.h` points and returns the primitives, text runs and links relative
+ * to the box's top-left corner. The text area is the box minus its insets; the stack is anchored to the top, middle or
+ * bottom of it. Text is never clipped: what overflows the box is drawn anyway, so no content is lost.
+ * Engine: $WORDCRAFT layout of PartKind::TextBox stories (insets, vertical anchor, wrap); reduced: linked boxes are not
+ * chained, text is not turned, and there is no clipping.
+ */
+export function layoutTextBox(blocks: readonly Block[], box: { readonly w: number; readonly h: number }, body: TextBody, m: Measurer, at: DrawAt | undefined): VectorResult {
+  // 1. Text area inside the insets; never narrower than 12 pt so a huge inset cannot break line breaking
+  const { l, t, r, b } = body.inset;
+  const innerW = Math.max(12, box.w - l - r), innerH = Math.max(0, box.h - t - b);
+  // 2. Style adjustments the shape asks for: the default text colour and the autofit shrink Word stored
+  const { color, shrink } = body;
+  const content = color === undefined && shrink === undefined ? blocks : restyled(
+    blocks,
+    (s) => ({ ...s, ...(s.color === undefined && color !== undefined ? { color } : {}), ...(shrink ? { size: s.size * shrink.fontScale } : {}) }),
+    (p) => (shrink ? { ...p, lineMul: p.lineMul * (1 - shrink.lineReduction) } : p),
+  );
+  // 3. A layout engine without a document behind it: only `blockUnits` and the units' own drawing are used
+  const view: WordView = at?.view ?? { mode: "print", markup: false, fieldCodes: false, paper: "light" };
+  const lay = new WordLayout({ blocks: [], finalSection: DEFAULT_SECTION, footnotes: new Map(), endnotes: new Map(), comments: new Map(), warnings: new Map(), fonts: new Set(), sourceFormat: "docx" }, m, { view, maxPages: 1 });
+  // Floats inside the box are positioned against a pseudo-section the size of the box
+  const sec: SectionProps = { ...DEFAULT_SECTION, w: box.w, h: box.h, left: l, right: r, top: t, bottom: b };
+  const place = (blks: readonly Block[], width: number): { sink: Sink; total: number; units: Unit[] } => {
+    const units = lay.blockUnits(blks, width);
+    const total = units.reduce((a, u) => a + u.h, 0);
+    return { sink: { items: [], behind: [], links: [], runs: [], marks: [], comments: [], page: at?.page ?? 0, pages: at?.pages ?? 1 }, total, units };
+  };
+  // 4. wrap="none": measure the longest line unbroken (left aligned so alignment cannot inflate it), then lay out that wide
+  let width = innerW;
+  if (!body.wrap) {
+    const probe = place(restyled(content, (s) => s, (p) => ({ ...p, align: "left" })), 20000);
+    for (const u of probe.units) u.draw(probe.sink, 0, 0);
+    const widest = probe.sink.items.reduce((a, it) => (it.type === "text" ? Math.max(a, it.x + it.width) : a), 0);
+    width = Math.max(innerW, Math.ceil(widest));
+  }
+  // 5. Stack the units from the anchored start; each unit draws itself and then its floating objects
+  const { sink, total, units } = place(content, width);
+  let y = t + (body.anchor === "ctr" ? (innerH - total) / 2 : body.anchor === "b" ? innerH - total : 0);
+  for (const u of units) {
+    u.draw(sink, l, y);
+    for (const f of u.floats ?? []) drawFloat({ sec, sink }, f, l, y, m, view);
+    y += u.h;
+  }
+  // 6. Floats behind the text go first, then the text; the text layer and links come along
+  return { items: [...sink.behind, ...sink.items], runs: sink.runs, links: sink.links };
 }
 
 /**

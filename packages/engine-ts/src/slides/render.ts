@@ -34,6 +34,15 @@ export interface SlideRender {
 /** The font metrics slide text needs (the font database, or the Word layout's measurer). */
 type TextMetrics = Pick<FontDb, "measure" | "edges" | "vertical">;
 
+/** Where a shape sits when the host draws its text: the box in the drawing's space, its turn and its flips. */
+export interface ShapeBox { readonly rect: RectPt; readonly rot: number; readonly flipH: boolean; readonly flipV: boolean }
+
+/** What a host that lays shape text out itself (Word text boxes) hands back: primitives, text runs and links in the drawing's space. */
+export interface HostText { readonly items: readonly SceneItem[]; readonly runs: readonly TextRun[]; readonly links?: readonly LinkRegion[] }
+
+/** Draws the text of a shape that has no `txBody` (Word's `wps:txbx`); `undefined` = the shape has no text for the host. */
+export type ShapeTextHook = (sp: XNode, box: ShapeBox) => HostText | undefined;
+
 interface Xf { x: number; y: number; w: number; h: number; rot: number; flipH: boolean; flipV: boolean }
 interface GroupMap { ox: number; oy: number; sx: number; sy: number }
 
@@ -127,6 +136,8 @@ interface Ctx {
   shape: number | undefined;
   /** While drawing the inside of a graphic frame (SmartArt), the frame's id owns every item and hit area. */
   owner?: number | undefined;
+  /** Lays out the text of shapes the host owns (Word text boxes); slides leave it unset. */
+  hostText?: ShapeTextHook | undefined;
 }
 
 /** Adds an item, tagged with the owning frame or the current shape. */
@@ -405,7 +416,8 @@ function drawShape(c: Ctx, sp: XNode, g: GroupMap): void {
   let xf = readXfrm(kid(spPr, "xfrm")) ?? (ph ? readXfrm(path(phMatch(c.layoutPh, ph), "spPr", "xfrm")) ?? readXfrm(path(phMatch(c.masterPh, ph), "spPr", "xfrm")) : undefined);
   if (!xf) return;
   xf = mapXf(xf, g);
-  const cNvPr = path(sp, "nvSpPr", "cNvPr") ?? path(sp, "nvCxnSpPr", "cNvPr");
+  // PresentationML nests cNvPr in nvSpPr/nvCxnSpPr; Word's wps:wsp carries it directly
+  const cNvPr = path(sp, "nvSpPr", "cNvPr") ?? path(sp, "nvCxnSpPr", "cNvPr") ?? kid(sp, "cNvPr");
   if (attr(cNvPr, "hidden") === "1") return;
   const shapeId = numAttr(cNvPr, "id") ?? 0;
   c.shape = shapeId;
@@ -439,6 +451,15 @@ function drawShape(c: Ctx, sp: XNode, g: GroupMap): void {
   // Text on top of the geometry
   const tx = kid(sp, "txBody");
   if (tx && kids(tx, "p").some((p) => textOf(p).trim() !== "")) drawText(c, tx, ph, rect, false);
+  else if (c.hostText) {
+    // Word text boxes: the host lays the w:txbxContent paragraphs out itself and gives back primitives in this space
+    const host = c.hostText(sp, { rect, rot: xf.rot, flipH: xf.flipH, flipV: xf.flipV });
+    if (host) {
+      for (const it of host.items) emit(c, it);
+      c.out.runs.push(...host.runs);
+      if (host.links) c.out.links.push(...host.links);
+    }
+  }
   const link = linkFrom(c, kid(cNvPr, "hlinkClick"), rect);
   if (link) c.out.links.push(link);
   const name = attr(cNvPr, "name"), text = tx ? kids(tx, "p").map((p) => textOf(p)).join("\n") : "";
@@ -624,10 +645,11 @@ function drawTree(c: Ctx, tree: XNode | undefined, g: GroupMap, depth = 0): void
   // Z-order is document order: later shapes draw on top
   for (const n of kids(tree)) {
     switch (n.name) {
-      case "sp": case "cxnSp": drawShape(c, n, g); break;
+      // Word's wps:wsp is a shape and its wpg:wgp / wpg:grpSp are groups; local names are all the reader sees
+      case "sp": case "wsp": case "cxnSp": drawShape(c, n, g); break;
       case "pic": drawPic(c, n, g); break;
       case "graphicFrame": drawFrame(c, n, g); break;
-      case "grpSp": {
+      case "grpSp": case "wgp": {
         // Groups map child coordinates (child space → slide space): scale = ext/chExt, offset aligns the origins
         const xp = kid(kid(n, "grpSpPr"), "xfrm");
         const off = kid(xp, "off"), ext = kid(xp, "ext"), cho = kid(xp, "chOff"), che = kid(xp, "chExt");
@@ -666,13 +688,36 @@ function background(node: XNode | undefined, t: Theme): string | undefined {
  * Used by Word documents, whose SmartArt is stored the same way. Rels of `part` resolve pictures inside it.
  */
 export function drawDiagram(pkg: OpcPackage, part: string, tree: XNode, theme: Theme, fonts: TextMetrics): { items: SceneItem[]; runs: TextRun[] } {
-  // A deck-shaped context with no slides, masters or layouts: only the drawing's own shapes are drawn
+  // Only the drawing's own shapes are drawn, in the box's own space
+  const c = detachedContext(pkg, part, theme, fonts);
+  drawTree(c, tree, { ox: 0, oy: 0, sx: 1, sy: 1 }, 1);
+  return { items: c.items, runs: c.out.runs };
+}
+
+/** A deck-shaped context with no slides, masters or layouts, for drawings that live outside a slide. */
+function detachedContext(pkg: OpcPackage, part: string, theme: Theme, fonts: TextMetrics): Ctx {
+  // An empty deck: shapes outside a slide need only the package (relationships of pictures), never slides or masters
   const deck: Deck = { pkg, size: { w: 0, h: 0 }, slides: [], warnings: new Map(), sections: [], fonts: new Set(), customShows: new Map(), embeddedFonts: [] };
   const items: SceneItem[] = [];
   const out: SlideRender = { scene: { width: 0, height: 0, items }, links: [], runs: [], shapes: [], media: [] };
-  const c: Ctx = { out, items, theme, slideIndex: 0, part, layoutPh: [], masterPh: [], masterStyles: undefined, deck, fonts, maxMediaBytes: 0, shape: undefined };
-  drawTree(c, tree, { ox: 0, oy: 0, sx: 1, sy: 1 }, 1);
-  return { items, runs: out.runs };
+  return { out, items, theme, slideIndex: 0, part, layoutPh: [], masterPh: [], masterStyles: undefined, deck, fonts, maxMediaBytes: 0, shape: undefined };
+}
+
+/** The transform of a drawing's root: child-space units → points (scale) and the point the child-space origin lands on. */
+export interface ShapeRoot { readonly ox: number; readonly oy: number; readonly sx: number; readonly sy: number }
+
+/**
+ * Draws a Word shape tree (a `wpg:wgp` group, a lone `wps:wsp` or a drawing canvas) into its frame at the origin.
+ * `root` maps the group's child space into the frame; `hostText` lays the text boxes out. Same drawing code as slides
+ * and SmartArt. Engine: $WORDCRAFT render of InlineObject::Group / Shape (reduced: no 3-D, no shape-level hyperlinks).
+ */
+export function drawShapeTree(pkg: OpcPackage, part: string, tree: XNode, root: ShapeRoot, theme: Theme, fonts: TextMetrics, hostText: ShapeTextHook): { items: SceneItem[]; runs: TextRun[]; links: LinkRegion[] } {
+  // 1. A context outside any slide whose text goes to the host
+  const c = detachedContext(pkg, part, theme, fonts);
+  c.hostText = hostText;
+  // 2. Children are drawn in document order through the root transform (depth 1: the tree itself is level 0)
+  drawTree(c, tree, { ox: root.ox, oy: root.oy, sx: root.sx, sy: root.sy }, 1);
+  return { items: c.items, runs: c.out.runs, links: c.out.links };
 }
 
 /** The shape tree of a drawing part, if the part is a SmartArt drawing (`dsp:drawing`). */

@@ -43,8 +43,39 @@ export function translatePath(d: string, dx: number, dy: number): string {
 export function offsetItem(it: DrawItem | SceneItem, dx: number, dy: number): SceneItem {
   // Boxes and text move by their origin, lines by both ends, paths command by command
   switch (it.type) {
-    case "rect": case "image": case "text": return { ...it, x: it.x + dx, y: it.y + dy } as SceneItem;
+    case "rect": case "image": return { ...it, x: it.x + dx, y: it.y + dy } as SceneItem;
+    // Turned text rotates about an origin in the same space as its position, so the origin moves with it
+    case "text": return { ...it, x: it.x + dx, y: it.y + dy, ...("origin" in it && it.origin ? { origin: { x: it.origin.x + dx, y: it.origin.y + dy } } : {}) } as SceneItem;
     case "line": return { ...it, x1: it.x1 + dx, y1: it.y1 + dy, x2: it.x2 + dx, y2: it.y2 + dy };
     case "path": return { ...it, d: translatePath(it.d, dx, dy) };
+  }
+}
+
+/** A point turned `deg` degrees clockwise (y points down) about (cx, cy). */
+export function turnPoint(x: number, y: number, deg: number, cx: number, cy: number): readonly [number, number] {
+  const r = (deg * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r);
+  // Standard rotation of the offset from the centre; with y down a positive angle reads clockwise
+  return [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos];
+}
+
+/**
+ * Turns one primitive `deg` degrees clockwise about (cx, cy): text gets the scene's own rotation, lines turn at both ends and
+ * boxes become polygons. Pictures and free paths are returned as they are (the scene has no transform for them).
+ */
+export function turnItem(it: SceneItem, deg: number, cx: number, cy: number): SceneItem {
+  switch (it.type) {
+    // Text carries its rotation; one already turned about its own origin (a watermark) is left alone
+    case "text": return it.rotate ? it : { ...it, rotate: deg, origin: { x: cx, y: cy } };
+    case "line": {
+      const [x1, y1] = turnPoint(it.x1, it.y1, deg, cx, cy), [x2, y2] = turnPoint(it.x2, it.y2, deg, cx, cy);
+      return { ...it, x1, y1, x2, y2 };
+    }
+    case "rect": {
+      // The four corners in order, as a closed polygon with the same paint and outline
+      const { type: _t, x, y, w, h, radius: _r, ...rest } = it;
+      const d = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([px, py], i) => `${i ? "L" : "M"}${turnPoint(px!, py!, deg, cx, cy).map((v) => Math.round(v * 1000) / 1000).join(" ")}`).join(" ") + " Z";
+      return { type: "path", d, ...rest };
+    }
+    case "image": case "path": return it;
   }
 }
