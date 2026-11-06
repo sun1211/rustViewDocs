@@ -21,6 +21,7 @@ against files produced by Microsoft Office).
 | 9 | Word equations | partial | no OpenType MATH font, no display wrapping | **Owner**: an OFL math font asset |
 | 10 | Right-to-left text and complex scripts | partial | no shaping (Arabic joining, Indic) | **Owner**: ADR 0019 (harfbuzzjs, Noto fonts) |
 | 11 | 3-D transitions and Morph | partial | particle/curl transitions, Morph geometry | work (M–L) |
+| 12 | Word text boxes, shapes and groups | partial | VML-only shapes, linked boxes, clipping, turned pictures | work (VML: M, see §3) |
 
 Owner decisions needed: ADR 0019 (a WebAssembly shaper and new font assets), a math font for §9, and samples
 made with Microsoft Office for §1. Everything else is engineering work sized above.
@@ -382,3 +383,65 @@ of a slide shape could also move a master shape with the same id.
    (`morph::MorphPath`) and colours; split text runs by word for `byWord`. Size: M.
 4. After spike T3: hand layers to the platform painter (Canvas2D `setTransform` + `drawImage` per triangle, or Skia
    meshes) instead of compositing pixels. Size: M.
+
+---
+
+## 12. Word text boxes, shapes and groups: **partial**
+
+**What was done.** Documents whose layout is built from text boxes (CVs, flyers, forms) used to render as a photo and
+nothing else: `runsOf` read only a `w:drawing` that was a direct child of a run, so every `mc:AlternateContent`
+wrapper was skipped, and a group's first picture was mistaken for the drawing's payload. Now (F-WORD-33):
+
+- `word/shapes.ts` chooses the branch of `mc:AlternateContent` like the reference (`children_of_choice`: the first
+  Choice whose required namespaces are known, else the Fallback; `wpi` and `w14` are deliberately not known, so
+  ink and checkbox content take their picture or glyph fallback) and reads `wps:wsp` shapes, `wpg:wgp` groups
+  (nested, with their `chOff`/`chExt` space mapped onto the frame) and `wpc:wpc` canvases, inline or anchored, from
+  the body, headers and footers. A line shape may have a zero-height frame.
+- The shapes are drawn by the **same DrawingML drawer as slides and SmartArt** (`slides/render.ts`
+  `drawShapeTree`: preset geometries, fills, outlines, theme style references, effects, pictures with crop, rotation),
+  so fixes there reach Word too. The drawer gets a hook, `ShapeTextHook`, for shapes whose text is Word content.
+- A text box's `w:txbxContent` is parsed **by the document's own reader** (styles, numbering, hyperlinks, tables,
+  fields) while the context is at hand, and laid out at draw time by `layoutTextBox` (`word/layout.ts`): the box minus
+  its insets, anchored top, middle or bottom, optional `wrap="none"`, the shape style's font colour, the stored
+  autofit shrink (`normAutofit`), vertical text (`vert`, `vert270`) and the shape's own rotation. Links inside a text
+  box are clickable and `PAGE` fields show the page they are on: a vector draw now receives the page, the page
+  count and the view (`DrawAt`), and a `VectorResult` carries links.
+- Limits: at most 256 text boxes per drawing, 20 000 shape nodes, text boxes nested three deep, alternates followed
+  four deep; whatever is dropped is reported as `object-not-drawn`.
+
+Two defects found on the way, both fixed (F-WORD-14, F-WORD-34):
+
+- A paragraph holding only floating objects was one default-font line tall instead of as tall as its paragraph mark,
+  so everything anchored to the paragraphs below it sat at the wrong height.
+- `w:contextualSpacing` was not implemented at all: list items kept their space after, so a text box with list
+  items ran about 15 pt past the box. It is applied by the reader per container (`applyContextualSpacing`), with
+  the reference's per-side rule.
+
+Also fixed: a text item's rotation `origin` was not moved or scaled with the item (`offsetItem`, `scaleItem`), which
+only mattered once rotated text was embedded in a frame (the watermark is drawn in page space).
+
+**Gaps and why.**
+
+- **VML-only shapes** (`w:pict` with `v:shape`, `v:rect`, `v:textbox` and no `mc:AlternateContent` around them, as old
+  Word and many converters write) are still reported as `object-not-drawn`; this is the VML reader of §3.
+- **Linked text boxes** (`wps:linkedTxbx`, text flowing from one box to the next) are not chained; each box shows its
+  own story and `feature-not-supported` is reported.
+- **No clipping**: text that does not fit its box is drawn anyway (a viewer should not hide content because our
+  metrics differ from Word's); Word clips it. Fonts that are not bundled (Lato here) use a metric-compatible
+  substitute, so line breaks can differ from Word's.
+- **Turned boxes**: the text layer (selection, find, copy) of turned text is dropped, because run geometry assumes
+  horizontal text; pictures and free-form paths inside a turned box are not turned (the scene has no transform for
+  them); flips never mirror text.
+- **Text rectangles** other than the full box are only applied to ellipses (the inscribed rectangle); rounded
+  rectangles, callouts and other presets use the whole box. `spAutoFit` keeps the stored size.
+- **Wrapping** around shapes uses the shape's box (square, tight and through alike), as it does for pictures; wrap
+  polygons are not read.
+- **Bookmarks inside text boxes** do not record a page, so internal links to them do not resolve.
+
+**Suggested solution.**
+
+1. The VML reader of §3 (`word/vml.ts`), mapping `v:shape`/`v:rect`/`v:roundrect`/`v:oval`/`v:line`/`v:group` to the
+   same shape tree (`wps`-like nodes through `drawShapeTree`) and `v:textbox` to `txbxContent` stories. Size: M.
+2. A clip item in the scene (`clipRect`), used by text boxes and by cropped pictures. Size: S–M.
+3. Chain linked boxes: lay the first box's story out, move the overflow to the box that links to it. Size: M.
+4. Text-layer geometry for turned runs (`TextRun` with an angle). Size: M, touches core selection.

@@ -65,6 +65,8 @@ switch needed no change in core.
 | F-WORD-30 | Drop caps (dropped through n lines, or in the margin) | `layout` ParaLayout.drop_cap | todo | done (§8.1) |
 | F-WORD-31 | Text watermarks (Word's VML watermark shape in a header) | `docx` vml_watermark, `render` draw_watermark | todo | done (§8.1) |
 | F-WORD-32 | EMF and WMF pictures in documents | `metafile` crate | todo | done (§8.1) |
+| F-WORD-33 | Text boxes, shapes and groups in documents (`wps` shapes, `wpg` groups, `wpc` canvases; text laid out inside the box; `mc:AlternateContent`) | `docx` read/story/drawing.rs, `layout` text-box stories | todo | done (§8.1) |
+| F-WORD-34 | Contextual spacing (`w:contextualSpacing`: no space between neighbours of the same style) | `layout::boxes` paragraph_spacing, `layout::flow` merge_gap | todo | done (§8.1) |
 
 ### 2.2 Slides (DeckCraft §3)
 
@@ -264,6 +266,7 @@ comments, trace with 76 ids and 2 exemptions, assets) and `pnpm test` 25 files, 
 | **Done:** line numbers | F-WORD-29 | S | numbers body paragraph lines only (not table cells, headers or notes), like the reference |
 | **Done:** page borders | F-WORD-28 | S | `drawPageBorders`; offset from the text by default (schema), the reference always uses the page edge |
 | **Done:** EMF/WMF pictures in documents and slides | F-WORD-32, F-SLIDES-18 | M–L | `image/metafile.ts` (port of `$WORDCRAFT metafile`); gaps in `issue/porting-follow-ups.md` |
+| **Done:** text boxes, shapes and groups; contextual spacing | F-WORD-33, F-WORD-34 | M | `word/shapes.ts` reads `wps`/`wpg`/`wpc` and `mc:AlternateContent`, the shared DrawingML drawer draws them, `layoutTextBox` lays the text out; VML shapes still open; see `issue/porting-follow-ups.md` §12 |
 | **Done:** `.doc` style sheet, font table and inline pictures | F-WORD-23 | M | floating drawn objects still skipped; see `issue/porting-follow-ups.md` |
 | **Done:** `.ods` annotations and calcext conditional formats; `.xls` notes; `.xlsb` comments | F-SHEET-13 | M | not in the reference; written from ODF 1.3, [MS-XLS] and [MS-XLSB]. `.xls`/`.xlsb` conditional formats need a binary formula decoder; see `issue/porting-follow-ups.md` |
 | **Done:** colour emphases (fill/font/line/object colour, colour pulse, complementary, darken, lighten, desaturate, bold flash) and motion paths; effects on one shape compose | F-SLIDES-11 | M | `scene/tint.ts`, `slides/motion.ts`; gaps (paragraph builds, easing, path rotation) in `issue/porting-follow-ups.md` |
