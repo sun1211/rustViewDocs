@@ -18,10 +18,11 @@ against files produced by Microsoft Office).
 | 6 | Sheet comments and conditional formats | open (CF in `.xls`/`.xlsb`) | binary formula (rgce) decoder | work (M–L), no reference |
 | 7 | Slide animation details | partial | paragraph builds, easing, repeat | work (S–M) |
 | 8 | Shape effects | partial | text inside effects, inner shadows, theme effect styles | work (S–M) |
-| 9 | Word equations | partial | no OpenType MATH font, no display wrapping | **Owner**: an OFL math font asset |
+| 9 | Word equations | partial | MATH table not used yet (Noto Sans Math is now bundled), no display wrapping | work (M) |
 | 10 | Right-to-left text and complex scripts | partial | no shaping (Arabic joining, Indic) | **Owner**: ADR 0019 (harfbuzzjs, Noto fonts) |
 | 11 | 3-D transitions and Morph | partial | particle/curl transitions, Morph geometry | work (M–L) |
-| 12 | Word text boxes, shapes and groups | partial | VML-only shapes, linked boxes, clipping, turned pictures | work (VML: M, see §3) |
+| 12 | Word text boxes, shapes and groups | partial | text rectangles of presets, wrap polygons, turned pictures | work (S–M each) |
+| 13 | Word view fidelity (tables, VML, fields, sections, hyphenation) | verify | not compared with Word; CJK character grid and kinsoku | samples rendered by Word; **Owner**: a CJK font |
 
 Owner decisions needed: ADR 0019 (a WebAssembly shaper and new font assets), a math font for §9, and samples
 made with Microsoft Office for §1. Everything else is engineering work sized above.
@@ -284,9 +285,10 @@ stand on the text baseline; display equations take their own line with `m:jc`. E
 **Gaps and why.**
 
 - **No OpenType MATH table.** The reference reads Cambria Math's (or another math font's) MATH table for exact
-  script shifts, size variants and glyph assemblies. Cambria Math cannot be bundled (proprietary, convention rule 9)
-  and the font database has no open math font, so the em-fraction fallback is used: spacing is close to Word, not
-  identical, and stretched delimiters, radicals and braces are drawn as stroked paths instead of font glyphs.
+  script shifts, size variants and glyph assemblies. Cambria Math cannot be bundled (proprietary, convention rule 9).
+  Noto Sans Math (OFL) is now bundled, as a symbol fallback face, but its MATH table is not read yet, so the
+  em-fraction fallback is still used: spacing is close to Word, not identical, and stretched delimiters, radicals
+  and braces are drawn as stroked paths instead of font glyphs.
 - **Glyph extents are approximated** (0.72 em above, 0.22 em below for descending characters) because the engine's
   `Measurer` returns advances only; a superscript over a short letter sits a little higher than in Word.
 - **Long display equations do not wrap** (`m:brkBin`, `m:wrapIndent`); an equation wider than the column is scaled
@@ -422,16 +424,11 @@ only mattered once rotated text was embedded in a frame (the watermark is drawn 
 
 **Gaps and why.**
 
-- **VML-only shapes** (`w:pict` with `v:shape`, `v:rect`, `v:textbox` and no `mc:AlternateContent` around them, as old
-  Word and many converters write) are still reported as `object-not-drawn`; this is the VML reader of §3.
-- **Linked text boxes** (`wps:linkedTxbx`, text flowing from one box to the next) are not chained; each box shows its
-  own story and `feature-not-supported` is reported.
-- **No clipping**: text that does not fit its box is drawn anyway (a viewer should not hide content because our
-  metrics differ from Word's); Word clips it. Fonts that are not bundled (Lato here) use a metric-compatible
-  substitute, so line breaks can differ from Word's.
-- **Turned boxes**: the text layer (selection, find, copy) of turned text is dropped, because run geometry assumes
-  horizontal text; pictures and free-form paths inside a turned box are not turned (the scene has no transform for
-  them); flips never mirror text.
+- **Done since**: VML-only shapes (§13), linked text boxes (the story continues box to box; later boxes keep the first
+  box's line width), clipping at the box edge (unless the shape grows to fit its text), and turned text in the text
+  layer (`TextRun.turn`: selection, hit testing and the DOM text layer follow the turn).
+- **Turned boxes**: pictures and free-form paths inside a turned text box are not turned (the scene has no transform
+  for them); flips never mirror text (Word does not either).
 - **Text rectangles** other than the full box are only applied to ellipses (the inscribed rectangle); rounded
   rectangles, callouts and other presets use the whole box. `spAutoFit` keeps the stored size.
 - **Wrapping** around shapes uses the shape's box (square, tight and through alike), as it does for pictures; wrap
@@ -440,8 +437,71 @@ only mattered once rotated text was embedded in a frame (the watermark is drawn 
 
 **Suggested solution.**
 
-1. The VML reader of §3 (`word/vml.ts`), mapping `v:shape`/`v:rect`/`v:roundrect`/`v:oval`/`v:line`/`v:group` to the
-   same shape tree (`wps`-like nodes through `drawShapeTree`) and `v:textbox` to `txbxContent` stories. Size: M.
-2. A clip item in the scene (`clipRect`), used by text boxes and by cropped pictures. Size: S–M.
-3. Chain linked boxes: lay the first box's story out, move the overflow to the box that links to it. Size: M.
-4. Text-layer geometry for turned runs (`TextRun` with an angle). Size: M, touches core selection.
+1. Text rectangles: the preset's `<a:rect>` guide from the shape definitions (needs the preset geometry formulas). M.
+2. Wrap polygons (`wp:wrapPolygon`): an exclusion per line from the polygon instead of the box. S–M.
+3. Bookmarks in text boxes: return marks from `layoutTextBox` and record them on the page. S.
+
+---
+
+## 13. Word view fidelity: **verify**
+
+**What was done.** A review of what a Word document needs to look right, against what the reader and layout did.
+Each item below was missing or wrong and now has a test (F-WORD-35 … F-WORD-41):
+
+- **Tables** (F-WORD-35): borders were one on/off flag drawn as a 0.5 pt black grid. Now every cell edge resolves its
+  own line (colour, width, single/double/dashed) from the table's outer and inside borders, the table style, the
+  style's conditional parts and the cell, with `nil` removing a line. Table styles apply their conditional
+  formatting in Word's order (whole table < bands < first/last column < first/last row < corner cells) as
+  `w:tblLook` asks: shading, borders, and the paragraph and run properties of the text in the cell. Cell margins
+  (`tblCellMar`, `tcMar`), vertical alignment, exact row heights and centred/right tables are honoured.
+- **VML** (F-WORD-36, `word/vml.ts`, the reader suggested in §3): pictures (`v:imagedata`, metafiles included),
+  text boxes (`v:textbox` with insets, anchor and vertical flow), rectangles, rounded rectangles, ovals, lines,
+  groups (`coordsize`/`coordorigin`), gradients and opacity, rotation, absolute placement with `mso-position-*`
+  and `w10:wrap`, horizontal rules (`o:hr`, as their own `rule` inline across the text width), OLE objects shown by
+  their preview, and Word's picture watermark (washout drawn at 30 % opacity: image items got an `alpha`).
+- **Character formatting** (F-WORD-37): small capitals were drawn as full capitals; they are now smaller capitals
+  (the word's pieces are glued so a line never breaks inside it). Character spacing (`w:spacing`), scale (`w:w`)
+  and raised/lowered text (`w:position`) are drawn (scene text got `tracking`; `stretch` was there). Theme fonts
+  (`asciiTheme`) used to be Calibri/Calibri Light whatever the theme said; they now come from the theme.
+  `w:sym` always showed "•"; Symbol and Wingdings codes now map to the Unicode characters they stand for, in
+  `w:sym` and in list bullets.
+- **Fields** (F-WORD-38): one field slot meant nested fields (a table of contents holds HYPERLINK fields holding
+  PAGEREF fields) lost their ends. Fields are now a stack, and HYPERLINK and REF/PAGEREF `\h` results are links:
+  table-of-contents entries jump to their headings.
+- **Sections** (F-WORD-39): odd/even headers and footers (`w:evenAndOddHeaders`), page-number restart and format
+  (`w:pgNumType`; PAGE shows "iv", "B" …), the page colour (`w:background`), and floating objects anchored in
+  headers and footers, which were never drawn (logos, watermark pictures). NUMPAGES in the body read 0 (the count
+  is not known while the body is drawn); a body that shows it is now paginated twice, the second time with the count.
+- **Lists and borders** (F-WORD-40): labels take their level's run properties (colour, bold, font) and separator
+  (`w:suff` tab/space/nothing); consecutive paragraphs with the same borders are one box, with the `between` line.
+- **Glyph fallback** (F-WORD-41): a character missing from the resolved face was drawn as its `.notdef` box. Carlito
+  (Calibri, Aptos) has no ■ ► ▲; Caladea (Cambria) not even ◦ ▪ ● ○, so the second-level bullets the engine itself
+  emits were boxes in Cambria documents. `FontDb.glyphFallback` now draws such characters from another bundled face,
+  and dingbats no bundled face has (✔ ☐ ☑ ➢ ❖) as lookalikes (√ □ ■ ► ♦). Measuring and drawing agree.
+
+**Gaps and why.**
+
+- **Done in the second round** (F-WORD-42 … F-WORD-48): floating tables and text frames (positioned, text wrapped
+  around them), underline styles and colours, automatic hyphenation (Liang patterns for English, German, Italian and
+  Polish; Word's zone, consecutive-hyphen limit, capitals and per-paragraph opt-out) and soft hyphens, automatic
+  paragraph spacing, document-grid line pitch, VML paths with shapetype formulas and flips, flipped pictures, all five
+  Word symbol fonts (Unicode's mapping tables) and two bundled OFL symbol faces (Noto Sans Symbols 2, Noto Sans Math),
+  so ✔ ☐ ☑ ➢ ∈ ⇒ are real glyphs. Found on the way: a word whose formatting changed mid-word could wrap at the change
+  (run boundaries were break points); such pieces are now joined.
+- **Not verified against Word**: there is no Word on the build machine; behaviour follows the reference engine and
+  the specification, and was checked on synthetic documents and one real CV. Size and line-break differences remain
+  wherever a document uses a font that is not bundled (a metric-compatible or generic face draws it).
+- **Hyphenation**: languages other than English, German, Italian and Polish use the English patterns (as the
+  reference does); the reference's word-list lookup before the patterns is not ported, so a few words break
+  differently from Word's own dictionary.
+- **East Asian layout**: the character grid (`linesAndChars`/`snapToChars` character pitch) and line-breaking rules
+  (kinsoku) are not applied; without a bundled CJK font such text cannot be drawn faithfully anyway.
+- **VML WordArt** (`v:textpath` other than Word's watermark) is not drawn.
+
+**Suggested solution.**
+
+1. Render samples from Word (to PDF) for the features above and compare them pixel-wise with `compareImages`
+   (**Owner**: someone with Word produces the PDFs; the samples must be redistributable).
+2. A CJK font (for example Noto Sans CJK, OFL, ~16 MB per weight) would let the character grid and kinsoku be
+   implemented and verified (**Owner**: asset size decision). Size: M after the asset.
+3. WordArt: draw `v:textpath` text stretched to its shape box like the watermark. Size: S.

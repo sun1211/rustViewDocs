@@ -67,6 +67,20 @@ switch needed no change in core.
 | F-WORD-32 | EMF and WMF pictures in documents | `metafile` crate | todo | done (§8.1) |
 | F-WORD-33 | Text boxes, shapes and groups in documents (`wps` shapes, `wpg` groups, `wpc` canvases; text laid out inside the box; `mc:AlternateContent`) | `docx` read/story/drawing.rs, `layout` text-box stories | todo | done (§8.1) |
 | F-WORD-34 | Contextual spacing (`w:contextualSpacing`: no space between neighbours of the same style) | `layout::boxes` paragraph_spacing, `layout::flow` merge_gap | todo | done (§8.1) |
+| F-WORD-35 | Table styles and borders: per-edge borders (table, inside lines, cell), conditional formatting (header row, banding, first/last row and column), cell margins, vertical alignment, exact row heights, table alignment | `doc::table_style`, `layout::table` | todo | done (§8.1) |
+| F-WORD-36 | VML drawings: pictures, text boxes, rectangles, ovals, lines, groups, horizontal rules, OLE previews, picture watermarks | `docx` read/story/vml.rs | todo | done (§8.1) |
+| F-WORD-37 | Character formatting: small capitals, character spacing and scale, raised/lowered text, theme fonts, Symbol/Wingdings characters | `docx` rPr, `layout` runs | todo | done (§8.1) |
+| F-WORD-38 | Nested fields; HYPERLINK and REF/PAGEREF `\h` fields as links (table-of-contents entries) | `docx` read/story/fields.rs | todo | done (§8.1) |
+| F-WORD-39 | Odd/even headers and footers, page-number restart and format, page colour, floating objects in headers and footers | `layout::hdrftr`, `docx` settings | todo | done (§8.1) |
+| F-WORD-40 | List label formatting and separator (w:suff); consecutive bordered paragraphs drawn as one box | `doc::numbering`, `layout::para` | todo | done (§8.1) |
+| F-WORD-41 | Characters a font lacks drawn from another bundled font, dingbats as lookalikes | `fonts` fallback | todo | done (§8.1) |
+| F-WORD-42 | Floating tables (w:tblpPr) and text frames (w:framePr): positioned, text wrapped around them | `layout::float` | todo | done (§8.1) |
+| F-WORD-43 | Underline styles (double, thick, dotted, dashed, wavy, words only) and underline colour | `render` decorations | todo | done (§8.1) |
+| F-WORD-44 | Automatic hyphenation (en, de, it, pl patterns; zone, limit, capitals), soft hyphens, automatic paragraph spacing, document grid lines, words never broken at a formatting change | `proof::hyphen`, `layout::boxes`, `layout::grid` | todo | done (§8.1) |
+| F-WORD-45 | VML paths and shapetype formulas, VML flips, flipped pictures | `docx` read/story/vml.rs | todo | done (§8.1) |
+| F-WORD-46 | Linked text boxes (story continues from box to box); text clipped at a text box's edge | `docx` link_text_boxes, `layout` text boxes | todo | done (§8.1) |
+| F-WORD-47 | Turned text (rotated and vertical text boxes) in the text layer: selection, hit testing, copy | core `selection`, ui-dom text layer | todo | done (§8.1) |
+| F-WORD-48 | Wingdings 2/3 and Webdings mapped; text set in symbol fonts; bundled symbol faces (Noto Sans Symbols 2, Noto Sans Math) | `doc::symbol_fonts`, fonts | todo | done (§8.1) |
 
 ### 2.2 Slides (DeckCraft §3)
 
@@ -267,6 +281,8 @@ comments, trace with 76 ids and 2 exemptions, assets) and `pnpm test` 25 files, 
 | **Done:** page borders | F-WORD-28 | S | `drawPageBorders`; offset from the text by default (schema), the reference always uses the page edge |
 | **Done:** EMF/WMF pictures in documents and slides | F-WORD-32, F-SLIDES-18 | M–L | `image/metafile.ts` (port of `$WORDCRAFT metafile`); gaps in `issue/porting-follow-ups.md` |
 | **Done:** text boxes, shapes and groups; contextual spacing | F-WORD-33, F-WORD-34 | M | `word/shapes.ts` reads `wps`/`wpg`/`wpc` and `mc:AlternateContent`, the shared DrawingML drawer draws them, `layoutTextBox` lays the text out; VML shapes still open; see `issue/porting-follow-ups.md` §12 |
+| **Done:** view-fidelity round: tables, VML, character formatting, fields, sections, lists, glyph fallback | F-WORD-35 … F-WORD-41 | L | see `issue/porting-follow-ups.md` §13 for what is still open |
+| **Done:** view-fidelity round 2: floats, underlines, hyphenation, spacing, grid, VML paths, linked/clipped boxes, turned text, symbol fonts | F-WORD-42 … F-WORD-48 | L | see `issue/porting-follow-ups.md` §13 |
 | **Done:** `.doc` style sheet, font table and inline pictures | F-WORD-23 | M | floating drawn objects still skipped; see `issue/porting-follow-ups.md` |
 | **Done:** `.ods` annotations and calcext conditional formats; `.xls` notes; `.xlsb` comments | F-SHEET-13 | M | not in the reference; written from ODF 1.3, [MS-XLS] and [MS-XLSB]. `.xls`/`.xlsb` conditional formats need a binary formula decoder; see `issue/porting-follow-ups.md` |
 | **Done:** colour emphases (fill/font/line/object colour, colour pulse, complementary, darken, lighten, desaturate, bold flash) and motion paths; effects on one shape compose | F-SLIDES-11 | M | `scene/tint.ts`, `slides/motion.ts`; gaps (paragraph builds, easing, path rotation) in `issue/porting-follow-ups.md` |
