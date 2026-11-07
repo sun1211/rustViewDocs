@@ -32,13 +32,37 @@ Boundaries are enforced by dependency-cruiser (`renderer-no-node`, `renderer-no-
 
 ```bash
 pnpm install
-pnpm --filter @viewdocs/desktop build      # tsc -b of the packages, esbuild (main, engine, preload), vite (renderer), fonts
+pnpm --filter @viewdocs/desktop build      # tsc -b of the packages, esbuild (main, engine, preload), vite (renderer), fonts, engine code cache
 pnpm desktop                               # build and start
 pnpm e2e                                   # build, then drive the app with Playwright (screenshots in apps/desktop/e2e/screenshots)
 cd apps/desktop && node e2e/run.mjs --spec=02 --grep=search   # one spec file, tests whose name contains "search" (does NOT rebuild)
 cd apps/desktop && node e2e/run.mjs --spec=08 --update-baselines   # rewrite the pixel baselines of this platform
 node apps/desktop/e2e/perf.mjs             # timings on a 177-page document and a 200,000-row sheet (after a build)
 ```
+
+The engine process starts from `dist/engine/boot.cjs`, a few hundred bytes that load `host.cjs` (the engine bundle) with the V8 code
+cache `host.cjs.cache`. The build makes that cache with this repo's Electron binary (`scripts/make-code-cache.mjs`); it is never
+written at run time (`issue/desktop-performance.md` §8). Node-side bundles are minified for whitespace and syntax only: identifiers
+keep their names, so error names in logs stay readable and no `keepNames` wrappers slow the hot paths. One copy of each
+`name@version` is bundled, whatever the install layout.
+
+### Packaging
+
+```bash
+pnpm dist                   # installers for this machine's platform and architecture (build first), into apps/desktop/release/<version>/
+pnpm dist:mac | dist:win | dist:linux     # one platform (macOS: DMG + zip; Windows: NSIS; Linux: AppImage + deb)
+pnpm dist:all               # every platform: macOS arm64 + x64, Windows x64, Linux x64
+pnpm build:full             # pnpm check, pnpm test, then dist:all
+cd apps/desktop && node scripts/package.mjs --dir --skip-build   # unpacked app folder only, from the existing dist/ (quick check)
+```
+
+`scripts/package.mjs` stages `dist/` without source maps and with a dependency-free `package.json` per target, so the asar holds only
+the bundles and the font pack (~12 MB). The code cache ships only in the target that matches the build machine (another V8 build
+would refuse it). File associations come from core's format table (office formats only: plain text, web pages and CSV keep
+their own default apps). Fuses: no `ELECTRON_RUN_AS_NODE`, no `NODE_OPTIONS`, no `--inspect`, app code from the asar only.
+macOS and Windows builds are signed only when electron-builder finds a certificate (`CSC_LINK` or the keychain); otherwise they are
+unsigned and macOS shows the Gatekeeper warning. Building Windows on macOS does not edit the `.exe` resources (that needs Windows);
+there is no app icon yet (Electron's default is used).
 
 Performance probes (not part of the pass/fail suite; they print numbers, and `issue/desktop-performance.md` says how to read them).
 Every `pnpm bench*` script below rebuilds the desktop app first, so the numbers always belong to the current sources; a number after the

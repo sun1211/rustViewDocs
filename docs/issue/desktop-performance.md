@@ -132,7 +132,7 @@ all gains come from the packages it hosts.
 | Idea | Measured | Verdict |
 |---|---|---|
 | Idle warm-up: open and draw a built-in document in the idle engine right after boot | Plain Node, cold process: first open 55 to 33 ms. Inside the utility process the warm-up ran in 26 ms and the first real open improved only from 59 to 55 ms | **rejected** and removed: Electron's V8 is already warm enough on this path; ~120 lines for 4 ms |
-| Minify the engine bundle (2.2 MB) | compile 25 to 23.4 ms (whitespace and syntax); 20.7 ms with identifier mangling | **rejected**: error classes are told apart by name across the process boundary, so names must stay; 1.6 ms is not worth a build change |
+| Minify the engine bundle (2.2 MB) | compile 25 to 23.4 ms (whitespace and syntax); 20.7 ms with identifier mangling | **rejected** for speed alone; **revised in §8**: whitespace and syntax minification is now on for size (names stay, so error names are unchanged) |
 | Per-glyph (clustered) coverage buffers in `fillPolylines` | would cut the scan of a text run's bounding box by about 3x | **rejected**: the float residue of earlier glyphs on a row is part of today's coverage, so a few pixels would differ by one level; needs an owner decision on pixel tolerance (§5, O-4) |
 
 ## 5. Open (with the data to decide)
@@ -143,7 +143,7 @@ all gains come from the packages it hosts.
 | O-2 | Cost of retina pages | open | A 19.2 MiB page: ~25 ms to draw, ~20 ms to cross the port (structured clone; `MessagePortMain` cannot transfer an `ArrayBuffer`) | tiles from a smaller page size than 4096 px; or draw in the renderer from the engine's scene (large change, different pixels); or a fast lossless codec if its cost stays below the copy |
 | O-3 | One core draws | open | the engine's single thread draws every page; at scale 2 a burst of three pages takes ~100 ms | `worker_threads` pool inside the utility process, font bytes in a `SharedArrayBuffer`, page scenes transferred; the host is the app's business (convention §5.5) |
 | O-4 | Glyph coverage scan | open | `fillPolylines` is now the largest slice of a render (15 % of the remaining profile) | clustered buffers (see §4.2) if pixel-level changes of one level are acceptable; otherwise leave |
-| O-5 | V8 code cache | open | Plain Node: bundle load 30 to 13.5 ms, first open path 95 to 69 ms. Not measured inside Electron after the warm-up result | measure inside the utility process first. If it helps, generate it **at build time** with the same Electron binary and ship it in the app: a cache written at run time is executed without re-reading the source (V8 checks only a length and flags hash), so a writable cache is a code-injection surface |
+| O-5 | V8 code cache | **done** (§8) | Inside the utility process: compile of the engine bundle 23 to 4 ms (the minified 1.6 MB bundle); made at build time by the same Electron binary and shipped read-only | — |
 | O-6 | Cancelling work already sent | open | a `cancel` frame waits behind the request frames in the same port and a render cannot be interrupted, so after a fast zoom up to `MAX_CONCURRENT_LOADS` (3) stale pages still render | let the host read frames between renders and drop aborted requests before they start |
 | O-7 | Engine crash loop | open | `engine-process.ts` respawns at once on every exit and the window reloads each time; a crash at boot would spin. A `describe` waiting in `describeWaiters` is never settled if the engine dies | back-off and a limit, a visible "viewer stopped" state, settle waiters on exit |
 | O-8 | Truncation warning never shown | open (not a speed issue) | `DocumentService.open` copies `handle.warnings` when the document is registered, but Word layout is lazy and adds `pages-truncated` only after it. Verified with `maxPages: 5`: warnings at registration `["fonts-substituted"]`, after layout `["pages-truncated", "fonts-substituted"]` | read warnings after the first layout, or make the handle compute them eagerly; changes what the dialog shows, so it is not folded into this performance change |
@@ -171,3 +171,85 @@ pnpm bench:digest after.json  # compare with a digest taken before the change (c
 
 Rules of thumb learned here: run each probe at least three times and keep the median; take the "before" from the same probe
 (stash, build, measure, restore); a plain-Node experiment is a hypothesis for Electron, not a result (§4.2, warm-up).
+
+## 8. Start-up, idle and package size (2026-11-07)
+
+Second round, on the same machine: the time from launch to the home screen, what the app does while idle, the size of what
+ships, and packaging (`desktop-follow-ups.md` §1).
+
+### 8.1 Result
+
+| What | Before | After | |
+|---|---|---|---|
+| Launch to home screen in the DOM (median of 11 cold launches, A/B run back to back) | 350 ms | 325 ms | −7 %; the engine is no longer on the critical path |
+| Engine bundle `host.cjs` | 2.84 MB | 1.59 MB | −44 % (+1.35 MB code cache, macOS arm64 build only) |
+| Compile of the engine bundle inside the utility process (`new Script`) | 23 ms | 4 ms | code cache (O-5); engine ready 316 to 296 ms |
+| First pixels after "Open": Word 4 pages / slides / sheet / Word 90 pages (`startup.mjs`, 7 runs) | 74 / 16 / 16 / 99 ms | 67 / 17 / 15 / 101 ms | unchanged (within noise) |
+| `app.asar` | — | 11 to 12 MB | bundles and font pack only, no source maps, no `node_modules` |
+| Installers | — | DMG 114 MB (arm64), 117 MB (x64); NSIS 106 MB; AppImage 119 MB; deb 104 MB | Electron itself is ~95 % of each |
+
+"Home screen in the DOM" is read inside the page by a `MutationObserver` (the time Playwright's `waitForSelector` adds, ~50 ms,
+is not in it). Measured with a throw-away probe injected into the built bundles; the repeatable probe is still `pnpm bench:startup`.
+
+### 8.2 Where the launch goes (after)
+
+| t (ms since launch) | Event |
+|---|---|
+| 134 | main process runs `main.cjs` (Electron's own start before that) |
+| 180 | `app.whenReady`: engine forked, window created |
+| 270 | engine runs `boot.cjs`; 274: `host.cjs` compiled from the cache; 296: services and fonts ready |
+| 296 | renderer: bundle starts; 311: port delivered; 315: loading state in the DOM |
+| 317 | first snapshot from the engine; home screen in the DOM |
+
+Medians of 11 cold launches of the final build with timing probes in the bundles (the cache regenerated for the probed bundle,
+see S-2). The engine is now ready ~20 ms before the renderer asks, so the launch ends with the renderer's chain. What is left on
+both chains is Electron's process start (~90 to 120 ms from fork or `new BrowserWindow` to the first line of script), and neither
+can be moved before `app.whenReady`.
+
+### 8.3 Findings that were fixed
+
+*S-1 The 2.8 MB engine bundle was the entry file.* The utility process reads and compiles its entry before the first line runs, so
+the engine started ~45 ms after an entry of a few bytes would. **Fix:** `src/engine/boot.ts` is the entry; it loads `host.cjs`
+through `vm.Script` with the CommonJS wrapper (same `exports`, `require`, `__dirname`).
+
+*S-2 V8 code cache (O-5).* `scripts/make-code-cache.mjs` runs at the end of the build with this repo's Electron binary in Node mode,
+boots the bundle against a stand-in parent port (so the functions of every start are compiled), and writes `host.cjs.cache`. The
+utility process accepts it (`cachedDataRejected` false); compile drops from 23 to 4 ms. V8 ties the cache to the source
+(length included): any edit of `host.cjs` after the build, a timing probe for instance, makes V8 refuse it, so measure with a cache
+regenerated for the edited file. The cache is never written at run time
+(the code-injection concern of O-5); a refused or missing cache only means a normal compile. `package.mjs` ships it only in the
+target that matches the build machine.
+
+*S-3 zod was bundled twice.* `packages/core/node_modules/{zod,zustand}` were links into `node_modules/.pnpm/` left by an older install
+layout, while the other packages resolved the hoisted copy: two copies of zod 4.6.7, ~0.8 MB each. `pnpm install` does not remove
+the links. **Fix:** a build plugin (`dedupePackages` in `build.mjs`) bundles one folder per `name@version`, whatever the layout;
+the renderer gets `resolve.dedupe` for React and zustand.
+
+*S-4 Minification.* Whitespace and syntax only: 2.07 to 1.59 MB after S-3. Identifier mangling would save 0.1 MB more but needs
+`keepNames` (error names are read in logs, `new.target.name`), and `keepNames` wraps every inner closure in a `__name()` call that
+runs on each call of the enclosing function: first pixels of a slide went from 16 to 22 ms and of Word 90 pages from 99 to 116 and 128 ms (two runs).
+Rejected.
+
+### 8.4 Tried and rejected
+
+| Idea | Measured | Verdict |
+|---|---|---|
+| Mount React before the port arrives (a transport that queues frames) | home 456 to 475 ms by Playwright, no change in the DOM time | **rejected**: main already delivers the port at DOMContentLoaded without waiting for the engine, so the UI was mounting as early as it can |
+| Create the window after the engine has started | engine 10 to 20 ms earlier, window 400 ms later | **rejected**: the two compete only a little for the CPU |
+| Full minification with `keepNames` | see S-4 | **rejected** |
+
+### 8.5 Idle
+
+Five seconds idle on the home screen, `app.getAppMetrics()`: CPU ~0 in every process (no timers, no polling; `requestAnimationFrame`
+runs only while scrolling or during a slide transition). Working set: main 170 MB (with the test debugger attached), GPU 88 MB, renderer
+113 MB (JS heap ~10 MB), engine 122 MB, network service 48 MB. In the engine, 9.4 MB are the font pack bytes and ~13 MB the JS heap;
+the rest is the runtime. Nothing to fix; loading the font pack lazily would save the 9.4 MB but changes core's boot contract
+(`createViewer` resolves when the pack is registered) for ~8 ms of start.
+
+### 8.6 Packaging
+
+`pnpm dist` / `dist:mac` / `dist:win` / `dist:linux` / `dist:all`, and `pnpm build:full` (check, test, every platform), see
+`desktop/convention.md` "Packaging". All six installers were built on one Apple-silicon Mac. Two electron-builder default
+toolsets ship x86_64-only tools for macOS (`makensis`, the AppImage tools), which fail with "bad CPU type" without Rosetta;
+`package.mjs` selects the newer toolsets (`nsis` 1.2.1, `appimage` 1.0.3) on that host. A full `dist:all` takes ~12 minutes there,
+most of it in `compression: "maximum"`.
