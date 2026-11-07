@@ -5,3 +5,8 @@ dist
 apps/desktop/dist
 apps/desktop/.tsbuild
 apps/desktop/e2e/screenshots
+
+# Reference engine clones (read-only; revisions recorded in docs/research/UPSTREAM.md)
+docs/research/wordcraft/
+docs/research/deckcraft/
+docs/research/gridcraft/
