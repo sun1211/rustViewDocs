@@ -103,7 +103,7 @@ async function start(): Promise<void> {
 
   // Test hooks reach the engine process only in --e2e runs (it cannot see the argument itself)
   const engineEnv: Record<string, string> = { VIEWDOCS_DATA_DIR: dataDir, ...(e2e ? { VIEWDOCS_E2E: "1" } : {}) };
-  engine = startEngine(join(__dirname, "..", "engine", "host.cjs"), engineEnv, {
+  engine = startEngine(join(__dirname, "..", "engine", "boot.cjs"), engineEnv, {
     onMessage: onEngineMessage,
     // The engine restarted after a crash: documents it held are gone; reload the window so the UI reconnects to the new one
     onRestart: () => { engineReady = false; window?.webContents.reload(); },
