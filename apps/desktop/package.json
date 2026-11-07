@@ -9,7 +9,8 @@
     "build": "node scripts/build.mjs",
     "start": "node scripts/build.mjs && electron .",
     "typecheck": "tsc -b",
-    "e2e": "node scripts/build.mjs && node e2e/run.mjs"
+    "e2e": "node scripts/build.mjs && node e2e/run.mjs",
+    "dist": "node scripts/package.mjs"
   },
   "dependencies": {
     "@viewdocs/core": "workspace:*",
@@ -29,6 +30,7 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^5.0.0",
     "electron": "^45.2.2",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "pixelmatch": "^8.0.0",
     "playwright-core": "^1.56.0",

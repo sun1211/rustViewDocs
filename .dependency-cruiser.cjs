@@ -43,6 +43,8 @@ module.exports = {
   ],
   options: {
     doNotFollow: { path: "node_modules|/dist/" },
+    // Packaged apps (scripts/package.mjs output) are build products, not sources
+    exclude: { path: "^apps/[^/]+/release/" },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: "tsconfig.base.json" },
     // Resolve workspace packages to their source folders so cross-package edges are checked
