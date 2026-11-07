@@ -3,10 +3,12 @@
 // a reduced TypeScript port (ADR 0018). Units are points.
 
 import type { LinkRegion, LinkTarget, TextRun, WordView } from "@viewdocs/core";
-import type { FontSpec, Scene, SceneItem } from "../scene/scene.js";
+import type { BoxPt, FontSpec, Scene, SceneItem } from "../scene/scene.js";
 import { offsetItem, scalePath } from "../scene/offset.js";
+import { formatNum } from "./numfmt.js";
+import { Hyphenator, type HyphenSettings } from "./hyphenate.js";
 import { bidiClass, bidiLevels, needsBidi, reverseRun, visualOrder, type BidiClass } from "../fonts/bidi.js";
-import { DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type FloatPos, type Inline, type Measurer, type PageBorderEdge, type PageBorders, type DrawAt, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TextBody, type VectorDraw, type VectorResult, type Watermark, type WordModel } from "./model.js";
+import { DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type CellMargins, type FloatPos, type Inline, type Measurer, type PageBorderEdge, type PageBorders, type DrawAt, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TextBody, type VectorDraw, type VectorResult, type Watermark, type WordModel } from "./model.js";
 
 /** Text metrics provider (the engine's FontDb). */
 export type { Measurer } from "./model.js";
@@ -36,6 +38,8 @@ interface Sink {
   readonly comments: { id: number; y: number }[];
   page: number;
   pages: number;
+  /** The page's number as shown by PAGE fields (section start and number format applied); default page + 1. */
+  pageText?: string;
 }
 
 /** A unit of page flow: a line, a table row, a separator. */
@@ -68,11 +72,11 @@ interface Unit {
 export type Exclusion = (yRel: number, h: number) => readonly { readonly x: number; readonly y: number; readonly w: number; readonly h: number }[];
 
 type Atom =
-  | { k: "word"; text: string; w: number; style: RunStyle; font: FontSpec; link?: string; field?: "page" | "pages" }
+  | { k: "word"; text: string; w: number; style: RunStyle; font: FontSpec; link?: string; field?: "page" | "pages"; glue?: boolean; soft?: readonly number[]; softAfter?: boolean }
   | { k: "space"; text: string; w: number; style: RunStyle; font: FontSpec; link?: string }
   | { k: "tab"; style: RunStyle; font: FontSpec; leader: string; w: number }
   | { k: "br"; kind: "line" | "page" | "column" }
-  | { k: "image"; w: number; h: number; mime: string; bytes: Uint8Array; link?: string; crop?: { l: number; t: number; r: number; b: number }; draw?: VectorDraw; descent?: number };
+  | { k: "image"; w: number; h: number; mime: string; bytes: Uint8Array; link?: string; crop?: { l: number; t: number; r: number; b: number }; draw?: VectorDraw; descent?: number; flipH?: boolean; flipV?: boolean };
 
 interface Placed { x: number; atom: Atom; w: number }
 interface Line {
@@ -86,7 +90,12 @@ export class WordLayout {
   private paraSeq = 0;
   private tableSeq = 0;
   private readonly fontScale: number;
-  constructor(private readonly model: WordModel, private readonly m: Measurer, private readonly o: LayoutOptions) {
+  /** Automatic hyphenation: the document's settings and the pattern cache (text boxes share their page's). */
+  private readonly hyph: { readonly settings: HyphenSettings; readonly hyphenator: Hyphenator } | undefined;
+  /** The hyphenation context, handed to objects drawn on the page (floating text boxes). */
+  get hyphenation(): DrawAt["hyph"] { return this.hyph; }
+  constructor(private readonly model: WordModel, private readonly m: Measurer, private readonly o: LayoutOptions, hyph?: { readonly settings: HyphenSettings; readonly hyphenator: Hyphenator }) {
+    this.hyph = hyph ?? (model.hyphenation ? { settings: model.hyphenation, hyphenator: new Hyphenator() } : undefined);
     // Read mode enlarges text for reading on screens
     this.fontScale = o.view.mode === "read" ? 1.15 : 1;
   }
@@ -94,6 +103,21 @@ export class WordLayout {
   /** Font spec for a run (superscript/subscript are smaller). */
   private fontOf(s: RunStyle): FontSpec {
     return { family: s.font, size: (s.vert ? s.size * 0.65 : s.size) * this.fontScale, bold: s.bold, italic: s.italic };
+  }
+
+  /** Advance of text in a run: the font's width, scaled (w:w) and with the run's character spacing after each character. */
+  private width(text: string, font: FontSpec, st: RunStyle): number {
+    const w = this.m.measure(text, font);
+    // The common case has neither: no extra work
+    if (st.scale === undefined && st.spacing === undefined) return w;
+    return w * (st.scale ?? 1) + (st.spacing ?? 0) * text.length;
+  }
+
+  /** Character boundaries of text in a run (see `width`): scaled, plus the spacing after each earlier character. */
+  private edgesOf(text: string, font: FontSpec, st: RunStyle): number[] {
+    const e = this.m.edges(text, font);
+    if (st.scale === undefined && st.spacing === undefined) return e;
+    return e.map((v, i) => v * (st.scale ?? 1) + (st.spacing ?? 0) * i);
   }
 
   /** Applies review markup: deleted text is hidden without markup; marked with colour/strike/underline with it. */
@@ -121,20 +145,40 @@ export class WordLayout {
       if (!st || st.size <= 0) return;
       const font = this.fontOf(st);
       const t = st.caps ? text.toUpperCase() : text;
+      // Small capitals: lower-case letters become capitals at 80 % size, in one style shared by the run so they merge
+      const small: RunStyle | undefined = st.smallCaps && !st.caps ? { ...st, size: st.size * 0.8, smallCaps: false, caps: true } : undefined;
+      const smallFont = small ? this.fontOf(small) : undefined;
       // Words and whitespace become separate atoms; runs of spaces are capped so hostile input cannot create huge atoms
       for (const part of t.split(/(\s+)/)) {
         if (part === "") continue;
         const space = /^\s+$/.test(part);
         const s = space ? " ".repeat(Math.min(part.length, 8)) : part;
-        const base = { text: s, w: this.m.measure(s, font), style: st, font, ...(link ? { link } : {}) };
-        atoms.push(space ? { k: "space", ...base } : { k: "word", ...base, ...(field ? { field } : {}) });
+        if (small && smallFont && !space) {
+          // A small-caps word is pieces of capitals and smaller capitals, glued so the line never breaks inside it
+          (s.match(/\p{Ll}+|[^\p{Ll}]+/gu) ?? [s]).forEach((pc, i) => {
+            const lower = /\p{Ll}/u.test(pc), ps = lower ? small : st, pf = lower ? smallFont : font, txt = pc.toUpperCase();
+            atoms.push({ k: "word", text: txt, w: this.width(txt, pf, ps), style: ps, font: pf, ...(link ? { link } : {}), ...(field ? { field } : {}), ...(i ? { glue: true } : {}) });
+          });
+          continue;
+        }
+        // Soft hyphens are break points only: removed from the text, their positions kept
+        let tx = s;
+        const soft: number[] = [];
+        if (!space && s.includes("\u00ad")) { tx = ""; for (const ch of s) { if (ch === "\u00ad") soft.push(tx.length); else tx += ch; } }
+        // A run that is only a soft hyphen marks a break point after the word before it
+        if (!tx) { const last = atoms[atoms.length - 1]; if (soft.length && last?.k === "word") atoms[atoms.length - 1] = { ...last, softAfter: true }; continue; }
+        const base = { text: tx, w: this.width(tx, font, st), style: st, font, ...(link ? { link } : {}) };
+        atoms.push(space ? { k: "space", ...base } : { k: "word", ...base, ...(field ? { field } : {}), ...(soft.length ? { soft } : {}) });
       }
     };
     // List label followed by a tab to the text indent
     if (p.props.label) {
-      const st = { ...(firstText?.style ?? DEFAULT_RUN), underline: false, strike: false };
+      // The label has its own formatting when the list level gives one; else it looks like the first run
+      const st = p.props.labelStyle ?? { ...(firstText?.style ?? DEFAULT_RUN), underline: false, strike: false };
       words(p.props.label, st);
-      atoms.push({ k: "tab", style: st, font: this.fontOf(st), leader: "", w: 0 });
+      // What separates label and text: a tab to the indent (default), a space, or nothing
+      if (p.props.labelSuffix === "space") words(" ", st);
+      else if (p.props.labelSuffix !== "nothing") atoms.push({ k: "tab", style: st, font: this.fontOf(st), leader: "", w: 0 });
     }
     // Nesting depth of a field whose result is being skipped (field-code view)
     let skipField = 0;
@@ -152,11 +196,18 @@ export class WordLayout {
           else if (i.live) words("00", i.style, undefined, i.live);
           break;
         case "field-end": break;
+        case "rule": {
+          // A horizontal rule: its share of the text width, aligned in the line, drawn as one filled bar
+          const w = Math.max(1, maxWidth * i.pct), dx = i.align === "left" ? 0 : i.align === "right" ? maxWidth - w : (maxWidth - w) / 2;
+          const bar: SceneItem = { type: "rect", x: dx, y: 0, w, h: i.h, fill: i.color };
+          atoms.push({ k: "image", w: maxWidth, h: i.h, mime: "", bytes: EMPTY, draw: () => ({ items: [bar] }) });
+          break;
+        }
         case "image": {
           if (i.float) { floats.push(i); break; }
           // Inline pictures wider than the text area are scaled down proportionally
           const s = Math.min(1, maxWidth / i.w);
-          atoms.push({ k: "image", w: i.w * s, h: i.h * s, mime: i.mime, bytes: i.bytes, ...(i.link ? { link: i.link } : {}), ...(i.crop ? { crop: i.crop } : {}) });
+          atoms.push({ k: "image", w: i.w * s, h: i.h * s, mime: i.mime, bytes: i.bytes, ...(i.link ? { link: i.link } : {}), ...(i.crop ? { crop: i.crop } : {}), ...(i.flipH ? { flipH: true } : {}), ...(i.flipV ? { flipV: true } : {}) });
           break;
         }
         case "vector": {
@@ -179,11 +230,11 @@ export class WordLayout {
         }
       }
     }
-    return { atoms, floats };
+    return { atoms: joinWords(atoms, (t, a) => this.width(t, a.font, a.style)), floats };
   }
 
   /** Greedy line breaking with tab stops (left/center/right/decimal + leaders) and long-word splitting. */
-  private breakLines(p: Para, atoms: Atom[], width: number, exclude?: Exclusion): Line[] {
+  private breakLines(p: Para, atoms: Atom[], width: number, exclude?: Exclusion, pitch = 0): Line[] {
     // Line state: placed atoms of the current line and the running x (first line starts at the first-line indent)
     const props = p.props;
     const lines: Line[] = [];
@@ -236,10 +287,17 @@ export class WordLayout {
       x += shift;
       pending = undefined;
     };
+    let atEnd = false;
     const finish = (endsWithBreak: boolean, breakAfter: Line["breakAfter"] = "none"): void => {
       resolvePending();
       // Trailing spaces do not count toward the line width
       while (cur.length && cur[cur.length - 1]!.atom.k === "space") cur.pop();
+      // A line broken right after a soft hyphen shows the hyphen
+      const tail = cur[cur.length - 1];
+      if (!atEnd && !endsWithBreak && tail && tail.atom.k === "word" && tail.atom.softAfter) {
+        const text = `${tail.atom.text}-`, w = this.width(text, tail.atom.font, tail.atom.style);
+        cur[cur.length - 1] = { ...tail, atom: { ...tail.atom, text, w, softAfter: false }, w };
+      }
       // Line metrics: largest ascent/descent/gap of the fonts on the line; pictures raise the ascent
       const last = cur[cur.length - 1];
       let ascent = 0, descent = 0, gap = 0, imgH = 0, maxSize = 0;
@@ -261,7 +319,7 @@ export class WordLayout {
       const line: Line = { placed: cur, width: last ? last.x + last.w : props.left + inL, ascent: Math.max(ascent, imgH), descent, gap, endsWithBreak, hasImage: imgH > 0, breakAfter, maxSize, inL, inR, drop };
       lines.push(line);
       // The next line starts below this one; its height is the estimate for the next wrap query
-      estH = this.lineHeight(p, line);
+      estH = this.lineHeight(p, line, pitch);
       yRel += drop + estH;
       cur = [];
       begin(false);
@@ -276,8 +334,14 @@ export class WordLayout {
       return { pos: (Math.floor(pos / 36) + 1) * 36, align: "left", leader: "none" };
     };
 
+    // Width of each word with the glued pieces after it (small capitals split a word into pieces)
+    const ahead = atoms.map(() => 0);
+    for (let i = atoms.length - 2; i >= 0; i--) { const n = atoms[i + 1]!; if (n.k === "word" && n.glue) ahead[i] = n.w + ahead[i + 1]!; }
     // Place atoms left to right; breaks end lines, tabs jump to stops, words wrap greedily
-    for (const a of atoms) {
+    // Lines in a row that ended with a hyphen (Word's consecutive-hyphen limit)
+    let hyphRun = 0;
+    for (let ai = 0; ai < atoms.length; ai++) {
+      let a = atoms[ai]!;
       // Explicit breaks: a line break ends the line; page/column breaks also end it and are carried to the paginator
       if (a.k === "br") { finish(true, a.kind === "line" ? "none" : a.kind); continue; }
       if (a.k === "tab") {
@@ -290,16 +354,23 @@ export class WordLayout {
       }
       // Spaces at the start of a wrapped line are dropped
       if (a.k === "space") { if (cur.length) put(a, a.w); continue; }
-      // Wrap when the atom does not fit and the line already has content
-      if (x + a.w > limit + 0.01 && cur.some((c) => c.atom.k !== "space")) finish(false);
+      // A glued piece always follows its word on the same line
+      if (a.k === "word" && a.glue) { put(a, a.w); continue; }
+      // Wrap when the atom (with its glued pieces) does not fit and the line already has content; a word may first be
+      // hyphenated so its head stays on this line
+      if (x + a.w + (ahead[ai] ?? 0) > limit + 0.01 && cur.some((c) => c.atom.k !== "space")) {
+        const split = a.k === "word" && !ahead[ai] ? this.hyphenSplit(p, a, limit - x, hyphRun) : undefined;
+        if (split) { put(split[0], split[0].w); finish(false); hyphRun++; a = split[1]; }
+        else { finish(false); hyphRun = 0; }
+      }
       if (a.k === "word" && x + a.w > limit + 0.01 && limit - props.left > 8) {
         // A single word wider than the line: split it by characters
         let rest = a.text;
         while (rest.length) {
           let n = 1;
-          while (n < rest.length && x + this.m.measure(rest.slice(0, n + 1), a.font) <= limit) n++;
+          while (n < rest.length && x + this.width(rest.slice(0, n + 1), a.font, a.style) <= limit) n++;
           const piece = rest.slice(0, n);
-          const w = this.m.measure(piece, a.font);
+          const w = this.width(piece, a.font, a.style);
           put({ ...a, text: piece, w }, w);
           rest = rest.slice(n);
           if (rest.length) finish(false);
@@ -308,28 +379,53 @@ export class WordLayout {
       }
       put(a, a.w);
     }
+    atEnd = true;
     finish(false);
     return lines;
   }
 
+  /**
+   * Splits a word that does not fit in `room` at its last break point that still fits with a hyphen: soft hyphens
+   * first, then automatic hyphenation when the document asks for it (outside the hyphenation zone, within the
+   * consecutive-hyphen limit, capitals only if allowed). Returns the head (with its hyphen) and the rest.
+   */
+  private hyphenSplit(p: Para, a: Extract<Atom, { k: "word" }>, room: number, run: number): [Extract<Atom, { k: "word" }>, Extract<Atom, { k: "word" }>] | undefined {
+    const h = this.hyph?.settings;
+    // Automatic points only where Word would hyphenate: setting on, paragraph allows it, room beyond the zone, limit
+    const auto = !!h?.auto && !p.props.noHyphens && room >= h.zone && (h.limit === 0 || run < h.limit) && (h.caps || a.text !== a.text.toUpperCase());
+    const points = a.soft?.length ? a.soft : auto && !a.field ? this.hyph!.hyphenator.points(a.text, a.style.lang) : [];
+    // The longest head that fits with its hyphen
+    for (let i = points.length - 1; i >= 0; i--) {
+      const at = points[i]!;
+      if (at <= 0 || at >= a.text.length) continue;
+      const head = `${a.text.slice(0, at)}-`, hw = this.width(head, a.font, a.style);
+      if (hw > room + 0.01) continue;
+      const rest = a.text.slice(at), restSoft = (a.soft ?? []).filter((k) => k > at).map((k) => k - at);
+      return [{ ...a, text: head, w: hw, soft: [] }, { ...a, text: rest, w: this.width(rest, a.font, a.style), ...(restSoft.length ? { soft: restSoft } : { soft: [] }) }];
+    }
+    return undefined;
+  }
+
   /** Line height: images use their natural height; exact/atLeast/multiple spacing per paragraph. */
-  private lineHeight(p: Para, l: Line): number {
+  private lineHeight(p: Para, l: Line, pitch = 0): number {
     // Natural height: ascent + descent + the font's line gap
     const natural = l.ascent + l.descent + l.gap;
     if (l.hasImage) return l.ascent + l.descent;
     // Exact spacing fixes the height; at-least raises it to a minimum; otherwise the multiple scales the natural height
     if (p.props.lineExact !== undefined) return p.props.lineExact;
-    if (p.props.lineAtLeast !== undefined) return Math.max(natural, p.props.lineAtLeast);
-    return natural * p.props.lineMul;
+    // Document grid (w:docGrid lines): a line takes whole grid steps, the multiple counting in steps
+    const snapped = pitch > 0 && p.props.snapToGrid !== false ? Math.max(1, Math.ceil(natural / pitch - 0.01)) * pitch : 0;
+    if (p.props.lineAtLeast !== undefined) return Math.max(snapped || natural, p.props.lineAtLeast);
+    return (snapped || natural) * p.props.lineMul;
   }
 
   /** A paragraph as line units. */
-  private paraUnits(p: Para, width: number, exclude?: Exclusion): Unit[] {
+  private paraUnits(p: Para, width: number, exclude?: Exclusion, pitch = 0): Unit[] {
     // Unique id per paragraph lets the paginator recognise its lines (widow/orphan, keep lines)
     const props = p.props;
     const id = ++this.paraSeq;
     const { atoms, floats } = this.toAtoms(p, Math.max(24, width - props.left - props.right));
-    const lines = this.breakLines(p, atoms, width, exclude);
+    const lines = this.breakLines(p, atoms, width, exclude, pitch);
     // Heading text for the outline (whitespace collapsed)
     const text = p.inlines.map((i) => (i.t === "text" ? i.text : i.t === "tab" ? " " : "")).join("").replace(/\s+/g, " ").trim();
     // Footnote numbers referenced on a line: superscript digits that match a note reference of this paragraph
@@ -337,7 +433,7 @@ export class WordLayout {
     return lines.map((line, idx): Unit => {
       // Paragraph spacing only on the first (before) and last (after) line
       const isFirst = idx === 0, isLast = idx === lines.length - 1;
-      const lh = this.lineHeight(p, line);
+      const lh = this.lineHeight(p, line, pitch);
       // Borders add their width plus 1 pt of padding at the top of the first and bottom of the last line
       const bTop = isFirst && props.borders?.top ? props.borders.top.width + 1 : 0;
       const bBot = isLast && props.borders?.bottom ? props.borders.bottom.width + 1 : 0;
@@ -356,7 +452,7 @@ export class WordLayout {
         ...(isFirst && props.heading && text ? { heading: { title: text, level: props.heading } } : {}),
         ...(isFirst && floats.length ? { floats } : {}),
         // A paragraph laid out without wrap boxes can be laid out again around them (once)
-        ...(isFirst && !exclude ? { relayout: (ex: Exclusion) => this.paraUnits(p, width, ex) } : {}),
+        ...(isFirst && !exclude ? { relayout: (ex: Exclusion) => this.paraUnits(p, width, ex, pitch) } : {}),
         // Drawing is deferred: the paginator decides where the line goes
         draw: (sink, x0, y0) => this.drawLine(sink, p, line, width, x0, y0 + before + bTop + line.drop, lh, { isFirst, isLast, before, after, bTop, bBot, y0: y0 + line.drop }),
       };
@@ -379,12 +475,15 @@ export class WordLayout {
     // 1. Shading and borders span the paragraph's text area
     if (props.shade) sink.items.push({ type: "rect", x: x0 + props.left, y: boxTop, w: avail, h: boxH, fill: props.shade });
     const bd = props.borders;
-    const line_ = (b: BorderLine | undefined, x1: number, y1: number, x2: number, y2: number): void => { if (b) sink.items.push({ type: "line", x1, y1, x2, y2, color: b.color, width: b.width }); };
+    const line_ = (b: BorderLine | undefined, x1: number, y1: number, x2: number, y2: number): void => { if (b) sink.items.push(...borderItems(b, x1, y1, x2, y2)); };
     if (bd) {
       if (f.isFirst) line_(bd.top, x0 + props.left, boxTop, x0 + width - props.right, boxTop);
       if (f.isLast) line_(bd.bottom, x0 + props.left, boxTop + boxH, x0 + width - props.right, boxTop + boxH);
-      line_(bd.left, x0 + props.left - 2, boxTop, x0 + props.left - 2, boxTop + boxH);
-      line_(bd.right, x0 + width - props.right + 2, boxTop, x0 + width - props.right + 2, boxTop + boxH);
+      // Inside a bordered group the side lines also cross the spacing between paragraphs, so the box has no gaps
+      const g = props.borderGroup;
+      const sideTop = f.isFirst && g && !g.first ? f.y0 : boxTop, sideBottom = f.isLast && g && !g.last ? boxTop + boxH + f.after : boxTop + boxH;
+      line_(bd.left, x0 + props.left - 2, sideTop, x0 + props.left - 2, sideBottom);
+      line_(bd.right, x0 + width - props.right + 2, sideTop, x0 + width - props.right + 2, sideBottom);
     }
     // 2. Horizontal shift for alignment; justify spreads free space over inner spaces. Right-to-left paragraphs
     // start at the right: Word stores their "left" as the start side, so left and right swap
@@ -422,8 +521,8 @@ export class WordLayout {
       const px = x0 + xs[i]!;
       if (a.k === "image") {
         // Vector objects emit their primitives at the picture position; pictures emit one image item
-        if (a.draw) emitVector(sink.items, sink.runs, sink.links, a.draw(this.m, { page: sink.page, pages: sink.pages, view: this.o.view }), px, baseline - a.h + (a.descent ?? 0));
-        else sink.items.push({ type: "image", x: px, y: baseline - a.h, w: a.w, h: a.h, mime: a.mime, bytes: a.bytes, ...(a.crop ? { crop: a.crop } : {}) });
+        if (a.draw) emitVector(sink.items, sink.runs, sink.links, a.draw(this.m, { page: sink.page, pages: sink.pages, view: this.o.view, ...(sink.pageText !== undefined ? { pageText: sink.pageText } : {}), ...(this.hyph ? { hyph: this.hyph } : {}) }), px, baseline - a.h + (a.descent ?? 0));
+        else sink.items.push({ type: "image", x: px, y: baseline - a.h, w: a.w, h: a.h, mime: a.mime, bytes: a.bytes, ...(a.crop ? { crop: a.crop } : {}), ...(a.flipH ? { flipH: true } : {}), ...(a.flipV ? { flipV: true } : {}) });
         if (a.link) sink.links.push({ rect: { x: px, y: top, w: a.w, h: lh }, target: this.linkTarget(a.link) });
         i++; continue;
       }
@@ -450,16 +549,21 @@ export class WordLayout {
         text += b.text; w += placed[j]!.w; j++;
       }
       // Live fields show the page number or count known at draw time
-      if (a.k === "word" && a.field) { text = String(a.field === "page" ? sink.page + 1 : sink.pages); w = this.m.measure(text, a.font); }
+      if (a.k === "word" && a.field) { text = a.field === "page" ? sink.pageText ?? String(sink.page + 1) : String(sink.pages); w = this.width(text, a.font, a.style); }
       const st = a.style;
       const color = st.color ?? (a.link ? LINK_COLOR : "#000000");
       if (st.highlight) sink.items.push({ type: "rect", x: px, y: top, w, h: lh, fill: st.highlight });
-      const dy = st.vert === "sup" ? -st.size * 0.35 * this.fontScale : st.vert === "sub" ? st.size * 0.15 * this.fontScale : 0;
-      sink.items.push({ type: "text", x: px, y: baseline + dy, text, font: a.font, color, width: w, underline: st.underline || (!!a.link && st.color === undefined), strike: st.strike });
+      // Superscript/subscript and a raised or lowered run (w:position) move the baseline
+      const dy = (st.vert === "sup" ? -st.size * 0.35 * this.fontScale : st.vert === "sub" ? st.size * 0.15 * this.fontScale : 0) - (st.raise ?? 0) * this.fontScale;
+      // Scaled runs stretch their glyphs; spacing is added after each glyph in the unscaled space, so divide it back
+      const fit = { ...(st.scale !== undefined ? { stretch: st.scale } : {}), ...(st.spacing !== undefined ? { tracking: st.spacing / (st.scale ?? 1) } : {}) };
+      // Underline look and colour travel with the item (hyperlinks keep the plain underline)
+      const uline = st.underline ? { ...(st.underlineStyle ? { underlineStyle: st.underlineStyle } : {}), ...(st.underlineColor ? { underlineColor: st.underlineColor } : {}) } : {};
+      sink.items.push({ type: "text", x: px, y: baseline + dy, text, font: a.font, color, width: w, underline: st.underline || (!!a.link && st.color === undefined), strike: st.strike, ...fit, ...uline });
       if (a.link) sink.links.push({ rect: { x: px, y: top, w, h: lh }, target: this.linkTarget(a.link) });
       if (st.comment !== undefined && this.o.view.markup && !sink.comments.some((c) => c.id === st.comment)) sink.comments.push({ id: st.comment, y: top });
       // Text layer: character edges in page coordinates (justified gaps belong to the space before them)
-      const e = this.m.edges(text, a.font);
+      const e = this.edgesOf(text, a.font, st);
       if (edges.length === 0) edges.push(px);
       else if (Math.abs(edges[edges.length - 1]! - px) > 0.01) { runText.push(" "); edges.push(px); }
       for (let k = 1; k < e.length; k++) edges.push(px + (e[k] ?? 0));
@@ -530,15 +634,18 @@ export class WordLayout {
   }
 
   /** A table as row units (header rows repeat; rows split across pages unless "can't split"). */
-  private tableUnits(t: Table, width: number, depth: number): Unit[] {
+  private tableUnits(t: Table, width: number, depth: number, pitch = 0): Unit[] {
     // The id groups the row units of one table (header rows repeat only within the same table)
     const id = ++this.tableSeq;
-    const PAD_X = 5.4, PAD_Y = 1.5;
+    // Readers without cell margins get this padding (Word's default left/right margin, a little air above and below)
+    const PAD: CellMargins = { l: 5.4, t: 1.5, r: 5.4, b: 1.5 };
     // Columns are scaled down when the grid is wider than the available width
     const total = t.grid.reduce((a, b) => a + b, 0) || 1;
     const avail = Math.max(24, width - t.indent);
     const scale = total > avail ? avail / total : 1;
     const grid = t.grid.map((g) => g * scale);
+    // A centred or right-aligned table moves by the room left beside it
+    const shiftX = t.align === "center" ? Math.max(0, (avail - total * scale) / 2) : t.align === "right" ? Math.max(0, avail - total * scale) : 0;
     const colX = (c: number): number => grid.slice(0, c).reduce((a, b) => a + b, 0);
     // Vertical merges: which grid columns continue into the next row
     const startCols = t.rows.map((r) => { let c = 0; return r.cells.map((cell) => { const s = c; c += cell.span; return s; }); });
@@ -557,30 +664,44 @@ export class WordLayout {
         // Cell geometry from the grid columns it spans; continuation cells of a vertical merge lay out no content
         const col = startCols[ri]![ci]!;
         const x = colX(col), w = grid.slice(col, col + c.span).reduce((a, b) => a + b, 0) || grid[col] || 72;
-        const inner = c.vmerge === "cont" ? [] : this.blockUnits(c.blocks, Math.max(12, w - PAD_X * 2), depth + 1);
-        return { c, x, w, inner, col };
+        const pad = c.margins ?? PAD;
+        const inner = c.vmerge === "cont" ? [] : this.blockUnits(c.blocks, Math.max(12, w - pad.l - pad.r), depth + 1, pitch);
+        return { c, x, w, inner, col, pad };
       });
       const makeRow = (parts: { c: typeof cells[number]; inner: Unit[] }[], isHeader: boolean, continued: boolean): Unit => {
-        // Row height: tallest cell, at least the stored row height and 14 pt
-        const h = Math.max(row.height ?? 0, 14, ...parts.map((p) => p.inner.reduce((a, u) => a + u.h, 0) + PAD_Y * 2));
+        // Row height: tallest cell with its margins, at least the stored height; an exact height is used as stated.
+        // Readers without margins keep a 14 pt minimum.
+        const contentH = (p: { c: typeof cells[number]; inner: Unit[] }): number => p.inner.reduce((a, u) => a + u.h, 0) + p.c.pad.t + p.c.pad.b;
+        const legacyMin = parts.some((p) => !p.c.c.margins) ? 14 : 0;
+        const h = row.exact && row.height ? row.height : Math.max(row.height ?? 0, legacyMin, ...parts.map(contentH));
         // The row unit draws shading, borders and contents wherever the paginator places it
         const unit: Unit = {
           h, keepNext: false, breakBefore: false, breakAfter: "none", marks: [], footnotes: parts.flatMap((p) => p.inner.flatMap((u) => u.footnotes)),
           table: { id, header, isHeader },
           draw: (sink, x0, y0) => {
-            for (const { c: cell, inner } of parts) {
-              // Cell box: table indent plus the cell's column offset
-              const cx = x0 + t.indent + cell.x;
+            for (const part of parts) {
+              const { c: cell, inner } = part;
+              // Cell box: table indent, alignment shift and the cell's column offset
+              const cx = x0 + t.indent + shiftX + cell.x;
               if (cell.c.shade) sink.items.push({ type: "rect", x: cx, y: y0, w: cell.w, h, fill: cell.c.shade });
-              if (cell.c.borders) {
+              const ed = cell.c.edges;
+              if (ed) {
+                // Per-edge borders: a merged cell's continuation has no top, a cell continuing below has no bottom
+                const line = (b: BorderLine | undefined, x1: number, y1: number, x2: number, y2: number): void => { if (b) sink.items.push(...borderItems(b, x1, y1, x2, y2)); };
+                if (cell.c.vmerge !== "cont" || continued) line(ed.top, cx, y0, cx + cell.w, y0);
+                if (!contAt(ri + 1, cell.col)) line(ed.bottom, cx, y0 + h, cx + cell.w, y0 + h);
+                line(ed.left, cx, y0, cx, y0 + h); line(ed.right, cx + cell.w, y0, cx + cell.w, y0 + h);
+              } else if (cell.c.borders) {
                 // Borders per edge so merged cells show no inner lines
                 const ln = (x1: number, y1: number, x2: number, y2: number): void => { sink.items.push({ type: "line", x1, y1, x2, y2, color: "#000000", width: 0.5 }); };
                 if (cell.c.vmerge !== "cont" || continued) ln(cx, y0, cx + cell.w, y0);
                 if (!contAt(ri + 1, cell.col)) ln(cx, y0 + h, cx + cell.w, y0 + h);
                 ln(cx, y0, cx, y0 + h); ln(cx + cell.w, y0, cx + cell.w, y0 + h);
               }
-              let y = y0 + PAD_Y;
-              for (const u of inner) { u.draw(sink, cx + PAD_X, y); y += u.h; }
+              // Vertical alignment moves the content down by the room left in the row
+              const room = h - contentH(part);
+              let y = y0 + cell.pad.t + (cell.c.vAlign === "center" ? Math.max(0, room / 2) : cell.c.vAlign === "bottom" ? Math.max(0, room) : 0);
+              for (const u of inner) { u.draw(sink, cx + cell.pad.l, y); y += u.h; }
             }
           },
         };
@@ -590,7 +711,7 @@ export class WordLayout {
           const first: { c: typeof cells[number]; inner: Unit[] }[] = [], rest: { c: typeof cells[number]; inner: Unit[] }[] = [];
           let moved = false;
           for (const p of parts) {
-            let used = PAD_Y * 2, k = 0;
+            let used = p.c.pad.t + p.c.pad.b, k = 0;
             while (k < p.inner.length && used + p.inner[k]!.h <= availH) { used += p.inner[k]!.h; k++; }
             // Each cell must keep at least one unit on the first page, or the split makes no progress
             if (k === 0 && p.inner.length) k = 1;
@@ -611,19 +732,22 @@ export class WordLayout {
   }
 
   /** Blocks → units at a width. */
-  blockUnits(blocks: readonly Block[], width: number, depth = 0): Unit[] {
+  blockUnits(blocks: readonly Block[], width: number, depth = 0, pitch = 0): Unit[] {
     // Paragraphs become line units, tables row units; tables nested deeper than 6 levels are dropped
     const out: Unit[] = [];
     for (const b of blocks) {
-      if (b.t === "p") out.push(...this.paraUnits(b, width));
-      else if (depth < 6) out.push(...this.tableUnits(b, width, depth));
+      if (b.t === "p") out.push(...this.paraUnits(b, width, undefined, pitch));
+      else if (depth < 6) out.push(...this.tableUnits(b, width, depth, pitch));
     }
     return out;
   }
 
   /** Lays out the whole document. */
   layout(): LayoutResult {
-    return paginate(this, this.model, this.o, this.m);
+    const first = paginate(this, this.model, this.o, this.m, 0);
+    // NUMPAGES in the body is drawn while paginating, before the count is known: lay out once more with the count.
+    // The field was measured as two digits both times, so the second pass breaks lines and pages identically.
+    return this.model.bodyPageCount ? paginate(this, this.model, this.o, this.m, first.pages.length) : first;
   }
 }
 
@@ -644,7 +768,7 @@ function viewSection(sec: SectionProps, view: WordView): SectionProps {
 }
 
 /** Pagination with sections, columns, footnotes, widow/orphan control, table headers and row splitting. */
-function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measurer): LayoutResult {
+function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measurer, pageCount: number): LayoutResult {
   const web = o.view.mode === "web";
   // 1. Section per block (a section's properties sit on its last paragraph)
   const secOf: SectionProps[] = new Array(model.blocks.length);
@@ -654,16 +778,16 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
   for (let k = start; k < model.blocks.length; k++) secOf[k] = finalSec;
   // 2. Units at each section's column width; endnotes go after the last block
   const flat: { u: Unit; sec: SectionProps }[] = [];
-  model.blocks.forEach((b, i) => { const sec = secOf[i]!; for (const u of lay.blockUnits([b], columnsOf(sec).width)) flat.push({ u, sec }); });
+  model.blocks.forEach((b, i) => { const sec = secOf[i]!; for (const u of lay.blockUnits([b], columnsOf(sec).width, 0, sec.linePitch ?? 0)) flat.push({ u, sec }); });
   const notesAtEnd = new Map<number, readonly Block[]>([...model.endnotes, ...(web ? model.footnotes : [])]);
   if (notesAtEnd.size) {
     const sep: Unit = { h: 18, keepNext: true, breakBefore: false, breakAfter: "none", marks: [], footnotes: [], draw: (sink, x, y) => { sink.items.push({ type: "line", x1: x, y1: y + 9, x2: x + 144, y2: y + 9, color: "#000000", width: 0.5 }); } };
     flat.push({ u: sep, sec: finalSec });
-    for (const [, blocks] of [...notesAtEnd].sort((a, b) => a[0] - b[0])) for (const u of lay.blockUnits(blocks, columnsOf(finalSec).width)) flat.push({ u, sec: finalSec });
+    for (const [, blocks] of [...notesAtEnd].sort((a, b) => a[0] - b[0])) for (const u of lay.blockUnits(blocks, columnsOf(finalSec).width, 0, finalSec.linePitch ?? 0)) flat.push({ u, sec: finalSec });
   }
   if (flat.length === 0) flat.push({ u: { h: 0, keepNext: false, breakBefore: false, breakAfter: "none", marks: [], footnotes: [], draw() {} }, sec: finalSec });
 
-  interface Pg { readonly sec: SectionProps; readonly sink: Sink; readonly foot: { nums: number[]; h: number }; col: number; floatsDone: number; readonly wraps: { x: number; y: number; w: number; h: number }[] }
+  interface Pg { readonly sec: SectionProps; readonly number: number; readonly sink: Sink; readonly foot: { nums: number[]; h: number }; col: number; floatsDone: number; readonly wraps: { x: number; y: number; w: number; h: number }[] }
   const pages: Pg[] = [];
   const headings: Heading[] = [];
   const anchors = new Map<string, number>();
@@ -672,13 +796,17 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
   const fnCache = new Map<number, Unit[]>();
   const fnUnits = (num: number, sec: SectionProps): Unit[] => {
     let u = fnCache.get(num);
-    if (!u) { u = web ? [] : lay.blockUnits(model.footnotes.get(num) ?? [], sec.w - sec.left - sec.right); fnCache.set(num, u); }
+    if (!u) { u = web ? [] : lay.blockUnits(model.footnotes.get(num) ?? [], sec.w - sec.left - sec.right, 0, sec.linePitch ?? 0); fnCache.set(num, u); }
     return u;
   };
   const SEP = 10;
+  // The number PAGE shows: restarts where a section asks for it, otherwise one more than the previous page's
+  let pageNo = 0;
   const newPage = (sec: SectionProps): Pg => {
+    const prev = pages[pages.length - 1];
+    pageNo = sec.pageStart !== undefined && (!prev || prev.sec !== sec) ? sec.pageStart : pageNo + 1;
     // A new page starts at the section's top margin with an empty sink and no footnotes
-    const pg: Pg = { sec, sink: { items: [], behind: [], links: [], runs: [], marks: [], comments: [], page: pages.length, pages: 0 }, foot: { nums: [], h: 0 }, col: 0, floatsDone: 0, wraps: [] };
+    const pg: Pg = { sec, number: pageNo, sink: { items: [], behind: [], links: [], runs: [], marks: [], comments: [], page: pages.length, pages: pageCount, pageText: formatNum(pageNo, sec.pageFormat ?? "decimal") }, foot: { nums: [], h: 0 }, col: 0, floatsDone: 0, wraps: [] };
     pages.push(pg);
     y = sec.top;
     return pg;
@@ -770,7 +898,7 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
         pg.sink.items.push({ type: "text", x: x - ln.distance, y: y + u.lineNumber.baseline, text, font, color: "#000000", width: m.measure(text, font), anchor: "end" });
       }
     }
-    if (u.floats) for (const f of u.floats) drawFloat(pg, f, x, y, m, o.view);
+    if (u.floats) for (const f of u.floats) drawFloat(pg, f, x, y, m, o.view, lay.hyphenation);
     for (const nm of pg.sink.marks.splice(0)) if (!anchors.has(nm)) anchors.set(nm, pages.length - 1);
     if (u.heading) headings.push({ ...u.heading, page: pages.length - 1 });
     y += u.h;
@@ -784,7 +912,7 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
     if (!blocks || web) return [];
     // Header/footer blocks are shared by many pages: lay them out once
     let u = hfCache.get(blocks);
-    if (!u) { u = lay.blockUnits(blocks, sec.w - sec.left - sec.right); hfCache.set(blocks, u); }
+    if (!u) { u = lay.blockUnits(blocks, sec.w - sec.left - sec.right, 0, sec.linePitch ?? 0); hfCache.set(blocks, u); }
     return u;
   };
   pages.forEach((pg, idx) => {
@@ -793,11 +921,14 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
     // Title-page sections show the "first" variant on their first page only
     const first = idx === 0 || pages[idx - 1]!.sec !== sec;
     const useFirst = !!sec.titlePg && first;
+    // Different odd and even pages: even page numbers take the even header and footer (falling back to the default)
+    const even = !useFirst && !!model.evenAndOdd && pg.number % 2 === 0;
     let hy = sec.headerDist ?? 36;
-    for (const u of hf(useFirst ? sec.firstHeader : sec.header, sec)) { u.draw(pg.sink, sec.left, hy); hy += u.h; }
-    const footer = hf(useFirst ? sec.firstFooter : sec.footer, sec);
+    // Header and footer units draw their floating objects too (logos, shapes, picture watermarks)
+    for (const u of hf(useFirst ? sec.firstHeader : even ? sec.evenHeader ?? sec.header : sec.header, sec)) { u.draw(pg.sink, sec.left, hy); for (const f of u.floats ?? []) drawFloat(pg, f, sec.left, hy, m, o.view, lay.hyphenation); hy += u.h; }
+    const footer = hf(useFirst ? sec.firstFooter : even ? sec.evenFooter ?? sec.footer : sec.footer, sec);
     let fy = sec.h - (sec.footerDist ?? 36) - footer.reduce((a, u) => a + u.h, 0);
-    for (const u of footer) { u.draw(pg.sink, sec.left, fy); fy += u.h; }
+    for (const u of footer) { u.draw(pg.sink, sec.left, fy); for (const f of u.floats ?? []) drawFloat(pg, f, sec.left, fy, m, o.view, lay.hyphenation); fy += u.h; }
     if (pg.foot.nums.length) {
       // Footnotes: a short separator rule, then each body stacked above the bottom margin
       let y0 = sec.h - sec.bottom - pg.foot.h + SEP;
@@ -812,7 +943,7 @@ function paginate(lay: WordLayout, model: WordModel, o: LayoutOptions, m: Measur
 
   // 4. Web view: one page as tall as its content
   const results: PageResult[] = pages.map((p) => ({
-    scene: { width: p.sec.w, height: web ? Math.max(200, y + p.sec.bottom) : p.sec.h, background: "#ffffff", items: [...p.sink.behind, ...p.sink.items] },
+    scene: { width: p.sec.w, height: web ? Math.max(200, y + p.sec.bottom) : p.sec.h, background: model.background ?? "#ffffff", items: [...p.sink.behind, ...p.sink.items] },
     // Bookmark links become page targets now that every anchor has a page
     links: p.sink.links.map((l) => {
       if (l.target.kind !== "bookmark") return l;
@@ -848,7 +979,7 @@ function scaled(draw: VectorDraw, s: number): VectorDraw {
     // 3. Link and run boxes keep their order; only the numbers scale
     return {
       items: r.items.map((it) => scaleItem(it, s)),
-      runs: (r.runs ?? []).map((t) => ({ ...t, rect: box(t.rect), edgesPt: t.edgesPt.map((e) => e * s) })),
+      runs: (r.runs ?? []).map((t) => ({ ...t, rect: box(t.rect), edgesPt: t.edgesPt.map((e) => e * s), ...(t.turn ? { turn: { ...t.turn, cx: t.turn.cx * s, cy: t.turn.cy * s } } : {}) })),
       ...(r.links ? { links: r.links.map((l) => ({ ...l, rect: box(l.rect) })) } : {}),
     };
   };
@@ -860,7 +991,7 @@ export function moved(r: VectorResult, dx: number, dy: number): VectorResult {
   const box = (b: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } => ({ ...b, x: b.x + dx, y: b.y + dy });
   return {
     items: r.items.map((it) => offsetItem(it, dx, dy)),
-    ...(r.runs ? { runs: r.runs.map((t) => ({ ...t, rect: box(t.rect), edgesPt: t.edgesPt.map((e) => e + dx) })) } : {}),
+    ...(r.runs ? { runs: r.runs.map((t) => ({ ...t, rect: box(t.rect), edgesPt: t.edgesPt.map((e) => e + dx), ...(t.turn ? { turn: { ...t.turn, cx: t.turn.cx + dx, cy: t.turn.cy + dy } } : {}) })) } : {}),
     ...(r.links ? { links: r.links.map((l) => ({ ...l, rect: box(l.rect) })) } : {}),
   };
 }
@@ -876,6 +1007,13 @@ function emitVector(items: SceneItem[], runs: TextRun[], links: LinkRegion[], r:
 
 /** Scales one primitive about the origin (path data number by number; arcs keep their flags). */
 function scaleItem(it: SceneItem, s: number): SceneItem {
+  // A clip box scales with its item
+  const out = scaleShape(it, s);
+  return it.clip ? { ...out, clip: { x: it.clip.x * s, y: it.clip.y * s, w: it.clip.w * s, h: it.clip.h * s } } : out;
+}
+
+/** Scales the geometry of one primitive about the origin (without its clip). */
+function scaleShape(it: SceneItem, s: number): SceneItem {
   // Positions and sizes scale about the origin; text scales its font too
   switch (it.type) {
     case "rect": return { ...it, x: it.x * s, y: it.y * s, w: it.w * s, h: it.h * s };
@@ -907,14 +1045,14 @@ function wrapBox(sec: SectionProps, f: Inline, colX: number, paraY: number): { x
 }
 
 /** Places a floating object by its anchor (wrapping text around it is handled by the paginator). */
-function drawFloat(pg: { readonly sec: SectionProps; readonly sink: Sink }, f: Inline, colX: number, paraY: number, m: Measurer, view: WordView): void {
+function drawFloat(pg: { readonly sec: SectionProps; readonly sink: Sink }, f: Inline, colX: number, paraY: number, m: Measurer, view: WordView, hyph?: DrawAt["hyph"]): void {
   if ((f.t !== "image" && f.t !== "vector") || !f.float) return;
   const p: FloatPos = f.float;
   const { x, y } = floatBox(pg.sec, f.float, f.w, f.h, colX, paraY);
   const into = p.behind ? pg.sink.behind : pg.sink.items;
   // Vector objects (charts, SmartArt) emit their primitives and text runs; pictures one image
-  if (f.t === "vector") { emitVector(into, pg.sink.runs, pg.sink.links, f.draw(m, { page: pg.sink.page, pages: pg.sink.pages, view }), x, y); return; }
-  into.push({ type: "image", x, y, w: f.w, h: f.h, mime: f.mime, bytes: f.bytes, ...(f.crop ? { crop: f.crop } : {}) });
+  if (f.t === "vector") { emitVector(into, pg.sink.runs, pg.sink.links, f.draw(m, { page: pg.sink.page, pages: pg.sink.pages, view, ...(pg.sink.pageText !== undefined ? { pageText: pg.sink.pageText } : {}), ...(hyph ? { hyph } : {}) }), x, y); return; }
+  into.push({ type: "image", x, y, w: f.w, h: f.h, mime: f.mime, bytes: f.bytes, ...(f.crop ? { crop: f.crop } : {}), ...(f.flipH ? { flipH: true } : {}), ...(f.flipV ? { flipV: true } : {}) });
 }
 
 /** Blocks with every run restyled by `style` and every paragraph by `para` (tables recurse; nesting is bounded by the reader). */
@@ -924,6 +1062,24 @@ function restyled(blocks: readonly Block[], style: (s: RunStyle) => RunStyle, pa
     if (b.t === "tbl") return { ...b, rows: b.rows.map((r) => ({ ...r, cells: r.cells.map((c) => ({ ...c, blocks: restyled(c.blocks, style, para) })) })) };
     return { ...b, props: para(b.props), inlines: b.inlines.map((i) => ("style" in i ? { ...i, style: style(i.style) } : i)) };
   });
+}
+
+/**
+ * The size Word blocks take when laid out at `width` (frames, floating tables): their stacked height, and their width —
+ * `width` itself, or with `auto` the widest line (at most `width`), as a frame without a stated width shrinks to.
+ */
+export function measureBlocks(blocks: readonly Block[], width: number, m: Measurer, auto = false): { readonly w: number; readonly h: number } {
+  // A layout without a document (no hyphenation: sizes only need to be close, the drawing lays out again)
+  const lay = new WordLayout({ blocks: [], finalSection: DEFAULT_SECTION, footnotes: new Map(), endnotes: new Map(), comments: new Map(), warnings: new Map(), fonts: new Set(), sourceFormat: "docx" }, m, { view: { mode: "print", markup: false, fieldCodes: false, paper: "light" }, maxPages: 1 });
+  const units = lay.blockUnits(blocks, Math.max(12, width));
+  const h = units.reduce((a, u) => a + u.h, 0);
+  if (!auto) return { w: width, h };
+  // Auto width: draw once and take the right edge of the text and boxes
+  const sink: Sink = { items: [], behind: [], links: [], runs: [], marks: [], comments: [], page: 0, pages: 1 };
+  let y = 0;
+  for (const u of units) { u.draw(sink, 0, y); y += u.h; }
+  const right = sink.items.reduce((a, it) => (it.type === "text" ? Math.max(a, it.x + it.width) : it.type === "rect" ? Math.max(a, it.x + it.w) : a), 0);
+  return { w: Math.min(width, Math.max(12, Math.ceil(right))), h };
 }
 
 /**
@@ -946,13 +1102,13 @@ export function layoutTextBox(blocks: readonly Block[], box: { readonly w: numbe
   );
   // 3. A layout engine without a document behind it: only `blockUnits` and the units' own drawing are used
   const view: WordView = at?.view ?? { mode: "print", markup: false, fieldCodes: false, paper: "light" };
-  const lay = new WordLayout({ blocks: [], finalSection: DEFAULT_SECTION, footnotes: new Map(), endnotes: new Map(), comments: new Map(), warnings: new Map(), fonts: new Set(), sourceFormat: "docx" }, m, { view, maxPages: 1 });
+  const lay = new WordLayout({ blocks: [], finalSection: DEFAULT_SECTION, footnotes: new Map(), endnotes: new Map(), comments: new Map(), warnings: new Map(), fonts: new Set(), sourceFormat: "docx" }, m, { view, maxPages: 1 }, at?.hyph);
   // Floats inside the box are positioned against a pseudo-section the size of the box
   const sec: SectionProps = { ...DEFAULT_SECTION, w: box.w, h: box.h, left: l, right: r, top: t, bottom: b };
   const place = (blks: readonly Block[], width: number): { sink: Sink; total: number; units: Unit[] } => {
     const units = lay.blockUnits(blks, width);
     const total = units.reduce((a, u) => a + u.h, 0);
-    return { sink: { items: [], behind: [], links: [], runs: [], marks: [], comments: [], page: at?.page ?? 0, pages: at?.pages ?? 1 }, total, units };
+    return { sink: { items: [], behind: [], links: [], runs: [], marks: [], comments: [], page: at?.page ?? 0, pages: at?.pages ?? 1, ...(at?.pageText !== undefined ? { pageText: at.pageText } : {}) }, total, units };
   };
   // 4. wrap="none": measure the longest line unbroken (left aligned so alignment cannot inflate it), then lay out that wide
   let width = innerW;
@@ -967,11 +1123,56 @@ export function layoutTextBox(blocks: readonly Block[], box: { readonly w: numbe
   let y = t + (body.anchor === "ctr" ? (innerH - total) / 2 : body.anchor === "b" ? innerH - total : 0);
   for (const u of units) {
     u.draw(sink, l, y);
-    for (const f of u.floats ?? []) drawFloat({ sec, sink }, f, l, y, m, view);
+    for (const f of u.floats ?? []) drawFloat({ sec, sink }, f, l, y, m, view, at?.hyph);
     y += u.h;
   }
   // 6. Floats behind the text go first, then the text; the text layer and links come along
-  return { items: [...sink.behind, ...sink.items], runs: sink.runs, links: sink.links };
+  return clipped({ items: [...sink.behind, ...sink.items], runs: sink.runs, links: sink.links }, body.clip ? box : undefined);
+}
+
+/** A result whose items are cut off at `box` (intersected with any clip they already have). */
+function clipped(r: VectorResult, box: { readonly w: number; readonly h: number } | undefined): VectorResult {
+  // No box: nothing is cut (shapes that grow to fit their text, frames)
+  if (!box) return r;
+  // Intersect with an inner clip (a text box inside a text box) so neither escapes
+  const inter = (c: BoxPt | undefined): BoxPt => {
+    if (!c) return { x: 0, y: 0, w: box.w, h: box.h };
+    const x0 = Math.max(0, c.x), y0 = Math.max(0, c.y), x1 = Math.min(box.w, c.x + c.w), y1 = Math.min(box.h, c.y + c.h);
+    return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
+  };
+  return { ...r, items: r.items.map((it) => ({ ...it, clip: inter(it.clip) })) };
+}
+
+/** One box of a chain of linked text boxes: its size and text placement. */
+export interface LinkedBox { readonly w: number; readonly h: number; readonly body: TextBody }
+
+/**
+ * The part of a linked text box chain's story that box `index` shows: the story is laid out at the first box's text
+ * width and its lines are dealt out in order, each box taking what fits its height (the last one takes the rest).
+ * Engine: $WORDCRAFT docx read.rs link_text_boxes, layout of linked TextBox stories. Reduced: later boxes keep the
+ * first box's line width.
+ */
+export function layoutLinkedBox(blocks: readonly Block[], boxes: readonly LinkedBox[], index: number, m: Measurer, at: DrawAt | undefined): VectorResult {
+  const first = boxes[0], mine = boxes[index];
+  if (!first || !mine) return { items: [] };
+  // 1. The whole story at the first box's text width
+  const view: WordView = at?.view ?? { mode: "print", markup: false, fieldCodes: false, paper: "light" };
+  const lay = new WordLayout({ blocks: [], finalSection: DEFAULT_SECTION, footnotes: new Map(), endnotes: new Map(), comments: new Map(), warnings: new Map(), fonts: new Set(), sourceFormat: "docx" }, m, { view, maxPages: 1 }, at?.hyph);
+  const units = lay.blockUnits(blocks, Math.max(12, first.w - first.body.inset.l - first.body.inset.r));
+  // 2. Deal the lines out: each box takes whole lines while they fit (at least one, so the chain always advances)
+  let k = 0, from = 0, to = 0;
+  for (let bi = 0; bi <= index && bi < boxes.length; bi++) {
+    const b = boxes[bi]!, avail = b.h - b.body.inset.t - b.body.inset.b;
+    from = k;
+    if (bi === boxes.length - 1) k = units.length;
+    else { let used = 0; while (k < units.length && (k === from || used + units[k]!.h <= avail + 0.01)) { used += units[k]!.h; k++; } }
+    to = k;
+  }
+  // 3. Draw this box's lines from its top inset
+  const sink: Sink = { items: [], behind: [], links: [], runs: [], marks: [], comments: [], page: at?.page ?? 0, pages: at?.pages ?? 1, ...(at?.pageText !== undefined ? { pageText: at.pageText } : {}) };
+  let y = mine.body.inset.t;
+  for (const u of units.slice(from, to)) { u.draw(sink, mine.body.inset.l, y); y += u.h; }
+  return clipped({ items: [...sink.behind, ...sink.items], runs: sink.runs, links: sink.links }, mine.body.clip ? mine : undefined);
 }
 
 /**
@@ -1036,4 +1237,41 @@ function drawBalloons(sink: Sink, model: WordModel, sec: SectionProps, m: Measur
     shown.forEach((t, k) => sink.items.push({ type: "text", x: bx + 3, y: y + 9 + k * 8.5, text: t, font, color: "#333333", width: m.measure(t, font) }));
     nextY = y + h + 4;
   }
+}
+
+/** Primitives for one border line: double lines as two thin rules, dashed and dotted ones dashed. */
+function borderItems(b: BorderLine, x1: number, y1: number, x2: number, y2: number): SceneItem[] {
+  if (b.style !== "double") return [{ type: "line", x1, y1, x2, y2, color: b.color, width: b.width, ...(b.style ? { dash: true } : {}) }];
+  // Two rules a line width apart, offset across the line's direction
+  const vertical = x1 === x2, d = Math.max(0.75, b.width);
+  const w = Math.max(0.25, b.width / 2);
+  return [-d, d].map((o): SceneItem => (vertical ? { type: "line", x1: x1 + o, y1, x2: x2 + o, y2, color: b.color, width: w } : { type: "line", x1, y1: y1 + o, x2, y2: y2 + o, color: b.color, width: w }));
+}
+
+/** Two run styles that look the same (adjacent runs Word split for bookkeeping, such as revision ids). */
+function sameStyle(a: RunStyle, b: RunStyle): boolean {
+  if (a === b) return true;
+  const ka = Object.keys(a) as (keyof RunStyle)[], kb = Object.keys(b);
+  return ka.length === kb.length && ka.every((k) => a[k] === b[k]);
+}
+
+/**
+ * Words that continue the previous word with no space between (a formatting change inside a word) never break there:
+ * pieces with the same look are merged into one word (so hyphenation sees all of it), others are glued to it. A soft
+ * hyphen between them keeps the break allowed.
+ */
+function joinWords(atoms: Atom[], width: (text: string, a: Extract<Atom, { k: "word" }>) => number): Atom[] {
+  const out: Atom[] = [];
+  for (const a of atoms) {
+    const prev = out[out.length - 1];
+    // Only a word directly after a word, with no soft hyphen between them, joins
+    if (a.k !== "word" || prev?.k !== "word" || a.glue || prev.softAfter || a.field || prev.field) { out.push(a); continue; }
+    if (sameStyle(a.style, prev.style) && a.link === prev.link && !prev.glue) {
+      // Same look: one word; soft hyphen offsets of the second piece shift by the first piece's length
+      const text = prev.text + a.text, soft = [...(prev.soft ?? []), ...(a.soft ?? []).map((k) => k + prev.text.length)];
+      const { soft: _s, softAfter: _a, ...rest } = prev;
+      out[out.length - 1] = { ...rest, text, w: width(text, prev), ...(soft.length ? { soft } : {}), ...(a.softAfter ? { softAfter: true } : {}) };
+    } else out.push({ ...a, glue: true });
+  }
+  return out;
 }

@@ -14,6 +14,25 @@ export const SUBSTITUTES: Readonly<Record<string, string>> = {
   "courier new": "Liberation Mono", courier: "Liberation Mono", consolas: "Liberation Mono", "lucida console": "Liberation Mono",
 };
 
+/**
+ * Stand-ins for symbols when no registered face draws them (a host that registers only the text faces): the closest
+ * character those faces carry. With the bundled symbol faces registered they are not needed.
+ */
+const LOOKALIKE: ReadonlyMap<number, number> = new Map([
+  [0x2610, 0x25a1], [0x2611, 0x25a0], [0x2612, 0x25a0], [0x2713, 0x221a], [0x2714, 0x221a], [0x2717, 0xd7], [0x2718, 0xd7],
+  [0x27a2, 0x25ba], [0x27a4, 0x25ba], [0x21e8, 0x25ba], [0x2794, 0x25ba], [0x2756, 0x2666], [0x25c6, 0x2666], [0x25c7, 0x25ca],
+  [0x2605, 0x2a], [0x2606, 0x2a], [0x2751, 0x25a1], [0x2752, 0x25a1], [0x21d2, 0x2192], [0x21d4, 0x2194], [0x2205, 0xd8],
+]);
+
+/**
+ * Families tried, in order, for a character the requested face lacks: the text faces (widest coverage first), then
+ * the bundled symbol faces (dingbats, ballot boxes, arrows; maths operators). Lookalikes only after all of them.
+ */
+const FALLBACK_ORDER = ["liberation sans", "liberation serif", "liberation mono", "carlito", "caladea", "noto sans symbols 2", "noto sans math"];
+
+/** A glyph borrowed from another face for a character the resolved face lacks. */
+export interface GlyphFallback { readonly font: TrueTypeFont; readonly glyph: number }
+
 /** A resolved face plus the synthetic styles needed when the family lacks bold/italic. */
 export interface ResolvedFace { readonly font: TrueTypeFont; readonly syntheticBold: boolean; readonly syntheticItalic: boolean }
 
@@ -27,6 +46,8 @@ export class FontDb {
   private readonly resolved = new Map<string, ResolvedFace | undefined>();
   /** Faces by the family exactly as the caller wrote it, then by style slot (bold = 1, italic = 2): no lower-casing or key building on a hit. */
   private readonly byCaller = new Map<string, ({ readonly face: ResolvedFace | undefined } | undefined)[]>();
+  /** Per-glyph fallbacks by code point × 4 + style slot (misses cached as `{}`). */
+  private readonly fallbacks = new Map<number, { readonly hit?: GlyphFallback }>();
 
   constructor(private readonly parent?: FontDb) {}
 
@@ -62,6 +83,7 @@ export class FontDb {
     // New fonts can change earlier resolutions
     this.resolved.clear();
     this.byCaller.clear();
+    this.fallbacks.clear();
     return n;
   }
 
@@ -114,6 +136,37 @@ export class FontDb {
     return out;
   }
 
+  /**
+   * A glyph for a character that `primary` lacks: the same character from another registered face (widest coverage
+   * first, the parent's faces after a document's own), else a lookalike from `primary` or another face. Memoised.
+   */
+  glyphFallback(cp: number, primary: TrueTypeFont, bold: boolean, italic: boolean): GlyphFallback | undefined {
+    // Controls and spaces never borrow: their notdef is never drawn
+    if (cp <= 0x20) return undefined;
+    const key = cp * 4 + ((bold ? 1 : 0) | (italic ? 2 : 0));
+    const known = this.fallbacks.get(key);
+    if (known) return known.hit;
+    // 1. The character itself from another face; 2. a lookalike from the requested face, then from any face
+    const alike = LOOKALIKE.get(cp);
+    const hit = this.findGlyph(cp, bold, italic) ?? (alike !== undefined ? (primary.glyphId(alike) ? { font: primary, glyph: primary.glyphId(alike) } : this.findGlyph(alike, bold, italic)) : undefined);
+    this.fallbacks.set(key, hit ? { hit } : {});
+    return hit;
+  }
+
+  /** The first registered face (preferred families first) that has a glyph for `cp`, in the closest style. */
+  private findGlyph(cp: number, bold: boolean, italic: boolean): GlyphFallback | undefined {
+    // Preferred families first, then every other family registered here; a document database ends with its parent's
+    const order = [...FALLBACK_ORDER.filter((f) => this.families.has(f)), ...[...this.families.keys()].filter((f) => !FALLBACK_ORDER.includes(f))];
+    for (const fam of order) {
+      // The closest style the family has; a family without the glyph is skipped
+      const styles = this.families.get(fam)!;
+      const font = styles.get(styleKey(bold, italic)) ?? styles.get("") ?? [...styles.values()][0];
+      const glyph = font ? font.glyphId(cp) : 0;
+      if (font && glyph) return { font, glyph };
+    }
+    return this.parent ? this.parent.findGlyph(cp, bold, italic) : undefined;
+  }
+
   /** Families from `requested` that are not registered themselves (they were substituted). */
   missing(requested: Iterable<string>): readonly string[] {
     const out = new Set<string>();
@@ -127,7 +180,7 @@ export class FontDb {
     if (!face) return heuristicWidth(text, font);
     const tt = face.font, kerned = tt.hasKerning, n = text.length;
     // Walk the code points by index (no iterator objects); a lone surrogate is its own code point, as in `for...of`
-    let w = 0, prev = -1, count = 0;
+    let w = 0, prev = -1, count = 0, borrowed = 0;
     for (let i = 0; i < n; i++) {
       let cp = text.charCodeAt(i);
       if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < n) {
@@ -135,14 +188,17 @@ export class FontDb {
         if (lo >= 0xdc00 && lo <= 0xdfff) { cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00); i++; }
       }
       const g = tt.glyphId(cp);
+      count++;
+      // A character the face lacks is measured in the face that will draw it (points, no kerning across faces)
+      const fb = g === 0 ? this.glyphFallback(cp, tt, font.bold, font.italic) : undefined;
+      if (fb) { borrowed += fb.font.advance(fb.glyph) * (font.size / fb.font.unitsPerEm); prev = -1; continue; }
       // Kerning between neighbouring glyphs, then the glyph advance (font units are integers, so the sum is exact)
       if (kerned && prev >= 0) w += tt.kerning(prev, g);
       w += tt.advance(g);
       prev = g;
-      count++;
     }
     // Synthetic bold widens strokes by ~2 % of the size per glyph
-    return w * (font.size / tt.unitsPerEm) + (face.syntheticBold ? count * font.size * 0.02 : 0);
+    return w * (font.size / tt.unitsPerEm) + borrowed + (face.syntheticBold ? count * font.size * 0.02 : 0);
   }
 
   /** Character boundaries of `text` starting at x = 0 (length = characters + 1). */
@@ -152,7 +208,7 @@ export class FontDb {
     // One pass: the boundary after each code point is the running width of everything before it (the same sums, in the
     // same order, that `measure` of each prefix would compute), so kerning stays consistent with `measure`
     const res: number[] = [0];
-    let w = 0, prev = -1, count = 0;
+    let w = 0, prev = -1, count = 0, borrowed = 0;
     const tt = face?.font, kerned = tt?.hasKerning === true;
     const k = tt ? font.size / tt.unitsPerEm : 0;
     for (let i = 0; i < n; i++) {
@@ -165,10 +221,15 @@ export class FontDb {
       let edge: number;
       if (face && tt) {
         const g = tt.glyphId(cp);
-        if (kerned && prev >= 0) w += tt.kerning(prev, g);
-        w += tt.advance(g);
-        prev = g;
-        edge = w * k + (face.syntheticBold ? count * font.size * 0.02 : 0);
+        // Borrowed glyphs advance by their own face's width, exactly as `measure` counts them
+        const fb = g === 0 ? this.glyphFallback(cp, tt, font.bold, font.italic) : undefined;
+        if (fb) { borrowed += fb.font.advance(fb.glyph) * (font.size / fb.font.unitsPerEm); prev = -1; }
+        else {
+          if (kerned && prev >= 0) w += tt.kerning(prev, g);
+          w += tt.advance(g);
+          prev = g;
+        }
+        edge = w * k + borrowed + (face.syntheticBold ? count * font.size * 0.02 : 0);
       } else {
         // No font registered: the heuristic widths, accumulated the same way as `heuristicWidth`
         w += heuristicAdvance(cp);

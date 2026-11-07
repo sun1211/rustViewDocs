@@ -12,13 +12,23 @@ import { offsetItem } from "../scene/offset.js";
 import { diagramTree, drawDiagram } from "../slides/render.js";
 import { parseTheme, type Theme } from "../slides/theme.js";
 import { equationInline } from "./math.js";
-import { chooseAlternate, expandAlternates, isShapeDrawing, loadShapes, type ShapeHost } from "./shapes.js";
-import { DEFAULT_PARA, DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type FloatPos, type PageBorderEdge, type PageBorders, type Inline, type Measurer, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TableCell, type VectorDraw, type Watermark, type WordModel } from "./model.js";
+import { formatNum } from "./numfmt.js";
+import { isSymbolFont, mapSymbolText, symbolChar } from "./symbol-fonts.js";
+import { chooseAlternate, expandAlternates, isShapeDrawing, loadShapes, type Chain, type ShapeHost } from "./shapes.js";
+import { loadVml } from "./vml.js";
+import { layoutTextBox, measureBlocks } from "./layout.js";
+import { DEFAULT_PARA, DEFAULT_RUN, DEFAULT_SECTION, type Block, type BorderLine, type CellEdges, type CellMargins, type Frame, type FloatPos, type PageBorderEdge, type PageBorders, type Inline, type Measurer, type Para, type ParaProps, type RunStyle, type SectionProps, type TabStop, type Table, type TableCell, type VectorDraw, type Watermark, type WordModel } from "./model.js";
 
 /** Largest picture accepted (bytes). */
 const MAX_IMAGE_BYTES = 32 * 1024 * 1024;
 
-interface StyleDef { readonly id: string; readonly name: string; readonly type: string; readonly basedOn?: string; readonly pPr?: XNode; readonly rPr?: XNode; readonly tblPr?: XNode; readonly isDefault: boolean }
+/** One complex field being read: its instruction, whether its result has started, and what that result is. */
+interface OpenField { instr: string; result: boolean; live?: "page" | "pages"; style: RunStyle; link?: string }
+
+/** One numbering level: format, label text, start, indents, the label's run properties and what follows the label. */
+interface NumLevel { fmt: string; text: string; start: number; left?: number; hanging?: number; rPr?: XNode; suffix?: "tab" | "space" | "nothing" }
+
+interface StyleDef { readonly id: string; readonly name: string; readonly type: string; readonly basedOn?: string; readonly pPr?: XNode; readonly rPr?: XNode; readonly tblPr?: XNode; readonly isDefault: boolean; /** The w:style element (table styles: tcPr and conditional tblStylePr). */ readonly node?: XNode }
 
 /** Mutable reader state for one document. */
 class Ctx {
@@ -27,7 +37,7 @@ class Ctx {
   docRPr: XNode | undefined;
   docPPr: XNode | undefined;
   readonly nums = new Map<string, { abstractId: string; overrides: Map<number, number> }>();
-  readonly abstracts = new Map<string, Map<number, { fmt: string; text: string; start: number; left?: number; hanging?: number }>>();
+  readonly abstracts = new Map<string, Map<number, NumLevel>>();
   readonly counters = new Map<string, number[]>();
   readonly fonts = new Set<string>();
   readonly warnings = new Map<string, number>();
@@ -35,13 +45,16 @@ class Ctx {
   endnoteNum = 0;
   readonly fnRefs = new Map<string, number>();
   readonly enRefs = new Map<string, number>();
-  /** Open complex field: instruction text collected until "separate". */
-  fld: { instr: string; result: boolean; live?: "page" | "pages"; style: RunStyle } | undefined;
+  /** Open complex fields, innermost last (a TOC holds HYPERLINK fields that hold PAGEREF fields). */
+  fields: OpenField[] = [];
   /** Comment ranges currently open (commentRangeStart … commentRangeEnd). */
   readonly openComments: number[] = [];
   readonly commentIds = new Map<string, number>();
   /** State shared by the main context and its header/footer/note sub-contexts (they inherit this object). */
-  readonly shared: { watermark?: Watermark; theme?: Theme } = {};
+  readonly shared: { watermark?: Watermark; theme?: Theme; bodyPageCount?: boolean; chains?: Map<string, Chain> } = {};
+  /** Paragraph and run properties a table style gives the cell being read (lowest priority after document defaults). */
+  cellPPr: readonly XNode[] = [];
+  cellRPr: readonly XNode[] = [];
   /** How many text boxes deep the reader is (a text box's paragraphs can hold shapes with text boxes of their own). */
   shapeDepth = 0;
   /** A drop-cap paragraph waiting for the paragraph it introduces. */
@@ -85,7 +98,7 @@ function loadStyles(ctx: Ctx, x: XNode | undefined): void {
   for (const s of kids(x, "style")) {
     const id = attr(s, "styleId");
     if (!id) continue;
-    const def: StyleDef = { id, name: attr(kid(s, "name"), "val") ?? id, type: attr(s, "type") ?? "paragraph", ...(attr(kid(s, "basedOn"), "val") ? { basedOn: attr(kid(s, "basedOn"), "val")! } : {}), ...(kid(s, "pPr") ? { pPr: kid(s, "pPr")! } : {}), ...(kid(s, "rPr") ? { rPr: kid(s, "rPr")! } : {}), ...(kid(s, "tblPr") ? { tblPr: kid(s, "tblPr")! } : {}), isDefault: attr(s, "default") === "1" };
+    const def: StyleDef = { id, name: attr(kid(s, "name"), "val") ?? id, type: attr(s, "type") ?? "paragraph", ...(attr(kid(s, "basedOn"), "val") ? { basedOn: attr(kid(s, "basedOn"), "val")! } : {}), ...(kid(s, "pPr") ? { pPr: kid(s, "pPr")! } : {}), ...(kid(s, "rPr") ? { rPr: kid(s, "rPr")! } : {}), ...(kid(s, "tblPr") ? { tblPr: kid(s, "tblPr")! } : {}), isDefault: attr(s, "default") === "1", node: s };
     ctx.styles.set(id, def);
     if (def.isDefault && def.type === "paragraph") ctx.defaultPara = def;
   }
@@ -118,8 +131,10 @@ function applyRPr(ctx: Ctx, s: MutableRun, rPr: XNode | undefined): void {
   if (rf) {
     const f = attr(rf, "ascii") ?? attr(rf, "hAnsi") ?? attr(rf, "eastAsia");
     if (f) s.font = f;
-    else if (attr(rf, "asciiTheme")) s.font = attr(rf, "asciiTheme")!.startsWith("major") ? "Calibri Light" : "Calibri";
-    ctx.fonts.add(s.font);
+    // Theme fonts: the theme's heading (major) or body (minor) typeface
+    else if (attr(rf, "asciiTheme") ?? attr(rf, "hAnsiTheme")) s.font = (attr(rf, "asciiTheme") ?? attr(rf, "hAnsiTheme"))!.startsWith("major") ? docTheme(ctx).major : docTheme(ctx).minor;
+    // Symbol fonts are mapped to Unicode, never drawn in a stand-in, so they are not reported as missing
+    if (!isSymbolFont(s.font)) ctx.fonts.add(s.font);
   }
   // Size is in half-points
   const sz = numAttr(kid(rPr, "sz"), "val");
@@ -128,8 +143,27 @@ function applyRPr(ctx: Ctx, s: MutableRun, rPr: XNode | undefined): void {
   const b = onOff(kid(rPr, "b")); if (b !== undefined) s.bold = b;
   const i = onOff(kid(rPr, "i")); if (i !== undefined) s.italic = i;
   const st = onOff(kid(rPr, "strike")) ?? onOff(kid(rPr, "dstrike")); if (st !== undefined) s.strike = st;
-  const caps = onOff(kid(rPr, "caps")) ?? onOff(kid(rPr, "smallCaps")); if (caps !== undefined) s.caps = caps;
-  const u = kid(rPr, "u"); if (u) s.underline = attr(u, "val") !== "none";
+  const caps = onOff(kid(rPr, "caps")); if (caps !== undefined) s.caps = caps;
+  const sc = onOff(kid(rPr, "smallCaps")); if (sc !== undefined) s.smallCaps = sc;
+  // Language of the text (hyphenation patterns); bounded so a hostile value cannot grow
+  const lang = attr(kid(rPr, "lang"), "val"); if (lang) s.lang = lang.slice(0, 16);
+  // Character spacing (twips), horizontal scale (percent) and baseline shift (half-points), each bounded
+  const sp = numAttr(kid(rPr, "spacing"), "val");
+  if (sp !== undefined) { if (sp) s.spacing = Math.min(100, Math.max(-20, twipToPt(sp))); else delete s.spacing; }
+  const sw = numAttr(kid(rPr, "w"), "val");
+  if (sw !== undefined) { if (sw > 0 && sw !== 100) s.scale = Math.min(6, Math.max(0.01, sw / 100)); else delete s.scale; }
+  const pos = numAttr(kid(rPr, "position"), "val");
+  if (pos !== undefined) { if (pos) s.raise = Math.min(200, Math.max(-200, pos / 2)); else delete s.raise; }
+  const u = kid(rPr, "u");
+  if (u) {
+    // Underline kind: Word's many values fold into the looks that differ; a colour other than "auto" is kept
+    const v = attr(u, "val") ?? "single";
+    s.underline = v !== "none";
+    const look = v === "words" ? "words" : v === "double" || v === "wavyDouble" ? "double" : v === "thick" ? "thick" : /^dotted|^dotDash|^dotDotDash/.test(v) ? "dotted" : /^dash/.test(v) ? "dashed" : /^wav/.test(v) ? "wavy" : undefined;
+    if (look) s.underlineStyle = look; else delete s.underlineStyle;
+    const uc = attr(u, "color");
+    if (uc && uc !== "auto" && hex6(uc)) s.underlineColor = hex6(uc)!; else delete s.underlineColor;
+  }
   // "auto" colour means default ink
   const col = kid(rPr, "color"); if (col) { const v = attr(col, "val"); if (v === "auto") delete s.color; else { const c = hex6(v); if (c) s.color = c; } }
   const hl = attr(kid(rPr, "highlight"), "val"); if (hl && HIGHLIGHT[hl]) s.highlight = HIGHLIGHT[hl]!;
@@ -142,8 +176,9 @@ function applyRPr(ctx: Ctx, s: MutableRun, rPr: XNode | undefined): void {
 function borderLine(e: XNode | undefined): BorderLine | undefined {
   const v = attr(e, "val");
   if (!e || !v || v === "nil" || v === "none") return undefined;
-  // sz is in eighths of a point
-  return { color: hex6(attr(e, "color")) ?? "#000000", width: Math.max(0.25, (numAttr(e, "sz") ?? 4) / 8) };
+  // sz is in eighths of a point; double, dashed and dotted families keep their look, the rest draw single
+  const style = /^(double|triple|thinThick|thickThin)/i.test(v) ? "double" : /dash/i.test(v) ? "dashed" : /dot/i.test(v) ? "dotted" : undefined;
+  return { color: hex6(attr(e, "color")) ?? "#000000", width: Math.min(12, Math.max(0.25, (numAttr(e, "sz") ?? 4) / 8)), ...(style ? { style } : {}) };
 }
 
 /** Applies paragraph properties (w:pPr) on top of `p`. */
@@ -171,6 +206,11 @@ function applyPPr(p: MutablePara, pPr: XNode | undefined): void {
     const b = numAttr(sp, "before"), a = numAttr(sp, "after"), line = numAttr(sp, "line"), rule = attr(sp, "lineRule");
     if (b !== undefined) p.before = twipToPt(b);
     if (a !== undefined) p.after = twipToPt(a);
+    // Automatic spacing (HTML-style paragraphs) is 14 pt and wins over the stated value; the reader trims it later
+    const flag = (n: string): boolean | undefined => { const v = attr(sp, n); return v === undefined ? undefined : v === "1" || v === "true" || v === "on"; };
+    const ba = flag("beforeAutospacing"), aa = flag("afterAutospacing");
+    if (ba !== undefined) { if (ba) { p.before = 14; p.beforeAuto = true; } else delete p.beforeAuto; }
+    if (aa !== undefined) { if (aa) { p.after = 14; p.afterAuto = true; } else delete p.afterAuto; }
     if (line !== undefined && line > 0) {
       delete p.lineExact; delete p.lineAtLeast;
       if (rule === "exact") p.lineExact = twipToPt(line); else if (rule === "atLeast") p.lineAtLeast = twipToPt(line); else p.lineMul = line / 240;
@@ -183,6 +223,8 @@ function applyPPr(p: MutablePara, pPr: XNode | undefined): void {
   const wc = onOff(kid(pPr, "widowControl")); if (wc !== undefined) p.widowControl = wc;
   const sl = onOff(kid(pPr, "suppressLineNumbers")); if (sl !== undefined) p.suppressLineNumbers = sl;
   const cs = onOff(kid(pPr, "contextualSpacing")); if (cs !== undefined) p.contextual = cs;
+  const nh = onOff(kid(pPr, "suppressAutoHyphens")); if (nh !== undefined) p.noHyphens = nh;
+  const sg = onOff(kid(pPr, "snapToGrid")); if (sg !== undefined) { if (sg) delete p.snapToGrid; else p.snapToGrid = false; }
   const shd = hex6(attr(kid(pPr, "shd"), "fill")); if (shd) p.shade = shd;
   // Tab stops: positions in twips with alignment and leader; "clear" removes an inherited stop
   const tabs = kid(pPr, "tabs");
@@ -201,8 +243,9 @@ function applyPPr(p: MutablePara, pPr: XNode | undefined): void {
   // Paragraph borders
   const bd = kid(pPr, "pBdr");
   if (bd) {
-    const top = borderLine(kid(bd, "top")), bottom = borderLine(kid(bd, "bottom")), left = borderLine(kid(bd, "left")), right = borderLine(kid(bd, "right"));
-    p.borders = { ...(top ? { top } : {}), ...(bottom ? { bottom } : {}), ...(left ? { left } : {}), ...(right ? { right } : {}) };
+    const top = borderLine(kid(bd, "top")), bottom = borderLine(kid(bd, "bottom")), between = borderLine(kid(bd, "between"));
+    const left = borderLine(kid(bd, "left") ?? kid(bd, "start")), right = borderLine(kid(bd, "right") ?? kid(bd, "end"));
+    p.borders = { ...(top ? { top } : {}), ...(bottom ? { bottom } : {}), ...(left ? { left } : {}), ...(right ? { right } : {}), ...(between ? { between } : {}) };
   }
 }
 
@@ -214,11 +257,17 @@ function loadNumbering(ctx: Ctx, x: XNode | undefined): void {
   for (const a of kids(x, "abstractNum")) {
     const id = attr(a, "abstractNumId");
     if (!id) continue;
-    const lv = new Map<number, { fmt: string; text: string; start: number; left?: number; hanging?: number }>();
+    const lv = new Map<number, NumLevel>();
     for (const l of kids(a, "lvl")) {
       const ind = path(l, "pPr", "ind");
-      const left = numAttr(ind, "left"), hanging = numAttr(ind, "hanging");
-      lv.set(numAttr(l, "ilvl") ?? 0, { fmt: attr(kid(l, "numFmt"), "val") ?? "decimal", text: attr(kid(l, "lvlText"), "val") ?? "", start: numAttr(kid(l, "start"), "val") ?? 1, ...(left !== undefined ? { left: twipToPt(left) } : {}), ...(hanging !== undefined ? { hanging: twipToPt(hanging) } : {}) });
+      const left = numAttr(ind, "left") ?? numAttr(ind, "start"), hanging = numAttr(ind, "hanging");
+      // The label's own run properties (font, colour, bold) and the separator after it (tab unless stated)
+      const rPr = kid(l, "rPr"), suff = attr(kid(l, "suff"), "val");
+      lv.set(numAttr(l, "ilvl") ?? 0, {
+        fmt: attr(kid(l, "numFmt"), "val") ?? "decimal", text: attr(kid(l, "lvlText"), "val") ?? "", start: numAttr(kid(l, "start"), "val") ?? 1,
+        ...(left !== undefined ? { left: twipToPt(left) } : {}), ...(hanging !== undefined ? { hanging: twipToPt(hanging) } : {}),
+        ...(rPr ? { rPr } : {}), ...(suff === "space" || suff === "nothing" ? { suffix: suff } : {}),
+      });
     }
     ctx.abstracts.set(id, lv);
   }
@@ -232,46 +281,55 @@ function loadNumbering(ctx: Ctx, x: XNode | undefined): void {
   }
 }
 
-/** Roman numerals. */
-const roman = (n: number, lower: boolean): string => {
-  let out = "";
-  for (const [v, s] of [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]] as const) while (n >= v) { out += s; n -= v; }
-  return lower ? out.toLowerCase() : out;
-};
-/** Bijective base-26 letters. */
-const letters = (n: number, lower: boolean): string => {
-  let s = "";
-  for (let k = n; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(65 + ((k - 1) % 26)) + s;
-  return lower ? s.toLowerCase() : s;
-};
-/** Formats a list counter in a Word number format. */
-export function formatNum(n: number, fmt: string): string {
-  // Map the OOXML number format onto a label string
-  switch (fmt) {
-    case "lowerLetter": return letters(n, true);
-    case "upperLetter": return letters(n, false);
-    case "lowerRoman": return roman(n, true);
-    case "upperRoman": return roman(n, false);
-    case "decimalZero": return String(n).padStart(2, "0");
-    case "none": return "";
-    // CJK and other systems fall back to decimal digits
-    default: return String(n);
+/** The character a w:sym shows: symbol fonts through their tables, other fonts by their code (private-use codes shifted). */
+function symChar(k: XNode): string {
+  const code = parseInt(attr(k, "char") ?? "", 16);
+  if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) return "•";
+  // Symbol, Wingdings 1–3 and Webdings: their Unicode equivalent (a bullet when the code has none)
+  const font = attr(k, "font");
+  if (isSymbolFont(font)) return symbolChar(font, code) ?? "•";
+  return String.fromCodePoint(code >= 0xf020 && code <= 0xf0ff ? code - 0xf000 : code);
+}
+
+/** The document theme (colours and the major/minor fonts), read once and shared by every sub-context. */
+function docTheme(ctx: Ctx): Theme {
+  const rel = ctx.pkg.relsOfType(ctx.main, "theme")[0];
+  return (ctx.shared.theme ??= parseTheme(rel ? ctx.pkg.xml(rel.target) : undefined, undefined));
+}
+
+/**
+ * The link a HYPERLINK field (`HYPERLINK "url"`, `HYPERLINK \l "bookmark"`) or a REF/PAGEREF field with `\h` points at:
+ * "#name" for bookmarks, the URL otherwise. Engine: $WORDCRAFT docx read/story/fields.rs hyperlink fields.
+ */
+export function fieldLink(instr: string): string | undefined {
+  const hl = /^\s*HYPERLINK\b(.*)$/is.exec(instr);
+  if (hl) {
+    // The target is the first argument (quoted or bare); \l names a bookmark inside the target document
+    const rest = hl[1] ?? "";
+    const url = /^\s*"([^"]*)"/.exec(rest)?.[1] ?? /^\s*([^\s\\"]+)/.exec(rest)?.[1];
+    const local = /\\l\s+"([^"]*)"/.exec(rest)?.[1] ?? /\\l\s+([^\s\\]+)/.exec(rest)?.[1];
+    return url ? url : local ? `#${local}` : undefined;
   }
+  // REF/PAGEREF with \h link to their bookmark (the page numbers of a table of contents)
+  const ref = /^\s*(?:PAGE)?REF\s+([^\s\\]+)[^]*\\h/i.exec(instr);
+  return ref ? `#${ref[1]}` : undefined;
 }
 
 /** Number or bullet label for a list paragraph, advancing the counters. */
-function numberLabel(ctx: Ctx, numId: string, ilvl: number): { label: string; left?: number; hanging?: number } | undefined {
+function numberLabel(ctx: Ctx, numId: string, ilvl: number): { label: string; left?: number; hanging?: number; level: NumLevel } | undefined {
   // numId 0 removes inherited numbering
   if (numId === "0") return undefined;
   const num = ctx.nums.get(numId);
   const levels = num ? ctx.abstracts.get(num.abstractId) : undefined;
   const lvl = levels?.get(ilvl);
   if (!num || !levels || !lvl) return undefined;
-  const geo = { ...(lvl.left !== undefined ? { left: lvl.left } : {}), ...(lvl.hanging !== undefined ? { hanging: lvl.hanging } : {}) };
+  const geo = { ...(lvl.left !== undefined ? { left: lvl.left } : {}), ...(lvl.hanging !== undefined ? { hanging: lvl.hanging } : {}), level: lvl };
   if (lvl.fmt === "bullet") {
-    // Symbol-font bullets (private use area) cannot be drawn without that font: use standard bullets
-    const t = lvl.text;
-    const ch = t === "" || /[-]/.test(t) ? (ilvl % 3 === 1 ? "◦" : ilvl % 3 === 2 ? "▪" : "•") : t === "o" ? "◦" : t === "§" ? "▪" : t;
+    // Bullets in Symbol or Wingdings are mapped to the Unicode character they show; other private-use bullets and
+    // Courier New's "o" get the standard bullet of their level
+    const t = lvl.text, font = attr(kid(lvl.rPr, "rFonts"), "ascii") ?? attr(kid(lvl.rPr, "rFonts"), "hAnsi");
+    const mapped = isSymbolFont(font) && [...t].every((c) => symbolChar(font, c.codePointAt(0) ?? 0)) ? mapSymbolText(font, t) : undefined;
+    const ch = mapped ?? (t === "" || /[\uf000-\uf0ff]/.test(t) ? (ilvl % 3 === 1 ? "◦" : ilvl % 3 === 2 ? "▪" : "•") : t === "o" ? "◦" : t === "§" ? "▪" : t);
     return { label: ch, ...geo };
   }
   let c = ctx.counters.get(numId);
@@ -318,20 +376,22 @@ function shapeHost(ctx: Ctx): ShapeHost {
   return {
     pkg: ctx.pkg, part: ctx.part,
     // The theme is read once per document and shared by every drawing (header contexts inherit `shared`)
-    theme: () => (ctx.shared.theme ??= parseTheme(ctx.pkg.relsOfType(ctx.main, "theme")[0] ? ctx.pkg.xml(ctx.pkg.relsOfType(ctx.main, "theme")[0]!.target) : undefined, undefined)),
+    theme: () => docTheme(ctx),
     blocks: (content) => {
       // Text boxes inside text boxes are followed to a fixed depth; deeper ones are dropped and reported
       if (ctx.shapeDepth >= 3) { ctx.warn("object-not-drawn"); return []; }
       // The paragraph holding the shape may be mid drop-cap or mid field: keep that state out of the box and restore it after
-      const cap = ctx.pendingCap, fld = ctx.fld;
-      ctx.pendingCap = undefined; ctx.fld = undefined; ctx.shapeDepth++;
+      const cap = ctx.pendingCap, fields = ctx.fields;
+      ctx.pendingCap = undefined; ctx.fields = []; ctx.shapeDepth++;
       try {
         const out: Block[] = [];
         parseBlocks(ctx, content, out, 0);
         return out;
-      } finally { ctx.shapeDepth--; ctx.pendingCap = cap; ctx.fld = fld; }
+      } finally { ctx.shapeDepth--; ctx.pendingCap = cap; ctx.fields = fields; }
     },
     warn: (code) => ctx.warn(code),
+    // Linked text box chains live as long as the document (shared with header and note contexts)
+    chains: () => (ctx.shared.chains ??= new Map()),
   };
 }
 
@@ -378,7 +438,9 @@ function loadImage(ctx: Ctx, drawing: XNode): Inline | undefined {
   const anchor = kid(drawing, "anchor");
   // Floating pictures (except top-and-bottom wrapping, which behaves like a block) are placed by position
   const float = anchor && !kid(anchor, "wrapTopAndBottom") ? floatPos(anchor) : undefined;
-  return { t: "image", w, h, mime, bytes, ...(crop ? { crop } : {}), ...(float ? { float } : {}) };
+  // Flips of the picture's own transform (a:xfrm flipH / flipV)
+  const pxf = descendant(drawing, "xfrm"), fh = attr(pxf, "flipH") === "1", fv = attr(pxf, "flipV") === "1";
+  return { t: "image", w, h, mime, bytes, ...(crop ? { crop } : {}), ...(float ? { float } : {}), ...(fh ? { flipH: true } : {}), ...(fv ? { flipV: true } : {}) };
 }
 
 /** Position of an anchored picture (wp:positionH / wp:positionV). */
@@ -399,6 +461,13 @@ function floatPos(anchor: XNode): FloatPos {
     ...(ah === "left" || ah === "center" || ah === "right" ? { alignH: ah } : {}),
     ...(av === "top" || av === "center" || av === "bottom" ? { alignV: av } : {}),
   };
+}
+
+/** The link of the innermost open field whose result is being read, if it is a hyperlink. */
+function fieldTarget(ctx: Ctx): string | undefined {
+  // Innermost first: a PAGEREF \h inside a HYPERLINK keeps its own link, otherwise the HYPERLINK's applies
+  for (let i = ctx.fields.length - 1; i >= 0; i--) { const f = ctx.fields[i]!; if (f.result && f.link) return f.link; }
+  return undefined;
 }
 
 /** Kind of a field instruction that has a live value. */
@@ -426,32 +495,41 @@ function runsOf(ctx: Ctx, n: XNode, style: RunStyle, link: string | undefined, o
         // Alternate content inside a run (a drawing and its VML fallback) is replaced by the branch we read
         for (const k of expandAlternates(kids(c))) {
           if (k.name === "fldChar") {
-            // Complex field: begin → instruction → separate → result runs → end
-            const ty = attr(k, "fldCharType");
-            if (ty === "begin") ctx.fld = { instr: "", result: false, style: st };
-            else if (ty === "separate" && ctx.fld) {
-              ctx.fld.result = true;
-              const live = liveField(ctx.fld.instr);
-              out.push({ t: "field-begin", instr: ctx.fld.instr.trim(), ...(live ? { live } : {}), style: ctx.fld.style });
-              if (live) ctx.fld.live = live;
-            } else if (ty === "end" && ctx.fld) {
+            // Complex field: begin → instruction → separate → result runs → end; fields nest, so they are a stack
+            const ty = attr(k, "fldCharType"), top = ctx.fields[ctx.fields.length - 1];
+            if (ty === "begin") { if (ctx.fields.length < 32) ctx.fields.push({ instr: "", result: false, style: st }); }
+            else if (ty === "separate" && top && !top.result) {
+              top.result = true;
+              const live = liveField(top.instr), target = fieldLink(top.instr);
+              // A page count in the body itself needs a second pagination pass (headers are drawn after it anyway)
+              if (live === "pages" && ctx.part === ctx.main) ctx.shared.bodyPageCount = true;
+              out.push({ t: "field-begin", instr: top.instr.trim(), ...(live ? { live } : {}), style: top.style });
+              if (live) top.live = live;
+              if (target) top.link = target;
+            } else if (ty === "end" && top) {
               // A field without "separate" still shows its code in field-code mode
-              if (!ctx.fld.result) out.push({ t: "field-begin", instr: ctx.fld.instr.trim(), style: ctx.fld.style });
+              if (!top.result) out.push({ t: "field-begin", instr: top.instr.trim(), style: top.style });
               out.push({ t: "field-end" });
-              ctx.fld = undefined;
+              ctx.fields.pop();
             }
             continue;
           }
-          if (k.name === "instrText") { if (ctx.fld && !ctx.fld.result) ctx.fld.instr += textOf(k); continue; }
+          // Instruction text belongs to the innermost field whose result has not started
+          if (k.name === "instrText") { const top = ctx.fields[ctx.fields.length - 1]; if (top && !top.result) top.instr += textOf(k); continue; }
           // Live fields drop their stored result: the layout fills in the value
-          if (ctx.fld?.live) continue;
+          if (ctx.fields.some((f) => f.live)) continue;
           const ms = marked(ctx, st, revision);
-          if (k.name === "t" || k.name === "delText") out.push(link ? { t: "text", text: textOf(k), style: ms, link } : { t: "text", text: textOf(k), style: ms });
+          // The result of a HYPERLINK (or REF \h) field is a link, unless a w:hyperlink already gives one
+          const lk = link ?? fieldTarget(ctx);
+          // Text set in a symbol font shows the Unicode characters its codes stand for
+          const tx = k.name === "t" || k.name === "delText" ? mapSymbolText(ms.font, textOf(k)) : "";
+          if (k.name === "t" || k.name === "delText") out.push(lk ? { t: "text", text: tx, style: ms, link: lk } : { t: "text", text: tx, style: ms });
           else if (k.name === "tab") out.push({ t: "tab", style: ms });
           else if (k.name === "br" || k.name === "cr") { const ty = attr(k, "type"); out.push({ t: "br", kind: ty === "page" ? "page" : ty === "column" ? "column" : "line", style: ms }); }
           else if (k.name === "noBreakHyphen") out.push({ t: "text", text: "‑", style: ms });
-          else if (k.name === "softHyphen") continue;
-          else if (k.name === "sym") out.push({ t: "text", text: "•", style: ms });
+          // A soft hyphen is an invisible break point (U+00AD); the layout shows a hyphen only where a line breaks there
+          else if (k.name === "softHyphen") out.push({ t: "text", text: "\u00ad", style: ms, ...(lk ? { link: lk } : {}) });
+          else if (k.name === "sym") out.push({ t: "text", text: symChar(k), style: ms, ...(lk ? { link: lk } : {}) });
           else if (k.name === "footnoteReference" || k.name === "endnoteReference") {
             // Notes are numbered by order of reference, separately for foot- and endnotes
             const foot = k.name === "footnoteReference", id = attr(k, "id") ?? "";
@@ -460,12 +538,18 @@ function runsOf(ctx: Ctx, n: XNode, style: RunStyle, link: string | undefined, o
             out.push({ t: "noteref", num: refs.get(id)!, kind: foot ? "foot" : "end", style: { ...ms, vert: "sup" } });
           } else if (k.name === "drawing") {
             const img = loadImage(ctx, k);
-            if (img) out.push(link && (img.t === "image" || img.t === "vector") ? { ...img, link } : img);
-          } else if (k.name === "pict" && vmlWatermark(k)) {
+            if (img) out.push(lk && (img.t === "image" || img.t === "vector") ? { ...img, link: lk } : img);
+          } else if (k.name === "pict" || k.name === "object") {
             // Word's text watermark (a VML WordArt shape in a header) is drawn behind every page; the first one wins
-            const wm = vmlWatermark(k);
-            if (wm && !ctx.shared.watermark) ctx.shared.watermark = wm;
-          } else if (k.name === "pict" || k.name === "object") ctx.warn("object-not-drawn");
+            const wm = k.name === "pict" ? vmlWatermark(k) : undefined;
+            if (wm) { if (!ctx.shared.watermark) ctx.shared.watermark = wm; continue; }
+            // VML pictures, text boxes, shapes and rules; an OLE object shows its preview (VML, else a DrawingML picture)
+            const vml = loadVml(shapeHost(ctx), k);
+            const preview = k.name === "object" && !vml.length && kid(k, "drawing") ? loadImage(ctx, kid(k, "drawing")!) : undefined;
+            const objs = preview ? [preview] : vml;
+            if (!objs.length) ctx.warn("object-not-drawn");
+            for (const o of objs) out.push(lk && (o.t === "image" || o.t === "vector") ? { ...o, link: lk } : o);
+          }
         }
         break;
       }
@@ -480,10 +564,12 @@ function runsOf(ctx: Ctx, n: XNode, style: RunStyle, link: string | undefined, o
         // Simple field: the instruction is an attribute and the children hold the result
         const instr = attr(c, "instr") ?? "";
         const live = liveField(instr);
+        if (live === "pages" && ctx.part === ctx.main) ctx.shared.bodyPageCount = true;
         const st: MutableRun = { ...style };
         applyRPr(ctx, st, path(c, "r", "rPr"));
         out.push({ t: "field-begin", instr: instr.trim(), ...(live ? { live } : {}), style: st });
-        if (!live) runsOf(ctx, c, style, link, out, marks, revision);
+        // A simple HYPERLINK field links its result like a complex one
+        if (!live) runsOf(ctx, c, style, link ?? fieldLink(instr), out, marks, revision);
         out.push({ t: "field-end" });
         break;
       }
@@ -542,13 +628,23 @@ function parseSectPr(ctx: Ctx, s: XNode | undefined): SectionProps {
     const x = rel && !rel.external ? ctx.pkg.xml(rel.target) : undefined;
     if (!x || !rel) return undefined;
     // Parse with the header part as base so its own relationships (pictures) resolve
-    const sub = Object.assign(Object.create(ctx) as Ctx, { part: rel.target });
+    // Its own field stack, so a field left open in a header cannot swallow the body's text
+    const sub = Object.assign(Object.create(ctx) as Ctx, { part: rel.target, fields: [] });
     const blocks: Block[] = [];
     parseBlocks(sub, x, blocks, 0);
     return blocks;
   };
   const hd = part("headerReference", "default"), ft = part("footerReference", "default"), fh = part("headerReference", "first"), ff = part("footerReference", "first");
   if (hd) out.header = hd; if (ft) out.footer = ft; if (fh) out.firstHeader = fh; if (ff) out.firstFooter = ff;
+  const eh = part("headerReference", "even"), ef = part("footerReference", "even");
+  if (eh) out.evenHeader = eh; if (ef) out.evenFooter = ef;
+  // Page numbering: a restart value for the section's first page and the number format (bounded)
+  const pn = kid(s, "pgNumType"), pnStart = numAttr(pn, "start"), pnFmt = attr(pn, "fmt");
+  if (pnStart !== undefined && pnStart >= 0) out.pageStart = Math.min(1_000_000, pnStart);
+  if (pnFmt) out.pageFormat = pnFmt;
+  // Document grid: only the line types snap lines ("default" leaves them alone); pitch in twips, bounded
+  const grid = kid(s, "docGrid"), gt = attr(grid, "type"), lp = numAttr(grid, "linePitch");
+  if (gt && gt !== "default" && lp && lp > 0) out.linePitch = Math.min(144, Math.max(1, twipToPt(lp)));
   const pb = pageBordersOf(kid(s, "pgBorders"));
   if (pb) out.pageBorders = pb;
   // Line numbering: w:start is the number before the first line; distance in twips (Word's automatic = 18 pt)
@@ -617,7 +713,124 @@ function parseBlocks(ctx: Ctx, parent: XNode, out: Block[], depth: number): void
   const wrapper = ["sdt", "sdtContent", "ins", "customXml", "Choice", "Fallback"].includes(parent.name);
   if (ctx.pendingCap && !wrapper) { out.push(ctx.pendingCap.para); ctx.pendingCap = undefined; }
   // Contextual spacing needs the neighbours, so it runs once the container's paragraphs are all known
-  if (!wrapper) applyContextualSpacing(out);
+  if (!wrapper) { applyAutoSpacing(out); applyContextualSpacing(out); groupBorders(out); floatOut(out); }
+}
+
+/**
+ * Automatic spacing: none before the first paragraph of a container, and none between two list items (as in an HTML
+ * list). Engine: $WORDCRAFT layout::boxes paragraph_spacing (before_auto / after_auto rules).
+ */
+function applyAutoSpacing(blocks: Block[]): void {
+  for (let i = 0; i < blocks.length; i++) {
+    const cur = blocks[i]!, prev = blocks[i - 1];
+    if (cur.t !== "p") continue;
+    // The first paragraph's automatic space before goes; so does the gap between two listed paragraphs
+    if (cur.props.beforeAuto && (i === 0 || (prev?.t === "p" && prev.props.label !== undefined && cur.props.label !== undefined))) blocks[i] = { ...cur, props: { ...cur.props, before: 0 } };
+    if (prev?.t === "p" && prev.props.afterAuto && prev.props.label !== undefined && cur.props.label !== undefined) blocks[i - 1] = { ...prev, props: { ...prev.props, after: 0 } };
+  }
+}
+
+/** Attribute names of a positioning element (w:tblpPr and w:framePr name the same things differently). */
+interface PosNames { readonly hAnchor: string; readonly vAnchor: string; readonly x: string; readonly y: string; readonly xAlign: string; readonly yAlign: string }
+
+/** A float position from w:tblpPr / w:framePr: anchors (page, margin, text), offsets (twips), alignment, wrap distances. */
+function positioned(e: XNode, n: PosNames, d: { readonly l: string; readonly r: string; readonly t: string; readonly b: string }, wraps: boolean): FloatPos {
+  const tw = (name: string): number => Math.min(14400, Math.max(-14400, numAttr(e, name) ?? 0)) / 20;
+  const ha = attr(e, n.hAnchor), va = attr(e, n.vAnchor);
+  // Horizontal: page, margin, or the text column; vertical: page, margin, or the paragraph that follows
+  const relH: FloatPos["relH"] = ha === "page" ? "page" : ha === "margin" ? "margin" : "column";
+  const relV: FloatPos["relV"] = va === "page" ? "page" : va === "margin" ? "margin" : "paragraph";
+  // Named alignment wins over the offset; inside/outside are left/right on the single-sided page
+  const xs = attr(e, n.xAlign), ys = attr(e, n.yAlign);
+  const alignH = xs === "center" ? "center" : xs === "right" || xs === "outside" ? "right" : xs === "left" || xs === "inside" ? "left" : undefined;
+  const alignV = ys === "center" ? "center" : ys === "bottom" || ys === "outside" ? "bottom" : ys === "top" || ys === "inside" ? "top" : undefined;
+  const dist = (name: string): number => Math.min(144, Math.max(0, tw(name)));
+  return {
+    relH, relV, x: tw(n.x), y: tw(n.y), behind: false,
+    ...(wraps ? { wrap: { left: dist(d.l), right: dist(d.r), top: dist(d.t), bottom: dist(d.b) } } : {}),
+    ...(alignH ? { alignH } : {}), ...(alignV ? { alignV } : {}),
+  };
+}
+
+/** A floating object holding Word blocks (a floating table or a text frame), sized by laying the blocks out. */
+function floatingBlocks(blocks: readonly Block[], float: FloatPos, width: number | undefined, height: number | undefined, exact: boolean): Inline {
+  // Without a stated width a frame shrinks to its widest line, up to a 6.5" text width
+  const maxW = width ?? 468;
+  const size = (m: Measurer): { w: number; h: number } => {
+    const s = measureBlocks(blocks, maxW, m, width === undefined);
+    return { w: s.w, h: exact && height ? height : Math.max(height ?? 0, s.h) };
+  };
+  return {
+    t: "vector", w: maxW, h: height ?? 0, float, fit: size,
+    // Drawn at its measured size with no insets; the content lays out again with the page's view and hyphenation
+    draw: (m, at) => { const s = size(m); return layoutTextBox(blocks, s, { inset: { l: 0, t: 0, r: 0, b: 0 }, anchor: "t", wrap: true }, m, at); },
+  };
+}
+
+/**
+ * Takes floating tables and text frames out of the flow: each becomes a floating object on the next paragraph
+ * (consecutive paragraphs with the same frame are one frame). Engine: $WORDCRAFT layout::float (tblpPr, framePr).
+ */
+function floatOut(blocks: Block[]): void {
+  const out: Block[] = [];
+  let pending: Inline[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i]!;
+    if (b.t === "tbl" && b.float) {
+      // A floating table: its grid width, positioned by its tblpPr
+      const { float, ...table } = b;
+      pending.push(floatingBlocks([table], float, table.indent + table.grid.reduce((a, g) => a + g, 0), undefined, false));
+      continue;
+    }
+    if (b.t === "p" && b.props.frame && !b.sectionEnd) {
+      // A frame: this paragraph and the following ones with the same frame properties
+      const f: Frame = b.props.frame, group: Block[] = [];
+      while (i < blocks.length) {
+        const q = blocks[i]!;
+        if (q.t !== "p" || q.props.frame?.key !== f.key || q.sectionEnd) break;
+        const { frame: _f, ...props } = q.props;
+        group.push({ ...q, props });
+        i++;
+      }
+      i--;
+      pending.push(floatingBlocks(group, f.float, f.w, f.h, f.exact));
+      continue;
+    }
+    // The first ordinary paragraph after them carries the floating objects
+    if (b.t === "p" && pending.length) { out.push({ ...b, inlines: [...pending, ...b.inlines] }); pending = []; continue; }
+    out.push(b);
+  }
+  // Nothing after them in this container: an empty paragraph carries them
+  if (pending.length) out.push({ t: "p", props: DEFAULT_PARA, inlines: [...pending, { t: "text", text: "", style: DEFAULT_RUN }], bookmarks: [] });
+  blocks.splice(0, blocks.length, ...out);
+}
+
+/** Two border lines that look the same. */
+const sameLine = (a: BorderLine | undefined, b: BorderLine | undefined): boolean => a?.color === b?.color && a?.width === b?.width && a?.style === b?.style;
+
+/**
+ * Consecutive paragraphs with the same borders and indents are one bordered box in Word: the top line only above the
+ * first, the bottom only below the last, the "between" line (if any) between them. Engine: $WORDCRAFT layout::para
+ * border grouping (same rule).
+ */
+function groupBorders(blocks: Block[]): void {
+  // Same group: identical edges and between line, and the same indents (the box spans the same width)
+  const same = (a: Block | undefined, b: Block | undefined): boolean => {
+    if (a?.t !== "p" || b?.t !== "p") return false;
+    const x = a.props.borders, y = b.props.borders;
+    return !!x && !!y && sameLine(x.top, y.top) && sameLine(x.bottom, y.bottom) && sameLine(x.left, y.left) && sameLine(x.right, y.right) && sameLine(x.between, y.between) && a.props.left === b.props.left && a.props.right === b.props.right;
+  };
+  // Decide membership on the original borders first, then rewrite (rewriting changes what `same` would see)
+  const withPrev = blocks.map((b, i) => same(blocks[i - 1], b)), withNext = blocks.map((b, i) => same(b, blocks[i + 1]));
+  for (let i = 0; i < blocks.length; i++) {
+    const cur = blocks[i]!;
+    if (cur.t !== "p" || !cur.props.borders || (!withPrev[i] && !withNext[i])) continue;
+    // Inside a group: the top becomes the between line (or nothing) and the bottom goes, except at the ends
+    const { top, bottom, between, ...sides } = cur.props.borders;
+    const t = withPrev[i] ? between : top, b = withNext[i] ? undefined : bottom;
+    const borders = { ...sides, ...(t ? { top: t } : {}), ...(b ? { bottom: b } : {}), ...(between ? { between } : {}) };
+    blocks[i] = { ...cur, props: { ...cur.props, borders, borderGroup: { first: !withPrev[i], last: !withNext[i] } } };
+  }
 }
 
 /**
@@ -727,9 +940,11 @@ function parsePara(ctx: Ctx, p: XNode): Para {
   const pPr = kid(p, "pPr");
   const props: MutablePara = { ...DEFAULT_PARA };
   const rs: MutableRun = { ...DEFAULT_RUN };
-  // 1. Document defaults
+  // 1. Document defaults, then what the table style gives this cell (whole table, then its conditional parts)
   applyPPr(props, ctx.docPPr);
   applyRPr(ctx, rs, ctx.docRPr);
+  for (const x of ctx.cellPPr) applyPPr(props, x);
+  for (const x of ctx.cellRPr) applyRPr(ctx, rs, x);
   // 2. Style chain (also collects numbering defined by a style)
   const styleId = attr(kid(pPr, "pStyle"), "val") ?? ctx.defaultPara?.id;
   const styleChain = chain(ctx, styleId);
@@ -742,6 +957,17 @@ function parsePara(ctx: Ctx, p: XNode): Para {
 
   // The style id lets contextual spacing recognise neighbours of the same style
   if (styleId) props.style = styleId;
+  // A text frame (w:framePr that is not a drop cap) positions the paragraph like an anchored object
+  const fp = kid(pPr, "framePr");
+  if (fp && !attr(fp, "dropCap") && attr(fp, "wrap") !== "notBeside") {
+    const wrapNone = attr(fp, "wrap") === "none";
+    const float = positioned(fp, { hAnchor: "hAnchor", vAnchor: "vAnchor", x: "x", y: "y", xAlign: "xAlign", yAlign: "yAlign" }, { l: "hSpace", r: "hSpace", t: "vSpace", b: "vSpace" }, !wrapNone);
+    const fw = numAttr(fp, "w"), fh = numAttr(fp, "h");
+    props.frame = {
+      key: Object.entries(fp.attrs).map(([k, v]) => `${k}=${v}`).sort().join(";"), float,
+      ...(fw && fw > 0 ? { w: Math.min(1584, twipToPt(fw)) } : {}), ...(fh && fh > 0 ? { h: Math.min(1584, twipToPt(fh)) } : {}), exact: attr(fp, "hRule") === "exact",
+    };
+  }
   // Headings by style name ("heading 1"), Title, or outline level
   const name = (styleChain[styleChain.length - 1]?.name ?? "").toLowerCase();
   const hm = /^heading\s*(\d)$/.exec(name);
@@ -750,15 +976,28 @@ function parsePara(ctx: Ctx, p: XNode): Para {
 
   // List label and list indents (only when the paragraph has no indent of its own)
   const numPr = kid(pPr, "numPr") ?? numFromStyle;
+  let pendingLabel: NumLevel | undefined;
   if (numPr) {
     const nl = numberLabel(ctx, attr(kid(numPr, "numId"), "val") ?? "0", numAttr(kid(numPr, "ilvl"), "val") ?? 0);
     if (nl) {
       props.label = nl.label;
+      if (nl.level.suffix) props.labelSuffix = nl.level.suffix;
+      pendingLabel = nl.level;
       if (nl.left !== undefined && numAttr(path(pPr, "ind"), "left") === undefined) props.left = nl.left;
       if (nl.hanging !== undefined && numAttr(path(pPr, "ind"), "hanging") === undefined) props.firstLine = -nl.hanging;
     }
   }
 
+  // The label is formatted like the paragraph mark plus the level's own run properties; symbol fonts were mapped
+  // to Unicode already, so the label keeps the text font instead of asking for Symbol or Wingdings
+  if (pendingLabel?.rPr) {
+    const ls: MutableRun = { ...markRs };
+    const before = new Set(ctx.fonts);
+    applyRPr(ctx, ls, pendingLabel.rPr);
+    // A swapped-out bullet font is not used for drawing, so it must not be reported as substituted either
+    if (isSymbolFont(ls.font) || ls.font === "Courier New") { if (!before.has(ls.font)) ctx.fonts.delete(ls.font); ls.font = markRs.font; }
+    props.labelStyle = { ...ls, underline: false, strike: false };
+  }
   const inlines: Inline[] = [];
   const bookmarks: string[] = [];
   runsOf(ctx, p, rs, undefined, inlines, bookmarks);
@@ -773,33 +1012,150 @@ function parsePara(ctx: Ctx, p: XNode): Para {
   return para;
 }
 
-/** A table: grid (twips → pt), rows with header/cantSplit flags, cells with spans and merges. */
+/** Which conditional parts of the table style a table uses (w:tblLook: attributes, or the older hex mask). */
+interface TableLook { readonly firstRow: boolean; readonly lastRow: boolean; readonly firstCol: boolean; readonly lastCol: boolean; readonly hBand: boolean; readonly vBand: boolean }
+
+/** Reads w:tblLook; without one, Word's default for new tables (header row, first column, banded rows). */
+function tableLook(look: XNode | undefined): TableLook {
+  if (!look) return { firstRow: true, lastRow: false, firstCol: true, lastCol: false, hBand: true, vBand: false };
+  // Word 2010+ writes attributes; Word 2007 a hex mask (0x20 first row … 0x400 no vertical bands)
+  const mask = parseInt(attr(look, "val") ?? "", 16);
+  const bit = (name: string, b: number): boolean => { const a = attr(look, name); return a !== undefined ? a === "1" || a === "true" || a === "on" : Number.isFinite(mask) && (mask & b) !== 0; };
+  return { firstRow: bit("firstRow", 0x20), lastRow: bit("lastRow", 0x40), firstCol: bit("firstColumn", 0x80), lastCol: bit("lastColumn", 0x100), hBand: !bit("noHBand", 0x200), vBand: !bit("noVBand", 0x400) };
+}
+
+/** An edge of a border set: `set` when the edge is stated at all ("nil" states that there is no line). */
+function edgeOf(set: XNode | undefined, ...names: string[]): { set: boolean; line?: BorderLine } {
+  // The first of the alternative names that is present (left/start, right/end) decides
+  for (const n of names) {
+    const e = kid(set, n);
+    if (!e) continue;
+    // Stated: a real line, or "nil"/"none" meaning the inherited line is removed
+    const line = borderLine(e);
+    return line ? { set: true, line } : { set: true };
+  }
+  return { set: false };
+}
+
+/** Cell margins from a w:tblCellMar / w:tcMar (twips) over `base`. */
+function marginsOf(m: XNode | undefined, base: CellMargins): CellMargins {
+  if (!m) return base;
+  // Only dxa (twips) widths are absolute; other types keep the inherited value
+  const side = (v: number, ...names: string[]): number => {
+    for (const n of names) { const e = kid(m, n); const w = numAttr(e, "w"); if (e && w !== undefined && (attr(e, "type") ?? "dxa") === "dxa") return Math.min(144, Math.max(0, twipToPt(w))); }
+    return v;
+  };
+  return { l: side(base.l, "left", "start"), t: side(base.t, "top"), r: side(base.r, "right", "end"), b: side(base.b, "bottom") };
+}
+
+/**
+ * A table: grid, rows, and per cell the shading, borders, margins, vertical alignment and text formatting resolved
+ * from the table style (whole table < bands < first/last column < first/last row < corner cells) and direct
+ * formatting. Engine: $WORDCRAFT doc::table_style (conditional formatting) and layout::table (borders, margins).
+ */
 function parseTable(ctx: Ctx, t: XNode, depth: number): Table {
-  // Column grid in twips; borders resolved once for the table
   const tblPr = kid(t, "tblPr");
   const grid = kids(kid(t, "tblGrid"), "gridCol").map((g) => twipToPt(numAttr(g, "w") ?? 0));
   const borders = tableBorders(ctx, tblPr);
-  const rows = kids(t, "tr").map((tr) => {
+  // 1. The table style chain (root first) and the table-level properties it and the table state, lowest first
+  const styleChain = chain(ctx, attr(kid(tblPr, "tblStyle"), "val"));
+  const tblPrs = [...styleChain.map((d) => d.tblPr), tblPr].filter((x): x is XNode => !!x);
+  const tableEdge = (...names: string[]): BorderLine | undefined => {
+    // The last source that states the edge wins (a "nil" there means no line)
+    let line: BorderLine | undefined;
+    for (const x of tblPrs) { const e = edgeOf(kid(x, "tblBorders"), ...names); if (e.set) line = e.line; }
+    return line;
+  };
+  const edges = { top: tableEdge("top"), bottom: tableEdge("bottom"), left: tableEdge("left", "start"), right: tableEdge("right", "end"), insideH: tableEdge("insideH"), insideV: tableEdge("insideV") };
+  let margins: CellMargins = { l: 5.4, t: 0, r: 5.4, b: 0 };
+  for (const x of tblPrs) margins = marginsOf(kid(x, "tblCellMar"), margins);
+  const look = tableLook(kid(tblPr, "tblLook"));
+  const bandSize = (name: string): number => { let v = 1; for (const x of tblPrs) v = numAttr(kid(x, name), "val") ?? v; return Math.min(64, Math.max(1, v)); };
+  const rowBand = bandSize("tblStyleRowBandSize"), colBand = bandSize("tblStyleColBandSize");
+  // 2. Conditional parts by type, every level of the chain in order
+  const conds = new Map<string, XNode[]>();
+  for (const d of styleChain) for (const c of kids(d.node, "tblStylePr")) { const ty = attr(c, "type") ?? ""; conds.set(ty, [...(conds.get(ty) ?? []), c]); }
+  const baseTcPr = styleChain.map((d) => kid(d.node, "tcPr")).filter((x): x is XNode => !!x);
+  const trs = kids(t, "tr").slice(0, 10000);
+  const rows = trs.map((tr, ri) => {
+    // Grid column of each cell, counted through the spans of the cells before it
     const trPr = kid(tr, "trPr");
-    const cells = kids(tr, "tc").map((tc): TableCell => {
-      // Cell properties: span, vertical merge, shading, borders
+    const tcs = kids(tr, "tc");
+    let col = 0;
+    const cells = tcs.map((tc, ci): TableCell => {
+      // Where the cell sits: its first grid column, whether it ends its row, whether its row ends the table
       const pr = kid(tc, "tcPr");
-      const vm = kid(pr, "vMerge");
+      const span = Math.min(64, Math.max(1, numAttr(kid(pr, "gridSpan"), "val") ?? 1));
+      const startCol = col;
+      col += span;
+      const lastCell = ci === tcs.length - 1, lastRow = ri === trs.length - 1;
+      // 3. The conditional types this cell belongs to, in Word's order of precedence (later wins)
+      const types: string[] = ["wholeTable"];
+      const bodyRow = ri - (look.firstRow ? 1 : 0);
+      if (look.vBand && !(look.firstCol && startCol === 0) && !(look.lastCol && lastCell)) types.push(Math.floor((startCol - (look.firstCol ? 1 : 0)) / colBand) % 2 === 0 ? "band1Vert" : "band2Vert");
+      if (look.hBand && bodyRow >= 0 && !(look.lastRow && lastRow)) types.push(Math.floor(bodyRow / rowBand) % 2 === 0 ? "band1Horz" : "band2Horz");
+      if (look.firstCol && startCol === 0) types.push("firstCol");
+      if (look.lastCol && lastCell) types.push("lastCol");
+      if (look.firstRow && ri === 0) types.push("firstRow");
+      if (look.lastRow && lastRow) types.push("lastRow");
+      if (look.firstRow && ri === 0 && look.firstCol && startCol === 0) types.push("nwCell");
+      if (look.firstRow && ri === 0 && look.lastCol && lastCell) types.push("neCell");
+      if (look.lastRow && lastRow && look.firstCol && startCol === 0) types.push("swCell");
+      if (look.lastRow && lastRow && look.lastCol && lastCell) types.push("seCell");
+      const condNodes = types.flatMap((ty) => conds.get(ty) ?? []);
+      // 4. Cell properties lowest first: the style's tcPr, its conditional tcPr, then the cell's own
+      const tcPrs = [...baseTcPr, ...condNodes.map((c) => kid(c, "tcPr")).filter((x): x is XNode => !!x), ...(pr ? [pr] : [])];
+      let shade: string | undefined;
+      let vAlign: "center" | "bottom" | undefined;
+      let cm = margins;
+      // Outer edges come from the table's outer borders, inner ones from its inside lines
+      const e = { top: ri === 0 ? edges.top : edges.insideH, bottom: lastRow ? edges.bottom : edges.insideH, left: startCol === 0 ? edges.left : edges.insideV, right: lastCell ? edges.right : edges.insideV };
+      for (const x of tcPrs) {
+        const sh = kid(x, "shd");
+        if (sh) { const f = attr(sh, "fill"); shade = f && f !== "auto" ? hex6(f) : undefined; }
+        const va = attr(kid(x, "vAlign"), "val");
+        if (va) vAlign = va === "center" ? "center" : va === "bottom" ? "bottom" : undefined;
+        cm = marginsOf(kid(x, "tcMar"), cm);
+        // Cell borders: each stated edge replaces the inherited one; inside lines apply to inner edges only
+        const tb = kid(x, "tcBorders");
+        if (!tb) continue;
+        const ih = edgeOf(tb, "insideH"), iv = edgeOf(tb, "insideV");
+        if (ih.set) { if (ri > 0) e.top = ih.line; if (!lastRow) e.bottom = ih.line; }
+        if (iv.set) { if (startCol > 0) e.left = iv.line; if (!lastCell) e.right = iv.line; }
+        const st = edgeOf(tb, "top"), sb = edgeOf(tb, "bottom"), sl = edgeOf(tb, "left", "start"), sr = edgeOf(tb, "right", "end");
+        if (st.set) e.top = st.line; if (sb.set) e.bottom = sb.line; if (sl.set) e.left = sl.line; if (sr.set) e.right = sr.line;
+      }
+      // 5. Text in the cell: the style's paragraph and run properties, then the conditional ones, under its own styles
+      const outerP = ctx.cellPPr, outerR = ctx.cellRPr;
+      ctx.cellPPr = [...styleChain.map((d) => d.pPr), ...condNodes.map((c) => kid(c, "pPr"))].filter((x): x is XNode => !!x);
+      ctx.cellRPr = [...styleChain.map((d) => d.rPr), ...condNodes.map((c) => kid(c, "rPr"))].filter((x): x is XNode => !!x);
       const blocks: Block[] = [];
-      parseBlocks(ctx, tc, blocks, depth + 1);
-      const shade = hex6(attr(kid(pr, "shd"), "fill"));
-      return { span: Math.min(64, Math.max(1, numAttr(kid(pr, "gridSpan"), "val") ?? 1)), ...(vm ? { vmerge: attr(vm, "val") === "restart" ? "restart" as const : "cont" as const } : {}), ...(shade ? { shade } : {}), blocks, borders: borders || hasBorders(kid(pr, "tcBorders")) };
+      try { parseBlocks(ctx, tc, blocks, depth + 1); } finally { ctx.cellPPr = outerP; ctx.cellRPr = outerR; }
+      const vm = kid(pr, "vMerge");
+      const cellEdges = Object.fromEntries(Object.entries(e).filter(([, v]) => v !== undefined)) as CellEdges;
+      return {
+        span, ...(vm ? { vmerge: attr(vm, "val") === "restart" ? "restart" as const : "cont" as const } : {}), ...(shade ? { shade } : {}), blocks,
+        borders: borders || hasBorders(kid(pr, "tcBorders")), edges: cellEdges, margins: cm, ...(vAlign ? { vAlign } : {}),
+      };
     });
-    // Row height and header/cantSplit flags
+    // Row height (twips) and rule: "exact" fixes it, otherwise it is a minimum
     const ht = numAttr(kid(trPr, "trHeight"), "val");
-    return { cells, header: onOff(kid(trPr, "tblHeader")) ?? false, cantSplit: onOff(kid(trPr, "cantSplit")) ?? false, ...(ht ? { height: twipToPt(ht) } : {}) };
+    const exact = attr(kid(trPr, "trHeight"), "hRule") === "exact";
+    return { cells, header: onOff(kid(trPr, "tblHeader")) ?? false, cantSplit: onOff(kid(trPr, "cantSplit")) ?? false, ...(ht ? { height: Math.min(1584, twipToPt(ht)) } : {}), ...(ht && exact ? { exact: true } : {}) };
   });
   // Missing grid: equal columns derived from the widest row
   if (grid.length === 0) {
     const n = Math.max(1, ...rows.map((r) => r.cells.reduce((a, c) => a + c.span, 0)));
     for (let i = 0; i < n; i++) grid.push(72);
   }
-  return { t: "tbl", grid, rows, borders, indent: twipToPt(numAttr(kid(tblPr, "tblInd"), "w") ?? 0) };
+  // Table alignment within the text width (direct, else the style's)
+  let jc: string | undefined;
+  for (const x of tblPrs) jc = attr(kid(x, "jc"), "val") ?? jc;
+  const align = jc === "center" ? "center" : jc === "right" || jc === "end" ? "right" : undefined;
+  // A floating table (w:tblpPr) is positioned like an anchored object and text wraps around it
+  const tp = kid(tblPr, "tblpPr");
+  const float = tp ? positioned(tp, { hAnchor: "horzAnchor", vAnchor: "vertAnchor", x: "tblpX", y: "tblpY", xAlign: "tblpXSpec", yAlign: "tblpYSpec" }, { l: "leftFromText", r: "rightFromText", t: "topFromText", b: "bottomFromText" }, true) : undefined;
+  return { t: "tbl", grid, rows, borders, indent: twipToPt(numAttr(kid(tblPr, "tblInd"), "w") ?? 0), ...(align ? { align } : {}), ...(float ? { float } : {}) };
 }
 
 /** Notes part (footnotes/endnotes): bodies keyed by display number, each prefixed with its number. */
@@ -808,7 +1164,8 @@ function readNotes(ctx: Ctx, partName: string | undefined, tag: string, refs: Re
   const out = new Map<number, readonly Block[]>();
   const x = partName ? ctx.pkg.xml(partName) : undefined;
   if (!x || !partName) return out;
-  const sub = Object.assign(Object.create(ctx) as Ctx, { part: partName });
+  // Its own field stack, so a field left open in a note cannot swallow the body's text
+  const sub = Object.assign(Object.create(ctx) as Ctx, { part: partName, fields: [] });
   // Every referenced note becomes blocks with its number prefixed to the first paragraph
   for (const fn of kids(x, tag)) {
     const num = refs.get(attr(fn, "id") ?? "");
@@ -893,6 +1250,8 @@ export function readDocx(pkg: OpcPackage, limits: OpenLimits): WordModel {
       if (!s.footer && prev.footer) s.footer = prev.footer;
       if (!s.firstHeader && prev.firstHeader) s.firstHeader = prev.firstHeader;
       if (!s.firstFooter && prev.firstFooter) s.firstFooter = prev.firstFooter;
+      if (!s.evenHeader && prev.evenHeader) s.evenHeader = prev.evenHeader;
+      if (!s.evenFooter && prev.evenFooter) s.evenFooter = prev.evenFooter;
     }
     prev = sec;
   }
@@ -903,5 +1262,15 @@ export function readDocx(pkg: OpcPackage, limits: OpenLimits): WordModel {
   const title = textOf(kid(core, "title")), author = textOf(kid(core, "creator"));
   const embeddedFonts = readEmbeddedFonts(pkg, root, limits);
   const watermark = ctx.shared.watermark;
-  return { blocks, finalSection, footnotes, endnotes, comments, warnings: ctx.warnings, fonts: ctx.fonts, sourceFormat: "docx", ...(title ? { title } : {}), ...(author ? { author } : {}), ...(embeddedFonts.length ? { embeddedFonts } : {}), ...(watermark ? { watermark } : {}) };
+  // Settings: different odd and even pages; the document's page colour ("auto" = none)
+  const settings = pkg.xml(rel("settings") ?? "word/settings.xml");
+  const evenAndOdd = onOff(kid(settings, "evenAndOddHeaders")) === true;
+  // Automatic hyphenation: zone in twips (Word's default 0.25"), capitals, consecutive-hyphen limit (0 = no limit)
+  const hyphenation = onOff(kid(settings, "autoHyphenation")) ? {
+    auto: true, zone: Math.min(1584, Math.max(0, twipToPt(numAttr(kid(settings, "hyphenationZone"), "val") ?? 360))),
+    caps: !onOff(kid(settings, "doNotHyphenateCaps")), limit: Math.min(100, Math.max(0, numAttr(kid(settings, "consecutiveHyphenLimit"), "val") ?? 0)),
+  } : undefined;
+  const bg = attr(kid(doc, "background"), "color"), background = bg && bg !== "auto" ? hex6(bg) : undefined;
+  return {
+    ...(evenAndOdd ? { evenAndOdd } : {}), ...(background ? { background } : {}), ...(hyphenation ? { hyphenation } : {}), ...(ctx.shared.bodyPageCount ? { bodyPageCount: true } : {}), blocks, finalSection, footnotes, endnotes, comments, warnings: ctx.warnings, fonts: ctx.fonts, sourceFormat: "docx", ...(title ? { title } : {}), ...(author ? { author } : {}), ...(embeddedFonts.length ? { embeddedFonts } : {}), ...(watermark ? { watermark } : {}) };
 }

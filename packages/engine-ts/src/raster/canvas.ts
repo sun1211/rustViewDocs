@@ -55,11 +55,17 @@ export class Canvas {
     for (let i = 4; i < d.length; i += 4) { d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = a; }
   }
 
+  /** While set, pixels outside this device-pixel box are left alone (clipped items). */
+  clipBox: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number } | undefined;
+
   /** Composites a colour onto one pixel with coverage `cov` (0..1). */
   private blend(i: number, c: Rgba, cov: number): void {
     // Source alpha scaled by coverage; nothing to do when transparent
     const sa = c.a * cov;
     if (sa <= 0) return;
+    // A clipped item paints only inside its box (pixel index → column and row)
+    const cb = this.clipBox;
+    if (cb) { const p = i >> 2, x = p % this.width, y = (p - x) / this.width; if (x < cb.x0 || x >= cb.x1 || y < cb.y0 || y >= cb.y1) return; }
     const d = this.rgba;
     const da = d[i + 3]! / 255;
     const oa = sa + da * (1 - sa);
@@ -163,7 +169,7 @@ export class Canvas {
   }
 
   /** Draws an RGBA image into a device rectangle with bilinear sampling, optional source crop and opacity. */
-  drawImage(img: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, dx: number, dy: number, dw: number, dh: number, crop?: { readonly l: number; readonly t: number; readonly r: number; readonly b: number }, opacity = 1): void {
+  drawImage(img: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, dx: number, dy: number, dw: number, dh: number, crop?: { readonly l: number; readonly t: number; readonly r: number; readonly b: number }, opacity = 1, flipH = false, flipV = false): void {
     if (dw <= 0 || dh <= 0 || img.width <= 0 || img.height <= 0) return;
     const c = crop ?? { l: 0, t: 0, r: 0, b: 0 };
     // Source window in image pixels after cropping
@@ -171,8 +177,9 @@ export class Canvas {
     const x0 = Math.max(0, Math.floor(dx)), x1 = Math.min(this.width, Math.ceil(dx + dw)), y0 = Math.max(0, Math.floor(dy)), y1 = Math.min(this.height, Math.ceil(dy + dh));
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {
-        // Map the destination pixel centre back into the source window
-        const u = sx + ((x + 0.5 - dx) / dw) * sw - 0.5, v = sy + ((y + 0.5 - dy) / dh) * sh - 0.5;
+        // Map the destination pixel centre back into the source window (mirrored when flipped)
+        const fu = (x + 0.5 - dx) / dw, fv = (y + 0.5 - dy) / dh;
+        const u = sx + (flipH ? 1 - fu : fu) * sw - 0.5, v = sy + (flipV ? 1 - fv : fv) * sh - 0.5;
         const px = sampleBilinear(img, u, v);
         if (px.a > 0) this.blend((y * this.width + x) * 4, { ...px, a: px.a * opacity }, 1);
       }

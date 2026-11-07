@@ -522,7 +522,7 @@ function drawPic(c: Ctx, pic: XNode, g: GroupMap): void {
   // EMF/WMF pictures are drawn from their records; everything else through the image decoders
   const meta = bytes && (mime === "image/x-emf" || mime === "image/x-wmf") ? parseMetafile(bytes) : undefined;
   if (meta && meta.items.length) for (const it of metafileItems(meta, rect)) emit(c, it);
-  else if (bytes && mime && bytes.length < 32 * 1024 * 1024 && mime !== "image/svg+xml" && !meta) emit(c, { type: "image", ...rect, mime, bytes, ...(crop ? { crop } : {}), ...fx });
+  else if (bytes && mime && bytes.length < 32 * 1024 * 1024 && mime !== "image/svg+xml" && !meta) emit(c, { type: "image", ...rect, mime, bytes, ...(crop ? { crop } : {}), ...(xf.flipH ? { flipH: true } : {}), ...(xf.flipV ? { flipV: true } : {}), ...fx });
   else { emit(c, { type: "rect", ...rect, fill: "#eeeeee", stroke: "#bbbbbb", strokeWidth: 0.5 }); c.deck.warnings.set("image-skipped", (c.deck.warnings.get("image-skipped") ?? 0) + 1); }
   // Embedded video/audio: a:videoFile/a:audioFile (link) or p14:media (embed) → bytes for the UI's player
   const nvPr = path(pic, "nvPicPr", "nvPr");

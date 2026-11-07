@@ -41,6 +41,13 @@ export function translatePath(d: string, dx: number, dy: number): string {
 
 /** Moves one drawing primitive (core `DrawItem` or engine `SceneItem`) by (dx, dy). */
 export function offsetItem(it: DrawItem | SceneItem, dx: number, dy: number): SceneItem {
+  // A clip box moves with its item
+  const moved = offsetShape(it, dx, dy);
+  return "clip" in it && it.clip ? { ...moved, clip: { ...it.clip, x: it.clip.x + dx, y: it.clip.y + dy } } : moved;
+}
+
+/** Moves the geometry of one primitive (without its clip). */
+function offsetShape(it: DrawItem | SceneItem, dx: number, dy: number): SceneItem {
   // Boxes and text move by their origin, lines by both ends, paths command by command
   switch (it.type) {
     case "rect": case "image": return { ...it, x: it.x + dx, y: it.y + dy } as SceneItem;
@@ -63,6 +70,16 @@ export function turnPoint(x: number, y: number, deg: number, cx: number, cy: num
  * boxes become polygons. Pictures and free paths are returned as they are (the scene has no transform for them).
  */
 export function turnItem(it: SceneItem, deg: number, cx: number, cy: number): SceneItem {
+  // A clip box becomes the box around its turned corners (clips stay axis-aligned)
+  const turned = turnShape(it, deg, cx, cy);
+  if (!it.clip) return turned;
+  const c = it.clip, pts = [[c.x, c.y], [c.x + c.w, c.y], [c.x, c.y + c.h], [c.x + c.w, c.y + c.h]].map(([x, y]) => turnPoint(x!, y!, deg, cx, cy));
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  return { ...turned, clip: { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) } };
+}
+
+/** Turns the geometry of one primitive (without its clip). */
+function turnShape(it: SceneItem, deg: number, cx: number, cy: number): SceneItem {
   switch (it.type) {
     // Text carries its rotation; one already turned about its own origin (a watermark) is left alone
     case "text": return it.rotate ? it : { ...it, rotate: deg, origin: { x: cx, y: cy } };

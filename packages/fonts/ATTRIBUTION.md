@@ -1,6 +1,6 @@
 # Font attribution
 
-Every file in this package (convention §11.7). All fonts are SIL Open Font License 1.1; the licence texts are in `licenses/`.
+Every file in this package (convention §11.7). All fonts are SIL Open Font License 1.1; the licence texts are in `licenses/`. Noto Sans Symbols 2 and Noto Sans Math are not substitutes: the engine draws characters the text font lacks (dingbats, ballot boxes, maths operators) from them.
 
 | File | Author | Source | Licence | SHA-256 |
 |---|---|---|---|---|
@@ -24,3 +24,5 @@ Every file in this package (convention §11.7). All fonts are SIL Open Font Lice
 | files/LiberationSerif-BoldItalic.ttf | Red Hat, Inc.; digitized data by Google (Tinos) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (licenses/Liberation-OFL.txt) | `f17db8af71e24d2066b587546021d4f0b296be389512b658dec3c09affeb11a7` |
 | files/LiberationSerif-Italic.ttf | Red Hat, Inc.; digitized data by Google (Tinos) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (licenses/Liberation-OFL.txt) | `0e3dea9f8d613e006ccfa62201f33e265d19167bd0907725c3e145368b04fc2e` |
 | files/LiberationSerif-Regular.ttf | Red Hat, Inc.; digitized data by Google (Tinos) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (licenses/Liberation-OFL.txt) | `058ea80864aef09a23f45cbec2bb5400bc3dfbdea01c3f10538a21fcb497fb74` |
+| files/NotoSansSymbols2-Regular.ttf | The Noto Project Authors | https://github.com/google/fonts/tree/main/ofl/notosanssymbols2 | OFL-1.1 (licenses/NotoSansSymbols2-OFL.txt) | `7d5fb73b7ca67a6798101741f5d280a3d016a56a197afcd4199dbb57b4b82a21` |
+| files/NotoSansMath-Regular.ttf | The Noto Project Authors | https://github.com/google/fonts/tree/main/ofl/notosansmath | OFL-1.1 (licenses/NotoSansMath-OFL.txt) | `3f495fe933c06786e4d5f6d86b8ee70b6753a68ee3b9d87528726de0f6e2c47d` |

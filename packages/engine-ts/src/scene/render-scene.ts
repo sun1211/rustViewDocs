@@ -56,7 +56,14 @@ export function renderScene(scene: Scene, o: RenderOptions, fonts: FontDb, image
     // 3. Per-shape animation: offset, scale and rotation about the shape box, alpha, clip, mask and colour tints
     const box = st?.box ?? itemBox(it);
     const t = st ? compose(base, shapeMatrix(st, box)) : base;
+    // A clipped item paints only inside its box mapped to device pixels (the box of its four corners)
+    if (it.clip) {
+      const xs = [0, 1].flatMap((i) => [0, 1].map((j) => (it.clip!.x + i * it.clip!.w) * t.a + (it.clip!.y + j * it.clip!.h) * t.c + t.e));
+      const ys = [0, 1].flatMap((i) => [0, 1].map((j) => (it.clip!.x + i * it.clip!.w) * t.b + (it.clip!.y + j * it.clip!.h) * t.d + t.f));
+      canvas.clipBox = { x0: Math.floor(Math.min(...xs)), y0: Math.floor(Math.min(...ys)), x1: Math.ceil(Math.max(...xs)), y1: Math.ceil(Math.max(...ys)) };
+    }
     drawWithEffects(canvas, st?.tints?.length ? tintItem(it, st.tints) : it, t, paper, st?.opacity ?? 1, fonts, images, st && (st.clip || st.mask) ? visibility(st, box, t) : undefined);
+    canvas.clipBox = undefined;
   }
   return { width: w, height: h, rgba: canvas.rgba };
 }
@@ -438,7 +445,8 @@ function drawItem(c: Canvas, it: SceneItem, t: Transform, paper: PaperTheme, opa
       const x = cx - w / 2, y = cy - h / 2;
       // Undecodable images draw a neutral placeholder box so the layout stays visible
       if (!img) { c.fillRectFast(x, y, x + w, y + h, () => parseColor("#e0e0e0", opacity)); return; }
-      c.drawImage(img, x, y, w, h, it.crop, opacity);
+      // A picture's own opacity (washout) multiplies the shape's animation opacity
+      c.drawImage(img, x, y, w, h, it.crop, opacity * Math.min(1, Math.max(0, it.alpha ?? 1)), it.flipH === true, it.flipV === true);
       return;
     }
     case "text": {
@@ -460,24 +468,33 @@ function drawText(c: Canvas, it: Extract<SceneItem, { type: "text" }>, t: Transf
   const color = parseColor(mapColor(it.color, paper), opacity);
   const paint: PaintFn = clip ? (x, y) => (clip(x, y) ? color : CLEAR) : () => color;
   const face = fonts.resolve(it.font.family, it.font.bold, it.font.italic);
-  // Anchor: middle/end shift the start by the measured width
-  const width = fonts.measure(it.text, it.font);
+  // Anchor: middle/end shift the start by the measured width (character spacing included)
+  const track = it.tracking ?? 0;
+  const width = fonts.measure(it.text, it.font) + (track ? track * it.text.length : 0);
   let x = it.anchor === "middle" ? it.x - width / 2 : it.anchor === "end" ? it.x - width : it.x;
   const startX = x;
+  const inked: number[] = [];
   if (face) {
     const k = it.font.size / face.font.unitsPerEm;
     const shear = face.syntheticItalic ? 0.2 : 0;
     const polys: Polyline[] = [];
     let prev = -1;
     for (const ch of it.text) {
-      const g = face.font.glyphId(ch.codePointAt(0) ?? 32);
-      if (prev >= 0) x += face.font.kerning(prev, g) * k;
+      const cp = ch.codePointAt(0) ?? 32;
+      // Where each non-space character starts and ends, for words-only underlines
+      const x0 = x;
+      let g = face.font.glyphId(cp), font = face.font, kk = k;
+      // A character the face lacks is drawn from the face that has it (or a lookalike), as `measure` counted it
+      const fb = g === 0 ? fonts.glyphFallback(cp, face.font, it.font.bold, it.font.italic) : undefined;
+      if (fb) { font = fb.font; g = fb.glyph; kk = it.font.size / fb.font.unitsPerEm; }
+      if (prev >= 0 && !fb) x += face.font.kerning(prev, g) * k;
       // Glyph space (y up) → scene points (y down, italic shear) → device pixels (any affine, rotation included)
-      const gt = compose(t, { a: k, b: 0, c: -k * shear, d: -k, e: x, f: it.y });
-      const outline = face.font.outline(g);
+      const gt = compose(t, { a: kk, b: 0, c: -kk * shear, d: -kk, e: x, f: it.y });
+      const outline = font.outline(g);
       if (outline) polys.push(...outlinePolys(outline, gt));
-      x += face.font.advance(g) * k + (face.syntheticBold ? it.font.size * 0.02 : 0);
-      prev = g;
+      x += font.advance(g) * kk + (face.syntheticBold ? it.font.size * 0.02 : 0) + track;
+      prev = fb ? -1 : g;
+      if (!/\s/.test(ch)) inked.push(x0, x);
     }
     if (polys.length) {
       c.fillPolylines(polys, paint);
@@ -490,8 +507,10 @@ function drawText(c: Canvas, it: Extract<SceneItem, { type: "text" }>, t: Transf
   }
   // Decorations are thin rectangles under or through the run
   const thick = Math.max(1, it.font.size * 0.06 * t.d);
-  if (it.underline) { const y = (it.y + it.font.size * 0.12) * t.d + t.f; c.fillRectFast(startX * t.a + t.e, y, (startX + width) * t.a + t.e, y + thick, paint); }
-  if (it.strike) { const y = (it.y - it.font.size * 0.3) * t.d + t.f; c.fillRectFast(startX * t.a + t.e, y, (startX + width) * t.a + t.e, y + thick, paint); }
+  // Underline and strikethrough follow a horizontally scaled run (w:w) to its drawn end
+  const decoW = width * (it.stretch ?? 1);
+  if (it.underline) drawUnderline(c, it, t, startX, decoW, thick, inked, it.underlineColor ? solidPaint(parseColor(mapColor(it.underlineColor, paper), opacity), clip) : paint);
+  if (it.strike) { const y = (it.y - it.font.size * 0.3) * t.d + t.f; c.fillRectFast(startX * t.a + t.e, y, (startX + decoW) * t.a + t.e, y + thick, paint); }
 }
 
 /** TrueType quadratic contours → polylines (implied on-curve points between consecutive off-curve points). */
@@ -522,4 +541,40 @@ function outlinePolys(o: GlyphOutline, t: Transform): Polyline[] {
     out.push({ pts: poly, closed: true });
   }
   return out;
+}
+
+/** A paint function for one colour, honouring a clip mask when there is one. */
+function solidPaint(color: ReturnType<typeof parseColor>, clip?: (x: number, y: number) => boolean): PaintFn {
+  return clip ? (x, y) => (clip(x, y) ? color : CLEAR) : () => color;
+}
+
+/**
+ * Draws an underline below a text item in its style: single and words-only bars (words skips the spaces), a thicker
+ * bar, two thin bars, dots, dashes or a wave. Positions are scene points mapped through `t` (no rotation).
+ */
+function drawUnderline(c: Canvas, it: Extract<SceneItem, { type: "text" }>, t: Transform, startX: number, width: number, thick: number, inked: readonly number[], paint: PaintFn): void {
+  const y = (it.y + it.font.size * 0.12) * t.d + t.f;
+  const X = (v: number): number => v * t.a + t.e;
+  const style = it.underlineStyle ?? "single";
+  // Horizontal spans to underline: the whole run, or each run of non-space characters
+  const spans: [number, number][] = [];
+  if (style === "words" && inked.length) for (let i = 0; i < inked.length; i += 2) {
+    const a = inked[i]!, b = inked[i + 1]!, last = spans[spans.length - 1];
+    if (last && Math.abs(last[1] - a) < 0.01) last[1] = b; else spans.push([a, b]);
+  } else spans.push([startX, startX + width]);
+  for (const [a, b] of spans) {
+    const xa = X(a), xb = X(b);
+    // Bars: single (and words), thick at twice the weight, double as two thinner bars a bar apart
+    if (style === "single" || style === "words") c.fillRectFast(xa, y, xb, y + thick, paint);
+    else if (style === "thick") c.fillRectFast(xa, y, xb, y + thick * 2, paint);
+    else if (style === "double") { const h = Math.max(1, thick * 0.7); c.fillRectFast(xa, y, xb, y + h, paint); c.fillRectFast(xa, y + h * 2.2, xb, y + h * 3.2, paint); }
+    // Dots and dashes: a stroked line with a dash pattern in device pixels
+    else if (style === "dotted" || style === "dashed") c.strokePolylines([{ pts: [xa, y + thick / 2, xb, y + thick / 2], closed: false }], thick, paint, style === "dotted" ? [thick, thick * 1.5] : [thick * 4, thick * 2]);
+    else {
+      // Wave: a zigzag a little taller than the bar, one period every four bar widths
+      const pts: number[] = [], period = Math.max(3, thick * 4), amp = Math.max(1, thick);
+      for (let x = xa, k = 0; x <= xb + 0.01 && k < 20000; x += period / 2, k++) pts.push(Math.min(x, xb), y + (k % 2 ? amp : 0));
+      if (pts.length >= 4) c.strokePolylines([{ pts, closed: false }], thick, paint);
+    }
+  }
 }

@@ -43,8 +43,9 @@ describe("[F-CORE-11] node adapters", () => {
   it("[F-CORE-10] loads the OFL pack with hash verification", () => {
     // The bundled pack resolves from the repo's fonts package and passes its hash check
     const pack = readFontPack(join(dirname(fileURLToPath(import.meta.url)), "../../fonts"));
-    expect(pack.map((f) => f.family)).toEqual(expect.arrayContaining(["Carlito", "Caladea", "Liberation Sans", "Liberation Serif", "Liberation Mono"]));
-    expect(pack).toHaveLength(20);
+    // Four styles of each of the five text families, plus the two symbol fallback faces
+    expect(pack.map((f) => f.family)).toEqual(expect.arrayContaining(["Carlito", "Caladea", "Liberation Sans", "Liberation Serif", "Liberation Mono", "Noto Sans Symbols 2", "Noto Sans Math"]));
+    expect(pack).toHaveLength(22);
   });
 
   it("[F-CORE-10] scans font folders by file name", async () => {

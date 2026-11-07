@@ -53,6 +53,11 @@ export interface TextRun {
   readonly text: string;
   /** x of each character boundary in points, length `text.length + 1`, ascending. */
   readonly edgesPt: readonly number[];
+  /**
+   * Turned text (rotated or vertical text boxes): `rect` and `edgesPt` are in the run's own unturned frame, and the run
+   * is drawn turned `deg` degrees clockwise about (cx, cy) in page points.
+   */
+  readonly turn?: { readonly deg: number; readonly cx: number; readonly cy: number };
 }
 
 /** A text position: run index on a page (or slide) plus a character offset in that run. */

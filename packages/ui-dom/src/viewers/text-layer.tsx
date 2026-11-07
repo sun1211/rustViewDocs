@@ -27,10 +27,20 @@ export function TextLayer({ page, runs, cssPerPt }: TextLayerProps): ReactElemen
 }
 
 /** Position and size of a run in CSS pixels. */
-function getRunStyle(run: TextRun, k: number): { left: number; top: number; fontSize: number; lineHeight: string } {
+function getRunStyle(run: TextRun, k: number): { left: number; top: number; fontSize: number; lineHeight: string; transform?: string } {
   const h = run.rect.h * k;
   // The font box is the run's height; line-height equals it so the span is exactly one line tall
-  return { left: run.rect.x * k, top: run.rect.y * k, fontSize: h, lineHeight: `${h}px` };
+  const base = { left: run.rect.x * k, top: run.rect.y * k, fontSize: h, lineHeight: `${h}px` };
+  // Turned text (rotated or vertical text boxes) turns its span the same way, until fitSpans adds the width fit
+  const turn = turnTransform(run, k);
+  return turn ? { ...base, transform: turn } : base;
+}
+
+/** The CSS turn of a run's span (about the run's turn centre, relative to the span's top-left corner), or "". */
+export function turnTransform(run: TextRun, k: number): string {
+  if (!run.turn || run.turn.deg % 360 === 0) return "";
+  const ox = (run.turn.cx - run.rect.x) * k, oy = (run.turn.cy - run.rect.y) * k;
+  return `translate(${ox.toFixed(2)}px, ${oy.toFixed(2)}px) rotate(${run.turn.deg}deg) translate(${(-ox).toFixed(2)}px, ${(-oy).toFixed(2)}px)`;
 }
 
 /** Scales every span horizontally to its run's width (reads all widths first, then writes, to avoid layout thrashing). */
@@ -44,7 +54,10 @@ export function fitSpans(layer: HTMLElement, runs: readonly TextRun[], k: number
     const target = (runs[i]?.rect.w ?? 0) * k;
     const width = natural[i] ?? 0;
     const scale = width > 0 && target > 0 ? target / width : 1;
-    span.style.transform = Math.abs(scale - 1) > 0.01 ? `scaleX(${scale.toFixed(4)})` : "";
+    // A turned run keeps its turn; the width fit applies in the run's own frame (rightmost transform first)
+    const fit = Math.abs(scale - 1) > 0.01 ? `scaleX(${scale.toFixed(4)})` : "";
+    const turn = runs[i] ? turnTransform(runs[i]!, k) : "";
+    span.style.transform = [turn, fit].filter(Boolean).join(" ");
   });
 }
 

@@ -9,6 +9,9 @@ export interface FontSpec { readonly family: string; readonly size: number; read
 /** A linear gradient (angle in degrees, 0 = left→right) with colour stops at positions 0..1. */
 export interface Gradient { readonly angle: number; readonly stops: readonly { readonly pos: number; readonly color: string }[] }
 
+/** How an underline is drawn: Word's w:u kinds reduced to the shapes that look different. */
+export type UnderlineStyle = "single" | "words" | "double" | "thick" | "dotted" | "dashed" | "wavy";
+
 /** A paint: a hex colour or a gradient. */
 export type Paint = string | Gradient;
 
@@ -34,6 +37,10 @@ export type SceneItem = (
       readonly width: number; readonly underline?: boolean; readonly strike?: boolean; readonly anchor?: "start" | "middle" | "end";
       /** Horizontal stretch of the glyphs about the start point (watermarks fitted to a box). */
       readonly stretch?: number;
+      /** Extra space after each glyph, in points before the stretch (character spacing). */
+      readonly tracking?: number;
+      /** Underline look when `underline` is set (default single) and its colour (default the text colour). */
+      readonly underlineStyle?: UnderlineStyle; readonly underlineColor?: string;
       /** Rotation in degrees (clockwise) about `origin` (watermarks). */
       readonly rotate?: number; readonly origin?: { readonly x: number; readonly y: number };
     }
@@ -41,11 +48,17 @@ export type SceneItem = (
       readonly type: "image"; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly mime: string; readonly bytes: Uint8Array;
       /** Source crop as fractions of the image (0..1), default the whole image. */
       readonly crop?: { readonly l: number; readonly t: number; readonly r: number; readonly b: number };
+      /** Mirrored left-right / top-bottom (a flipped picture). */
+      readonly flipH?: boolean; readonly flipV?: boolean;
+      /** Opacity 0..1 of the picture (washed-out watermarks); default opaque. */
+      readonly alpha?: number;
       /** Already-decoded pixels (metafile bitmaps); used instead of decoding `bytes`. */
       readonly pixels?: { readonly width: number; readonly height: number; readonly rgba: Uint8Array };
     }
 ) & {
   readonly shape?: number; readonly shadow?: Shadow; readonly glow?: Glow;
+  /** Drawn only inside this box (scene points): text clipped at its text box's edge. */
+  readonly clip?: BoxPt;
   /** Soft edges: the item fades out over this many points inside its outline. */
   readonly softEdge?: number;
   readonly reflection?: Reflection;

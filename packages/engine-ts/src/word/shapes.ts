@@ -9,7 +9,7 @@ import { emuToPt } from "../color.js";
 import { drawShapeTree, type ShapeRoot, type ShapeTextHook } from "../slides/render.js";
 import { colorOf, fillOf, type Theme } from "../slides/theme.js";
 import type { SceneItem } from "../scene/scene.js";
-import { layoutTextBox, moved } from "./layout.js";
+import { layoutLinkedBox, layoutTextBox, moved, type LinkedBox } from "./layout.js";
 import { turnItem, turnPoint } from "../scene/offset.js";
 import type { Block, DrawAt, Measurer, TextBody, VectorDraw, VectorResult } from "./model.js";
 
@@ -31,8 +31,13 @@ export interface ShapeHost {
   theme(): Theme;
   /** Parses the content of a text box; empty when text boxes nest too deeply. */
   blocks(content: XNode): Block[];
+  /** The document's chains of linked text boxes by id (shared by every drawing, which may be on other pages). */
+  chains(): Map<string, Chain>;
   warn(code: string): void;
 }
+
+/** A chain of linked text boxes: the story (from the first box) and every box by its sequence number. */
+export interface Chain { blocks?: readonly Block[]; readonly boxes: Map<number, XNode> }
 
 /** Namespace prefixes a Choice may require and still be understood. Not listed: `wpi` (ink) and `w14` (ink, checkbox), whose Fallback is a picture or glyph we can draw. */
 const KNOWN_REQUIRES: ReadonlySet<string> = new Set(["wps", "wpg", "wpc", "a14", "wp14", "w15", "w16se", "w16cid", "w16", "w16cex", "w16sdtdh", "v", "m"]);
@@ -69,8 +74,8 @@ export function isShapeDrawing(drawing: XNode): boolean {
   return uri.endsWith("/wordprocessingShape") || uri.endsWith("/wordprocessingGroup") || uri.endsWith("/wordprocessingCanvas");
 }
 
-/** The text boxes of a shape tree, parsed in document order (list numbering follows reading order). */
-function collectTexts(host: ShapeHost, root: XNode): Map<XNode, readonly Block[]> {
+/** The text boxes of a shape tree, parsed in document order (list numbering follows reading order); linked boxes join their chain. */
+function collectTexts(host: ShapeHost, root: XNode, links: Map<XNode, { id: string; seq: number }>): Map<XNode, readonly Block[]> {
   const texts = new Map<XNode, readonly Block[]>();
   // Pre-order walk with an explicit stack (children pushed reversed so they pop in document order)
   const stack: XNode[] = [...kids(root)].reverse();
@@ -84,8 +89,18 @@ function collectTexts(host: ShapeHost, root: XNode): Map<XNode, readonly Block[]
       // Past the cap the text is dropped and reported, so a hostile group cannot make the reader parse thousands of stories
       if (story && texts.size < MAX_TEXT_BOXES) texts.set(n, host.blocks(story));
       else if (story) host.warn("object-not-drawn");
-      // Text flowing between linked boxes is not chained; say so once per shape
-      if (kid(n, "linkedTxbx")) host.warn("feature-not-supported");
+      // Linked boxes: the first (txbx id) owns the story, the others (linkedTxbx id + seq) continue it
+      const headId = attr(kid(n, "txbx"), "id"), link = kid(n, "linkedTxbx");
+      const id = link ? attr(link, "id") : story ? headId : undefined, seq = link ? Math.min(1000, Math.max(1, numAttr(link, "seq") ?? 1)) : 0;
+      if (id !== undefined) {
+        const chains = host.chains();
+        const chain = chains.get(id) ?? { boxes: new Map<number, XNode>() };
+        const own = texts.get(n);
+        if (!link && own) chain.blocks = own;
+        if (chain.boxes.size < 64) chain.boxes.set(seq, n);
+        chains.set(id, chain);
+        links.set(n, { id, seq });
+      }
     } else if (n.name === "grpSp" || n.name === "wgp" || n.name === "wpc") stack.push(...[...kids(n)].reverse());
     // Alternate content inside a group: the first Choice, as the drawer does
     else if (n.name === "AlternateContent") stack.push(...[...kids(kid(n, "Choice") ?? n)].reverse());
@@ -110,7 +125,8 @@ function bodyOf(sp: XNode, rectW: number, rectH: number, theme: Theme): TextBody
   const fontScale = (numAttr(fit, "fontScale") ?? 100000) / 100000, lineReduction = (numAttr(fit, "lnSpcReduction") ?? 0) / 100000;
   const shrink = fit && fontScale > 0 && fontScale < 1 ? { fontScale, lineReduction: Math.min(0.5, Math.max(0, lineReduction)) } : undefined;
   return {
-    inset: { l, t, r, b }, anchor: anchor === "ctr" ? "ctr" : anchor === "b" ? "b" : "t", wrap: attr(bp, "wrap") !== "none",
+    // Text is cut off at the shape's edges unless the shape grows to fit it
+    inset: { l, t, r, b }, anchor: anchor === "ctr" ? "ctr" : anchor === "b" ? "b" : "t", wrap: attr(bp, "wrap") !== "none", clip: !kid(bp, "spAutoFit"),
     ...(color ? { color } : {}), ...(shrink ? { shrink } : {}),
   };
 }
@@ -121,15 +137,18 @@ function textTurn(sp: XNode): number {
   return v === "vert270" ? 270 : v === "horz" || v === "" ? 0 : 90;
 }
 
-/** A result turned `deg` degrees clockwise about (cx, cy): items turn, link boxes grow to the turned bounds, the text layer is dropped (it cannot follow a turn). */
-function turned(r: VectorResult, deg: number, cx: number, cy: number): VectorResult {
+/** A result turned `deg` degrees clockwise about (cx, cy): items turn, link boxes grow to the turned bounds, text runs record the turn. */
+export function turned(r: VectorResult, deg: number, cx: number, cy: number): VectorResult {
   const links = (r.links ?? []).map((l) => {
     // The link's turned corners give its new axis-aligned box
     const pts = [[l.rect.x, l.rect.y], [l.rect.x + l.rect.w, l.rect.y], [l.rect.x, l.rect.y + l.rect.h], [l.rect.x + l.rect.w, l.rect.y + l.rect.h]].map(([x, y]) => turnPoint(x!, y!, deg, cx, cy));
     const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
     return { ...l, rect: { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) } };
   });
-  return { items: r.items.map((it) => turnItem(it, deg, cx, cy)), runs: [], links };
+  // Runs keep their unturned geometry and say how they are turned (selection maps through it); a run turned twice
+  // about different centres cannot be described that way and leaves the text layer
+  const runs = (r.runs ?? []).flatMap((t) => (t.turn ? [] : [{ ...t, turn: { deg, cx, cy } }]));
+  return { items: r.items.map((it) => turnItem(it, deg, cx, cy)), runs, links };
 }
 
 /**
@@ -161,7 +180,9 @@ export function loadShapes(host: ShapeHost, drawing: XNode, w: number, h: number
     root = { ox: -emuToPt(numAttr(off, "x") ?? 0), oy: -emuToPt(numAttr(off, "y") ?? 0), sx: 1, sy: 1 };
   } else return undefined;
   // 2. Text boxes are parsed now, while the document's styles and numbering are at hand
-  const texts = collectTexts(host, tree);
+  const links = new Map<XNode, { id: string; seq: number }>();
+  const texts = collectTexts(host, tree, links);
+  const chains = host.chains();
   const theme = host.theme();
   // A canvas paints its own background (wpc:bg) under its members
   const bg = canvas ? fillOf(kid(canvas, "bg"), theme) : undefined;
@@ -169,6 +190,16 @@ export function loadShapes(host: ShapeHost, drawing: XNode, w: number, h: number
   // 3. Drawing is deferred to layout time, when the font metrics and the page are known
   return (m: Measurer, at?: DrawAt) => {
     const hook: ShapeTextHook = (sp, box) => {
+      // A box of a chain with more than one box shows its share of the chain's story
+      const link = links.get(sp), chain = link ? chains.get(link.id) : undefined;
+      if (link && chain && chain.blocks && chain.boxes.size > 1) {
+        const order = [...chain.boxes.entries()].sort((a, b) => a[0] - b[0]);
+        const size = (n: XNode): { w: number; h: number } => { const e = path(n, "spPr", "xfrm", "ext"); return { w: emuToPt(numAttr(e, "cx") ?? 0), h: emuToPt(numAttr(e, "cy") ?? 0) }; };
+        const boxes: LinkedBox[] = order.map(([, n]) => { const s = n === sp ? { w: box.rect.w, h: box.rect.h } : size(n); return { ...s, body: bodyOf(n, s.w, s.h, theme) }; });
+        const index = order.findIndex(([, n]) => n === sp);
+        const r = moved(layoutLinkedBox(chain.blocks, boxes, index, m, at), box.rect.x, box.rect.y);
+        return { items: r.items, runs: r.runs ?? [], ...(r.links ? { links: r.links } : {}) };
+      }
       // Only shapes that had a w:txbxContent have text for us
       const blocks = texts.get(sp);
       if (!blocks) return undefined;
