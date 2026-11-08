@@ -7,6 +7,8 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { docx, docxFeatures, pptx, xlsx, xlsxFeatures } from "../../../../packages/engine-ts/test/fixtures/ooxml.js";
 import { encryptAgile } from "../../../../packages/engine-ts/test/fixtures/binary.js";
 import { buildPdf, simplePdf } from "../../../../packages/engine-ts/test/fixtures/pdf.js";
+import { at as figAt, box as figBox, dropShadow, figBytes, figDoc, fig, frame as figFrame, gradient as figGradient, rect as figRect, rgba as figRgba, solid as figSolid, strokeOf, textNode } from "../../../../packages/engine-ts/test/fixtures/design.js";
+import { artboard, box, circle, clipGroup, effect, fill, gradient, layer, node, path, png, b64, poly, red, rgb, solid, stroke, text, vectorBytes, vectorDoc } from "../../../../packages/engine-ts/test/fixtures/vector.js";
 
 const XML = '<?xml version="1.0" encoding="UTF-8"?>';
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -160,6 +162,100 @@ function deckWithNotes() {
  * square on page 1, a landscape fourth page, a two-level outline whose last entry uses a named destination, and on page 1
  * five link annotations (web, mail, script, local file, jump to the appendix) plus a script action that must be ignored.
  */
+/**
+ * The design file used by the end-to-end suite: document page "Specs" holds "Wide" (800 × 300) and page "App" holds the screens "Home" (390 × 844: a gradient, a card with a drop shadow, an ellipse, a donut,
+ * an inside stroke, a subtracted boolean, a frosted panel over stripes, text) and "Detail" (390 × 600 with an instance and text). The tall screens come last: the viewer scrolls to the top of a short last page only when it can.
+ */
+function designFile() {
+  const text = (x, y, w, h, s, size, c = figSolid(255, 255, 255)) => textNode(x, y, w, h, s, size, c);
+  // Prepare home
+  const home = figFrame(0, 0, 390, 844, { name: "Home", clip: true, fills: [figGradient("linear", [[0, figRgba(0, 0, 96)], [1, figRgba(255, 204, 0)]], [0.5, 0], [0.5, 1], [0, 0])] }, [
+    text(20, 30, 340, 36, "Trail guide", 28),
+    text(20, 76, 340, 24, "Find the trail head", 18),
+    figRect(20, 120, 350, 160, figSolid(255, 255, 255), { name: "Card", corners: { radii: [24, 24, 24, 24], smoothing: 0 }, effects: [dropShadow(figRgba(0, 0, 0, 0.5), 0, 14, 24)] }),
+    figBox("ellipse", 30, 310, 100, 100, { fills: [figSolid(255, 0, 0)], start: 0, sweep: Math.PI * 2, inner: 0 }),
+    figBox("ellipse", 150, 310, 100, 100, { fills: [figSolid(0, 160, 0)], start: 0, sweep: Math.PI * 2, inner: 0.5 }),
+    figBox("rectangle", 270, 310, 100, 100, { strokes: [figSolid(0, 0, 0)], stroke: strokeOf(10, "inside") }),
+    figBox("booleanOp", 30, 440, 100, 100, { op: "subtract", fills: [figSolid(255, 0, 255)] }, [figRect(0, 0, 60, 60, figSolid(0, 0, 0)), figRect(30, 30, 60, 60, figSolid(0, 0, 0))]),
+    figRect(0, 580, 195, 80, figSolid(255, 0, 0), { name: "Left stripe" }),
+    figRect(195, 580, 195, 80, figSolid(0, 0, 255), { name: "Right stripe" }),
+    figRect(60, 580, 270, 80, figSolid(255, 255, 255, 0.1), { name: "Frost", effects: [{ type: "backgroundBlur", radius: 40, blur_type: "uniform", visible: true }] }),
+  ]);
+  // Prepare detail
+  const detail = figFrame(420, 0, 390, 600, { name: "Detail", fills: [figSolid(240, 240, 240)] }, [
+    text(20, 30, 340, 36, "Trail details", 28, figSolid(0, 0, 0)),
+    fig("instance", { transform: figAt(20, 100), width: 160, height: 120, component: 99, fills: [figSolid(0, 120, 200)] }, [figRect(10, 10, 40, 40, figSolid(255, 255, 0))]),
+  ]);
+  // Prepare wide
+  const wide = figFrame(0, 0, 800, 300, { name: "Wide", fills: [figSolid(30, 30, 60)] }, [text(40, 40, 400, 40, "Reference", 32)]);
+  return figBytes(figDoc([{ name: "Specs", background: figRgba(255, 255, 255), children: [wide] }, { name: "App", background: figRgba(30, 30, 30), children: [home, detail] }], { name: "Trail app" }));
+}
+
+/**
+ * The vector poster used by the end-to-end suite: three artboards ("Front" 600 × 800, "Back" 800 × 600, "Notes" 400 × 400). Front has a
+ * gradient sky, a red disc, a clipped panel, an outer glow, a multiply blend and text ("Torque specification" three times); Back has a
+ * radial repeat of squares, a flag envelope, a blend of two keys and an embedded image; Notes has one word ("Reference") and a dashed frame.
+ */
+function posterVector() {
+  const quad = png(2, 2, (x, y) => (y === 0 ? (x === 0 ? [255, 0, 0, 255] : [0, 255, 0, 255]) : x === 0 ? [0, 0, 255, 255] : [255, 255, 255, 255]));
+  // Prepare blue
+  const blue = fill(solid(rgb(0, 0, 255)));
+  const front = [
+    // Sky: yellow at the bottom, navy at the top (angle 90 runs upward); a red disc; a green panel clipped to a circle
+    node({ type: "path", path: poly([[0, 0], [600, 0], [600, 800], [0, 800]]) }, [fill(gradient("Linear", [[0, rgb(255, 204, 0)], [1, rgb(0, 0, 96)]], 90))]),
+    path(circle(300, 400, 80), [fill(solid(rgb(255, 0, 0)))]),
+    clipGroup(path(circle(100, 650, 50), []), [box(0, 600, 200, 700, [fill(solid(rgb(0, 200, 0)))])]),
+    // A white square with a magenta outer glow, a yellow rectangle under a cyan multiply rectangle
+    box(450, 100, 530, 180, [fill(solid(rgb(255, 255, 255)))], { appearance: { items: [fill(solid(rgb(255, 255, 255)))], effects: [effect("stylize.outerGlow", { blur: 20, opacity: 100, mode: "normal", color: "#ff00ff" })] } }),
+    box(40, 40, 240, 140, [fill(solid(rgb(255, 255, 0)))]),
+    box(120, 80, 320, 180, [fill(solid(rgb(0, 255, 255)))], { blend: "Multiply" }),
+    text(40, 280, "Torque specification", 36, rgb(255, 255, 255)),
+    text(40, 340, "Check the torque value twice", 24, rgb(255, 255, 255)),
+    text(40, 380, "Torque is in newton metres", 24, rgb(255, 255, 255)),
+  ];
+  // Prepare back
+  const back = [
+    box(0, 0, 800, 600, [fill(solid(rgb(30, 30, 60)))]),
+    node({ type: "repeat", kind: { type: "radial", instances: 6, radius: 120, center: [200, 300], startAngle: 0, endAngle: 360 }, source: [box(180, 160, 220, 200, [fill(solid(rgb(255, 128, 0)))])] }),
+    node({ type: "envelope", content: [box(440, 80, 760, 160, [fill(solid(rgb(0, 255, 0)))])], kind: { type: "warp", style: "flag", bend: 100, h: 0, v: 0, horizontal: true }, fidelity: 50 }),
+    node({ type: "blend", children: [box(440, 300, 480, 340, [fill(solid(rgb(255, 0, 0)))]), box(700, 300, 740, 340, [blue])], spec: { spacing: { steps: 4 } } }),
+    node({ type: "image", key: "pic", width: 2, height: 2, xf: [50, 0, 0, 50, 460, 420] }),
+  ];
+  const notes = [
+    box(20, 20, 380, 380, [stroke(solid(rgb(0, 0, 0)), 4, { dash: { pattern: [12, 8], offset: 0 } })]),
+    text(60, 200, "Reference", 40, rgb(0, 0, 0)),
+  ];
+  return vectorBytes(vectorDoc({
+    title: "Field poster",
+    artboards: [artboard(0, 0, 600, 800, "Front"), artboard(700, 0, 1500, 600, "Back"), artboard(1600, 0, 2000, 400, "Notes")],
+    layers: [layer(front), layer(back.map((n) => shiftNode(n, 700))), layer(notes.map((n) => shiftNode(n, 1600)))],
+    images: { pic: { mime: "image/png", data: b64(quad) } },
+  }));
+}
+
+/** The node with its coordinates moved right by `dx` (artboards sit side by side in the document: Back at x = 700, Notes at 1600). */
+function shiftNode(n, dx) {
+  // Shift every point, handle, matrix translation and centre in the plain JSON object
+  const move = (v) => {
+    if (Array.isArray(v)) return v.map(move);
+    // Handle the special case first
+    if (v && typeof v === "object") {
+      const out = {};
+      for (const [k, x] of Object.entries(v)) {
+        if (k === "p" || k === "in" || k === "out") out[k] = [x[0] + dx, x[1]];
+        else if (k === "xf" && Array.isArray(x) && x.length === 6) out[k] = [x[0], x[1], x[2], x[3], x[4] + dx, x[5]];
+        else if (k === "center" && Array.isArray(x)) out[k] = [x[0] + dx, x[1]];
+        else out[k] = move(x);
+      }
+      return out;
+    }
+    // The result of the steps above
+    return v;
+  };
+  // The result of the steps above
+  return move(n);
+}
+
 function manualPdf() {
   // 1. Page geometry: four portrait Letter pages and one landscape page (the fourth)
   const titles = ["Introduction", "Scope", "Procedures", "Reference tables", "Appendix"];
@@ -230,6 +326,19 @@ export function writeFixtures(dir) {
   // PDF: the manual, an AES-128 protected file (same password as the Word one), a file whose xref offsets are wrong (opens
   // after a repair), a header with nothing behind it, and a PDF saved under a .docx name (routed by content)
   put("manual", "Field manual.pdf", manualPdf());
+  // VectorCraft documents (kind "vector")
+  put("poster", "Field poster.vectorcraft", posterVector());
+  // FigCraft documents (kind "design")
+  put("design", "Trail app.figcraft", designFile());
+  put("designBare", "Bare design.figcraft", figBytes(figDoc([{ children: [figFrame(0, 0, 200, 200, { name: "Only", fills: [figSolid(255, 0, 0)] })] }]), { zip: false }));
+  put("designBroken", "Broken.figcraft", zipSync({ "other.txt": strToU8("no document here") }));
+  put("designNewer", "Newer.figcraft", figBytes({ ...figDoc([{ children: [] }]), version: 2 }));
+  put("designAsDocx", "Actually a design.docx", figBytes(figDoc([{ children: [figFrame(0, 0, 200, 200, { name: "Only", fills: [figSolid(255, 0, 0)] })] }])));
+  put("vecPacked", "Packed art.vectorcraft", vectorBytes(vectorDoc({ title: "Packed", layers: [layer([box(20, 20, 180, 180, [red]), text(30, 120, "Packed art", 30, rgb(255, 255, 255))])] }), { gzip: true }));
+  put("vecOld", "Old art.drawcraft", vectorBytes(vectorDoc({ format: "drawcraft", version: 1, layers: [layer([box(20, 20, 180, 180, [fill(solid(rgb(0, 0, 255)))])])] })));
+  put("vecBroken", "Broken.vectorcraft", strToU8('{"format":"vectorcraft","version":4,"document":{"artboards":['));
+  put("vecNewer", "Newer.vectorcraft", vectorBytes(vectorDoc({ version: 9, layers: [layer([])] })));
+  put("vecAsDocx", "Actually vector.docx", vectorBytes(vectorDoc({ layers: [layer([box(20, 20, 180, 180, [red])])] })));
   put("pdfSecret", "Secret.pdf", simplePdf({ text: "Secret PDF page", encrypt: { kind: "aesv2", user: "ViewDocs1", owner: "owner-secret" } }));
   put("pdfRepaired", "Repaired.pdf", simplePdf({ text: "Repaired page", xref: "badoffsets" }));
   put("pdfBroken", "Broken.pdf", strToU8("%PDF-1.7\nthis file starts like a PDF but holds no objects at all\n"));

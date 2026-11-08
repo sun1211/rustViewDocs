@@ -36,8 +36,8 @@ for (const [key, path] of Object.entries(files)) {
     entry.styles = sha(json(doc.styles()));
     entry.windows = doc.sheets.map((_s, i) => sha(json({ g: doc.geometry(i), w: doc.window(i, { firstRow: 0, firstCol: 0, lastRow: 80, lastCol: 30 }) })));
   } else {
-    // Word and PDF are made of pages; slides share one size
-    const paged = doc.kind === "word" || doc.kind === "pdf";
+    // Word, PDF, vector and design documents are made of pages; slides share one size
+    const paged = doc.kind === "word" || doc.kind === "pdf" || doc.kind === "vector" || doc.kind === "design";
     const count = paged ? doc.pageCount : doc.slideCount;
     entry.pages = count;
     entry.sizes = sha(json(Array.from({ length: Math.min(count, 200) }, (_v, i) => (paged ? doc.pageSize(i) : doc.slideSize))));

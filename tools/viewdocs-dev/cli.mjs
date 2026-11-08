@@ -34,15 +34,15 @@ export async function run(argv, out = (s) => process.stdout.write(`${s}\n`)) {
     const h = doc.handle;
     switch (cmd) {
       case "info": {
-        // Word and PDF count pages, slides count slides, sheets list their tab names
-        const counts = h.kind === "word" || h.kind === "pdf" ? { pages: h.pageCount } : h.kind === "slides" ? { slides: h.slideCount } : { sheets: h.sheets.map((s) => s.name) };
+        // Word, PDF and vector documents count pages, slides count slides, sheets list their tab names
+        const counts = h.kind === "word" || h.kind === "pdf" || h.kind === "vector" || h.kind === "design" ? { pages: h.pageCount } : h.kind === "slides" ? { slides: h.slideCount } : { sheets: h.sheets.map((s) => s.name) };
         out(JSON.stringify({ ...h.info, ...counts, warnings: h.warnings, missingFonts: h.missingFonts }, null, 2));
         break;
       }
       case "text":
         // text: the whole document, slide by slide, or each sheet's used range as TSV
-        // Word and PDF: full text; slides: text runs; sheets: TSV of each sheet's used area
-        if (h.kind === "word" || h.kind === "pdf") out(h.text());
+        // Word, PDF and vector: full text; slides: text runs; sheets: TSV of each sheet's used area
+        if (h.kind === "word" || h.kind === "pdf" || h.kind === "vector" || h.kind === "design") out(h.text());
         else if (h.kind === "slides") for (let i = 0; i < h.slideCount; i++) out(h.textRuns(i).map((r) => r.text).join("\n"));
         else for (let s = 0; s < h.sheets.length; s++) { const g = h.geometry(s); out(new SheetService(limitsFor("desktop")).copyRange("cli", h, s, { firstRow: 0, firstCol: 0, lastRow: Math.max(0, g.usedRows - 1), lastCol: Math.max(0, g.usedCols - 1) })); }
         break;
