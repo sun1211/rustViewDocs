@@ -6,9 +6,10 @@
 
 import type { Bitmap, PaperTheme } from "@viewdocs/core";
 import { Canvas, parseColor, type PaintFn, type Rgba } from "../raster/canvas.js";
+import { alphaPlane, blurPlane, blurRgba, morph } from "../raster/blur.js";
 import type { Polyline } from "../raster/path.js";
 import { PAPER_COLORS, mapColor } from "../scene/paper.js";
-import type { BlendMode, Clip, DisplayOp, MeshShading, PageDisplay, PdfImage, SoftMask, TilingPattern } from "./display.js";
+import type { BlendMode, Clip, DisplayOp, GroupFilter, MeshShading, Paint, PageDisplay, PdfImage, SoftMask, TilingPattern } from "./display.js";
 import { IDENTITY, applyMatrix, invertMatrix, meanScale, multiply, type Matrix } from "./geometry.js";
 
 /** Rendering options. */
@@ -38,6 +39,8 @@ interface Target {
   readonly cells: Map<TilingPattern, Cell | undefined>;
   readonly shrunk: WeakMap<PdfImage, Map<number, PdfImage>>;
   readonly colors: Map<number, string>;
+  /** How many group layers enclose this target (layers are full tiles: nesting is capped). */
+  readonly depth: number;
 }
 
 /** Clips kept per render (non-rectangular clips hold a mask the size of their box). */
@@ -60,8 +63,8 @@ export function renderDisplay(page: PageDisplay, o: PdfRenderOptions): Bitmap {
 }
 
 /** A fresh target over a canvas. */
-function newTarget(canvas: Canvas, d: Matrix, paper: PaperTheme, signal: AbortSignal | undefined): Target {
-  return { canvas, d, paper, signal, clips: new Map(), masks: new Map(), cells: new Map(), shrunk: new WeakMap(), colors: new Map() };
+function newTarget(canvas: Canvas, d: Matrix, paper: PaperTheme, signal: AbortSignal | undefined, depth = 0): Target {
+  return { canvas, d, paper, signal, clips: new Map(), masks: new Map(), cells: new Map(), shrunk: new WeakMap(), colors: new Map(), depth };
 }
 
 /** Paints a list of ops onto a target. */
@@ -96,6 +99,8 @@ function drawOp(t: Target, op: DisplayOp): void {
       case "stroke": drawStroke(t, op); break;
       case "image": drawImage(t, op); break;
       case "shade": drawShade(t, op); break;
+      case "group": drawGroup(t, op); break;
+      case "boolean": drawBoolean(t, op); break;
     }
   } finally {
     // The canvas state belongs to this op only
@@ -156,7 +161,8 @@ function softMaskOf(t: Target, sm: SoftMask): Uint8Array | undefined {
   // Luminosity: the group composited over its backdrop, as gray; alpha: the group's own alpha
   for (let i = 0; i < w * h; i++) {
     const p = i * 4;
-    out[i] = sm.luminosity ? Math.round(0.3 * layer.rgba[p]! + 0.59 * layer.rgba[p + 1]! + 0.11 * layer.rgba[p + 2]!) : layer.rgba[p + 3]!;
+    const v = sm.luminosity ? Math.round(0.3 * layer.rgba[p]! + 0.59 * layer.rgba[p + 1]! + 0.11 * layer.rgba[p + 2]!) : layer.rgba[p + 3]!;
+    out[i] = sm.invert ? 255 - v : v;
   }
   // Soft masks are rendered once per render and reused by every op that names them
   t.masks.set(sm, out);
@@ -231,8 +237,33 @@ function drawFill(t: Target, op: Extract<DisplayOp, { t: "fill" }>): void {
   // Flatten into device pixels, then fill with a colour or the repeating pattern cell
   const polys = op.path.flatten(t.d);
   if (polys.length === 0) return;
-  const paint = op.paint.kind === "rgb" ? constPaint(solid(t, op.paint.color, op.alpha)) : tilingPaint(t, op.paint.pattern, op.alpha);
+  const paint = paintOf(t, op.paint, op.alpha);
   if (paint) t.canvas.fillPolylines(polys, paint, op.evenOdd);
+}
+
+/** The paint function of a fill or stroke paint at a constant alpha (undefined when it cannot be made: a singular placement). */
+function paintOf(t: Target, p: Paint, alpha: number): PaintFn | undefined {
+  // A plain colour is constant, a shader samples its function through the inverse placement, a tiling repeats its cell
+  switch (p.kind) {
+    case "rgb": return constPaint(solid(t, p.color, alpha));
+    case "shader": return shaderPaint(t, p, alpha);
+    case "tiling": return tilingPaint(t, p.pattern, alpha);
+  }
+}
+
+/** A paint function whose colour comes from a shading function evaluated at the pixel in the shading's own space. */
+function shaderPaint(t: Target, p: Extract<Paint, { kind: "shader" }>, alpha: number): PaintFn | undefined {
+  // Device pixel centres map back into shader space through the inverse of (shader → page → device)
+  const inv = invertMatrix(multiply(p.matrix, t.d));
+  if (!inv) return undefined;
+  const sh = p.shading, bb = sh.bbox;
+  return (x, y) => {
+    // Outside the shading's own box nothing is painted; a transparent sample paints nothing either
+    const sx = inv[0] * x + inv[2] * y + inv[4], sy = inv[1] * x + inv[3] * y + inv[5];
+    if (bb && (sx < bb[0] || sx > bb[2] || sy < bb[1] || sy > bb[3])) return { r: 0, g: 0, b: 0, a: 0 };
+    const col = sh.colorAt(sx, sy);
+    return col[3] === 0 ? { r: 0, g: 0, b: 0, a: 0 } : solid(t, [col[0], col[1], col[2]], alpha * col[3]);
+  };
 }
 
 function constPaint(c: Rgba): PaintFn {
@@ -251,7 +282,7 @@ function drawStroke(t: Target, op: Extract<DisplayOp, { t: "stroke" }>): void {
   // The stroke becomes polygons (segment quads, joins, caps, dashes) filled with the non-zero rule
   const outline = strokeOutline(polys, eff, op.cap, op.join, op.miter, dash, op.phase * k);
   if (outline.length === 0) return;
-  const paint = op.paint.kind === "rgb" ? constPaint(solid(t, op.paint.color, op.alpha * thin)) : tilingPaint(t, op.paint.pattern, op.alpha * thin);
+  const paint = paintOf(t, op.paint, op.alpha * thin);
   if (paint) t.canvas.fillPolylines(outline, paint, false);
 }
 
@@ -462,6 +493,184 @@ function shrink(t: Target, img: PdfImage, factor: number): PdfImage {
   const res: PdfImage = { width: w, height: h, stencil: img.stencil, rgba: out };
   byFactor.set(factor, res);
   return res;
+}
+
+// ---- transparency groups ---------------------------------------------------------------------------------
+
+/** Deepest nesting of group layers; deeper groups draw their members straight onto the enclosing layer. */
+const MAX_GROUP_DEPTH = 8;
+
+/** How far (page units) the filters paint beyond the content: three sigma of the widest blur, plus any shadow offset. */
+function filterReach(filters: readonly GroupFilter[]): number {
+  let reach = 0;
+  for (const f of filters) {
+    // Blurs and glows spread three sigma; a shadow also moves by its offset
+    const spread = f.kind === "shadow" || f.kind === "innerShadow" ? 3 * f.sigma + Math.max(Math.abs(f.dx), Math.abs(f.dy)) + Math.abs(f.spread ?? 0) : f.kind === "backdropBlur" ? 3 * f.sigma : 3 * f.sigma;
+    if (spread > reach) reach = spread;
+  }
+  return reach;
+}
+
+/** A layer of straight-alpha RGBA covering a device-pixel box of the target. */
+interface Layer { readonly x0: number; readonly y0: number; readonly w: number; readonly h: number; readonly rgba: Uint8Array }
+
+/** An RGBA layer of one colour whose alpha is the given plane times `opacity`. */
+function tinted(alpha: Float32Array, color: readonly [number, number, number], opacity: number): Uint8Array {
+  // Every pixel carries the colour; only the alpha varies
+  const out = new Uint8Array(alpha.length * 4);
+  for (let i = 0; i < alpha.length; i++) {
+    out[i * 4] = color[0]; out[i * 4 + 1] = color[1]; out[i * 4 + 2] = color[2];
+    out[i * 4 + 3] = Math.round(Math.min(1, Math.max(0, alpha[i]! * opacity)) * 255);
+  }
+  return out;
+}
+
+/** The plane moved by (dx, dy) whole pixels (what moves out of the layer is lost, new pixels are transparent). */
+function shifted(plane: Float32Array, w: number, h: number, dx: number, dy: number, fill = 0): Float32Array {
+  // Copy each source row into its shifted place; what the shift uncovers takes the fill value
+  const out = new Float32Array(plane.length).fill(fill);
+  // Row by row; a row whose source falls outside the plane stays transparent
+  for (let y = 0; y < h; y++) {
+    const sy = y - dy;
+    if (sy < 0 || sy >= h) continue;
+    for (let x = 0; x < w; x++) {
+      const sx = x - dx;
+      if (sx >= 0 && sx < w) out[y * w + x] = plane[sy * w + sx]!;
+    }
+  }
+  return out;
+}
+
+/** Paints a transparency group: members onto a transparent layer, filters on the layer, the layer onto the target. */
+function drawGroup(t: Target, op: Extract<DisplayOp, { t: "group" }>): void {
+  const c = t.canvas;
+  // 1. Too deep, or nothing to do: the members draw directly (their own clips still apply)
+  if (t.depth >= MAX_GROUP_DEPTH) { drawOps(t, op.ops); return; }
+  const k = meanScale(t.d);
+  const reach = filterReach(op.filters) * k;
+  // 2. The layer's box: the content bounds grown by the filters' reach (blurs read beyond the clip), within the canvas;
+  // without filters the clip box is enough
+  let x0 = 0, y0 = 0, x1 = c.width, y1 = c.height;
+  if (op.bounds) {
+    const pts = [applyMatrix(t.d, op.bounds[0], op.bounds[1]), applyMatrix(t.d, op.bounds[2], op.bounds[1]), applyMatrix(t.d, op.bounds[2], op.bounds[3]), applyMatrix(t.d, op.bounds[0], op.bounds[3])];
+    x0 = Math.floor(Math.min(...pts.map((p) => p[0])) - reach) - 1; y0 = Math.floor(Math.min(...pts.map((p) => p[1])) - reach) - 1;
+    x1 = Math.ceil(Math.max(...pts.map((p) => p[0])) + reach) + 1; y1 = Math.ceil(Math.max(...pts.map((p) => p[1])) + reach) + 1;
+  }
+  const box = c.clipBox ?? { x0: 0, y0: 0, x1: c.width, y1: c.height };
+  if (op.filters.length === 0) { x0 = Math.max(x0, box.x0); y0 = Math.max(y0, box.y0); x1 = Math.min(x1, box.x1); y1 = Math.min(y1, box.y1); }
+  x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(c.width, x1); y1 = Math.min(c.height, y1);
+  const w = x1 - x0, h = y1 - y0;
+  if (w <= 0 || h <= 0) return;
+  // 3. The members, drawn with the page matrix shifted so the layer's corner is the origin
+  const layerCanvas = new Canvas(w, h);
+  const sub = newTarget(layerCanvas, [t.d[0], t.d[1], t.d[2], t.d[3], t.d[4] - x0, t.d[5] - y0], t.paper, t.signal, t.depth + 1);
+  drawOps(sub, op.ops);
+  // 4. The filters in order: shadows paint under the content at once; blurs and glows change the content layer
+  let content = layerCanvas.rgba;
+  const outer = c.blendFn;
+  for (const f of op.filters) {
+    if (f.kind === "blur") { content = blurRgba(content, w, h, f.sigma * k); continue; }
+    const alpha = alphaPlane(content, w, h);
+    if (f.kind === "feather") {
+      // The edge fades inward: alpha times the blurred alpha stretched from 0.5 (at the outline) to 1
+      const soft = alpha.slice();
+      blurPlane(soft, w, h, f.sigma * k);
+      const next = content.slice();
+      for (let i = 0; i < alpha.length; i++) next[i * 4 + 3] = Math.round(content[i * 4 + 3]! * Math.min(1, Math.max(0, (soft[i]! - 0.5) * 2)));
+      content = next;
+      continue;
+    }
+    if (f.kind === "shadow") {
+      // The alpha moved and blurred, painted below the content in its own blend mode (the layer's alpha scales it)
+      const grown = f.spread ? morph(alpha, w, h, f.spread * k) : alpha;
+      const moved = shifted(grown, w, h, Math.round(f.dx * k), Math.round(f.dy * k));
+      blurPlane(moved, w, h, f.sigma * k);
+      // A shadow that does not show behind its node is cut away wherever the content paints anything (a translucent fill hides it too)
+      if (f.knockout) for (let i = 0; i < moved.length; i++) moved[i] = moved[i]! * (1 - Math.min(1, alpha[i]! * 20));
+      c.blendFn = blendFunction(f.blend);
+      c.drawLayer(tinted(moved, f.color, 1), x0, y0, w, h, f.opacity * op.alpha);
+      c.blendFn = outer;
+      continue;
+    }
+    if (f.kind === "innerShadow") {
+      // The outside moved by the offset, grown by the spread, blurred and kept inside the content's alpha, painted over the content
+      const outside = alpha.map((a) => 1 - a);
+      const grown = f.spread ? morph(outside, w, h, f.spread * k) : outside;
+      const moved = shifted(grown, w, h, Math.round(f.dx * k), Math.round(f.dy * k), 1);
+      blurPlane(moved, w, h, f.sigma * k);
+      for (let i = 0; i < moved.length; i++) moved[i] = moved[i]! * alpha[i]!;
+      const over = new Canvas(w, h);
+      over.rgba.set(content);
+      over.blendFn = blendFunction(f.blend);
+      over.drawLayer(tinted(moved, f.color, 1), 0, 0, w, h, f.opacity);
+      content = over.rgba;
+      continue;
+    }
+    if (f.kind === "backdropBlur") {
+      // What is under the shape on the target, blurred and clipped to the shape, drawn below the content
+      const back = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y++) back.set(c.rgba.subarray(((y + y0) * c.width + x0) * 4, ((y + y0) * c.width + x0 + w) * 4), y * w * 4);
+      const blurred = blurRgba(back, w, h, f.sigma * k);
+      const cover = layerCanvas.coverageMask(f.shape.flatten(sub.d), f.evenOdd);
+      const shape = new Float32Array(w * h);
+      if (cover) for (let y = 0; y < cover.h; y++) for (let x = 0; x < cover.w; x++) shape[(y + cover.y0) * w + x + cover.x0] = cover.data[y * cover.w + x]! / 255;
+      for (let i = 0; i < shape.length; i++) blurred[i * 4 + 3] = Math.round(blurred[i * 4 + 3]! * shape[i]!);
+      c.blendFn = outer;
+      c.drawLayer(blurred, x0, y0, w, h, op.alpha);
+      continue;
+    }
+    // Inner glow: strongest at the edge (blurred outside, kept inside the content) or at the centre (blurred inside)
+    const glow = f.center ? alpha.slice() : alpha.map((a) => 1 - a);
+    blurPlane(glow, w, h, f.sigma * k);
+    for (let i = 0; i < glow.length; i++) glow[i] = glow[i]! * alpha[i]!;
+    const over = new Canvas(w, h);
+    over.rgba.set(content);
+    over.blendFn = blendFunction(f.blend);
+    over.drawLayer(tinted(glow, f.color, 1), 0, 0, w, h, f.opacity);
+    content = over.rgba;
+  }
+  // 5. The content layer composited with the op's alpha (blend mode, clip and mask are in force on the target)
+  const layer: Layer = { x0, y0, w, h, rgba: content };
+  c.drawLayer(layer.rgba, layer.x0, layer.y0, layer.w, layer.h, op.alpha);
+}
+
+/** The alpha plane (0..1) an op list draws onto a transparent layer of `w` × `h` pixels whose corner is device pixel (x0, y0) of `t`. */
+function alphaOf(t: Target, ops: readonly DisplayOp[], x0: number, y0: number, w: number, h: number): { readonly plane: Float32Array; readonly rgba: Uint8Array } {
+  const layer = new Canvas(w, h);
+  // Prepare sub
+  const sub = newTarget(layer, [t.d[0], t.d[1], t.d[2], t.d[3], t.d[4] - x0, t.d[5] - y0], t.paper, t.signal, t.depth + 1);
+  drawOps(sub, ops);
+  return { plane: alphaPlane(layer.rgba, w, h), rgba: layer.rgba };
+}
+
+/** Paints a boolean operation: operand alphas combined, the content drawn through the result. */
+function drawBoolean(t: Target, op: Extract<DisplayOp, { t: "boolean" }>): void {
+  const c = t.canvas;
+  // 1. Too deep: draw the content as it is (the operands are not combined)
+  if (t.depth >= MAX_GROUP_DEPTH) { drawOps(t, op.content); return; }
+  // 2. The region: the bounds in device pixels within the canvas
+  let x0 = 0, y0 = 0, x1 = c.width, y1 = c.height;
+  if (op.bounds) {
+    const pts = [applyMatrix(t.d, op.bounds[0], op.bounds[1]), applyMatrix(t.d, op.bounds[2], op.bounds[1]), applyMatrix(t.d, op.bounds[2], op.bounds[3]), applyMatrix(t.d, op.bounds[0], op.bounds[3])];
+    x0 = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[0]))) - 1); y0 = Math.max(0, Math.floor(Math.min(...pts.map((p) => p[1]))) - 1);
+    x1 = Math.min(c.width, Math.ceil(Math.max(...pts.map((p) => p[0]))) + 1); y1 = Math.min(c.height, Math.ceil(Math.max(...pts.map((p) => p[1]))) + 1);
+  }
+  const w = x1 - x0, h = y1 - y0;
+  if (w <= 0 || h <= 0 || op.operands.length === 0) return;
+  // 3. Combine the operands' alpha: union, first minus the rest, intersection, odd coverage
+  const first = alphaOf(t, op.operands[0]!, x0, y0, w, h).plane;
+  const result = first.slice();
+  for (let k = 1; k < op.operands.length; k++) {
+    const b = alphaOf(t, op.operands[k]!, x0, y0, w, h).plane;
+    for (let i = 0; i < result.length; i++) {
+      const a = result[i]!, v = b[i]!;
+      result[i] = op.op === "union" ? a + v - a * v : op.op === "subtract" ? a * (1 - v) : op.op === "intersect" ? a * v : a + v - 2 * a * v;
+    }
+  }
+  // 4. The content through the combined alpha, composited with the op's alpha, clip and blend
+  const content = alphaOf(t, op.content, x0, y0, w, h).rgba;
+  for (let i = 0; i < result.length; i++) content[i * 4 + 3] = Math.round(content[i * 4 + 3]! * Math.min(1, Math.max(0, result[i]!)));
+  c.drawLayer(content, x0, y0, w, h, op.alpha);
 }
 
 // ---- shadings and patterns -------------------------------------------------------------------------------

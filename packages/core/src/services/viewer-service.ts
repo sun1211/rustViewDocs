@@ -106,7 +106,9 @@ export class ViewerService implements ViewerApi {
     // Counts and kind-specific fields depend on the handle type
     switch (h.kind) {
       case "word": return { ...base, count: h.pageCount, word: this.deps.views.get(d.id)?.word ?? { mode: "print", markup: true, fieldCodes: false, paper: "light" } };
-      case "pdf": return { ...base, count: h.pageCount, pdf: { paper: this.deps.views.get(d.id)?.word.paper ?? "light" } };
+      case "pdf":
+      case "vector":
+      case "design": return { ...base, count: h.pageCount, pdf: { paper: this.deps.views.get(d.id)?.word.paper ?? "light" } };
       case "slides": return { ...base, count: h.slideCount, slideSize: h.slideSize };
       case "sheet": return { ...base, count: h.sheets.length, sheets: h.sheets };
       default: return assertNever(h);
@@ -174,8 +176,8 @@ export class ViewerService implements ViewerApi {
     if (doc.handle.kind === "word") {
       const v = settings.view;
       views.setWordView(doc.id, doc.handle, { markup: v.showMarkup, fieldCodes: v.showFieldCodes, paper: v.paper });
-    } else if (doc.handle.kind === "pdf") {
-      // A PDF only has the paper theme
+    } else if (doc.handle.kind === "pdf" || doc.handle.kind === "vector" || doc.handle.kind === "design") {
+      // A PDF, vector or design document only has the paper theme
       views.setWordView(doc.id, doc.handle, { paper: settings.view.paper });
     }
   }
@@ -550,10 +552,10 @@ export class ViewerService implements ViewerApi {
     return h;
   }
 
-  /** A Word or PDF handle: pages of positioned text (tiles, view changes). */
+  /** A Word, PDF, vector or design handle: pages of positioned text (tiles, view changes). */
   private textPaged(docId: string): TextPagedHandle {
     const h = this.open(docId).handle;
-    if (h.kind !== "word" && h.kind !== "pdf") throw new ValidationError("kind");
+    if (h.kind !== "word" && h.kind !== "pdf" && h.kind !== "vector" && h.kind !== "design") throw new ValidationError("kind");
     return h;
   }
 

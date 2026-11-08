@@ -64,6 +64,24 @@ export class Canvas {
   /** While set, source colours are blended with the backdrop through this separable function (inputs and output 0..1). */
   blendFn: ((backdrop: number, source: number) => number) | undefined;
 
+  /**
+   * Composites a straight-alpha RGBA layer (`w` × `h` pixels whose top-left corner is canvas pixel (x0, y0)) with `opacity`,
+   * honouring the clip box, clip mask and blend function like any other paint. Pixels outside the canvas are skipped.
+   */
+  drawLayer(rgba: Uint8Array, x0: number, y0: number, w: number, h: number, opacity: number): void {
+    // 1. The part of the layer inside the canvas
+    const xs = Math.max(0, -x0), xe = Math.min(w, this.width - x0), ys = Math.max(0, -y0), ye = Math.min(h, this.height - y0);
+    // 2. Every non-transparent pixel goes through the normal compositing path (clip, mask, blend function)
+    for (let y = ys; y < ye; y++) {
+      for (let x = xs; x < xe; x++) {
+        const o = (y * w + x) * 4;
+        const a = rgba[o + 3]!;
+        if (a === 0) continue;
+        this.blend(((y + y0) * this.width + x + x0) * 4, { r: rgba[o]!, g: rgba[o + 1]!, b: rgba[o + 2]!, a: (a / 255) * opacity }, 1);
+      }
+    }
+  }
+
   /** Composites a colour onto one pixel with coverage `cov` (0..1). */
   private blend(i: number, c: Rgba, cov: number): void {
     // Source alpha scaled by coverage; nothing to do when transparent

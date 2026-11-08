@@ -8,7 +8,7 @@ import { bitmapSize } from "../features/paged-view/coordinates.js";
 import { LruCache } from "../features/render-plan/lru-cache.js";
 import { planRender, scaleBucket } from "../features/render-plan/plan.js";
 import { pageCountOf, pageSizeOf, type PagedHandle } from "../features/paged-view/handles.js";
-import type { PdfHandle, WordHandle } from "../interfaces/document-engine.js";
+import type { DesignHandle, PdfHandle, VectorHandle, WordHandle } from "../interfaces/document-engine.js";
 import type { OpenLimits } from "../domain/models.js";
 import { Emitter } from "./events.js";
 import type { Unsubscribe } from "../interfaces/platform.js";
@@ -64,7 +64,7 @@ export class RenderService {
   }
 
   /** Renders a tile of a Word or PDF page (high zoom). */
-  async renderTile(docId: string, handle: WordHandle | PdfHandle, page: number, scale: number, area: RectPt, viewHash = "", signal?: AbortSignal): Promise<Bitmap> {
+  async renderTile(docId: string, handle: WordHandle | PdfHandle | VectorHandle | DesignHandle, page: number, scale: number, area: RectPt, viewHash = "", signal?: AbortSignal): Promise<Bitmap> {
     // Tiles are bounded by area, not by page size, so only the scale limit applies
     if (!(scale > 0) || scale > this.limits.maxRenderScale) throw new LimitError("maxRenderScale", scale, this.limits.maxRenderScale);
     if (page < 0 || page >= handle.pageCount) throw new ValidationError("page");

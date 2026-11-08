@@ -11,7 +11,7 @@ import { caught, type TestApi } from "./test-api.js";
 export interface CorpusFile {
   readonly name: string;
   readonly bytes: Uint8Array;
-  readonly kind: "word" | "sheet" | "slides" | "pdf";
+  readonly kind: "word" | "sheet" | "slides" | "pdf" | "vector" | "design";
   readonly format: string;
   /** Text that must appear in the document. */
   readonly text: string;
@@ -26,8 +26,8 @@ const WRITE_NAMES = ["save", "write", "export", "setCell", "insert", "delete", "
 /** Text of a handle (all kinds). */
 async function textOf(h: EngineDocument): Promise<string> {
   // Word: whole text; slides: runs of every slide; sheets: every non-empty cell of every sheet's used area
-  // Word and PDF expose their text directly
-  if (h.kind === "word" || h.kind === "pdf") return h.text();
+  // Word, PDF and vector documents expose their text directly
+  if (h.kind === "word" || h.kind === "pdf" || h.kind === "vector" || h.kind === "design") return h.text();
   if (h.kind === "slides") return Array.from({ length: h.slideCount }, (_, i) => h.textRuns(i).map((r) => r.text).join(" ")).join("\n");
   // Sheets: the first 500x50 cells of every non-empty sheet, tab-separated
   const parts: string[] = [];
@@ -80,7 +80,7 @@ export function documentEngineContract(t: TestApi, makeEngine: () => DocumentEng
           expect(await textOf(h)).toContain(f.text);
           // Counts and bitmap size: width = ceil(page width × scale)
           // Kind-specific counts and a bitmap of the promised size
-          if (h.kind === "word" || h.kind === "pdf") {
+          if (h.kind === "word" || h.kind === "pdf" || h.kind === "vector" || h.kind === "design") {
             if (f.count !== undefined) expect(h.pageCount).toBe(f.count);
             const size = h.pageSize(0);
             const bmp = await h.render({ page: 0, scale: 0.5 });

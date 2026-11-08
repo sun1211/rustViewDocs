@@ -11,6 +11,8 @@ import { parseCfb } from "./package/cfb.js";
 import { OpcPackage } from "./package/opc.js";
 import { ImageCache } from "./scene/render-scene.js";
 import { openPdf } from "./pdf/open.js";
+import { openVector } from "./vector/open.js";
+import { openDesign } from "./design/open.js";
 import { openSheetFormat } from "./sheet/open.js";
 import { createSlidesHandle } from "./slides/handle.js";
 import { readPptx } from "./slides/deck.js";
@@ -22,6 +24,8 @@ export const TS_CAPABILITIES: EngineCapabilities = {
   sheet: { formats: ["xlsx", "xlsb", "xls", "ods", "csv", "tsv"], password: true, legacy: ["xls"], recalc: true },
   slides: { formats: ["pptx"], password: true, legacy: [], recalc: false },
   pdf: { formats: ["pdf"], password: true, legacy: [], recalc: false },
+  vector: { formats: ["vectorcraft", "drawcraft"], password: false, legacy: [], recalc: false },
+  design: { formats: ["figcraft"], password: false, legacy: [], recalc: false },
 };
 
 /** The TypeScript engine adapter. One instance holds the registered fonts (no module state). */
@@ -78,6 +82,8 @@ export class TsDocumentEngine implements DocumentEngine {
     }
     // 3a. PDF: its own container, read by the PDF engine (it decrypts with the password itself)
     if (d.container === "pdf") return openPdf(bytes, { fonts: this.fonts, limits: req.limits, password: req.password });
+    // 3b. VectorCraft: JSON (or gzip of it), its own reader
+    if (d.container === "json" || d.container === "gzip") return d.kind === "design" ? openDesign(bytes, { fonts: this.fonts, limits: req.limits }) : openVector(bytes, { fonts: this.fonts, limits: req.limits });
     // 3. Text formats need no container
     if (d.container === "rtf" || d.container === "html") return openWordFormat(d.container, bytes, deps);
     if (d.container === "text") {
@@ -88,13 +94,14 @@ export class TsDocumentEngine implements DocumentEngine {
     if (d.container !== "zip" || !d.kind || !d.format) throw new UnsupportedFormatError(d.container === "zip" ? "zip" : d.format ?? "unknown");
     const pkg = new OpcPackage(bytes, req.limits);
     switch (d.kind) {
+      case "design": return openDesign(bytes, { fonts: this.fonts, limits: req.limits });
       case "word": return openWordFormat(d.format, bytes, deps, undefined, pkg);
       case "sheet": return openSheetFormat(d.format, bytes, deps, undefined, pkg);
       case "slides":
         if (d.format !== "pptx") throw new UnsupportedFormatError(d.format);
         return createSlidesHandle(readPptx(pkg), deps);
-      // PDF never reaches the ZIP branch: its container is "pdf" and was handled above
-      case "pdf": throw new UnsupportedFormatError(d.format);
+      // PDF and vector documents never reach the ZIP branch: their containers were handled above
+      case "pdf": case "vector": throw new UnsupportedFormatError(d.format);
     }
   }
 }

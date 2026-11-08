@@ -31,7 +31,7 @@ export interface ViewerDocument {
   readonly sheets?: readonly SheetSummary[];
   /** Current Word view (word only). */
   readonly word?: WordView;
-  /** Current PDF view (pdf only): the paper theme. */
+  /** Current paper-only view (pdf, vector and design): the paper theme. */
   readonly pdf?: PdfView;
   /** Bumps whenever the engine view changes (page count or layout); UI caches key on it. */
   readonly revision: number;

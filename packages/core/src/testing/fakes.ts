@@ -6,7 +6,7 @@ import type { CellView } from "../domain/sheet.js";
 import type { ShowStartOptions, ShowStep, SlideInfo } from "../domain/slides.js";
 import { NeedsPasswordError, NotFoundError, WrongPasswordError } from "../errors/index.js";
 import { limitsFor } from "../formats/limits.js";
-import { ENGINE_API_VERSION, type DocumentEngine, type EngineCapabilities, type EngineDocument, type EngineOpenRequest, type PdfHandle, type SheetHandle, type SlideShowController, type SlidesHandle, type WordHandle } from "../interfaces/document-engine.js";
+import { ENGINE_API_VERSION, type DocumentEngine, type EngineCapabilities, type EngineDocument, type EngineOpenRequest, type PdfHandle, type SheetHandle, type SlideShowController, type SlidesHandle, type VectorHandle, type WordHandle, type DesignHandle } from "../interfaces/document-engine.js";
 import type { Clipboard, Clock, FileSource, KeyValueStore, LinkConfirmRequest, LinkLauncher, OpenedFile, PasswordRequest, SafeUrl, ViewInteraction, WarningsRequest, LargeFileRequest } from "../interfaces/platform.js";
 
 /** Limits used by tests (desktop profile). */
@@ -124,6 +124,8 @@ export const FAKE_CAPABILITIES: EngineCapabilities = {
   sheet: { formats: ["xlsx", "xlsb", "xls", "ods", "csv", "tsv"], password: true, legacy: ["xls"], recalc: true },
   slides: { formats: ["pptx"], password: false, legacy: [], recalc: false },
   pdf: { formats: ["pdf"], password: true, legacy: [], recalc: false },
+  vector: { formats: ["vectorcraft", "drawcraft"], password: false, legacy: [], recalc: false },
+  design: { formats: ["figcraft"], password: false, legacy: [], recalc: false },
 };
 
 /** A Word handle with `pages` blank letter pages and one heading. */
@@ -147,6 +149,52 @@ export function fakeWord(pages = 3, info: Partial<DocumentInfo> = {}): WordHandl
     outline: () => [{ title: "Intro", level: 1, target: { kind: "page", index: 0 }, children: [] }],
     links: () => [],
     dispose: () => { disposed++; void disposed; },
+  };
+}
+
+/** A vector-art handle with `artboards` blank artboards (square 800 pt), the PDF fake's shape with its own kind and text. */
+export function fakeVector(artboards = 2, views: PdfView[] = [], info: Partial<DocumentInfo> = {}): VectorHandle {
+  return {
+    // Square artboards with blank bitmaps, one text run per artboard, no links
+    kind: "vector", info: { kind: "vector", sourceFormat: "vectorcraft", encrypted: false, ...info }, warnings: [], missingFonts: [],
+    pageCount: artboards,
+    pageSize: () => ({ w: 800, h: 800 }),
+    // The engine's only view setting is the paper theme; every call is recorded for the test
+    setView: (v) => { views.push(v); },
+    render: async (req) => blankBitmap(Math.ceil(800 * req.scale), Math.ceil(800 * req.scale)),
+    renderArea: async (req) => blankBitmap(Math.ceil(req.area.w * req.scale), Math.ceil(req.area.h * req.scale)),
+    hitTest: () => undefined,
+    selectionRects: (from, to) => [{ page: from.page, rect: { x: 40, y: 40, w: (to.offset - from.offset) * 6, h: 14 } }],
+    textRuns: (p) => [{ rect: { x: 40, y: 40, w: 60, h: 14 }, text: `board ${p}`, edgesPt: Array.from({ length: 8 }, (_, i) => 40 + i * 6) }],
+    text: (range) => (range ? `range ${range.from.offset}-${range.to.offset}` : "vector text"),
+    // Only the query "board" has a hit (on the second artboard)
+    find: async (q) => (q === "board" ? [{ kind: "paged", index: 1, rect: { x: 40, y: 40, w: 30, h: 14 }, text: "board" }] : []),
+    outline: () => [{ title: "Artboard 1", level: 1, target: { kind: "page", index: 0 }, children: [] }, { title: "Artboard 2", level: 1, target: { kind: "page", index: 1 }, children: [] }],
+    links: () => [],
+    dispose: () => undefined,
+  };
+}
+
+/** A design handle with `screens` blank 390 × 844 screens (a phone), the PDF fake's shape with its own kind and text. */
+export function fakeDesign(screens = 2, views: PdfView[] = [], info: Partial<DocumentInfo> = {}): DesignHandle {
+  return {
+    // Phone-sized screens with blank bitmaps, one text run per screen, no links
+    kind: "design", info: { kind: "design", sourceFormat: "figcraft", encrypted: false, ...info }, warnings: [], missingFonts: [],
+    pageCount: screens,
+    pageSize: () => ({ w: 390, h: 844 }),
+    // The engine's only view setting is the paper theme; every call is recorded for the test
+    setView: (v) => { views.push(v); },
+    render: async (req) => blankBitmap(Math.ceil(390 * req.scale), Math.ceil(844 * req.scale)),
+    renderArea: async (req) => blankBitmap(Math.ceil(req.area.w * req.scale), Math.ceil(req.area.h * req.scale)),
+    hitTest: () => undefined,
+    selectionRects: (from, to) => [{ page: from.page, rect: { x: 24, y: 40, w: (to.offset - from.offset) * 8, h: 18 } }],
+    textRuns: (p) => [{ rect: { x: 24, y: 40, w: 80, h: 18 }, text: `screen ${p}`, edgesPt: Array.from({ length: 9 }, (_, i) => 24 + i * 8) }],
+    text: (range) => (range ? `range ${range.from.offset}-${range.to.offset}` : "design text"),
+    // Only the query "screen" has a hit (on the second screen)
+    find: async (q) => (q === "screen" ? [{ kind: "paged", index: 1, rect: { x: 24, y: 40, w: 48, h: 18 }, text: "screen" }] : []),
+    outline: () => [{ title: "Page 1", level: 1, target: { kind: "page", index: 0 }, children: [{ title: "Home", level: 2, target: { kind: "page", index: 0 }, children: [] }, { title: "Detail", level: 2, target: { kind: "page", index: 1 }, children: [] }] }],
+    links: () => [],
+    dispose: () => undefined,
   };
 }
 

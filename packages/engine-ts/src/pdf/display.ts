@@ -64,10 +64,11 @@ export interface TilingPattern {
   readonly uncolored: boolean;
 }
 
-/** How a fill or stroke is coloured. */
+/** How a fill or stroke is coloured. A `shader` paint takes its colour from a function in its own space (gradients of vector art). */
 export type Paint =
   | { readonly kind: "rgb"; readonly color: Rgb }
-  | { readonly kind: "tiling"; readonly pattern: TilingPattern; readonly color: Rgb };
+  | { readonly kind: "tiling"; readonly pattern: TilingPattern; readonly color: Rgb }
+  | { readonly kind: "shader"; readonly shading: FunctionShading; readonly matrix: Matrix };
 
 /** A soft mask from an ExtGState: a group of ops whose luminosity or alpha becomes the mask. */
 export interface SoftMask {
@@ -75,9 +76,29 @@ export interface SoftMask {
   readonly ops: readonly DisplayOp[];
   /** Backdrop colour for luminosity masks (default black). */
   readonly backdrop: Rgb;
+  /** The mask's value is reversed (vector art's Invert Mask); PDF soft masks leave it unset. */
+  readonly invert?: boolean;
   /** Group bounding box in page space (fills outside it are masked out entirely). */
   readonly bounds: readonly [number, number, number, number] | undefined;
 }
+
+/** A filter run on a group's pixels. Distances are in page units (points); the rasteriser scales them to device pixels. */
+export type GroupFilter =
+  /** The content itself blurred with a Gaussian of `sigma` (Gaussian blur effect: sigma = radius / 2). */
+  | { readonly kind: "blur"; readonly sigma: number }
+  /**
+   * A shadow under the content: its alpha moved by (dx, dy), grown by `spread` (shrunk when negative), blurred, painted in `color` at `opacity` with `blend`.
+   * With `knockout` the shadow is removed where the content itself is opaque (a shadow that does not show behind its node).
+   */
+  | { readonly kind: "shadow"; readonly dx: number; readonly dy: number; readonly sigma: number; readonly color: Rgb; readonly opacity: number; readonly blend: BlendMode; readonly spread?: number; readonly knockout?: boolean }
+  /** An inner shadow over the content, inside its outline: the outside moved by (dx, dy), grown by `spread`, blurred, kept inside the content's alpha. */
+  | { readonly kind: "innerShadow"; readonly dx: number; readonly dy: number; readonly sigma: number; readonly spread: number; readonly color: Rgb; readonly opacity: number; readonly blend: BlendMode }
+  /** A background blur: what is already drawn under `shape` (page space) is blurred with σ = `sigma` and drawn under the content, inside the shape. */
+  | { readonly kind: "backdropBlur"; readonly sigma: number; readonly shape: PdfPath; readonly evenOdd: boolean }
+  /** An inner glow over the content, inside its outline: the inverse alpha blurred (from the edge) or the alpha blurred (from the centre). */
+  | { readonly kind: "innerGlow"; readonly sigma: number; readonly color: Rgb; readonly opacity: number; readonly blend: BlendMode; readonly center: boolean }
+  /** The content's edge faded inward: its alpha multiplied by the alpha blurred inside the outline. */
+  | { readonly kind: "feather"; readonly sigma: number };
 
 /** Fields every op carries: the clip, constant alpha, blend mode and soft mask in force when it was recorded. */
 export interface OpBase {
@@ -95,7 +116,17 @@ export type DisplayOp =
       readonly dash: readonly number[]; readonly phase: number; readonly paint: Paint;
     })
   | (OpBase & { readonly t: "image"; readonly image: ImageRef; readonly matrix: Matrix; readonly color: Rgb; readonly interpolate: boolean })
-  | (OpBase & { readonly t: "shade"; readonly shading: Shading; readonly matrix: Matrix });
+  | (OpBase & { readonly t: "shade"; readonly shading: Shading; readonly matrix: Matrix })
+  /**
+   * A transparency group: `ops` are drawn onto a transparent layer, the filters run on it, and the layer is composited with this
+   * op's alpha, blend mode, clip and mask. `bounds` (page space) limits the layer when the caller knows the content's extent.
+   */
+  | (OpBase & { readonly t: "group"; readonly ops: readonly DisplayOp[]; readonly filters: readonly GroupFilter[]; readonly bounds: readonly [number, number, number, number] | undefined })
+  /**
+   * A boolean operation: the alpha of each operand (drawn from `operands`) is combined (`union`, `subtract`: the first minus the rest, `intersect`, `exclude`: odd coverage),
+   * and `content` (the boolean node's own fills) is drawn through the combined alpha.
+   */
+  | (OpBase & { readonly t: "boolean"; readonly op: "union" | "subtract" | "intersect" | "exclude"; readonly operands: readonly (readonly DisplayOp[])[]; readonly content: readonly DisplayOp[]; readonly bounds: readonly [number, number, number, number] | undefined });
 
 /** A fully interpreted page. */
 export interface PageDisplay {

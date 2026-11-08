@@ -36,9 +36,9 @@ export class ViewService {
     };
     // Remember the state per document for later zoom/paper changes
     this.states.set(docId, s);
-    // Word gets the whole view; a PDF only has a paper theme
+    // Word gets the whole view; a PDF, vector or design document only has a paper theme
     if (handle.kind === "word") handle.setView(s.word);
-    else if (handle.kind === "pdf") handle.setView({ paper: s.word.paper });
+    else if (handle.kind === "pdf" || handle.kind === "vector" || handle.kind === "design") handle.setView({ paper: s.word.paper });
     return s;
   }
 
@@ -70,7 +70,7 @@ export class ViewService {
   /** Changes the Word view (mode, markup, field codes, paper), or a PDF's paper: the engine applies it and cached pixels are dropped. */
   setWordView(docId: string, handle: EngineDocument, patch: Partial<WordView>): void {
     const s = this.states.get(docId);
-    if (!s || (handle.kind !== "word" && handle.kind !== "pdf")) return;
+    if (!s || (handle.kind !== "word" && handle.kind !== "pdf" && handle.kind !== "vector" && handle.kind !== "design")) return;
     const word: WordView = { ...s.word, ...patch };
     // 1. The engine re-lays out (page count may change in web/read modes); a PDF only repaints with the new paper
     if (handle.kind === "word") handle.setView(word);

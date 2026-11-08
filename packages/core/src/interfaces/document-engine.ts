@@ -8,8 +8,8 @@ import type { PointPt, RectPt, SizePt } from "../domain/units.js";
 import type { PdfView } from "../domain/pdf.js";
 import type { AreaRenderRequest, PageRenderRequest, WordView } from "../domain/word.js";
 
-/** Current contract version; adapters report the version they implement. 2 = the `pdf` kind (ADR 0021). */
-export const ENGINE_API_VERSION = 2;
+/** Current contract version; adapters report the version they implement. 2 = the `pdf` kind (ADR 0021), 3 = the `vector` kind (ADR 0022), 4 = the `design` kind (ADR 0023). */
+export const ENGINE_API_VERSION = 4;
 
 /** What the engine can do per kind (architect §4.5). */
 export interface KindCapabilities {
@@ -94,6 +94,52 @@ export interface PdfHandle extends HandleBase {
   links(page: number): readonly LinkRegion[];
 }
 
+/**
+ * Vector art: a VectorCraft document, one page per artboard, rendered to bitmaps (ADR 0022). The PDF shape: fixed pages that never re-flow,
+ * so the only view choice is the paper theme (`PdfView` serves both).
+ */
+export interface VectorHandle extends HandleBase {
+  readonly kind: "vector";
+  /** Artboards. */
+  readonly pageCount: number;
+  /** Artboard size in points. */
+  pageSize(index: number): SizePt;
+  /** Paper theme for later renders (pixels only; the artboards do not change). */
+  setView(view: PdfView): void;
+  render(req: PageRenderRequest, signal?: AbortSignal): Promise<Bitmap>;
+  renderArea(req: AreaRenderRequest, signal?: AbortSignal): Promise<Bitmap>;
+  hitTest(page: number, pt: PointPt): Hit | undefined;
+  selectionRects(from: Pos, to: Pos): readonly { readonly page: number; readonly rect: RectPt }[];
+  textRuns(page: number): readonly TextRun[];
+  text(range?: { readonly from: Pos; readonly to: Pos }): string;
+  find(query: string, opts: FindOptions, signal?: AbortSignal): Promise<readonly FindHit[]>;
+  outline(): readonly OutlineItem[];
+  links(page: number): readonly LinkRegion[];
+}
+
+/**
+ * Interface design: a FigCraft document, one page per screen (a top-level frame of a document page), rendered to bitmaps (ADR 0023). The PDF shape:
+ * fixed pages that never re-flow, so the only view choice is the paper theme (`PdfView` serves all three).
+ */
+export interface DesignHandle extends HandleBase {
+  readonly kind: "design";
+  /** Screens. */
+  readonly pageCount: number;
+  /** Screen size in points (design units). */
+  pageSize(index: number): SizePt;
+  /** Paper theme for later renders (pixels only; the screens do not change). */
+  setView(view: PdfView): void;
+  render(req: PageRenderRequest, signal?: AbortSignal): Promise<Bitmap>;
+  renderArea(req: AreaRenderRequest, signal?: AbortSignal): Promise<Bitmap>;
+  hitTest(page: number, pt: PointPt): Hit | undefined;
+  selectionRects(from: Pos, to: Pos): readonly { readonly page: number; readonly rect: RectPt }[];
+  textRuns(page: number): readonly TextRun[];
+  text(range?: { readonly from: Pos; readonly to: Pos }): string;
+  find(query: string, opts: FindOptions, signal?: AbortSignal): Promise<readonly FindHit[]>;
+  outline(): readonly OutlineItem[];
+  links(page: number): readonly LinkRegion[];
+}
+
 /** The engine's slide-show state machine (DeckCraft `anim::ShowState` + `Timeline`). */
 export interface SlideShowController {
   start(opts?: ShowStartOptions): ShowStep;
@@ -140,7 +186,7 @@ export interface SheetHandle extends HandleBase {
 }
 
 /** Any open document. */
-export type EngineDocument = WordHandle | PdfHandle | SlidesHandle | SheetHandle;
+export type EngineDocument = WordHandle | PdfHandle | VectorHandle | DesignHandle | SlidesHandle | SheetHandle;
 
 /** Rectangle helper type re-exported for adapters. */
 export type { RectPt };
