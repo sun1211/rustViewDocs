@@ -53,7 +53,7 @@ function getDropText(over: boolean): string {
 /** The supported formats with their icons. */
 function FormatList(): ReactElement {
   // Format icons are decorative; the names are the text
-  const kinds: readonly DocumentKind[] = ["word", "sheet", "slides", "pdf"];
+  const kinds: readonly DocumentKind[] = ["word", "sheet", "slides", "pdf", "vector", "design"];
   return (
     <div className="vd-formats">
       {kinds.map((kind) => <span key={kind}><Icon name={getKindIcon(kind)} size={16} />{formatKindLabel(kind)}</span>)}

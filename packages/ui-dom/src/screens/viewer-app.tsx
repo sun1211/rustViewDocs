@@ -18,6 +18,8 @@ import { SheetScreen } from "./sheet-screen.js";
 import { SlidesScreen } from "./slides-screen.js";
 import { WordScreen } from "./word-screen.js";
 import { PdfScreen } from "./pdf-screen.js";
+import { VectorScreen } from "./vector-screen.js";
+import { DesignScreen } from "./design-screen.js";
 import { Icon } from "../icons/icon.js";
 
 /** Props of the root. */
@@ -159,9 +161,12 @@ function renderBody(snapshot: ViewerSnapshot | undefined, active: ViewerDocument
 /** The screen for a document's kind. Keyed by id so state resets when another document is shown. */
 function renderDocument(doc: ViewerDocument): ReactElement {
   // Keyed by id so state resets between documents
+  // PDF and vector documents use the same paged layout as Word, each with its own screen component
   switch (doc.kind) {
     case "word": return <WordScreen key={doc.id} doc={doc} />;
     case "pdf": return <PdfScreen key={doc.id} doc={doc} />;
+    case "vector": return <VectorScreen key={doc.id} doc={doc} />;
+    case "design": return <DesignScreen key={doc.id} doc={doc} />;
     case "slides": return <SlidesScreen key={doc.id} doc={doc} />;
     case "sheet": return <SheetScreen key={doc.id} doc={doc} />;
   }

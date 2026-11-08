@@ -33,9 +33,9 @@ export interface DocumentUiState {
   readonly byDoc: Readonly<Record<string, DocumentUi>>;
 }
 
-/** Defaults for a document that has no state yet; Word and PDF fit the width, Slides the page, until the user zooms. */
+/** Defaults for a document that has no state yet; Word and PDF fit the width, Slides and vector artboards the page, until the user zooms. */
 export function initialDocumentUi(kind: DocumentKind): DocumentUi {
-  const fit: FitMode = kind === "word" || kind === "pdf" ? "width" : kind === "slides" ? "page" : "none";
+  const fit: FitMode = kind === "word" || kind === "pdf" ? "width" : kind === "slides" || kind === "vector" || kind === "design" ? "page" : "none";
   return { zoom: 1, fit, layout: "continuous", current: 0, sheet: 0, sidebarTab: "thumbs", sheetSidebarOpen: false, notesOpen: false, gridOpen: false, cell: undefined };
 }
 

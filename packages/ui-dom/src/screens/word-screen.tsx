@@ -35,10 +35,10 @@ export function WordScreen({ doc }: WordScreenProps): ReactElement {
 /** Props of the screen shared by documents made of pages of positioned text (Word and PDF). */
 export interface PagedTextScreenProps {
   readonly doc: ViewerDocument;
-  readonly kind: "word" | "pdf";
+  readonly kind: "word" | "pdf" | "vector" | "design";
 }
 
-/** Pages of positioned text: the Word and PDF screens differ only in the kind they ask the engine for (ADR 0021). */
+/** Pages of positioned text: the Word, PDF and vector screens differ only in the kind they ask the engine for (ADR 0021, 0022). */
 export function PagedTextScreen({ doc, kind }: PagedTextScreenProps): ReactElement {
   // Pages, sizes and zoom come from the shared paged state
   // The sidebar preference is saved on wide layouts and transient on narrow ones
@@ -139,7 +139,7 @@ function useJumpToHit(key: string, jump: () => void): void {
 }
 
 /** The pages, once their sizes and layout are known. */
-function renderPages(doc: ViewerDocument, kind: "word" | "pdf", paged: ReturnType<typeof usePaged>, hit: ReturnType<typeof useSearch>["current"], hits: ReturnType<typeof useSearch>["hits"], onLink: (t: LinkTarget) => void): ReactElement | undefined {
+function renderPages(doc: ViewerDocument, kind: "word" | "pdf" | "vector" | "design", paged: ReturnType<typeof usePaged>, hit: ReturnType<typeof useSearch>["current"], hits: ReturnType<typeof useSearch>["hits"], onLink: (t: LinkTarget) => void): ReactElement | undefined {
   // Nothing is drawn until sizes are known
   // Then the virtualised list takes over
   if (!paged.sizes || !paged.layout) return undefined;

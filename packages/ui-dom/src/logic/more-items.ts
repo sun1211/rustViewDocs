@@ -73,8 +73,8 @@ export function buildMoreItems(ctx: MoreContext): readonly MoreItem[] {
       { id: "field-codes", icon: "list", label: t("ui.more.field-codes"), value: onOff(view.showFieldCodes), action: { type: "field-codes", next: !view.showFieldCodes } },
       { id: "paper", icon: "file", label: t("ui.more.paper"), value: t(`ui.more.paper-${view.paper}`), action: { type: "paper", next: cycle(PAPERS, view.paper) } },
     ];
-  } else if (kind === "pdf") {
-    // A PDF has one fixed layout: only the page arrangement and the paper theme apply (no markup or field codes)
+  } else if (kind === "pdf" || kind === "vector" || kind === "design") {
+    // A PDF or an artboard document has one fixed layout: only the page arrangement and the paper theme apply (no markup or field codes)
     own = [
       { id: "layout", icon: "layout", label: t("ui.more.layout"), value: t(`ui.more.layout-${view.layout}`), action: { type: "layout", next: cycle(LAYOUTS, view.layout) } },
       { id: "paper", icon: "file", label: t("ui.more.paper"), value: t(`ui.more.paper-${view.paper}`), action: { type: "paper", next: cycle(PAPERS, view.paper) } },

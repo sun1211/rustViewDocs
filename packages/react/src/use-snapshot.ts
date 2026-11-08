@@ -55,7 +55,7 @@ export function useShow(): ViewerShow | undefined {
 
 /** Default UI state per kind, created once so a document without state gets a stable object (no re-render churn). */
 const DEFAULT_UI: Readonly<Record<DocumentKind, DocumentUi>> = {
-  word: initialDocumentUi("word"), sheet: initialDocumentUi("sheet"), slides: initialDocumentUi("slides"), pdf: initialDocumentUi("pdf"),
+  word: initialDocumentUi("word"), sheet: initialDocumentUi("sheet"), slides: initialDocumentUi("slides"), pdf: initialDocumentUi("pdf"), vector: initialDocumentUi("vector"), design: initialDocumentUi("design"),
 };
 
 /** UI state of one document and a function that patches it. */

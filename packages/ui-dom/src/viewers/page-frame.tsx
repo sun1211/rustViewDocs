@@ -25,7 +25,7 @@ export interface PageFrameProps {
   readonly cssPerPt: number;
   /** Inside the viewport (priority 0, text layer on) rather than just buffered. */
   readonly visible: boolean;
-  readonly kind: "word" | "pdf" | "slides";
+  readonly kind: "word" | "pdf" | "vector" | "design" | "slides";
   readonly hits: readonly (FindHit & { readonly kind: "paged" })[];
   readonly currentHit: FindHit | undefined;
   /** The portion of the page in view, in points (drives tiles). */

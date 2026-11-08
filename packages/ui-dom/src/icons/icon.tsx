@@ -5,7 +5,7 @@ import type { DocumentKind } from "@viewdocs/core/domain";
 
 /** Icon names used by the app. */
 export type IconName =
-  | "menu" | "file" | "pdf" | "sheet" | "slides" | "left" | "right" | "up" | "down" | "minus" | "plus" | "search" | "full" | "play" | "more"
+  | "menu" | "file" | "pdf" | "vector" | "design" | "sheet" | "slides" | "left" | "right" | "up" | "down" | "minus" | "plus" | "search" | "full" | "play" | "more"
   | "close" | "layout" | "status" | "theme" | "info" | "keyboard" | "thumbs" | "list" | "folder" | "upload" | "alert" | "lock"
   | "notes" | "grid" | "check" | "eye" | "eyeoff" | "stop" | "rotate" | "refresh" | "copy";
 
@@ -14,6 +14,8 @@ const PATHS: Readonly<Record<IconName, string>> = {
   menu: "M4 6h16M4 12h16M4 18h16",
   file: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6",
   pdf: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M8.5 17v-4h1.6a1.2 1.2 0 0 1 0 2.4H8.5M13.5 17v-4h.8a2 2 0 0 1 0 4z",
+  vector: "M12 3l7 9-7 9-7-9zM12 3v18M5 12h14",
+  design: "M4 5a1 1 0 0 1 1-1h6v7H4zM13 4h6a1 1 0 0 1 1 1v3h-7zM13 10h7v9a1 1 0 0 1-1 1h-6zM4 13h7v7H5a1 1 0 0 1-1-1z",
   sheet: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM3 9h18M3 15h18M9 3v18M15 3v18",
   slides: "M3 4h18M5 4v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4M12 16v4M8 20h8",
   left: "M15 6l-6 6 6 6", right: "M9 6l6 6-6 6", up: "M6 15l6-6 6 6", down: "M6 9l6 6 6-6",
@@ -86,6 +88,8 @@ export function getKindIcon(kind: DocumentKind): IconName {
   // Each kind has its own glyph; Word is the fallback
   if (kind === "sheet") return "sheet";
   if (kind === "pdf") return "pdf";
+  if (kind === "vector") return "vector";
+  if (kind === "design") return "design";
   if (kind === "slides") return "slides";
   return "file";
 }
