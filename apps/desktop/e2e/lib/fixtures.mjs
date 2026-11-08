@@ -8,6 +8,7 @@ import { docx, docxFeatures, pptx, xlsx, xlsxFeatures } from "../../../../packag
 import { encryptAgile } from "../../../../packages/engine-ts/test/fixtures/binary.js";
 import { buildPdf, simplePdf } from "../../../../packages/engine-ts/test/fixtures/pdf.js";
 import { at as figAt, box as figBox, dropShadow, figBytes, figDoc, fig, frame as figFrame, gradient as figGradient, rect as figRect, rgba as figRgba, solid as figSolid, strokeOf, textNode } from "../../../../packages/engine-ts/test/fixtures/design.js";
+import { boxed as figmaBox, figZip, g as figmaGuid, oneCanvas, pathBlob, rectPath, solid as figmaSolid } from "../../../../packages/engine-ts/test/fixtures/figma.js";
 import { artboard, box, circle, clipGroup, effect, fill, gradient, layer, node, path, png, b64, poly, red, rgb, solid, stroke, text, vectorBytes, vectorDoc } from "../../../../packages/engine-ts/test/fixtures/vector.js";
 
 const XML = '<?xml version="1.0" encoding="UTF-8"?>';
@@ -162,6 +163,34 @@ function deckWithNotes() {
  * square on page 1, a landscape fourth page, a two-level outline whose last entry uses a named destination, and on page 1
  * five link annotations (web, mail, script, local file, jump to the appendix) plus a script action that must be ignored.
  */
+/**
+ * A Figma `.fig` file: the screen "Splash" (300 × 200) holds a red square, two instances of the component "Chip" (one with its fill overridden to blue, one with its
+ * square hidden through a component property) and the word "Hello" with the glyph layout the editor stores; "Chip" (40 × 40, a green square) is the second screen.
+ */
+function figmaFile() {
+  const geom = (blob) => [{ windingRule: "NONZERO", commandsBlob: blob }];
+  // Blobs: 0 is a 300 x 200 rectangle, 1 a 40 x 40 one, 2 a glyph (a box 0.5 em wide and 0.7 em tall)
+  const blobs = [rectPath(300, 200), rectPath(40, 40), pathBlob([[1, 0, 0], [2, 0.5, 0], [2, 0.5, 0.7], [2, 0, 0.7], [0]])];
+  const square = (id, parent, x, y, c, extra = {}) => figmaBox(id, parent, "ROUNDED_RECTANGLE", x, y, 40, 40, { fillPaints: [c], fillGeometry: geom(1), ...extra });
+  // Five glyphs, one per letter, 12 points apart on the baseline
+  const glyphs = [0, 12, 24, 36, 48].map((x, i) => ({ commandsBlob: 2, position: { x, y: 25 }, fontSize: 20, firstCharacter: i }));
+  const hello = figmaBox(14, 10, "TEXT", 20, 100, 120, 30, {
+    name: "Greeting", fillPaints: [figmaSolid(0, 0, 0)], fontSize: 20, fontName: { family: "Inter", style: "Regular" }, textData: { characters: "Hello" },
+    derivedTextData: { glyphs, baselines: [{ position: { x: 0, y: 25 }, width: 60, lineY: 0, lineHeight: 30, firstCharacter: 0, endCharacter: 5 }], logicalIndexToCharacterOffsetMap: [0, 12, 24, 36, 48] },
+  });
+  // An instance of the component at x
+  const chip = (id, x, extra) => figmaBox(id, 10, "INSTANCE", x, 20, 40, 40, { symbolData: { symbolID: figmaGuid(40), ...extra.symbol }, ...extra.node });
+  return figZip(oneCanvas([
+    figmaBox(10, 1, "FRAME", 0, 0, 300, 200, { name: "Splash", fillPaints: [figmaSolid(255, 255, 255)], fillGeometry: geom(0) }, "!"),
+    square(11, 10, 20, 20, figmaSolid(255, 0, 0)),
+    chip(12, 100, { symbol: { symbolOverrides: [{ guidPath: { guids: [figmaGuid(41)] }, fillPaints: [figmaSolid(0, 0, 255)] }] }, node: {} }),
+    chip(13, 160, { symbol: {}, node: { componentPropAssignments: [{ defID: figmaGuid(500), value: { boolValue: false } }] } }),
+    hello,
+    figmaBox(40, 1, "SYMBOL", 400, 0, 40, 40, { name: "Chip" }, "\""),
+    square(41, 40, 0, 0, figmaSolid(0, 255, 0), { componentPropRefs: [{ defID: figmaGuid(500), componentPropNodeField: "VISIBLE" }] }),
+  ], blobs), { name: "Wallet screens" });
+}
+
 /**
  * The design file used by the end-to-end suite: document page "Specs" holds "Wide" (800 × 300) and page "App" holds the screens "Home" (390 × 844: a gradient, a card with a drop shadow, an ellipse, a donut,
  * an inside stroke, a subtracted boolean, a frosted panel over stripes, text) and "Detail" (390 × 600 with an instance and text). The tall screens come last: the viewer scrolls to the top of a short last page only when it can.
@@ -330,6 +359,8 @@ export function writeFixtures(dir) {
   put("poster", "Field poster.vectorcraft", posterVector());
   // FigCraft documents (kind "design")
   put("design", "Trail app.figcraft", designFile());
+  // A Figma file (kind "design", format "fig")
+  put("figma", "Wallet screens.fig", figmaFile());
   put("designBare", "Bare design.figcraft", figBytes(figDoc([{ children: [figFrame(0, 0, 200, 200, { name: "Only", fills: [figSolid(255, 0, 0)] })] }]), { zip: false }));
   put("designBroken", "Broken.figcraft", zipSync({ "other.txt": strToU8("no document here") }));
   put("designNewer", "Newer.figcraft", figBytes({ ...figDoc([{ children: [] }]), version: 2 }));

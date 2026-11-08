@@ -25,7 +25,7 @@ export const TS_CAPABILITIES: EngineCapabilities = {
   slides: { formats: ["pptx"], password: true, legacy: [], recalc: false },
   pdf: { formats: ["pdf"], password: true, legacy: [], recalc: false },
   vector: { formats: ["vectorcraft", "drawcraft"], password: false, legacy: [], recalc: false },
-  design: { formats: ["figcraft"], password: false, legacy: [], recalc: false },
+  design: { formats: ["figcraft", "fig"], password: false, legacy: [], recalc: false },
 };
 
 /** The TypeScript engine adapter. One instance holds the registered fonts (no module state). */
@@ -83,7 +83,7 @@ export class TsDocumentEngine implements DocumentEngine {
     // 3a. PDF: its own container, read by the PDF engine (it decrypts with the password itself)
     if (d.container === "pdf") return openPdf(bytes, { fonts: this.fonts, limits: req.limits, password: req.password });
     // 3b. VectorCraft: JSON (or gzip of it), its own reader
-    if (d.container === "json" || d.container === "gzip") return d.kind === "design" ? openDesign(bytes, { fonts: this.fonts, limits: req.limits }) : openVector(bytes, { fonts: this.fonts, limits: req.limits });
+    if (d.container === "json" || d.container === "gzip" || d.container === "fig") return d.kind === "design" ? openDesign(bytes, { fonts: this.fonts, limits: req.limits }) : openVector(bytes, { fonts: this.fonts, limits: req.limits });
     // 3. Text formats need no container
     if (d.container === "rtf" || d.container === "html") return openWordFormat(d.container, bytes, deps);
     if (d.container === "text") {

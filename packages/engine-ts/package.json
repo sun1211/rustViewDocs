@@ -7,5 +7,5 @@
   "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
   "files": ["dist"],
   "scripts": { "build": "tsc -b" },
-  "dependencies": { "@viewdocs/core": "workspace:*", "fflate": "^0.8.2" }
+  "dependencies": { "@viewdocs/core": "workspace:*", "fflate": "^0.8.2", "fzstd": "^0.1.1" }
 }

@@ -20,6 +20,8 @@ module.exports = {
     { name: "data-packages-standalone", severity: "error", from: { path: "^packages/(fonts|tokens|i18n)/" }, to: { path: "^packages/(?!fonts/|tokens/|i18n/)" } },
     // ADR 0018: only the engine reads Office packages (fflate is its ZIP/deflate library)
     { name: "fflate-only-in-engine", severity: "error", from: { path: "^packages/(?!engine-ts/)[^/]+/src" }, to: { path: "node_modules/fflate" } },
+    // ADR 0024: fzstd (zstd chunks of a Figma file) is likewise the engine's alone
+    { name: "fzstd-only-in-engine", severity: "error", from: { path: "^packages/(?!engine-ts/)[^/]+/src" }, to: { path: "node_modules/fzstd" } },
     // ADR 0018: engine foundation folders never import the document-kind folders
     { name: "engine-foundation-below-kinds", severity: "error", from: { path: "^packages/engine-ts/src/(package|crypto|image|raster|fonts|scene)/" }, to: { path: "^packages/engine-ts/src/(word|slides|sheet|pdf|vector|design|chart|formats)/" } },
     // ADR 0018: the engine is imported only by tools, tests and app composition roots, never by another package

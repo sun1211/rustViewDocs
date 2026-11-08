@@ -5,7 +5,7 @@
 
 import { CorruptDocumentError } from "@viewdocs/core";
 import type { BlendMode } from "../pdf/display.js";
-import type { Matrix } from "../pdf/geometry.js";
+import type { Matrix, PdfPath } from "../pdf/geometry.js";
 import { arr, bool, isRec, num, point, str, type Rec } from "../vector/model.js";
 
 /** Most nodes one document may hold (the reference opens 900 000-layer files; a viewer draws a screen at a time). */
@@ -50,6 +50,18 @@ export interface DNetwork {
   readonly regions: readonly { readonly loops: readonly (readonly number[])[]; readonly evenOdd: boolean }[];
 }
 
+/** An outline stored in the file, in node space: Figma files carry the resolved shape of every layer (and of every glyph), so none is rebuilt. */
+export interface DPath { readonly path: PdfPath; readonly evenOdd: boolean }
+
+/** A line of stored text for search, copy and selection: its text and its box in node space, with the left edge of each UTF-16 unit and the right edge of the last. */
+export interface DStoredLine { readonly text: string; readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly edges: readonly number[] }
+
+/** Text as the file laid it out: glyph outlines in node space, grouped by the paints they take (`undefined`: the node's own fills), and the lines. */
+export interface DStoredText {
+  readonly parts: readonly { readonly path: PdfPath; readonly fills: readonly DPaint[] | undefined }[];
+  readonly lines: readonly DStoredLine[];
+}
+
 /** A text node's content and style. */
 export interface DText {
   readonly characters: string;
@@ -64,6 +76,8 @@ export interface DText {
   readonly alignH: "left" | "center" | "right" | "justified";
   readonly alignV: "top" | "center" | "bottom";
   readonly autoResize: string;
+  /** The layout the file saved with the text (Figma files); drawn as it is, with no font involved. */
+  readonly stored: DStoredText | undefined;
 }
 
 /** One node of the scene. */
@@ -91,19 +105,27 @@ export interface DNode {
   /** Star and polygon: point count and the inner radius ratio (1 for a polygon). */
   readonly points: readonly [number, number];
   readonly network: DNetwork | undefined;
+  /** Stored fill outlines (Figma files): when present they are the shape. Stored stroke outlines are filled with the stroke paints instead of stroking a path. */
+  readonly fillPaths: readonly DPath[] | undefined;
+  readonly strokePaths: readonly DPath[] | undefined;
   readonly op: "union" | "subtract" | "intersect" | "exclude";
   readonly text: DText | undefined;
   /** A page's canvas colour. */
   readonly background: DColor | undefined;
 }
 
+/** Where nodes come from: a table, or (Figma files) a source that makes a node when it is first asked for. */
+export interface NodeSource { get(id: number): DNode | undefined }
+
 /** A document. */
 export interface DDocument {
+  /** The file format the document was read from. */
+  readonly source: "figcraft" | "fig";
   readonly name: string;
   readonly version: number;
   /** Ids of the document's pages (canvases), in order. */
   readonly pages: readonly number[];
-  readonly nodes: ReadonlyMap<number, DNode>;
+  readonly nodes: NodeSource;
   /** Image bytes by hash, read when first asked (the archive's `images/<hash>` members). */
   readonly image: (hash: string) => Uint8Array | undefined;
   readonly nodeCount: number;
@@ -220,7 +242,7 @@ function readText(n: Rec): DText {
     characters: str(n["characters"], "").slice(0, 100_000), family: str(st["font_family"], "Inter"), weightName: str(st["font_style"], "Regular"),
     size: Math.min(1000, Math.max(0.1, num(st["font_size"], 14))), lineHeight: unit(st["line_height"], "auto"), letterSpacing: unit(st["letter_spacing"], "percent"),
     decoration: str(st["decoration"], "none"), textCase: str(st["case"], "original"), alignH: h === "center" ? "center" : h === "right" ? "right" : h.startsWith("just") ? "justified" : "left",
-    alignV: vv === "center" || vv === "middle" ? "center" : vv === "bottom" ? "bottom" : "top", autoResize: str(n["auto_resize"], "none"),
+    alignV: vv === "center" || vv === "middle" ? "center" : vv === "bottom" ? "bottom" : "top", autoResize: str(n["auto_resize"], "none"), stored: undefined,
   };
 }
 
@@ -246,7 +268,7 @@ function readNode(key: string, v: unknown, notes: Set<string>): DNode | undefine
     width: Math.max(0, Math.min(1e6, num(v["width"], 0))), height: Math.max(0, Math.min(1e6, num(v["height"], 0))), fills: readPaints(v["fills"], notes), strokes: readPaints(v["strokes"], notes),
     stroke: readStroke(v["stroke"]), effects: readEffects(v["effects"], notes), radii: [rad(0), rad(1), rad(2), rad(3)], smoothing: num(c["smoothing"], 0),
     arc: [num(v["start"], 0), num(v["sweep"], Math.PI * 2), Math.min(1, Math.max(0, num(v["inner"], 0)))], points: [Math.min(120, Math.max(3, Math.floor(num(v["count"], 5)))), type === "star" ? Math.min(1, Math.max(0.001, num(v["inner_ratio"], 0.5))) : 1],
-    network: type === "vector" ? readNetwork(v["network"]) : undefined, op: op === "subtract" || op === "intersect" || op === "exclude" ? op : "union", text: type === "text" ? readText(v) : undefined, background: bg,
+    network: type === "vector" ? readNetwork(v["network"]) : undefined, fillPaths: undefined, strokePaths: undefined, op: op === "subtract" || op === "intersect" || op === "exclude" ? op : "union", text: type === "text" ? readText(v) : undefined, background: bg,
   };
 }
 
@@ -262,5 +284,5 @@ export function readDocument(root: Rec, image: (hash: string) => Uint8Array | un
   for (const k of keys) { const n = readNode(k, table[k], notes); if (n) nodes.set(n.id, n); }
   // 2. The pages (canvases): the listed ids that are page nodes
   const pages = arr(root["pages"]).map((x) => Math.floor(num(x, -1))).filter((id) => nodes.get(id)?.type === "page").slice(0, 10_000);
-  return { name: str(root["name"], ""), version: num(root["version"], 0), pages, nodes, image, nodeCount: nodes.size, notes };
+  return { source: "figcraft", name: str(root["name"], ""), version: num(root["version"], 0), pages, nodes, image, nodeCount: nodes.size, notes };
 }

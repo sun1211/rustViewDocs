@@ -251,3 +251,30 @@ screens last (an existing behaviour of the paged viewer, not changed here).
 Not shown by the tests, and still out: fidelity against FigCraft itself (no Rust toolchain; the reference was never run); files from the real editor beyond the five examples (stale layouts, image paints,
 masks, patterns); image paint filters, crop and tile; noise, texture and the glass shader; progressive blur; corner smoothing; arrowheads and variable-width strokes; text shaping and mixed styles;
 prototypes and everything else the viewer ignores; SVG and the other import formats.
+
+## 15. Figma `.fig` files (ADR 0024)
+
+The first round left `.fig` out (§11). The owner then supplied seven real Figma files (0.4 to 172 MB, 2023 to 2026), which the viewer could not open. The reference importer
+(`crates/format/src/fig*`) was read for the container, the kiwi decoder and the mapping rules; the port is `packages/engine-ts/src/design/figma/`.
+
+What the real files showed (measured, not assumed):
+
+- A `.fig` is a zip with `canvas.fig` (`fig-kiwi`, version 101 or 106, a deflate schema chunk, a **zstd** message chunk), `meta.json`, `thumbnail.png` and `images/<hash>`.
+  Every file carries its own schema. The message decodes in 0.06 to 1.6 s; the 172 MB file needs about 1.4 GB of RSS while decoding, which the `keep` filter (skip node fields the viewer does
+  not use) and lazy node making keep from growing with the screens drawn.
+- Nearly every layer stores its **resolved outlines** (`fillGeometry`, `strokeGeometry`, blobs of move/line/quadratic/cubic commands), boolean nodes their result, and files from 2025 on
+  store text as **glyph outlines with their places** (`derivedTextData`). So the viewer draws what the editor drew, with no fonts. Older files (2023) store glyphs on almost no text
+  (`Mama.fig`: 1 of 2,261), so the first round's text layout with the substitute font stays as the fallback.
+- Component instances store only overrides. **Override rows and derived-layout rows are node changes themselves** (they carry `guidPath` and `overrideLevel`); an early version of the
+  reader dropped those two fields while decoding and so applied no override at all: screens looked plausible and were wrong (default labels, hidden icons shown). Found by comparing a
+  rendered screen with the file's own thumbnail, fixed, and covered by `figma-scene.test.ts`.
+- Component **properties** (`componentPropRefs` on layers, `componentPropAssignments` on instances) decide visibility, text and instance swaps; without them spinner icons and hint texts
+  that the designer switched off were drawn.
+
+Verified: all seven files open without errors (0.06 to 1.4 s) and render their first screens; the dashboard, the registration screen and the wallet screen were compared with the
+thumbnails and the editor's look by eye. 38 unit tests (`figma-*.test.ts`, the detection test) build synthetic files with a small kiwi writer; one E2E scenario opens one in the real app.
+
+Not shown, and still out: fidelity measured against Figma itself (no pixel comparison); shared styles and variable modes (the stored paint is drawn, so a library theme change after the
+last save is not followed); constraint fitting of resized instances that store no derived layout; slots; image crop, tile and filters; noise, texture, glass and progressive blur; non-separable
+blend modes; text on a path; FigJam, Slides and Sites documents; the `.fig` file association in the installers.
+

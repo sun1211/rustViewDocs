@@ -111,14 +111,14 @@ describe("DesignScreen", () => {
 
   it("[F-FIG-17] names and draws the design kind: label, icon, home-screen format list", async () => {
     // The format helpers know the new kind, and the home screen lists PDF among the supported formats
-    expect(formatKindLabel("design")).toBe("FigCraft");
+    expect(formatKindLabel("design")).toBe("Figma");
     // Checks: draws the design kind: label
     expect(getKindIcon("design")).toBe("design");
     expect(formatKindLabel("pdf")).toBe("PDF");
     expect(getKindIcon("word")).toBe("file");
     const app = await boot();
     await until(() => app.q("empty-state") !== undefined, "home screen");
-    expect(app.text()).toContain("FigCraft");
+    expect(app.text()).toContain("Figma");
   });
 
   it("[F-FIG-17] offers only the layout and paper items (plus the shared ones) in the More menu of a design document", () => {

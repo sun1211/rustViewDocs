@@ -69,6 +69,8 @@ export function createDesignHandle(doc: DDocument, deps: DesignHandleDeps): Desi
       notes.add("ops-capped");
       result = { display: { width: size.w, height: size.h, ops: [] }, runs: [] };
     }
+    // Notes the document met while making this screen's nodes (Figma files make nodes lazily)
+    for (const n of doc.notes) notes.add(n);
     // Bounded cache: drop the least recently used screen
     cache.set(i, result);
     if (cache.size > PAGE_CACHE) { const oldest = cache.keys().next().value; if (oldest !== undefined) cache.delete(oldest); }
@@ -90,7 +92,7 @@ export function createDesignHandle(doc: DDocument, deps: DesignHandleDeps): Desi
     }
   };
   const runsOf = (i: number): readonly TextRun[] => (list[i] ? lowered(i).runs : []);
-  const info: DocumentInfo = { kind: "design", sourceFormat: "figcraft", encrypted: false, ...(doc.name.trim() ? { title: doc.name.trim() } : {}) };
+  const info: DocumentInfo = { kind: "design", sourceFormat: doc.source, encrypted: false, ...(doc.name.trim() ? { title: doc.name.trim() } : {}) };
 
   return {
     kind: "design", info, missingFonts: [],

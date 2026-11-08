@@ -14,6 +14,19 @@ const ole = (stream: string): Uint8Array => {
   return b;
 };
 
+describe("detectKind: Figma files", () => {
+  it("[F-FIG-18] routes a zip holding canvas.fig, and a bare canvas, to the design kind", () => {
+    // A `.fig` archive: a canvas and no document.json (the extension does not matter); the clipboard's bare canvas starts with its magic
+    expect(detectKind(zip(["canvas.fig", "meta.json"]), "x.bin")).toMatchObject({ container: "zip", kind: "design", format: "fig" });
+    const bare = new Uint8Array(32);
+    bare.set(strToU8("fig-kiwi"));
+    expect(detectKind(bare, "x.fig")).toMatchObject({ container: "fig", kind: "design", format: "fig", extensionMismatch: false });
+    // A FigCraft archive keeps its own format, and `.fig` is a design extension
+    expect(detectKind(zip(["document.json"]), "x.figcraft")).toMatchObject({ kind: "design", format: "figcraft" });
+    expect(formatForExtension("x.fig")).toMatchObject({ kind: "design", format: "fig", openable: true });
+  });
+});
+
 describe("detectKind", () => {
   it.each([
     // Each OOXML main part routes to its kind and format
