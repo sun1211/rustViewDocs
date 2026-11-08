@@ -80,6 +80,7 @@ lets the user read them quickly. There is no edit, save, export, share or print 
 | F-UI-14 | Document tabs: one tab per open file, "+" opens the picker, close/switch by click, middle click and keys | done |
 | F-UI-15 | Notifications: levels, title, action, close, countdown that pauses, repeats fold, failed open as an error card | done |
 | F-UI-16 | Confirmation dialogs: badge, subject box, hint and a safe default button | done |
+| F-UI-17 | The app stylesheet contains every `.vd-*` rule of the design sheet with all its declarations (the app may add layout declarations, never lack one) | done |
 
 ### 2.4 Desktop app
 
@@ -95,7 +96,7 @@ baselines (review the images first).
 | F-DESK-04 | Every supported text and data format opens in the right viewer | E2E `01-shell` | done |
 | F-DESK-05 | A file is routed by its content, not its extension | E2E `01-shell` | done |
 | F-DESK-06 | The window title follows the open document | E2E `01-shell` | done |
-| F-DESK-07 | Several documents can be open: switch from the properties dialog and the last one closed falls back | E2E `01-shell` | done |
+| F-DESK-07 | Several documents can be open: switch from the properties dialog, and closing one selects the tab that slides into its place | E2E `01-shell` | done |
 | F-DESK-08 | Opening a file that was already open again does not break the view | E2E `01-shell` | done |
 | F-DESK-09 | The home screen lists recent files newest first (five at most), reopens one, and clears the list | E2E `01-shell` | done |
 | F-DESK-10 | A recent file whose file was deleted reports that it cannot be found | E2E `01-shell` | done |
@@ -199,6 +200,14 @@ baselines (review the images first).
 | F-DESK-149 | The large-file question | E2E `08-visual` | done |
 | F-DESK-150 | Tablet: Word with the sidebar drawer, a workbook, a deck | E2E `08-visual` | done |
 | F-DESK-151 | Phone: home, Word, a workbook, a deck, the More menu | E2E `08-visual` | done |
+| F-DESK-170 | Each open file is a tab in a 36 px strip above the top bar: format icon, name, the active one marked, the full name as tooltip; no strip on the home screen | E2E `13-tabs` | done |
+| F-DESK-171 | A click, the arrow keys in the strip, Home and End, and Ctrl/⌘ Tab and Shift+Tab switch documents; stepping wraps around both ends | E2E `13-tabs` | done |
+| F-DESK-172 | The + after the last tab and Ctrl/⌘ T show the file picker; each chosen file is a new tab; a cancelled picker changes nothing | E2E `13-tabs` | done |
+| F-DESK-173 | Closing: the tab that slides into its place takes over, the last tab falls back to its left neighbour; ×, middle click and Ctrl/⌘ W close; the last close shows the home screen | E2E `13-tabs` | done |
+| F-DESK-174 | A spinner tab while a file is opening; a dot and a tooltip on a tab whose file changed on disk; Reload clears the dot | E2E `13-tabs` | done |
+| F-DESK-175 | At phone width the strip scrolls inside itself: no sideways page scroll (tooltip included), the + stays reachable, the active tab stays in view | E2E `13-tabs` | done |
+| F-DESK-176 | The large-file and link questions follow the design: tone badge, one sentence, the subject in a box (mono URL), a hint, the safe button focused; Enter on the focused button answers | E2E `05-dialogs` | done |
+| F-DESK-177 | A notification card has a tone badge, close and countdown bar; the countdown pauses under the pointer; close removes it; Try again folds into the same card (×2) | E2E `05-dialogs` | done |
 | F-DESK-160 | A long Word document (1,500 paragraphs) shows its first page within 2 seconds and says how many pages it has | E2E `09-performance` | done |
 | F-DESK-161 | Jumping to the end and back shows the target page within 2 seconds | E2E `09-performance` | done |
 | F-DESK-162 | Scrolling through the whole document never blocks a frame for long, and memory stays bounded | E2E `09-performance` | done |

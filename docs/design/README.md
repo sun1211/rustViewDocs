@@ -12,12 +12,15 @@ component, same names and class names) and `apps/desktop`.
 | More menu lists "Print" | not offered | printing is a later phase (`Printer` interface, Phase 7); capability `print` is "none" |
 | Word More menu has "Rotate view" | replaced by "Show markup", "Show field codes" and "Paper" | those are the Word view options the engine supports (WordCraft `RenderOptions`) |
 | "Open state of the sidebar is remembered" | `showSidebar` in `settings.json` for Word and PowerPoint; Excel starts closed each time | the design gives Excel a hidden-by-default sidebar |
-| FileChip click opens "file info popover" | a modal "Document properties" with the list of other open files, plus a tab strip (`DocumentTabs`, 36 px, above the top bar) | multiple open documents are tabs; "+" right after the last tab opens the file picker; the design sheet predates tabs |
+| FileChip click opens "file info popover" | a modal "Document properties" with the list of other open files | the design's `DocumentTabs` strip is the way to switch; the modal keeps the list and the close action |
 | Components are placeholders drawn from HTML | pages, slides and cells are drawn from the engine (bitmaps on canvas, a canvas grid painter) | design: "this component is a placeholder; the engine paints real content" |
 | Icons are hand-drawn placeholders | the same paths, drawn in code | no icon source exists in the repository (convention §11.7) |
 | Font not bundled | Inter when installed, otherwise the system font | design "Type" |
 
-## Additions after the design sheet
+## Components added to the design sheet after its first export
+
+They are in `viewdocs-design-system.html` now (cards `DocumentTabs`, `ConfirmModal`, `Toast`), and `[F-UI-17]` keeps the app stylesheet equal to the design's rule by rule.
+One rule is the app's own addition, mirrored into the design file so the two stay identical: `.vd-tabstrip .vd-tip` anchors the tooltip of the "+" to the right so it can never widen the page at phone width (`[F-DESK-175]`).
 
 | Component | What it is |
 |---|---|
