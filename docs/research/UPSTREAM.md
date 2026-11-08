@@ -10,6 +10,8 @@ layout::para`), and this file records the revision those citations refer to.
 | DeckCraft | `research/deckcraft/` | `e6908295439bdb5dad0b334f104c3a52f04a6d94` | 2026-10-31 | MIT OR Apache-2.0 |
 | GridCraft | `research/gridcraft/` | `15c9d8c10b84e2a8e06cccfa012ab97906809869` | 2026-10-31 | MIT OR Apache-2.0 |
 | PdfCraft | `research/pdfcraft/` | `adbf1dc01fefbdad070f676d16f442a76ee0c31d` | 2026-11-07 | MIT OR Apache-2.0 (the vendored `hayro-*` and `vello_*` crates: Apache-2.0 OR MIT) |
+| VectorCraft | `research/vectorcraft/` | `0a702cc0a5f36346b420b7effc5698ef36b05b2d` | 2026-11-08 | MIT OR Apache-2.0 (workspace version 0.21.0) |
+| FigCraft | `research/figcraft/` | `3635c23070994b3fd6abef8c30d6d15afe186ea3` | 2026-11-07 | MIT OR Apache-2.0 (workspace version 0.15.0) |
 
 **Moving to a newer revision** is its own change: update this table, re-read the parity notes of the engine, and
 list in the PR which ported areas changed upstream.

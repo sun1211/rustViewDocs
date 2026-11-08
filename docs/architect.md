@@ -216,7 +216,7 @@ enforces it (`convention.md` §5.1).
 
 | Layer / module | Contents | Ported / derived from |
 |---|---|---|
-| `domain/models` | `DocumentKind` (`word` · `sheet` · `slides` · `pdf`), `DocumentInfo`, `OpenRequest`, `OpenLimits`, `PageInfo`, `SlideInfo`, `SheetInfo`, `Bitmap`, `Rect/Point/Size` (with space brands), `Pos`, `Hit`, `Link`, `OutlineItem`, `FindHit`, `Warning`, `RecentFile`, `ViewSettings` | Interfaces of `$WORDCRAFT` (`Document`, `Page`, `Pos`), `$DECKCRAFT` (`Presentation`, `Placed`), `$GRIDCRAFT` (`Workbook`, `Sheet`, `Cell`) reduced to what a viewer shows |
+| `domain/models` | `DocumentKind` (`word` · `sheet` · `slides` · `pdf` · `vector` · `design`), `DocumentInfo`, `OpenRequest`, `OpenLimits`, `PageInfo`, `SlideInfo`, `SheetInfo`, `Bitmap`, `Rect/Point/Size` (with space brands), `Pos`, `Hit`, `Link`, `OutlineItem`, `FindHit`, `Warning`, `RecentFile`, `ViewSettings` | Interfaces of `$WORDCRAFT` (`Document`, `Page`, `Pos`), `$DECKCRAFT` (`Presentation`, `Placed`), `$GRIDCRAFT` (`Workbook`, `Sheet`, `Cell`) reduced to what a viewer shows |
 | `domain/rules` | Page/zoom bounds, tile size, maximum bitmap side, memory budgets, grid limits (1,048,576 × 16,384), safe link schemes | `$WORDCRAFT render::MAX_SIDE`, `$GRIDCRAFT core` limits |
 | `formats/detect` | `detectKind(head, name)`: ZIP → read the central directory names (`word/`, `xl/`, `ppt/`, `[Content_Types].xml`), OLE signature → legacy kind hint, `{\rtf`, SQLite-free; extension only breaks ties. The engine's own sniff is authoritative; this first pass routes and shows early errors | `$CRAFT_ANYTHING engine/src/target.rs::sniff` (byte-signature table), `$WORDCRAFT engine/io.rs signature_contradicts / open_by_content`, `$GRIDCRAFT xlsx::sniff`, `$DECKCRAFT pptx::sniff` |
 | `formats/support` | Supported-format matrix as data: extension → kind → engine capability flags (password, legacy, import-only) | Research docs, §9.1 |
@@ -241,7 +241,7 @@ enforces it (`convention.md` §5.1).
 
 ```ts
 // ---- the document engine -----------------------------------------------------
-export type DocumentKind = "word" | "sheet" | "slides" | "pdf"
+export type DocumentKind = "word" | "sheet" | "slides" | "pdf" | "vector" | "design"
 
 /** The only door to Office parsing. Implemented by @viewdocs/engine-ts (ADR 0018). */
 export interface DocumentEngine {
@@ -260,7 +260,7 @@ export interface EngineOpenRequest {
   readonly password?: string                           // memory only, never persisted or logged
   readonly limits: OpenLimits
 }
-export type EngineDocument = WordHandle | PdfHandle | SlidesHandle | SheetHandle
+export type EngineDocument = WordHandle | PdfHandle | VectorHandle | DesignHandle | SlidesHandle | SheetHandle
 
 interface HandleBase {
   readonly kind: DocumentKind
@@ -303,6 +303,44 @@ export interface PdfHandle extends HandleBase {
   find(query: string, opts: FindOptions, signal?: AbortSignal): Promise<readonly FindHit[]>
   outline(): readonly OutlineItem[]                    // bookmarks; explicit, named and name-tree destinations resolved
   links(page: number): readonly LinkRegion[]           // URI and GoTo only: scripts and launch actions never become links
+}
+
+// ---- Vector art: paged, raster (ADR 0022) -----------------------------------
+// A VectorCraft document: one page per artboard, the PDF shape (fixed pages, paper theme only). The file is the editable model as JSON;
+// the engine evaluates live blends, repeats and envelopes, effects (blur, shadow, glow) and gradients when it draws.
+export interface VectorHandle extends HandleBase {
+  readonly kind: "vector"
+  readonly pageCount: number                           // artboards
+  pageSize(index: number): SizePt                      // the artboard rectangle, in points
+  setView(view: PdfView): void                         // paper theme (light · dark · sepia): pixels only
+  render(req: PageRenderRequest, signal?: AbortSignal): Promise<Bitmap>
+  renderArea(req: AreaRenderRequest, signal?: AbortSignal): Promise<Bitmap>
+  hitTest(page: number, pt: PointPt): Hit | undefined
+  selectionRects(from: Pos, to: Pos): readonly { page: number; rect: RectPt }[]
+  textRuns(page: number): readonly TextRun[]           // one run per laid-out line of point and area text
+  text(range?: { from: Pos; to: Pos }): string
+  find(query: string, opts: FindOptions, signal?: AbortSignal): Promise<readonly FindHit[]>
+  outline(): readonly OutlineItem[]                    // the artboards, by name
+  links(page: number): readonly LinkRegion[]           // none: object URLs are not links
+}
+
+// ---- Interface design: paged, raster (ADR 0023) ------------------------------
+// A FigCraft document: one page per screen (a top-level frame of a document page), the PDF shape. The file stores the editor's results (layout, instances,
+// variable modes), so the engine draws the stored scene: shapes, paints, strokes, effects, masks, booleans, text.
+export interface DesignHandle extends HandleBase {
+  readonly kind: "design"
+  readonly pageCount: number                           // screens
+  pageSize(index: number): SizePt                      // the screen's box, in design units
+  setView(view: PdfView): void                         // paper theme (light · dark · sepia): pixels only
+  render(req: PageRenderRequest, signal?: AbortSignal): Promise<Bitmap>
+  renderArea(req: AreaRenderRequest, signal?: AbortSignal): Promise<Bitmap>
+  hitTest(page: number, pt: PointPt): Hit | undefined
+  selectionRects(from: Pos, to: Pos): readonly { page: number; rect: RectPt }[]
+  textRuns(page: number): readonly TextRun[]           // one run per laid-out line of text nodes
+  text(range?: { from: Pos; to: Pos }): string
+  find(query: string, opts: FindOptions, signal?: AbortSignal): Promise<readonly FindHit[]>
+  outline(): readonly OutlineItem[]                    // document pages with their screens
+  links(page: number): readonly LinkRegion[]           // none: text links and prototype actions are not links
 }
 
 // ---- Slides: paged, raster ---------------------------------------------------
@@ -490,12 +528,14 @@ packages/engine-ts/src/
 ├── formats/        Word inputs other than docx: doc, rtf, odt, html, markdown, text
 ├── word/           docx reader, model, layout (pagination, tables, notes, columns, floats), WordHandle
 ├── slides/         pptx reader, themes, preset shapes, slide renderer, animations and transitions, SlidesHandle
-├── pdf/            PDF syntax (xref, repair, filters, security), content interpreter, fonts, colour, images, shadings, text, outline, PdfHandle
+├── pdf/            PDF syntax (xref, repair, filters, security), content interpreter, fonts, colour, images, shadings, text, outline, PdfHandle; the display list and rasteriser (shader paints, transparency groups) the vector kind reuses
+├── design/         FigCraft reader (zip or JSON), model, shapes, paints, lowering of the stored scene, effects, text, DesignHandle
+├── vector/         VectorCraft reader (gzip, JSON, images), model, lowering to the display list, gradients, meshes, effects, live blends/repeats/envelopes, text, VectorHandle
 └── sheet/          xlsx/xlsb/xls/ods/csv readers, number formats, conditional formats, formula engine, SheetHandle
 ```
 
 - **Layering:** foundation folders (`package`, `crypto`, `image`, `fonts`, `raster`, `scene`) never import the kind
-  folders (`word`, `slides`, `sheet`, `pdf`, `chart`, `formats`); dependency-cruiser enforces it.
+  folders (`word`, `slides`, `sheet`, `pdf`, `vector`, `design`, `chart`, `formats`); dependency-cruiser enforces it.
 - **Lazy work:** a handle parses on open and lays out or renders on first use; sheet cells are fetched in windows;
   rendered slide scenes are cached with a bound.
 - **The host is not the engine.** Each app wraps `createTsEngine()` in its own worker or process host in the
@@ -868,6 +908,8 @@ Legend: ✅ full · ◐ reduced · — not applicable. The authoritative per-pla
 | PDF syntax, repair, filters and security (`$PDFCRAFT cos`, `filters`, `crypt`, `hayro-syntax`) | `pdf/{objects,parser,document,filters,ccitt,crypt}` | `DocumentService`, `formats/detect-kind` | ✅ | ✅ | ✅ |
 | PDF page rendering: interpreter, fonts, colour, images, shadings, patterns (`$PDFCRAFT hayro-interpret`, `hayro`) | `pdf/{interp,page,display,font/*,colorspace,functions,image,shading,raster}` over `raster/canvas` | `PdfHandle` + `RenderService` (paged path shared with Word) | ✅ | ✅ | ◐ |
 | PDF text runs, find, bookmarks and links (`$PDFCRAFT render/text`, `inspect`) | `pdf/{text,outline,handle}` | `SelectionService`, `OutlineService`, `features/paged-view` | ✅ | ✅ | ✅ |
+| VectorCraft files, model and drawing: layers, groups, clips, appearance stacks, gradients, meshes, effects, live blends, repeats and envelopes, text (`$VECTORCRAFT format`, `doc`, `render`, `effects`) | `vector/{read,model,lower,gradient,mesh,effects,live,text,handle}` over `pdf/{display,raster}` and `raster/{canvas,blur}` | `VectorHandle` + `RenderService` (paged path shared with Word and PDF) | ✅ | ✅ | ◐ |
+| FigCraft files, model and drawing: the stored scene of frames, shapes, vector networks, paints, strokes, shadows, blurs, masks, booleans, text (`$FIGCRAFT format`, `doc`, `render`, `text`) | `design/{read,model,shapes,paint,lower,text,handle}` over `pdf/{display,raster}` and `raster/{canvas,blur}` | `DesignHandle` + `RenderService` (paged path shared with Word, PDF and vector) | ✅ | ✅ | ◐ |
 | Slide rendering, SmartArt drawings, shadows (`$DECKCRAFT render`, `model`, `text`) | `slides/{deck,render,shapes,theme}`, `chart/chart`, `scene/offset` | `SlidesHandle` + `RenderService` | ✅ | ✅ | ◐ |
 | Slide show, animations, transitions (`$DECKCRAFT anim`) | `slides/{anim,handle}` (`show` controller, `frame(t)`) | `SlideShowService`, `features/slide-show` | ✅ | ✅ | ◐ |
 | Slide media (`$DECKCRAFT media` replaced by platform players) | `slides/handle` `media()` | `MediaHost` | ✅ | ✅ | ✅ |
@@ -889,7 +931,7 @@ Legend: ✅ full · ◐ reduced · — not applicable. The authoritative per-pla
 
 Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is kept in
 [`plan/full-implementation-study.md`](plan/full-implementation-study.md) §7; the PDF kind (`F-PDF-*`) in
-[`plan/pdf-view-plan.md`](plan/pdf-view-plan.md).
+[`plan/pdf-view-plan.md`](plan/pdf-view-plan.md); the vector kind (`F-VEC-*`) in [`plan/vector-view-plan.md`](plan/vector-view-plan.md); the design kind (`F-FIG-*`) in [`plan/design-view-plan.md`](plan/design-view-plan.md).
 
 ---
 
@@ -919,6 +961,8 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 | 0018 | **TypeScript is the document engine** (`@viewdocs/engine-ts`); Rust engines are the read-only reference |
 | 0020 | **Desktop process model:** services and engine in one utility process; protocol to the renderer; path-masking; new UI packages and dependencies |
 | 0021 | **PDF is the fourth document kind:** a paged raster like Word (`ENGINE_API_VERSION` 1 → 2), drawn by the engine's own interpreter and rasteriser; view-only, hostile input |
+| 0023 | **Interface designs (FigCraft) are the sixth document kind:** one page per screen (`ENGINE_API_VERSION` 3 → 4); the file stores the editor's results, so the engine draws the stored scene through the shared display list (plus backdrop blur and boolean ops); view-only, hostile input |
+| 0022 | **Vector art (VectorCraft) is the fifth document kind:** one page per artboard (`ENGINE_API_VERSION` 2 → 3), lowered to the PDF display list (plus shader paints and transparency groups); view-only, hostile input |
 
 ### 14.2 Pending
 
@@ -973,6 +1017,8 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 | 3 | Desktop app: shell, open/recent/associations, paged viewer, text layer, search, outline, thumbnails, sheet viewer, slide show | desktop |
 | 4 | Hardening: hostile corpus, limits, recovery, accessibility, i18n | desktop |
 | 4a | **PDF** as a fourth kind (ADR 0021): engine (`engine-ts/src/pdf`), core plumbing, `PdfScreen`, unit and end-to-end tests (**done**; known gaps in `plan/pdf-view-plan.md`) | desktop first, all through the shared paged path |
+| 4b | **Vector art** as a fifth kind (ADR 0022): engine (`engine-ts/src/vector`), core plumbing, `VectorScreen`, unit and end-to-end tests (**done**; known gaps in `plan/vector-view-plan.md`) | desktop first, all through the shared paged path |
+| 4c | **Interface design** as a sixth kind (ADR 0023): engine (`engine-ts/src/design`), core plumbing, `DesignScreen`, unit and end-to-end tests (**done**; known gaps in `plan/design-view-plan.md`) | desktop first, all through the shared paged path |
 | 5 | Web (PWA) | web |
 | 6 | Mobile | iOS, Android |
 | 7 | Print/export view, CLI, optional recalc UI, packaging polish → **v1.0** | all |
