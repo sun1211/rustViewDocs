@@ -319,6 +319,7 @@ describe("word fields, sections, lists and borders", () => {
     const f = runOf(h, "first"), s = runOf(h, "second");
     const gapY = Math.round((f.y + f.h + s.y) / 2);
     expect(pixel(b, 300, gapY)).toEqual([255, 255, 255, 255]);
-    expect(near(pixel(b, 70, gapY), [255, 0, 0], 90)).toBe(true);
+    // The left side runs on through the gap: a fully red pixel within a pixel or two of the box edge (the rule is moved onto whole pixels, so its exact column varies)
+    expect([68, 69, 70, 71].some((x) => near(pixel(b, x, gapY), [255, 0, 0], 40))).toBe(true);
   });
 });

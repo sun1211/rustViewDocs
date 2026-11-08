@@ -2,6 +2,7 @@
 // gradients into a straight-alpha RGBA buffer. Device space is pixels; callers clip by drawing into the canvas.
 
 import type { Polyline } from "./path.js";
+import { reduceBox } from "./reduce.js";
 
 /** RGBA colour with components 0..255 and alpha 0..1. */
 export interface Rgba { readonly r: number; readonly g: number; readonly b: number; readonly a: number }
@@ -277,7 +278,15 @@ export class Canvas {
     if (dw <= 0 || dh <= 0 || img.width <= 0 || img.height <= 0) return;
     const c = crop ?? { l: 0, t: 0, r: 0, b: 0 };
     // Source window in image pixels after cropping
-    const sx = c.l * img.width, sy = c.t * img.height, sw = Math.max(1e-6, (1 - c.l - c.r) * img.width), sh = Math.max(1e-6, (1 - c.t - c.b) * img.height);
+    let sx = c.l * img.width, sy = c.t * img.height, sw = Math.max(1e-6, (1 - c.l - c.r) * img.width), sh = Math.max(1e-6, (1 - c.t - c.b) * img.height);
+    // Drawn much smaller than it is, the picture is first averaged down by whole factors (per axis): sampling a large picture at its output pixels only
+    // skips most of it and shows as speckle. Bilinear then handles the remaining ratio (under two source pixels per device pixel).
+    const reduced = reduceBox(img, sw / dw, sh / dh);
+    if (reduced !== img) {
+      const kx = reduced.width / img.width, ky = reduced.height / img.height;
+      sx *= kx; sw *= kx; sy *= ky; sh *= ky;
+      img = reduced;
+    }
     const x0 = Math.max(0, Math.floor(dx)), x1 = Math.min(this.width, Math.ceil(dx + dw)), y0 = Math.max(0, Math.floor(dy)), y1 = Math.min(this.height, Math.ceil(dy + dh));
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {

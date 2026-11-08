@@ -407,6 +407,35 @@ function rectPath(x: number, y: number, w: number, h: number, r = 0): string {
   return `M${x + k} ${y} L${x + w - k} ${y} Q${x + w} ${y} ${x + w} ${y + k} L${x + w} ${y + h - k} Q${x + w} ${y + h} ${x + w - k} ${y + h} L${x + k} ${y + h} Q${x} ${y + h} ${x} ${y + h - k} L${x} ${y + k} Q${x} ${y} ${x + k} ${y} Z`;
 }
 
+/** True for a transform that only scales and moves (no rotation, skew or mirroring): boxes stay axis-aligned there, so their edges can sit on whole pixels. */
+function isUpright(t: Transform): boolean {
+  return Math.abs(t.b) < 1e-9 && Math.abs(t.c) < 1e-9 && t.a > 0 && t.d > 0;
+}
+
+/**
+ * The device-pixel outline of a plain box with its edges moved to whole pixels, so a fill has hard edges and neighbouring boxes that share an edge share the
+ * same pixels (no soft borders, no faint seams between shaded cells). A box that would vanish keeps one pixel, as a rule or a thin shading band should.
+ */
+function snappedBox(x: number, y: number, w: number, h: number, t: Transform): Polyline {
+  // Both corners are rounded (not the size), so the same edge rounds the same way from either neighbour
+  const x0 = Math.round(t.a * x + t.e), y0 = Math.round(t.d * y + t.f);
+  let x1 = Math.round(t.a * (x + w) + t.e), y1 = Math.round(t.d * (y + h) + t.f);
+  if (x1 === x0 && w > 0) x1 = x0 + 1;
+  if (y1 === y0 && h > 0) y1 = y0 + 1;
+  return { pts: [x0, y0, x1, y0, x1, y1, x0, y1], closed: true };
+}
+
+/** A horizontal or vertical line moved sideways so its near edge falls on a whole pixel (`width` is its device width); other lines are returned as they are. */
+function snappedRule(polys: readonly Polyline[], width: number): readonly Polyline[] {
+  const p = polys[0];
+  if (polys.length !== 1 || !p || p.pts.length !== 4) return polys;
+  const [x1, y1, x2, y2] = p.pts as [number, number, number, number];
+  // Horizontal: move y so (y - width / 2) is a whole number; vertical: the same for x
+  if (Math.abs(y1 - y2) < 1e-9) { const y = Math.round(y1 - width / 2) + width / 2; return [{ pts: [x1, y, x2, y], closed: false }]; }
+  if (Math.abs(x1 - x2) < 1e-9) { const x = Math.round(x1 - width / 2) + width / 2; return [{ pts: [x, y1, x, y2], closed: false }]; }
+  return polys;
+}
+
 /** Draws one item. */
 function drawItem(c: Canvas, it: SceneItem, t: Transform, paper: PaperTheme, opacity: number, fonts: FontDb, images: ImageCache, clip?: (x: number, y: number) => boolean): void {
   // Stroke widths scale with the transform but never vanish; dashes scale with the width
@@ -417,14 +446,17 @@ function drawItem(c: Canvas, it: SceneItem, t: Transform, paper: PaperTheme, opa
     case "rect": {
       const polys = flattenPath(rectPath(it.x, it.y, it.w, it.h, it.radius), t);
       if (it.shadow && (it.fill || it.stroke)) drawShadow(c, polys, it.shadow, t, paper, opacity);
-      if (it.fill) c.fillPolylines(polys, paintOf(it.fill, paper, opacity, bboxOf(polys), clip));
+      // A plain filled box (square corners, no stroke or shadow) is filled on whole pixels; anything else keeps its exact edges
+      const crisp = !it.radius && !it.stroke && !it.shadow && isUpright(t);
+      if (it.fill) c.fillPolylines(crisp ? [snappedBox(it.x, it.y, it.w, it.h, t)] : polys, paintOf(it.fill, paper, opacity, bboxOf(polys), clip));
       if (it.stroke) c.strokePolylines(polys.map((p) => ({ ...p, closed: true })), sw(it.strokeWidth), paintOf(it.stroke, paper, opacity, bboxOf(polys), clip), dash(it.dash, sw(it.strokeWidth)));
       return;
     }
     // Lines and paths: flattened in device space before filling or stroking
     case "line": {
       const polys = flattenPath(`M${it.x1} ${it.y1} L${it.x2} ${it.y2}`, t);
-      c.strokePolylines(polys, sw(it.width), paintOf(it.color, paper, opacity, bboxOf(polys), clip), dash(it.dash, sw(it.width)));
+      // A horizontal or vertical rule is moved across its direction so one edge of it lies on a pixel boundary: a 1 px rule is then one crisp row or column
+      c.strokePolylines(isUpright(t) ? snappedRule(polys, sw(it.width)) : polys, sw(it.width), paintOf(it.color, paper, opacity, bboxOf(polys), clip), dash(it.dash, sw(it.width)));
       return;
     }
     case "path": {
@@ -473,6 +505,10 @@ function drawText(c: Canvas, it: Extract<SceneItem, { type: "text" }>, t: Transf
   const width = fonts.measure(it.text, it.font) + (track ? track * it.text.length : 0);
   let x = it.anchor === "middle" ? it.x - width / 2 : it.anchor === "end" ? it.x - width : it.x;
   const startX = x;
+  // The baseline moves onto a whole device pixel (upright, unrotated text only): flat letter bottoms and the x-height line then fall on pixel rows instead
+  // of being smeared over two. Light vertical hinting: the ink stays exactly the same, only less of it is mid-grey; horizontal positions are untouched.
+  const upright = Math.abs(t.b) < 1e-9 && Math.abs(t.c) < 1e-9 && t.d > 0;
+  const baseY = upright ? it.y + (Math.round(it.y * t.d + t.f) - (it.y * t.d + t.f)) / t.d : it.y;
   const inked: number[] = [];
   if (face) {
     const k = it.font.size / face.font.unitsPerEm;
@@ -489,7 +525,7 @@ function drawText(c: Canvas, it: Extract<SceneItem, { type: "text" }>, t: Transf
       if (fb) { font = fb.font; g = fb.glyph; kk = it.font.size / fb.font.unitsPerEm; }
       if (prev >= 0 && !fb) x += face.font.kerning(prev, g) * k;
       // Glyph space (y up) → scene points (y down, italic shear) → device pixels (any affine, rotation included)
-      const gt = compose(t, { a: kk, b: 0, c: -kk * shear, d: -kk, e: x, f: it.y });
+      const gt = compose(t, { a: kk, b: 0, c: -kk * shear, d: -kk, e: x, f: baseY });
       const outline = font.outline(g);
       if (outline) polys.push(...outlinePolys(outline, gt));
       x += font.advance(g) * kk + (face.syntheticBold ? it.font.size * 0.02 : 0) + track;
