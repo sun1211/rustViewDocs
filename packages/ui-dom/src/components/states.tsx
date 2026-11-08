@@ -50,10 +50,10 @@ function getDropText(over: boolean): string {
   return over ? t("ui.empty.drop-hint") : t("ui.empty.text");
 }
 
-/** The three supported formats with their icons. */
+/** The supported formats with their icons. */
 function FormatList(): ReactElement {
   // Format icons are decorative; the names are the text
-  const kinds: readonly DocumentKind[] = ["word", "sheet", "slides"];
+  const kinds: readonly DocumentKind[] = ["word", "sheet", "slides", "pdf"];
   return (
     <div className="vd-formats">
       {kinds.map((kind) => <span key={kind}><Icon name={getKindIcon(kind)} size={16} />{formatKindLabel(kind)}</span>)}

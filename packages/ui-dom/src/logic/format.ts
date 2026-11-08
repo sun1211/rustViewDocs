@@ -32,8 +32,10 @@ export function formatRecentDate(openedAt: number, now: number): string {
   return date.toLocaleDateString("en", { month: "short", day: "numeric" });
 }
 
-/** The label of a document kind for the format icons ("Word", "Excel", "PowerPoint"). */
+/** The label of a document kind for the format icons ("Word", "Excel", "PowerPoint", "PDF"). */
 export function formatKindLabel(kind: DocumentKind): string {
+  // Labels are the product names; Word is the fallback for kinds without their own
+  if (kind === "pdf") return t("ui.format.pdf");
   if (kind === "sheet") return t("ui.format.excel");
   if (kind === "slides") return t("ui.format.powerpoint");
   return t("ui.format.word");

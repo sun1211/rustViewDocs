@@ -1,6 +1,6 @@
 // Hooks over the host state (architect §5.3 `useDocument`, `useCapabilities`, `useRecents`, `useViewSettings`).
 import { useCallback, useSyncExternalStore } from "react";
-import type { ViewSettings, RecentFile } from "@viewdocs/core/domain";
+import type { DocumentKind, ViewSettings, RecentFile } from "@viewdocs/core/domain";
 import type { PlatformCapabilities, ViewerFeature } from "@viewdocs/core/features";
 import type { ViewerDialog, ViewerDocument, ViewerShow, ViewerSnapshot } from "@viewdocs/core/services";
 import type { DocumentUi } from "./document-ui-store.js";
@@ -54,8 +54,8 @@ export function useShow(): ViewerShow | undefined {
 }
 
 /** Default UI state per kind, created once so a document without state gets a stable object (no re-render churn). */
-const DEFAULT_UI: Readonly<Record<"word" | "sheet" | "slides", DocumentUi>> = {
-  word: initialDocumentUi("word"), sheet: initialDocumentUi("sheet"), slides: initialDocumentUi("slides"),
+const DEFAULT_UI: Readonly<Record<DocumentKind, DocumentUi>> = {
+  word: initialDocumentUi("word"), sheet: initialDocumentUi("sheet"), slides: initialDocumentUi("slides"), pdf: initialDocumentUi("pdf"),
 };
 
 /** UI state of one document and a function that patches it. */

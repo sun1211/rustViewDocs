@@ -1,4 +1,5 @@
 // WordScreen (design "WordScreen"): TopBar, Sidebar with Thumbs and Outline tabs, continuous pages, StatusBar.
+// The same screen shows PDF pages (`PdfScreen` in pdf-screen.tsx): a page is a page, whatever made it (ADR 0021).
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import type { LinkTarget, OutlineItem } from "@viewdocs/core/domain";
 import type { ViewerDocument } from "@viewdocs/core/services";
@@ -28,6 +29,17 @@ export interface WordScreenProps {
 
 /** A Word document. */
 export function WordScreen({ doc }: WordScreenProps): ReactElement {
+  return <PagedTextScreen doc={doc} kind="word" />;
+}
+
+/** Props of the screen shared by documents made of pages of positioned text (Word and PDF). */
+export interface PagedTextScreenProps {
+  readonly doc: ViewerDocument;
+  readonly kind: "word" | "pdf";
+}
+
+/** Pages of positioned text: the Word and PDF screens differ only in the kind they ask the engine for (ADR 0021). */
+export function PagedTextScreen({ doc, kind }: PagedTextScreenProps): ReactElement {
   // Pages, sizes and zoom come from the shared paged state
   // The sidebar preference is saved on wide layouts and transient on narrow ones
   // The search hit scrolls to its line
@@ -109,7 +121,7 @@ export function WordScreen({ doc }: WordScreenProps): ReactElement {
       overlay={renderGoTo(gotoOpen, paged.count, closeGoto, submitGoto, ui.current)}
       status={renderStatus(showStatus, t("viewer.page-of", { page: ui.current + 1, count: paged.count }), t(`ui.status.mode-${mode}`), paged.zoom)}
     >
-      {renderPages(doc, paged, hit, search.hits, handleLink)}
+      {renderPages(doc, kind, paged, hit, search.hits, handleLink)}
       {renderPhoneIndicator(services.breakpoint === "phone", ui.current, paged.count)}
     </ViewerShell>
   );
@@ -127,13 +139,13 @@ function useJumpToHit(key: string, jump: () => void): void {
 }
 
 /** The pages, once their sizes and layout are known. */
-function renderPages(doc: ViewerDocument, paged: ReturnType<typeof usePaged>, hit: ReturnType<typeof useSearch>["current"], hits: ReturnType<typeof useSearch>["hits"], onLink: (t: LinkTarget) => void): ReactElement | undefined {
+function renderPages(doc: ViewerDocument, kind: "word" | "pdf", paged: ReturnType<typeof usePaged>, hit: ReturnType<typeof useSearch>["current"], hits: ReturnType<typeof useSearch>["hits"], onLink: (t: LinkTarget) => void): ReactElement | undefined {
   // Nothing is drawn until sizes are known
   // Then the virtualised list takes over
   if (!paged.sizes || !paged.layout) return undefined;
   return (
     <PagedViewer
-      docId={doc.id} revision={doc.revision} kind="word" sizes={paged.sizes} layout={paged.layout} zoom={paged.zoom}
+      docId={doc.id} revision={doc.revision} kind={kind} sizes={paged.sizes} layout={paged.layout} zoom={paged.zoom}
       scrollRequest={paged.scrollRequest} hits={hits} currentHit={hit} onCurrentChange={paged.onCurrentChange} onZoomBy={paged.zoomBy}
       onLink={onLink} onViewportSize={paged.onViewportSize}
     />

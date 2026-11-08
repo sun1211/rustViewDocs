@@ -17,6 +17,7 @@ import { ScreenContext, type CommandHandler, type Panel, type ScreenServices } f
 import { SheetScreen } from "./sheet-screen.js";
 import { SlidesScreen } from "./slides-screen.js";
 import { WordScreen } from "./word-screen.js";
+import { PdfScreen } from "./pdf-screen.js";
 import { Icon } from "../icons/icon.js";
 
 /** Props of the root. */
@@ -160,6 +161,7 @@ function renderDocument(doc: ViewerDocument): ReactElement {
   // Keyed by id so state resets between documents
   switch (doc.kind) {
     case "word": return <WordScreen key={doc.id} doc={doc} />;
+    case "pdf": return <PdfScreen key={doc.id} doc={doc} />;
     case "slides": return <SlidesScreen key={doc.id} doc={doc} />;
     case "sheet": return <SheetScreen key={doc.id} doc={doc} />;
   }

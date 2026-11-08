@@ -22,7 +22,7 @@ export interface ScrollRequest {
 export interface PagedViewerProps {
   readonly docId: string;
   readonly revision: number;
-  readonly kind: "word" | "slides";
+  readonly kind: "word" | "pdf" | "slides";
   readonly sizes: readonly SizePt[];
   readonly layout: PagedLayout;
   readonly zoom: number;
@@ -213,7 +213,7 @@ function isVisible(state: ViewportState, index: number): boolean {
 interface FrameForProps {
   readonly docId: string;
   readonly revision: number;
-  readonly kind: "word" | "slides";
+  readonly kind: "word" | "pdf" | "slides";
   readonly index: number;
   readonly sizes: readonly SizePt[];
   readonly placed: ReadonlyMap<number, { readonly x: number; readonly y: number; readonly w: number; readonly h: number }>;

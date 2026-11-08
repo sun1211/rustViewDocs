@@ -122,6 +122,7 @@
   "ui.format.word": "Word",
   "ui.format.excel": "Excel",
   "ui.format.powerpoint": "PowerPoint",
+  "ui.format.pdf": "PDF",
   "ui.recent.today": "Today",
   "ui.recent.yesterday": "Yesterday",
 

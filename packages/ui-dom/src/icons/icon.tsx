@@ -1,10 +1,11 @@
 // Icons: 20 px line icons, 1.5 px round stroke, `currentColor`, never filled (design system "Iconography").
 // The paths are the design system's hand-drawn Lucide-style set, drawn in code (convention §11.7).
 import type { ReactElement } from "react";
+import type { DocumentKind } from "@viewdocs/core/domain";
 
 /** Icon names used by the app. */
 export type IconName =
-  | "menu" | "file" | "sheet" | "slides" | "left" | "right" | "up" | "down" | "minus" | "plus" | "search" | "full" | "play" | "more"
+  | "menu" | "file" | "pdf" | "sheet" | "slides" | "left" | "right" | "up" | "down" | "minus" | "plus" | "search" | "full" | "play" | "more"
   | "close" | "layout" | "status" | "theme" | "info" | "keyboard" | "thumbs" | "list" | "folder" | "upload" | "alert" | "lock"
   | "notes" | "grid" | "check" | "eye" | "eyeoff" | "stop" | "rotate" | "refresh" | "copy";
 
@@ -12,6 +13,7 @@ export type IconName =
 const PATHS: Readonly<Record<IconName, string>> = {
   menu: "M4 6h16M4 12h16M4 18h16",
   file: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6",
+  pdf: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M8.5 17v-4h1.6a1.2 1.2 0 0 1 0 2.4H8.5M13.5 17v-4h.8a2 2 0 0 1 0 4z",
   sheet: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM3 9h18M3 15h18M9 3v18M15 3v18",
   slides: "M3 4h18M5 4v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4M12 16v4M8 20h8",
   left: "M15 6l-6 6 6 6", right: "M9 6l6 6-6 6", up: "M6 15l6-6 6 6", down: "M6 9l6 6 6-6",
@@ -80,8 +82,10 @@ function renderGlyph(name: IconName): ReactElement | readonly ReactElement[] {
 }
 
 /** Icon for a document kind (file chip, recents, open-file list). */
-export function getKindIcon(kind: "word" | "sheet" | "slides"): IconName {
+export function getKindIcon(kind: DocumentKind): IconName {
+  // Each kind has its own glyph; Word is the fallback
   if (kind === "sheet") return "sheet";
+  if (kind === "pdf") return "pdf";
   if (kind === "slides") return "slides";
   return "file";
 }

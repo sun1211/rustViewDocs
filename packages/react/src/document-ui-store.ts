@@ -1,7 +1,7 @@
 // Per-document view state that lives in the UI: zoom, fit mode, layout, current page or slide, sheet tab, panels.
 // Transitions use core's pure zoom functions (architect §4.3 `features/paged-view`); nothing here touches the engine.
 import { MAX_ZOOM, MIN_ZOOM, clampZoom, nextZoomStep, previousZoomStep } from "@viewdocs/core/features";
-import type { PageLayoutMode } from "@viewdocs/core/domain";
+import type { DocumentKind, PageLayoutMode } from "@viewdocs/core/domain";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 /** How the zoom is chosen: a fixed value, or recomputed from the viewport. */
@@ -33,9 +33,9 @@ export interface DocumentUiState {
   readonly byDoc: Readonly<Record<string, DocumentUi>>;
 }
 
-/** Defaults for a document that has no state yet; Word and Slides fit the width/page until the user zooms. */
-export function initialDocumentUi(kind: "word" | "sheet" | "slides"): DocumentUi {
-  const fit: FitMode = kind === "word" ? "width" : kind === "slides" ? "page" : "none";
+/** Defaults for a document that has no state yet; Word and PDF fit the width, Slides the page, until the user zooms. */
+export function initialDocumentUi(kind: DocumentKind): DocumentUi {
+  const fit: FitMode = kind === "word" || kind === "pdf" ? "width" : kind === "slides" ? "page" : "none";
   return { zoom: 1, fit, layout: "continuous", current: 0, sheet: 0, sidebarTab: "thumbs", sheetSidebarOpen: false, notesOpen: false, gridOpen: false, cell: undefined };
 }
 
@@ -43,7 +43,7 @@ export function initialDocumentUi(kind: "word" | "sheet" | "slides"): DocumentUi
 export interface DocumentUiStore {
   readonly store: StoreApi<DocumentUiState>;
   /** Merges a patch into a document's state (creating it from the defaults for `kind` first). */
-  patch(docId: string, kind: "word" | "sheet" | "slides", patch: Partial<DocumentUi>): void;
+  patch(docId: string, kind: DocumentKind, patch: Partial<DocumentUi>): void;
   /** Forgets a closed document. */
   drop(docId: string): void;
 }

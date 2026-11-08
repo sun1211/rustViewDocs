@@ -73,6 +73,12 @@ export function buildMoreItems(ctx: MoreContext): readonly MoreItem[] {
       { id: "field-codes", icon: "list", label: t("ui.more.field-codes"), value: onOff(view.showFieldCodes), action: { type: "field-codes", next: !view.showFieldCodes } },
       { id: "paper", icon: "file", label: t("ui.more.paper"), value: t(`ui.more.paper-${view.paper}`), action: { type: "paper", next: cycle(PAPERS, view.paper) } },
     ];
+  } else if (kind === "pdf") {
+    // A PDF has one fixed layout: only the page arrangement and the paper theme apply (no markup or field codes)
+    own = [
+      { id: "layout", icon: "layout", label: t("ui.more.layout"), value: t(`ui.more.layout-${view.layout}`), action: { type: "layout", next: cycle(LAYOUTS, view.layout) } },
+      { id: "paper", icon: "file", label: t("ui.more.paper"), value: t(`ui.more.paper-${view.paper}`), action: { type: "paper", next: cycle(PAPERS, view.paper) } },
+    ];
   } else if (kind === "sheet") {
     own = [{ id: "gridlines", icon: "grid", label: t("ui.more.gridlines"), value: onOff(view.showGridlines), action: { type: "gridlines", next: !view.showGridlines } }];
     // Recalculation is offered only where the platform and engine support it (off by default; convention §11.4)
