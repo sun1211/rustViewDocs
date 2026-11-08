@@ -39,6 +39,7 @@ export const SUPPORTED_FORMATS: readonly FormatSupport[] = [
   { ext: "vectorcraft", kind: "vector", format: "vectorcraft", openable: true, legacy: false, password: false },
   { ext: "drawcraft", kind: "vector", format: "vectorcraft", openable: true, legacy: false, password: false },
   { ext: "figcraft", kind: "design", format: "figcraft", openable: true, legacy: false, password: false },
+  { ext: "fig", kind: "design", format: "fig", openable: true, legacy: false, password: false },
   { ext: "pptx", kind: "slides", format: "pptx", openable: true, legacy: false, password: false },
   { ext: "ppsx", kind: "slides", format: "pptx", openable: true, legacy: false, password: false },
   { ext: "potx", kind: "slides", format: "pptx", openable: true, legacy: false, password: false },

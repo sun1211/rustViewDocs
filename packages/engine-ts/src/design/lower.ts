@@ -9,7 +9,7 @@ import type { BlendMode, Clip, DisplayOp, GroupFilter, ImageRef, PageDisplay, So
 import { IDENTITY, PdfPath, meanScale, multiply, type Matrix } from "../pdf/geometry.js";
 import { appendPath } from "../vector/text.js";
 import { base, bytes, pageBox, paintOf, type Box, type Env, type State } from "./context.js";
-import { MAX_DEPTH, type DDocument, type DNode, type DPaint } from "./model.js";
+import { MAX_DEPTH, type DDocument, type DNode, type DPaint, type DStoredText } from "./model.js";
 import { ellipsePath, linePath, networkFills, networkStroke, roundedRect, starPath } from "./shapes.js";
 import { textOutline, textRuns } from "./text.js";
 
@@ -21,6 +21,8 @@ interface Outline { readonly path: PdfPath; readonly evenOdd: boolean }
 
 /** The fill outlines of a shape node in node space (vector networks have one per stored region); none for nodes without a shape. */
 function fillOutlines(n: DNode): readonly Outline[] {
+  // Outlines stored in the file (Figma) are the shape as the editor resolved it
+  if (n.fillPaths && n.fillPaths.length > 0) return n.fillPaths;
   // Boxes (with their radii), ellipses, stars and polygons have one outline each; vectors one per stored region
   switch (n.type) {
     case "rectangle": case "frame": case "component": case "componentSet": case "instance": case "section": return [{ path: roundedRect(n.width, n.height, n.radii), evenOdd: false }];
@@ -142,8 +144,20 @@ function sideRects(w: number, h: number, sides: readonly [number, number, number
   return p;
 }
 
+/** Appends the strokes of a node whose file stores the stroke outline (alignment, caps, joins and dashes are already in it): the outline filled with each stroke paint. */
+function storedStrokeOps(env: Env, n: DNode, s: State, out: DisplayOp[]): void {
+  // Each visible stroke paint over every stored outline
+  for (const p of n.strokes) {
+    const made = paintOf(p, n.width, n.height, s.m);
+    if (!made) continue;
+    for (const o of n.strokePaths ?? []) if (room(env)) out.push({ t: "fill", path: o.path.transform(s.m), evenOdd: o.evenOdd, paint: made.paint, ...base(s, made.alpha, p.blend) });
+  }
+}
+
 /** Appends the strokes of a node: each visible stroke paint along the outline, aligned inside, centred or outside; per-side weights on boxes. */
 function strokeOps(env: Env, n: DNode, s: State, out: DisplayOp[]): void {
+  // A stored stroke outline is filled, not stroked
+  if (n.strokePaths && n.strokes.length > 0) { storedStrokeOps(env, n, s, out); return; }
   const st = n.stroke;
   if (n.strokes.length === 0 || (st.weight <= 0 && !st.sides)) return;
   const k = meanScale(s.m);
@@ -199,7 +213,7 @@ function silhouette(env: Env, n: DNode, s: State, out: DisplayOp[], depth: numbe
   const m = multiply(n.transform, s.m);
   const here: State = { ...s, m, out };
   // A nested boolean makes its combined shape (black); a group is the union of its members
-  if (n.type === "booleanOp") { booleanOp(env, n, here, out, depth, new Set([...seen, n.id]), true); return; }
+  if (n.type === "booleanOp" && !(n.fillPaths && n.fillPaths.length > 0)) { booleanOp(env, n, here, out, depth, new Set([...seen, n.id]), true); return; }
   if (n.type === "group") { for (const id of n.children) { const c = env.doc.nodes.get(id); if (c) silhouette(env, c, here, out, depth + 1, new Set([...seen, n.id])); } return; }
   const paint = { kind: "rgb", color: [0, 0, 0] } as const;
   for (const o of fillOutlines(n)) if (room(env)) out.push({ t: "fill", path: o.path.transform(m), evenOdd: o.evenOdd, paint, ...base(s) });
@@ -259,11 +273,34 @@ function lowerMaskShape(env: Env, n: DNode, s: State, out: DisplayOp[], depth: n
   silhouette(env, n, s, out, depth, seen);
 }
 
+/** Text as the file laid it out: each part's glyph outlines filled with its paints (the node's own fills unless the part has its own), then the lines as text runs. */
+function storedText(env: Env, n: DNode, t: DStoredText, s: State): void {
+  // 1. Runs for search and copy (only for placements without rotation or mirroring)
+  if (Math.abs(s.m[1]) <= 1e-6 && Math.abs(s.m[2]) <= 1e-6 && s.m[0] > 0 && s.m[3] > 0) {
+    for (const l of t.lines) {
+      const edges = l.edges.map((x) => x * s.m[0] + s.m[4]);
+      const x0 = edges[0] ?? l.x * s.m[0] + s.m[4], x1 = edges[edges.length - 1] ?? x0;
+      env.runs.push({ rect: { x: x0, y: l.y * s.m[3] + s.m[5], w: x1 - x0, h: l.h * s.m[3] }, text: l.text, edgesPt: edges });
+    }
+  }
+  // 2. Outlines: every part under the node's matrix, one fill op per paint
+  for (const part of t.parts) {
+    const page = part.path.transform(s.m);
+    if (page.verbs.length === 0) continue;
+    for (const p of part.fills ?? n.fills) {
+      const made = p.t === "image" ? undefined : paintOf(p, n.width, n.height, s.m);
+      if (made && room(env)) s.out.push({ t: "fill", path: page, evenOdd: false, paint: made.paint, ...base(s, made.alpha, p.blend) });
+    }
+  }
+}
+
 /** The body of a node: shape fills, children (clipped for frames that clip), strokes; text and booleans have their own. */
 function lowerBody(env: Env, n: DNode, s: State, depth: number, seen: Set<number>): void {
   if (n.type === "group") { lowerChildren(env, n, s, depth, seen); return; }
   // Return early for the degenerate or already-answered case
-  if (n.type === "booleanOp") { booleanOp(env, n, s, s.out, depth, seen, false); return; }
+  const stored = n.fillPaths !== undefined && n.fillPaths.length > 0;
+  if (n.type === "booleanOp" && !stored) { booleanOp(env, n, s, s.out, depth, seen, false); return; }
+  if (n.type === "text" && n.text?.stored) { storedText(env, n, n.text.stored, s); return; }
   if (n.type === "text" && n.text) {
     // Glyph outlines as one path per fill paint, then the strokes along them
     const t = textOutline(env.fonts, n.text, n.width, n.height);
@@ -278,8 +315,8 @@ function lowerBody(env: Env, n: DNode, s: State, depth: number, seen: Set<number
   }
   const outlines = fillOutlines(n);
   fillOps(env, n, n.fills, outlines, s, s.out);
-  // Children draw over the fills; a clipping frame cuts them to its shape
-  if (n.children.length > 0) {
+  // Children draw over the fills; a clipping frame cuts them to its shape (the operands of a stored boolean are inside its shape already)
+  if (n.children.length > 0 && !(n.type === "booleanOp" && stored)) {
     const first = outlines[0];
     const inner: State = n.clip && first ? { ...s, clip: { path: first.path.transform(s.m), evenOdd: first.evenOdd, parent: s.clip } } : s;
     lowerChildren(env, n, inner, depth, seen);

@@ -7,7 +7,7 @@ import { formatForExtension } from "./support.js";
 import { listZipNames, readStoredEntry } from "./zip-directory.js";
 
 /** The container family of the bytes. */
-export type Container = "zip" | "ole" | "pdf" | "rtf" | "html" | "json" | "gzip" | "text" | "unknown";
+export type Container = "zip" | "ole" | "pdf" | "rtf" | "html" | "json" | "gzip" | "fig" | "text" | "unknown";
 
 /** Result of the routing sniff. */
 export interface Detection {
@@ -96,6 +96,8 @@ function fromZip(bytes: Uint8Array, names: readonly string[]): { kind?: Document
   if (mt.endsWith("opendocument.presentation")) return { kind: "slides", format: "odp" };
   // FigCraft: a zip whose root holds `document.json` (OOXML and ODF never have one)
   if (set.has("document.json")) return { kind: "design", format: "figcraft" };
+  // Figma: a zip whose root holds `canvas.fig` (the editor's binary document) and no `document.json`
+  if (set.has("canvas.fig")) return { kind: "design", format: "fig" };
   // Damaged packages that still carry the format folders
   for (const n of set) {
     if (n.startsWith("word/")) return { kind: "word", format: "docx" };
@@ -135,6 +137,8 @@ export function detectKind(bytes: Uint8Array, name: string): Detection {
     if (!z.kind && ext?.kind === "design") return result("zip", "design", "figcraft");
     return result("zip", z.kind, z.format);
   }
+  // 1b. A bare Figma canvas (what the clipboard carries) or a FigJam one: the magic is `fig-`; the reader tells a design from a whiteboard
+  if (bytes.length >= 12 && bytes[0] === 0x66 && bytes[1] === 0x69 && bytes[2] === 0x67 && bytes[3] === 0x2d) return result("fig", "design", "fig");
   // 2. OLE signature → legacy binary or encrypted OOXML; the encrypted kind comes from the extension
   if (bytes.length >= 8 && OLE_SIG.every((v, i) => bytes[i] === v)) {
     const o = fromOle(bytes);

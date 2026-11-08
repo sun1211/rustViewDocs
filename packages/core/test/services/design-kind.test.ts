@@ -32,7 +32,8 @@ describe("design kind in core", () => {
     // The kind list, the format matrix row, the picker extensions; a zip with document.json and a JSON header are designs, whatever the name
     expect(DOCUMENT_KINDS).toContain("design");
     expect(formatForExtension("App.FigCraft")).toMatchObject({ kind: "design", format: "figcraft", openable: true, legacy: false, password: false });
-    expect(extensionsFor(["design"])).toEqual(["figcraft"]);
+    // FigCraft files and, since ADR 0024, Figma files
+    expect(extensionsFor(["design"])).toEqual(["figcraft", "fig"]);
     expect(detectKind(ZIP_BYTES, "x.bin")).toMatchObject({ container: "zip", kind: "design", format: "figcraft", extensionMismatch: false });
     expect(detectKind(JSON_BYTES, "x.bin")).toMatchObject({ container: "json", kind: "design", format: "figcraft" });
     expect(detectKind(JSON_BYTES, "x.docx")).toMatchObject({ kind: "design", extensionMismatch: true });
