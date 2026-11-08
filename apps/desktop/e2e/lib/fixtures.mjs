@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { docx, docxFeatures, pptx, xlsx, xlsxFeatures } from "../../../../packages/engine-ts/test/fixtures/ooxml.js";
 import { encryptAgile } from "../../../../packages/engine-ts/test/fixtures/binary.js";
+import { buildPdf, simplePdf } from "../../../../packages/engine-ts/test/fixtures/pdf.js";
 
 const XML = '<?xml version="1.0" encoding="UTF-8"?>';
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -152,6 +153,62 @@ function deckWithNotes() {
   return zipSync(files);
 }
 
+// ---- PDF -------------------------------------------------------------------------------------------------------
+
+/**
+ * A five-page field manual: Helvetica text (the word "torque" four times on every page, so find has a known count), a red
+ * square on page 1, a landscape fourth page, a two-level outline whose last entry uses a named destination, and on page 1
+ * five link annotations (web, mail, script, local file, jump to the appendix) plus a script action that must be ignored.
+ */
+function manualPdf() {
+  // 1. Page geometry: four portrait Letter pages and one landscape page (the fourth)
+  const titles = ["Introduction", "Scope", "Procedures", "Reference tables", "Appendix"];
+  const size = (i) => (i === 3 ? [792, 612] : [612, 792]);
+  // 2. Content of one page: a bold heading, four body lines with "torque", and on page 1 the link labels and the red square
+  const content = (i) => {
+    // The page height places everything from the top edge down (PDF y runs upwards)
+    const [, h] = size(i);
+    const lines = [`BT /F2 28 Tf 72 ${h - 92} Td (${titles[i]}) Tj ET`];
+    for (let k = 0; k < 4; k++) lines.push(`BT /F1 12 Tf 72 ${h - 132 - k * 20} Td (Tighten the bolt to the torque value in table ${i + 1}.) Tj ET`);
+    // Page 1 only: blue link labels, one per line, and a red square for the colour check
+    if (i === 0) {
+      ["web page", "mail us", "script", "local file", "jump to appendix"].forEach((label, k) => lines.push(`0 0 1 rg BT /F1 12 Tf 72 ${560 - k * 24} Td (${label}) Tj ET`));
+      lines.push("1 0 0 rg 400 560 100 60 re f");
+    }
+    return lines.join("\n");
+  };
+  // 3. A link annotation over the label on line `k` with the given action dictionary
+  const link = (k, action) => `<< /Type /Annot /Subtype /Link /Rect [72 ${556 - k * 24} 200 ${574 - k * 24}] /Border [0 0 0] /A << ${action} >> >>`;
+  // 4. The objects: catalog (outline and a name tree), page tree with inherited fonts, pages, contents, fonts, links, outline, info
+  const defs = {
+    1: "<< /Type /Catalog /Pages 2 0 R /Outlines 30 0 R /Names << /Dests << /Names [(appendix) [7 0 R /XYZ 0 792 0]] >> >> >>",
+    2: "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R 7 0 R] /Count 5 /Resources << /Font << /F1 13 0 R /F2 14 0 R >> >> >>",
+    13: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    14: "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+    15: link(0, "/S /URI /URI (https://example.com/manual)"),
+    16: link(1, "/S /URI /URI (mailto:team@example.com)"),
+    17: link(2, "/S /URI /URI (javascript:alert\\(1\\))"),
+    18: link(3, "/S /URI /URI (file:///etc/passwd)"),
+    19: link(4, "/S /GoTo /D (appendix)"),
+    // A document script is never run and never becomes a link
+    20: "<< /Type /Annot /Subtype /Link /Rect [300 300 400 330] /A << /S /JavaScript /JS (app.alert\\(1\\)) >> >>",
+    // The outline: Introduction (with Scope inside), Procedures, and Appendix by name
+    30: "<< /Type /Outlines /First 31 0 R /Last 34 0 R /Count 4 >>",
+    31: (c) => `<< /Title ${c.text("Introduction")} /Parent 30 0 R /First 32 0 R /Last 32 0 R /Count 1 /Next 33 0 R /Dest [3 0 R /Fit] >>`,
+    32: (c) => `<< /Title ${c.text("Scope")} /Parent 31 0 R /Dest [4 0 R /Fit] >>`,
+    33: (c) => `<< /Title ${c.text("Procedures")} /Parent 30 0 R /Prev 31 0 R /Next 34 0 R /Dest [5 0 R /Fit] >>`,
+    34: (c) => `<< /Title ${c.text("Appendix")} /Parent 30 0 R /Prev 33 0 R /Dest (appendix) >>`,
+    40: (c) => `<< /Title ${c.text("Field manual")} /Author ${c.text("Maintenance team")} >>`,
+  };
+  // 5. Five pages with their content streams; only the first carries annotations
+  for (let i = 0; i < 5; i++) {
+    const [w, h] = size(i);
+    defs[3 + i] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${w} ${h}] /Contents ${8 + i} 0 R${i === 0 ? " /Annots [15 0 R 16 0 R 17 0 R 18 0 R 19 0 R 20 0 R]" : ""} >>`;
+    defs[8 + i] = (c) => c.stream("", content(i), true);
+  }
+  return buildPdf(defs, { root: 1, info: 40 });
+}
+
 // ---- Other formats and damaged files ---------------------------------------------------------------------------
 
 /** Writes every fixture into `dir` and returns name → path. */
@@ -170,6 +227,13 @@ export function writeFixtures(dir) {
   put("calc", "Calculator.xlsx", xlsxFeatures());
   put("deck", "Pitch deck.pptx", deckWithNotes());
   put("secret", "Secret.docx", encryptAgile(docx({ paragraphs: 4 }), "ViewDocs1"));
+  // PDF: the manual, an AES-128 protected file (same password as the Word one), a file whose xref offsets are wrong (opens
+  // after a repair), a header with nothing behind it, and a PDF saved under a .docx name (routed by content)
+  put("manual", "Field manual.pdf", manualPdf());
+  put("pdfSecret", "Secret.pdf", simplePdf({ text: "Secret PDF page", encrypt: { kind: "aesv2", user: "ViewDocs1", owner: "owner-secret" } }));
+  put("pdfRepaired", "Repaired.pdf", simplePdf({ text: "Repaired page", xref: "badoffsets" }));
+  put("pdfBroken", "Broken.pdf", strToU8("%PDF-1.7\nthis file starts like a PDF but holds no objects at all\n"));
+  put("pdfAsDocx", "Actually a PDF.docx", simplePdf({ text: "Routed by content" }));
   put("broken", "Broken.docx", strToU8("this is not a zip file at all, just text"));
   put("empty", "Empty.docx", new Uint8Array(0));
   // An old binary PowerPoint (OLE signature): refused with the "save in the current format" message

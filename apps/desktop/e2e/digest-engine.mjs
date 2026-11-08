@@ -36,20 +36,22 @@ for (const [key, path] of Object.entries(files)) {
     entry.styles = sha(json(doc.styles()));
     entry.windows = doc.sheets.map((_s, i) => sha(json({ g: doc.geometry(i), w: doc.window(i, { firstRow: 0, firstCol: 0, lastRow: 80, lastCol: 30 }) })));
   } else {
-    const count = doc.kind === "word" ? doc.pageCount : doc.slideCount;
+    // Word and PDF are made of pages; slides share one size
+    const paged = doc.kind === "word" || doc.kind === "pdf";
+    const count = paged ? doc.pageCount : doc.slideCount;
     entry.pages = count;
-    entry.sizes = sha(json(Array.from({ length: Math.min(count, 200) }, (_v, i) => (doc.kind === "word" ? doc.pageSize(i) : doc.slideSize))));
+    entry.sizes = sha(json(Array.from({ length: Math.min(count, 200) }, (_v, i) => (paged ? doc.pageSize(i) : doc.slideSize))));
     // Text runs and links of up to 30 pages, pixels of up to 12 pages at two scales (a retina one and a small one)
     const some = Math.min(count, 30);
     entry.runs = sha(json(Array.from({ length: some }, (_v, i) => doc.textRuns(i))));
     entry.links = sha(json(Array.from({ length: some }, (_v, i) => doc.links(i))));
     entry.pixels = [];
     for (let i = 0; i < Math.min(count, 12); i++) {
-      const hi = await doc.render(doc.kind === "word" ? { page: i, scale: 2.5 } : { slide: i, scale: 1.5 });
-      const lo = await doc.render(doc.kind === "word" ? { page: i, scale: 0.4 } : { slide: i, scale: 0.2 });
+      const hi = await doc.render(paged ? { page: i, scale: 2.5 } : { slide: i, scale: 1.5 });
+      const lo = await doc.render(paged ? { page: i, scale: 0.4 } : { slide: i, scale: 0.2 });
       entry.pixels.push(`${hi.width}x${hi.height}:${sha(hi.rgba)}:${sha(lo.rgba)}`);
     }
-    entry.text = doc.kind === "word" ? sha(doc.text()) : "";
+    entry.text = paged ? sha(doc.text()) : "";
   }
   out[key] = entry;
 }

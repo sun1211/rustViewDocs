@@ -2,13 +2,14 @@
 // and hand paths to the engine process. The renderer never supplies a path (it gets tokens, see engine/masked-viewer).
 import { extname, isAbsolute } from "node:path";
 import { dialog, type BrowserWindow } from "electron";
+import { DOCUMENT_KINDS } from "@viewdocs/core/domain";
 import { SUPPORTED_FORMATS, extensionsFor } from "@viewdocs/core/formats";
 
 /** Most paths accepted from one drop or launch. */
 const MAX_PATHS = 64;
 
 /** Extensions the file dialog offers: the formats the viewer can open (lower case, with the dot). */
-const OPEN_EXTENSIONS: ReadonlySet<string> = new Set(extensionsFor(["word", "sheet", "slides"]).map((e) => `.${e}`));
+const OPEN_EXTENSIONS: ReadonlySet<string> = new Set(extensionsFor(DOCUMENT_KINDS).map((e) => `.${e}`));
 /** Every extension core knows, including the ones it refuses (.ppt, .odp…): a launch or drop of those gets the clear message. */
 const KNOWN_EXTENSIONS: ReadonlySet<string> = new Set(SUPPORTED_FORMATS.map((f) => `.${f.ext}`));
 
