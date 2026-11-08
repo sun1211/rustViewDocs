@@ -208,6 +208,10 @@ baselines (review the images first).
 | F-DESK-175 | At phone width the strip scrolls inside itself: no sideways page scroll (tooltip included), the + stays reachable, the active tab stays in view | E2E `13-tabs` | done |
 | F-DESK-176 | The large-file and link questions follow the design: tone badge, one sentence, the subject in a box (mono URL), a hint, the safe button focused; Enter on the focused button answers | E2E `05-dialogs` | done |
 | F-DESK-177 | A notification card has a tone badge, close and countdown bar; the countdown pauses under the pointer; close removes it; Try again folds into the same card (×2) | E2E `05-dialogs` | done |
+| F-DESK-180 | Pages are shown pixel for pixel at 1x and 2x, at every zoom and for every kind of document (Word, PDF, vector, design): bitmap size equals the device pixels covered, on a device pixel | E2E `14-sharpness` | done |
+| F-DESK-181 | Page thumbnails (120 CSS px), slide thumbnails and the slide grid are requested at their on-screen device width and shown pixel for pixel | E2E `14-sharpness` | done |
+| F-DESK-182 | The sheet grid canvas and the slide show frame are shown pixel for pixel | E2E `14-sharpness` | done |
+| F-DESK-183 | Text on a page is crisp: most of its ink is fully dark pixels, not soft grey ones (guard against a return to blur) | E2E `14-sharpness` | done |
 | F-DESK-160 | A long Word document (1,500 paragraphs) shows its first page within 2 seconds and says how many pages it has | E2E `09-performance` | done |
 | F-DESK-161 | Jumping to the end and back shows the target page within 2 seconds | E2E `09-performance` | done |
 | F-DESK-162 | Scrolling through the whole document never blocks a frame for long, and memory stays bounded | E2E `09-performance` | done |
@@ -250,7 +254,7 @@ machine; the probe above gives the real numbers.
 How it is fast: pages are virtualised (only the visible range plus two neighbours exist as elements); bitmaps are cached
 twice (host LRU by bytes, UI LRU by bytes) with a stale bitmap shown stretched while a new zoom renders; requests go
 through a priority queue (visible 0, neighbours 1, thumbnails 2: thumbnails wait for the page being read and for a quiet moment, and
-run one at a time) and are cancelled when a page leaves the viewport (never started if still waiting); the render scale is bucketed so small zoom steps reuse bitmaps; above 4096 px per side
+run one at a time) and are cancelled when a page leaves the viewport (never started if still waiting); bitmaps are requested at the exact scale the page has on screen (once the zoom has settled) and shown 1:1 on device pixels; above 4096 px per side
 only tiles of the visible part are rendered; sheets fetch 64 × 32 cell tiles inside the used area and paint only the
 visible range from prefix sums; scroll events are handled once per animation frame; snapshots coalesce to one per tick.
 

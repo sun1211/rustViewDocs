@@ -726,10 +726,22 @@ page/slide/window.
 2. `features/paged-view` computes the **visible page range**; `features/render-plan` turns it into requests
    ordered by priority (visible → one neighbour each side → thumbnails) and a **cancel set** for pages that scrolled
    away.
-3. `RenderService` checks the LRU cache (key: document id, page, scale bucket, tile, view-settings hash); a miss
-   becomes `handle.render(...)` with an `AbortSignal`.
+3. `RenderService` checks the LRU cache (key: document id, page, **exact scale**, tile, view-settings hash); a miss
+   becomes `handle.render(...)` with an `AbortSignal`, at exactly the scale asked for (see "Pixel-exact display" below).
 4. The bitmap is stored (byte budget enforced; least-recently-used evicted) and an event `pageReady` fires.
 5. The UI draws it; the overlay layer draws selection, search hits and link regions from engine geometry.
+
+**Pixel-exact display.** A bitmap that is not shown 1:1 on device pixels is resampled by the browser, and that smears text and thin
+lines even for a 1 % mismatch (measured: the share of fully dark text pixels was 29 % with arbitrary ratios and about 50 % at exactly 1:1).
+So the invariant is: every bitmap on screen has as many pixels as the device pixels it covers and sits on a device pixel boundary.
+`planBitmap` (core, `paged-view/coordinates`) gives a page's whole-pixel size and the scale that makes the engine return exactly it (the
+engines round up, `bitmapSize`, so the same rounding predicts them); `layoutPages` takes the device pixel ratio and lays pages out in
+those sizes with positions snapped; `PageFrame`, tiles, thumbnails, the slide show frame and the sheet canvas draw each bitmap at its
+own pixel size divided by the ratio. During a zoom the previous bitmap is stretched to the page box and the exact one is requested once
+the zoom has been still for ~90 ms (`useSettled`). Thumbnails are requested at their on-screen width in device pixels, not at a fixed
+small scale. In the engine, pictures drawn smaller than they are are box-filtered by whole factors before the final bilinear step
+(`raster/reduce`), axis-aligned plain boxes and rules are filled on whole pixels, and upright text runs have their baseline moved onto a
+pixel row. `[F-DESK-180]` to `[F-DESK-183]` check all of it at 1x and 2x.
 
 At high zoom, `renderArea` tiles for the visible rectangle replace whole-page bitmaps. Layout of a Word document is
 done by the engine on first use (all pages at once, as the reference `layout()` does); first-layout time on a large

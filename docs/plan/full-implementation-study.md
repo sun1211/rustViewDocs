@@ -133,7 +133,7 @@ switch needed no change in core.
 | F-CORE-02 | Supported-format matrix as data (`formats/support`) | partial | done (§9.1) |
 | F-CORE-03 | Named limits (`maxFileBytes`, `maxOpenMillis`, `maxPages`, `maxBitmapSide`, `maxRenderScale`, `maxCellWindow`, `maxSearchResults`, `maxMediaBytes`) | partial (different names) | done |
 | F-CORE-04 | Link policy | done | keep |
-| F-CORE-05 | Paged view, render plan, tiles, LRU bitmap cache by bytes | partial (no tiles) | done |
+| F-CORE-05 | Paged view in whole device pixels (`planBitmap`, `layoutPages` with the pixel ratio), render plan, tiles, LRU bitmap cache by bytes | partial (no tiles) | done |
 | F-CORE-06 | Grid view with branded units | partial | done |
 | F-CORE-07 | Selection service (pointer → position, rectangles, copy) | todo | done |
 | F-CORE-08 | Search, outline, slide-show services | partial | done |
