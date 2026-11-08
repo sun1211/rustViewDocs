@@ -1,5 +1,5 @@
 // Small DOM hooks shared by the components: element refs as state, size observers, breakpoints, key handling.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BREAKPOINT } from "@viewdocs/tokens";
 
 /** The element behind a ref, as state, so effects run once it exists. Returns `[element, ref callback]`. */
@@ -108,4 +108,30 @@ export function useDismiss(element: HTMLElement | undefined, onOutside: () => vo
       document.removeEventListener("keydown", onKey);
     };
   }, [element, onOutside]);
+}
+
+/**
+ * Calls `onExpire` after `durationMs` of visible time. While `paused` the clock stops and resumes with what was left;
+ * a new `restartKey` (a repeated notification) starts the full time again.
+ */
+export function useCountdown(durationMs: number, paused: boolean, restartKey: number, onExpire: () => void): void {
+  const remaining = useRef(durationMs);
+  const startedAt = useRef(0);
+  const lastKey = useRef(restartKey);
+  // The newest callback is called, without restarting the clock when the caller re-renders
+  const latest = useRef(onExpire);
+  useEffect(() => { latest.current = onExpire; }, [onExpire]);
+  useEffect(() => {
+    // 1. A paused card keeps its remaining time and runs no timer
+    if (paused) return undefined;
+    // 2. A repeat gives the card its full time again
+    if (lastKey.current !== restartKey) { lastKey.current = restartKey; remaining.current = durationMs; }
+    // 3. Run the timer for what is left; on pause or unmount subtract what has passed
+    startedAt.current = Date.now();
+    const timer = setTimeout(() => { latest.current(); }, Math.max(0, remaining.current));
+    return () => {
+      clearTimeout(timer);
+      remaining.current -= Date.now() - startedAt.current;
+    };
+  }, [paused, restartKey, durationMs]);
 }

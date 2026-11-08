@@ -10,3 +10,5 @@ export * from "./view-settings/index.js";
 export * from "./capabilities/index.js";
 export * from "./recents/index.js";
 export * from "./draw/index.js";
+export * from "./tabs/index.js";
+export * from "./notifications/index.js";

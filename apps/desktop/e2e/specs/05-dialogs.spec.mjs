@@ -134,19 +134,20 @@ await suite("Dialogs and messages", {}, async () => {
     await byId("info-modal").waitFor({ state: "detached" });
   });
 
-  await test("[F-DESK-85] a toast says what happened, sits above the status bar, disappears by itself, and a newer one replaces it", async () => {
+  await test("[F-DESK-85] a notification says what happened, sits above the status bar, disappears by itself, and a repeat folds into the same card", async () => {
     await page().locator('[data-testid="page-link"][aria-label="javascript:alert(1)"]').click({ force: true });
     await byId("toast").waitFor({ timeout: 3000 });
-    check((await byId("toast").getAttribute("role")) === "status", "announced politely");
+    check((await byId("toast").getAttribute("role")) === "alert", "a blocked link is a warning, announced at once");
     const toast = await byId("toast").boundingBox();
     const status = await byId("status-bar").boundingBox();
     check(toast.y + toast.height <= status.y + 1, "above the status bar");
-    // A second message replaces the first instead of stacking
+    // The same message again folds into the existing card (count 2) instead of stacking
     await page().locator('[data-testid="page-link"][aria-label="file:///etc/passwd"]').click({ force: true });
     await page().waitForTimeout(200);
-    check((await count("toast")) === 1, "one toast at a time");
+    check((await count("toast")) === 1, "one card for repeats");
+    check((await textOf("toast-count")) === "×2", "the repeat is counted");
     // It goes away after a few seconds without any action
-    await byId("toast").waitFor({ state: "detached", timeout: 7000 });
+    await byId("toast").waitFor({ state: "detached", timeout: 12000 });
   });
 
   await test("[F-DESK-86] the changed-on-disk banner offers Reload, can be dismissed, and comes back when the file changes again", async () => {

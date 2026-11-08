@@ -125,6 +125,20 @@ describe("keyboard", () => {
     expect(commandForKey(key("Escape"), ctx())).toBe("escape");
   });
 
+  it("[F-UI-14] tab keys: Ctrl/Cmd+W closes, Ctrl+Tab and Ctrl+PageDown/PageUp switch, Ctrl+T opens a file", () => {
+    // Ctrl and Cmd are equivalent for every tab key
+    for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
+      expect(commandForKey(key("w", mod), ctx())).toBe("close-tab");
+      expect(commandForKey(key("Tab", mod), ctx())).toBe("next-tab");
+      expect(commandForKey(key("Tab", { ...mod, shiftKey: true }), ctx())).toBe("previous-tab");
+      expect(commandForKey(key("PageDown", mod), ctx())).toBe("next-tab");
+      expect(commandForKey(key("PageUp", mod), ctx())).toBe("previous-tab");
+      expect(commandForKey(key("t", mod), ctx())).toBe("open");
+    }
+    // An open dialog still owns the keyboard
+    expect(commandForKey(key("w", { ctrlKey: true }), ctx({ modal: true }))).toBeUndefined();
+  });
+
   it("[F-UI-03] slides use arrows, N, G and F5; Word and Excel keep arrows for scrolling", () => {
     // Scenario: slides use arrows, N, G and F5; Word and Excel keep arrows for scrolling
     // Arrange the inputs, act, then assert on what a user or caller can observe

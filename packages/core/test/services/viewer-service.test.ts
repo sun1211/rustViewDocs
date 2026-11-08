@@ -66,6 +66,24 @@ describe("ViewerService", () => {
     await expect(viewer.activate("nope")).rejects.toBeInstanceOf(NotFoundError);
   });
 
+  it("[F-CORE-30] closing the active tab activates the tab that slid into its place", async () => {
+    // Three documents open in order d1, d2, d3; d3 is active
+    const { viewer, word, sheet, slides } = await setup();
+    await viewer.openFiles([word, sheet, slides]);
+    // Closing the middle, active tab hands over to its right neighbour (d3), not to the last-opened tab by accident
+    await viewer.activate("d2");
+    await viewer.close("d2");
+    expect((await latest(viewer)).activeId).toBe("d3");
+    // Closing the last tab falls back to its left neighbour
+    await viewer.close("d3");
+    expect((await latest(viewer)).activeId).toBe("d1");
+    // Closing a background tab keeps the active one
+    await viewer.openFiles([sheet]);
+    await viewer.activate("d1");
+    await viewer.close("d4");
+    expect((await latest(viewer)).activeId).toBe("d1");
+  });
+
   it("[F-VIEWER-02] reports a failed open as state with a retry file and treats cancel as no error", async () => {
     let fail = true;
     const { viewer, word } = await setup(() => { if (fail) throw new CorruptDocumentError("bad"); return fakeWord(); });

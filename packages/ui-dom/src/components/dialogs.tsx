@@ -4,8 +4,9 @@ import { useEffect, useState, type FormEvent, type ReactElement, type ReactNode 
 import type { Warning } from "@viewdocs/core/domain";
 import type { ViewerDocument } from "@viewdocs/core/services";
 import { useElement } from "../dom-hooks.js";
-import { Icon } from "../icons/icon.js";
+import { Icon, type IconName } from "../icons/icon.js";
 import { t } from "../i18n.js";
+import { classNames } from "../logic/class-names.js";
 import { formatBytes } from "../logic/format.js";
 import { Button } from "./button.js";
 
@@ -14,6 +15,10 @@ interface ModalProps {
   readonly label: string;
   readonly title: string;
   readonly wide?: boolean | undefined;
+  /** Glyph in the round badge before the title; the badge is left out when absent. */
+  readonly icon?: IconName | undefined;
+  /** Colour of the badge: information (accent), caution (orange) or danger (red). */
+  readonly tone?: ModalTone | undefined;
   readonly children: ReactNode;
   readonly actions: ReactNode;
   /** Submitting the form (Enter) triggers the primary action. */
@@ -21,8 +26,11 @@ interface ModalProps {
   readonly testId: string;
 }
 
+/** What a dialog is about, which sets the badge colour: information, caution or danger. */
+export type ModalTone = "info" | "warning" | "danger";
+
 /** The scrim, the dialog box, its title, body and the action row. */
-export function Modal({ label, title, wide, children, actions, onSubmit, testId }: ModalProps): ReactElement {
+export function Modal({ label, title, wide, icon, tone, children, actions, onSubmit, testId }: ModalProps): ReactElement {
   const [form, formRef] = useElement<HTMLFormElement>();
   // Keyboard focus moves into the dialog when it opens (unless a control inside already took it) and goes back to the
   // control that had it when the dialog closes, so keys never act on the viewer behind the dialog
@@ -43,12 +51,26 @@ export function Modal({ label, title, wide, children, actions, onSubmit, testId 
   return (
     <div className="vd-scrim" data-testid={`${testId}-scrim`}>
       <form ref={formRef} className={getModalClass(wide)} role="dialog" aria-modal="true" aria-label={label} onSubmit={handleSubmit} data-testid={testId}>
-        <h3>{title}</h3>
+        <div className="vd-modal__head">
+          {renderBadge(icon, tone)}
+          <h3>{title}</h3>
+        </div>
         {children}
         <div className="vd-modal__actions">{actions}</div>
       </form>
     </div>
   );
+}
+
+/** The round icon badge before the title, when the dialog has an icon. */
+function renderBadge(icon: IconName | undefined, tone: ModalTone | undefined): ReactElement | undefined {
+  if (icon === undefined) return undefined;
+  return <span className={getBadgeClass(tone)} aria-hidden="true" data-testid="modal-badge"><Icon name={icon} /></span>;
+}
+
+/** Badge colour class; a dialog without a tone reads as information. */
+function getBadgeClass(tone: ModalTone | undefined): string {
+  return classNames("vd-modal__badge", `is-${tone === undefined ? "info" : tone}`);
 }
 
 /** Wide dialogs hold tables and lists. */
@@ -75,6 +97,8 @@ export function PasswordModal({ retry, onSubmit, onCancel }: PasswordModalProps)
     <Modal
       label={t("viewer.password-title")}
       title={t("viewer.password-title")}
+      icon="lock"
+      tone="info"
       onSubmit={() => { onSubmit(password); }}
       testId="password-modal"
       actions={(
@@ -97,6 +121,68 @@ function renderWrongPassword(retry: boolean): ReactElement | undefined {
   return <div className="vd-modal__err" role="alert" data-testid="password-wrong"><Icon name="alert" />{t("ui.password.wrong")}</div>;
 }
 
+/** Props of the generic confirmation (ShareX-style: what will happen, what it concerns, two clearly named buttons). */
+export interface ConfirmModalProps {
+  readonly title: string;
+  readonly icon: IconName;
+  readonly tone: ModalTone;
+  /** One sentence saying what confirming does. */
+  readonly message: string;
+  /** What it concerns (a URL, a file name and size) in a quiet box so it is checked, not skimmed. */
+  readonly detail?: ReactNode | undefined;
+  /** A smaller line under the box, for the consequence of cancelling. */
+  readonly hint?: string | undefined;
+  readonly confirmLabel: string;
+  readonly cancelLabel: string;
+  /** Which button takes the initial focus: the safe choice (cancel) unless confirming is harmless. */
+  readonly focus: "confirm" | "cancel";
+  readonly onAnswer: (confirmed: boolean) => void;
+  readonly testId: string;
+  /** Test id prefix of the two buttons: `<prefix>-cancel` and `<prefix>-open`. */
+  readonly buttonId: { readonly cancel: string; readonly confirm: string };
+}
+
+/** A confirmation: badge and title, the message, the detail box, a hint, then Cancel and the primary action. */
+export function ConfirmModal(props: ConfirmModalProps): ReactElement {
+  // The dialog answers once; the host removes it from the snapshot
+  // Enter confirms like the primary button, Escape cancels (handled by the app shell)
+  const { title, icon, tone, message, detail, hint, confirmLabel, cancelLabel, focus, onAnswer, testId, buttonId } = props;
+  // Layout: badge + title, message, detail box, hint; Cancel then the primary action at the right
+  // The safe button gets the focus so a reflex Enter cannot confirm a risky action
+  return (
+    <Modal
+      label={title}
+      title={title}
+      icon={icon}
+      tone={tone}
+      onSubmit={() => { onAnswer(true); }}
+      testId={testId}
+      actions={(
+        <>
+          <Button onClick={() => { onAnswer(false); }} autoFocus={focus === "cancel"} testId={buttonId.cancel}>{cancelLabel}</Button>
+          <Button primary onClick={() => { onAnswer(true); }} autoFocus={focus === "confirm"} testId={buttonId.confirm}>{confirmLabel}</Button>
+        </>
+      )}
+    >
+      <p>{message}</p>
+      {renderDetail(detail)}
+      {renderHint(hint)}
+    </Modal>
+  );
+}
+
+/** The quiet box with what the question is about. */
+function renderDetail(detail: ReactNode | undefined): ReactElement | undefined {
+  if (detail === undefined) return undefined;
+  return <div className="vd-modal__detail" data-testid="confirm-detail">{detail}</div>;
+}
+
+/** The small consequence line under the box. */
+function renderHint(hint: string | undefined): ReactElement | undefined {
+  if (hint === undefined) return undefined;
+  return <p className="vd-modal__hint" data-testid="confirm-hint">{hint}</p>;
+}
+
 /** Props of the external-link confirmation. */
 export interface LinkConfirmModalProps {
   readonly url: string;
@@ -105,57 +191,62 @@ export interface LinkConfirmModalProps {
 
 /** "Open this link?": shows the URL so the user sees where it goes (core already allowed only http, https, mailto). */
 export function LinkConfirmModal({ url, onAnswer }: LinkConfirmModalProps): ReactElement {
-  // The dialog answers once; the host removes it from the snapshot
-  // Enter confirms like the primary button
-  // The URL is shown in full so the user can judge it
   // Only http, https and mailto links ever get here (core's link policy)
+  // The URL is shown in full so the user can judge it; Cancel has the focus because opening is the risky choice
+  // The hint repeats that the document itself never loads the link
   return (
-    <Modal
-      label={t("ui.link.title")}
+    <ConfirmModal
       title={t("viewer.link-confirm")}
-      onSubmit={() => { onAnswer(true); }}
+      icon="info"
+      tone="info"
+      message={t("ui.link.text")}
+      detail={<span className="vd-modal__url" data-testid="link-url">{url}</span>}
+      hint={t("ui.link.where")}
+      confirmLabel={t("ui.link.open")}
+      cancelLabel={t("ui.cancel")}
+      focus="cancel"
+      onAnswer={onAnswer}
       testId="link-modal"
-      actions={(
-        <>
-          <Button onClick={() => { onAnswer(false); }} autoFocus testId="link-cancel">{t("ui.cancel")}</Button>
-          <Button primary onClick={() => { onAnswer(true); }} testId="link-open">{t("ui.link.open")}</Button>
-        </>
-      )}
-    >
-      <p>{t("ui.link.text")}</p>
-      <p className="vd-modal__url" data-testid="link-url">{url}</p>
-    </Modal>
+      buttonId={{ cancel: "link-cancel", confirm: "link-open" }}
+    />
   );
 }
 
 /** Props of the large-file confirmation. */
 export interface LargeFileModalProps {
   readonly bytes: number;
+  /** The file's name, shown in the detail box; absent in older callers. */
+  readonly fileName?: string | undefined;
   readonly onAnswer: (open: boolean) => void;
 }
 
 /** Asks before opening a file above the soft size limit. */
-export function LargeFileModal({ bytes, onAnswer }: LargeFileModalProps): ReactElement {
-  // Opening large files can take a while and use memory
-  // Enter confirms like the primary button
-  // The size is shown in a readable unit
-  // Cancelling stops the open before any bytes are read
+export function LargeFileModal({ bytes, fileName, onAnswer }: LargeFileModalProps): ReactElement {
+  // Opening large files can take a while and use memory; cancelling stops the open before any bytes are read
+  // The size is shown in a readable unit, next to the name so the user knows which file is meant
+  // Confirming is harmless (only slow), so the primary button keeps the focus here
   return (
-    <Modal
-      label={t("ui.large.title")}
+    <ConfirmModal
       title={t("ui.large.title")}
-      onSubmit={() => { onAnswer(true); }}
+      icon="alert"
+      tone="warning"
+      message={t("ui.large.text", { size: formatBytes(bytes) })}
+      detail={renderFileDetail(fileName, bytes)}
+      hint={t("ui.large.hint")}
+      confirmLabel={t("ui.large.open")}
+      cancelLabel={t("ui.cancel")}
+      focus="confirm"
+      onAnswer={onAnswer}
       testId="large-file-modal"
-      actions={(
-        <>
-          <Button onClick={() => { onAnswer(false); }} testId="large-cancel">{t("ui.cancel")}</Button>
-          <Button primary onClick={() => { onAnswer(true); }} autoFocus testId="large-open">{t("ui.large.open")}</Button>
-        </>
-      )}
-    >
-      <p>{t("ui.large.text", { size: formatBytes(bytes) })}</p>
-    </Modal>
+      buttonId={{ cancel: "large-cancel", confirm: "large-open" }}
+    />
   );
+}
+
+/** The file's name and size in the detail box, when the name is known. */
+function renderFileDetail(fileName: string | undefined, bytes: number): ReactElement | undefined {
+  if (fileName === undefined || fileName === "") return undefined;
+  return <><Icon name="file" /><span className="vd-modal__file" data-testid="large-file-name">{fileName}</span><small>{formatBytes(bytes)}</small></>;
 }
 
 /** Props of the warnings notice. */
@@ -170,7 +261,7 @@ export function WarningsModal({ warnings, missingFonts, onClose }: WarningsModal
   // One line per warning code, with counts as ICU plurals
   // It is informational: opening never waited for it
   return (
-    <Modal label={t("ui.warnings.title")} title={t("ui.warnings.title")} wide onSubmit={onClose} testId="warnings-modal" actions={<Button primary onClick={onClose} autoFocus testId="warnings-ok">{t("ui.warnings.ok")}</Button>}>
+    <Modal label={t("ui.warnings.title")} title={t("ui.warnings.title")} icon="alert" tone="warning" wide onSubmit={onClose} testId="warnings-modal" actions={<Button primary onClick={onClose} autoFocus testId="warnings-ok">{t("ui.warnings.ok")}</Button>}>
       <p>{t("ui.warnings.text")}</p>
       <ul>
         {warnings.map((w) => <li key={w.code}>{t(`warning.${w.code}`, { count: w.count })}</li>)}
@@ -206,6 +297,8 @@ export function InfoModal({ doc, others, onClose, onCloseDocument, onActivate }:
     <Modal
       label={t("ui.info.title")}
       title={t("ui.info.title")}
+      icon="info"
+      tone="info"
       wide
       onSubmit={onClose}
       testId="info-modal"
@@ -275,6 +368,8 @@ function shortcutRows(): readonly ShortcutRow[] {
   // Single keys only work when no field has focus
   return [
     { keys: "Ctrl/⌘ O", label: t("ui.shortcuts.open") },
+    { keys: "Ctrl/⌘ W", label: t("ui.shortcuts.close-tab") },
+    { keys: "Ctrl/⌘ Tab / Shift+Tab", label: t("ui.shortcuts.switch-tab") },
     { keys: "Ctrl/⌘ F", label: t("ui.shortcuts.search") },
     { keys: "Enter / Shift+Enter", label: t("ui.shortcuts.next-hit") },
     { keys: "Ctrl/⌘ G", label: t("ui.shortcuts.goto") },
@@ -299,7 +394,7 @@ export function ShortcutsModal({ onClose }: { readonly onClose: () => void }): R
   // Static reference: no state, no logic
   // Rows come from shortcutRows()
   return (
-    <Modal label={t("ui.shortcuts.title")} title={t("ui.shortcuts.title")} wide onSubmit={onClose} testId="shortcuts-modal" actions={<Button primary onClick={onClose} autoFocus testId="shortcuts-done">{t("ui.close")}</Button>}>
+    <Modal label={t("ui.shortcuts.title")} title={t("ui.shortcuts.title")} icon="keyboard" tone="info" wide onSubmit={onClose} testId="shortcuts-modal" actions={<Button primary onClick={onClose} autoFocus testId="shortcuts-done">{t("ui.close")}</Button>}>
       <table>
         <tbody>
           {shortcutRows().map((row) => <tr key={row.keys}><td>{row.label}</td><td><kbd>{row.keys}</kbd></td></tr>)}

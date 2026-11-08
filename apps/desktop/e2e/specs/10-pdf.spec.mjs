@@ -226,7 +226,7 @@ await suite("PDF", {}, async () => {
       await byId("toast").waitFor({ timeout: 3000 });
       check((await textOf("toast")).includes("blocked"), `blocked message for ${blocked}`);
       check((await count("link-modal")) === 0, "no dialog for a blocked link");
-      await byId("toast").waitFor({ state: "detached", timeout: 6000 });
+      await byId("toast").waitFor({ state: "detached", timeout: 9000 });
     }
     check((await opened()).length === 1, "nothing but the confirmed link was opened");
     // 5. The internal link carries a named destination (the appendix, page 5) and goes there without asking

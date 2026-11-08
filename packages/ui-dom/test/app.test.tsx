@@ -205,4 +205,52 @@ describe("ViewerApp over the protocol", () => {
     await until(() => app.q("file-chip") !== undefined, "dropped document");
     expect(app.q("file-chip")?.textContent).toContain("Dropped.docx");
   });
+
+  it("[F-UI-14] every open document is a tab; clicking switches, x closes, and + opens the file picker", async () => {
+    // Two documents are open; the strip lists both and marks the last-opened one active
+    const app = await boot();
+    const a = app.files.add("w", "Alpha.docx", docx);
+    const b = app.files.add("s", "Beta.xlsx", xlsx);
+    await act(async () => { await app.service.openFiles([a, b]); });
+    await until(() => app.q("tab-strip") !== undefined && container?.querySelectorAll('[data-testid="doc-tab"]').length === 2, "two tabs");
+    const tabs = (): Element[] => Array.from(container?.querySelectorAll('[data-testid="doc-tab"]') ?? []);
+    expect(tabs().map((t) => t.getAttribute("data-active"))).toEqual(["false", "true"]);
+    // Clicking the first tab switches the document shown in the file chip
+    await act(async () => { (container?.querySelectorAll('[data-testid="doc-tab-select"]')[0] as HTMLElement).click(); });
+    await until(() => app.q("file-chip")?.textContent?.includes("Alpha.docx") === true, "switch to Alpha");
+    // The + button asks the host to show the picker (the memory file source records the request)
+    const pick = vi.spyOn(app.service, "pickAndOpen");
+    await act(async () => { (app.q("tab-add") as HTMLElement).click(); });
+    expect(pick).toHaveBeenCalled();
+    // Closing the active tab hands over to the remaining one
+    await act(async () => { (container?.querySelectorAll('[data-testid="doc-tab-close"]')[0] as HTMLElement).click(); });
+    await until(() => tabs().length === 1 && app.q("file-chip")?.textContent?.includes("Beta.xlsx") === true, "Beta remains");
+  });
+
+  it("[F-UI-14] Ctrl+Tab cycles the tabs and Ctrl+W closes the active one", async () => {
+    const app = await boot();
+    await act(async () => { await app.service.openFiles([app.files.add("w", "One.docx", docx), app.files.add("w", "Two.docx", docx)]); });
+    await until(() => app.q("file-chip")?.textContent?.includes("Two.docx") === true, "Two active");
+    // Ctrl+Tab wraps from the last tab to the first
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", ctrlKey: true, bubbles: true })); });
+    await until(() => app.q("file-chip")?.textContent?.includes("One.docx") === true, "wrapped to One");
+    // Ctrl+W closes it, leaving Two
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", ctrlKey: true, bubbles: true })); });
+    await until(() => app.q("file-chip")?.textContent?.includes("Two.docx") === true && container?.querySelectorAll('[data-testid="doc-tab"]').length === 1, "One closed");
+  });
+
+  it("[F-UI-15] a failed open next to an open document is an error notification with a Try again action", async () => {
+    // The engine fails every file named bad.docx; a good document is already open
+    const app = await boot((req) => { if (req.name === "bad.docx") throw new CorruptDocumentError("bad"); return fakeWord(); });
+    await act(async () => { await app.service.openFiles([app.files.add("w", "good.docx", docx)]); });
+    await until(() => app.q("file-chip") !== undefined, "good document");
+    await act(async () => { await app.service.openFiles([app.files.add("b", "bad.docx", docx)]); });
+    await until(() => app.q("toast") !== undefined, "error card");
+    expect(app.q("toast")?.getAttribute("role")).toBe("alert");
+    expect(app.q("toast-title")?.textContent).toContain("can't be opened");
+    expect(app.q("toast-action")?.textContent).toBe("Try again");
+    // Dismissing removes the card
+    await act(async () => { (app.q("toast-close") as HTMLElement).click(); });
+    expect(app.q("toast")).toBeUndefined();
+  });
 });

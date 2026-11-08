@@ -1,10 +1,13 @@
 // The app root (design "ViewerShell" + "HomeScreen"): chooses what to show from the host snapshot, owns the window-level
 // keyboard, drag and drop, theme, dialogs and toasts. It contains no document logic: that is core's.
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactElement } from "react";
+import { stepTab } from "@viewdocs/core/features";
 import type { ViewerDocument, ViewerDialog, ViewerSnapshot } from "@viewdocs/core/services";
 import { ViewerProvider, useSnapshot, useViewer } from "@viewdocs/react";
 import type { ViewerApi } from "@viewdocs/core/services";
-import { LoadingBar, Toast } from "../components/bars.js";
+import { LoadingBar } from "../components/bars.js";
+import { DocumentTabs, type DocumentTab } from "../components/document-tabs.js";
+import { NotificationStack } from "../components/notifications.js";
 import { InfoModal, LargeFileModal, LinkConfirmModal, PasswordModal, ShortcutsModal, WarningsModal } from "../components/dialogs.js";
 import { EmptyState, ErrorState, Skeleton, hasFiles } from "../components/states.js";
 import { useBreakpoint, useSystemDark, useWindowKeys } from "../dom-hooks.js";
@@ -14,6 +17,7 @@ import { applyTheme, resolveTheme } from "../theme.js";
 import { SlideshowScreen } from "../viewers/slideshow-screen.js";
 import type { HostBridge } from "./host.js";
 import { ScreenContext, type CommandHandler, type Panel, type ScreenServices } from "./screen-context.js";
+import { useNotifications } from "./use-notifications.js";
 import { SheetScreen } from "./sheet-screen.js";
 import { SlidesScreen } from "./slides-screen.js";
 import { WordScreen } from "./word-screen.js";
@@ -38,22 +42,19 @@ export function ViewerRoot({ viewer, host }: ViewerRootProps): ReactElement {
   );
 }
 
-/** How long a toast stays, in ms. */
-const TOAST_MS = 3500;
-
 /** The application. */
 export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement {
-  // Window-level concerns live here: theme, keyboard, drag and drop, dialogs, toasts
-  // The failure toast only appears when another document is already open
+  // Window-level concerns live here: theme, keyboard, drag and drop, dialogs, notifications
+  // The failure notification only appears when another document is already open
   const viewer = useViewer();
   const snapshot = useSnapshot();
   const breakpoint = useBreakpoint();
   const systemDark = useSystemDark();
   const [panel, setPanel] = useState<Panel | undefined>(undefined);
-  const [toast, setToast] = useState<string | undefined>(undefined);
+  const notifications = useNotifications();
+  const { notify } = notifications;
   const [dragOver, setDragOver] = useState(false);
   const commands = useRef<CommandHandler | undefined>(undefined);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const active = snapshot?.documents.find((d) => d.id === snapshot.activeId);
   const theme = resolveTheme(snapshot?.view.appTheme ?? "system", systemDark);
 
@@ -62,18 +63,16 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
   // The window title follows the document
   useEffect(() => { host.setTitle?.(active ? `${active.name} – ${t("ui.app-name")}` : t("ui.app-name")); }, [host, active?.name]);
 
-  const notify = useCallback((text: string) => {
-    setToast(text);
-    clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => { setToast(undefined); }, TOAST_MS);
-  }, []);
-
   // A failed open while other documents are open is a message, not a screen
   const failure = snapshot?.failure;
   const hasDocs = (snapshot?.documents.length ?? 0) > 0;
   useEffect(() => {
     if (!failure || !hasDocs) return;
-    notify(`${t("ui.error.title")} ${t(failure.error.key, failure.error.params)}`);
+    // 1. An error card: the title says what failed, the message why; "Try again" exists while the file is known
+    const file = failure.file;
+    const retry = file ? { label: t("ui.error.retry"), run: () => { void viewer.openFiles([file]); } } : undefined;
+    notify(t(failure.error.key, failure.error.params), { level: "error", title: t("ui.error.title"), action: retry });
+    // 2. The failure is now on screen as a notification: forget it so it is not shown twice
     void viewer.dismissFailure();
   }, [failure, hasDocs, notify, viewer]);
 
@@ -85,11 +84,13 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
   const dispatch = useCallback((command: Command) => {
     // App-level commands first; the rest go to the screen that is showing
     if (command === "open") { void viewer.pickAndOpen(); return; }
+    if (isTabCommand(command)) { runTabCommand(command, snapshot, viewer); return; }
     if (command === "escape" && snapshot?.dialog) { void viewer.answerDialog(snapshot.dialog.id, undefined); return; }
     if (command === "escape" && panel) { setPanel(undefined); return; }
     if (command === "escape" && snapshot?.show) { void viewer.stopShow(snapshot.show.docId); return; }
     commands.current?.(command);
-  }, [viewer, snapshot?.dialog, snapshot?.show, panel]);
+    // The tab commands read the whole snapshot (document order, active tab), so it is a dependency too
+}, [viewer, snapshot, panel]);
 
   const handleKey = useCallback((event: KeyboardEvent) => {
     // The slide show handles its own keys
@@ -137,10 +138,26 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
         {renderPanel(panel, active, snapshot, viewer, () => { setPanel(undefined); })}
         {renderDialog(snapshot?.dialog, viewer)}
         {renderDropVeil(showVeil)}
-        {renderToast(toast)}
+        <NotificationStack items={notifications.items} onDismiss={notifications.dismiss} onAction={notifications.runAction} />
       </div>
     </ScreenContext.Provider>
   );
+}
+
+/** Tab commands: close the active tab, or step to the next or previous one. */
+function isTabCommand(command: Command): command is "close-tab" | "next-tab" | "previous-tab" {
+  return command === "close-tab" || command === "next-tab" || command === "previous-tab";
+}
+
+/** Runs a tab command on the active document; with no document open there is no tab to act on. */
+function runTabCommand(command: "close-tab" | "next-tab" | "previous-tab", snapshot: ViewerSnapshot | undefined, viewer: ViewerApi): void {
+  // 1. Nothing open: the keys do nothing
+  if (!snapshot || snapshot.activeId === undefined) return;
+  // 2. Close acts on the active tab; core decides which tab takes over
+  if (command === "close-tab") { void viewer.close(snapshot.activeId); return; }
+  // 3. Next and previous wrap around (core's tab order rule)
+  const target = stepTab(snapshot.documents.map((d) => d.id), snapshot.activeId, command === "next-tab" ? 1 : -1);
+  if (target !== undefined) void viewer.activate(target);
 }
 
 /** True when the key event targets a text field (plain keys then belong to the field). */
@@ -153,8 +170,8 @@ function isTypingTarget(target: EventTarget | null): boolean {
 function renderBody(snapshot: ViewerSnapshot | undefined, active: ViewerDocument | undefined, dragOver: boolean, viewer: ViewerApi, host: HostBridge): ReactElement | undefined {
   // No snapshot yet: the host has not answered
   if (!snapshot) return <div className="vd-state" aria-busy="true"><LoadingBar value={undefined} /></div>;
-  if (snapshot.show) return <ShowAndDocument snapshot={snapshot} viewer={viewer} />;
-  if (active) return renderDocument(active);
+  // With a document open the tab strip is always there; the show lives in the same fragment so the screen stays mounted
+  if (active) return <DocumentArea snapshot={snapshot} active={active} viewer={viewer} />;
   return <HomeScreen snapshot={snapshot} dragOver={dragOver} viewer={viewer} host={host} />;
 }
 
@@ -172,24 +189,37 @@ function renderDocument(doc: ViewerDocument): ReactElement {
   }
 }
 
-/** The running show over the document it belongs to. */
-function ShowAndDocument({ snapshot, viewer }: { readonly snapshot: ViewerSnapshot; readonly viewer: ViewerApi }): ReactElement {
-  // The show covers the window; the document stays mounted underneath
-  // So leaving the show returns to the same page
+/** Props of the document area. */
+interface DocumentAreaProps {
+  readonly snapshot: ViewerSnapshot;
+  readonly active: ViewerDocument;
+  readonly viewer: ViewerApi;
+}
+
+/** Tab strip, the active document's screen and, above them, the running slide show. */
+function DocumentArea({ snapshot, active, viewer }: DocumentAreaProps): ReactElement {
+  // The show covers the window; the document stays mounted underneath, so leaving the show returns to the same page
+  // The strip, the screen and the show keep fixed positions so React never remounts the screen when a show starts
   const show = snapshot.show;
-  const doc = snapshot.documents.find((d) => d.id === show?.docId);
+  const shown = snapshot.documents.find((d) => d.id === show?.docId) ?? active;
   return (
     <>
-      {renderDocumentIfAny(doc)}
-      {renderShow(show, doc, viewer)}
+      <DocumentTabs
+        tabs={getTabs(snapshot)}
+        opening={snapshot.opening}
+        onActivate={(id) => { void viewer.activate(id); }}
+        onClose={(id) => { void viewer.close(id); }}
+        onAdd={() => { void viewer.pickAndOpen(); }}
+      />
+      {renderDocument(shown)}
+      {renderShow(show, shown, viewer)}
     </>
   );
 }
 
-/** The document screen when the document exists. */
-function renderDocumentIfAny(doc: ViewerDocument | undefined): ReactElement | undefined {
-  if (!doc) return undefined;
-  return renderDocument(doc);
+/** One tab per open document, in open order. */
+function getTabs(snapshot: ViewerSnapshot): readonly DocumentTab[] {
+  return snapshot.documents.map((d) => ({ id: d.id, name: d.name, kind: d.kind, active: d.id === snapshot.activeId, changed: d.changedOnDisk }));
 }
 
 /** The full-window show. */
@@ -292,7 +322,7 @@ function renderDialog(dialog: ViewerDialog | undefined, viewer: ViewerApi): Reac
   switch (dialog.kind) {
     case "password": return <PasswordModal key={dialog.id} retry={dialog.retry} onSubmit={answer} onCancel={() => { answer(undefined); }} />;
     case "external-link": return <LinkConfirmModal key={dialog.id} url={dialog.url} onAnswer={answer} />;
-    case "large-file": return <LargeFileModal key={dialog.id} bytes={dialog.bytes} onAnswer={answer} />;
+    case "large-file": return <LargeFileModal key={dialog.id} bytes={dialog.bytes} fileName={dialog.fileName} onAnswer={answer} />;
     case "warnings": return <WarningsModal key={dialog.id} warnings={dialog.warnings} missingFonts={dialog.missingFonts} onClose={() => { answer(true); }} />;
   }
 }
@@ -310,10 +340,4 @@ function renderDropVeil(show: boolean): ReactElement | undefined {
       </div>
     </div>
   );
-}
-
-/** A transient message. */
-function renderToast(text: string | undefined): ReactElement | undefined {
-  if (text === undefined) return undefined;
-  return <div className="vd-toastzone"><Toast>{text}</Toast></div>;
 }

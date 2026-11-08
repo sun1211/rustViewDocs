@@ -9,6 +9,7 @@ import type { PointPt, RectPt, SizePt } from "../domain/units.js";
 import type { WordView } from "../domain/word.js";
 import { CancelledError, NotFoundError, ValidationError, describeError, isCancelled } from "../errors/index.js";
 import type { PlatformCapabilities } from "../features/capabilities/capabilities.js";
+import { pickActiveAfterClose } from "../features/tabs/tabs.js";
 import { pageCountOf, pageSizeOf, type PagedHandle, type TextPagedHandle } from "../features/paged-view/handles.js";
 import type { EngineDocument, SlidesHandle } from "../interfaces/document-engine.js";
 import type { FileSource, OpenedFile, Unsubscribe } from "../interfaces/platform.js";
@@ -52,6 +53,8 @@ export class ViewerService implements ViewerApi {
   private readonly revisions = new Map<string, number>();
   private readonly sizes = new Map<string, readonly SizePt[]>();
   private activeId: string | undefined;
+  /** Which tab takes over when a document closes, decided before the list changes (closed id → next id). */
+  private readonly closeNext = new Map<string, string | undefined>();
   private failure: ViewerFailure | undefined;
   private opening: readonly string[] = [];
   private lastAttempt: OpenedFile | undefined;
@@ -204,10 +207,12 @@ export class ViewerService implements ViewerApi {
     this.revisions.delete(id);
     this.sizes.delete(id);
     this.changedOnDisk.delete(id);
-    // 3. When the active document closed, activate the last remaining one
+    // 3. When the active document closed, activate the tab that slid into its place (else the last remaining one)
+    const next = this.closeNext.get(id);
+    this.closeNext.delete(id);
     if (this.activeId === id) {
       const left = this.deps.documents.list().filter((d) => d.id !== id);
-      this.activeId = left[left.length - 1]?.id;
+      this.activeId = left.find((d) => d.id === next)?.id ?? left[left.length - 1]?.id;
     }
   }
 
@@ -275,6 +280,10 @@ export class ViewerService implements ViewerApi {
 
   /** Closes a document. */
   async close(docId: string): Promise<void> {
+    // Decide the successor now: once the document is gone its position in the tab order is unknown
+    const ids = this.deps.documents.list().map((d) => d.id);
+    // An unknown id has nothing to close (and must not leave a stale entry behind)
+    if (ids.includes(docId)) this.closeNext.set(docId, pickActiveAfterClose(ids, docId));
     this.deps.documents.close(docId);
   }
 

@@ -4,7 +4,7 @@ import type { DocumentKind } from "@viewdocs/core/domain";
 
 /** What a key press can ask for. */
 export type Command =
-  | "open" | "search" | "search-next" | "search-previous" | "goto" | "next-page" | "previous-page" | "first-page" | "last-page"
+  | "open" | "close-tab" | "next-tab" | "previous-tab" | "search" | "search-next" | "search-previous" | "goto" | "next-page" | "previous-page" | "first-page" | "last-page"
   | "zoom-in" | "zoom-out" | "zoom-actual" | "fit-width" | "fit-page" | "toggle-sidebar" | "fullscreen" | "present"
   | "toggle-notes" | "toggle-grid" | "escape" | "copy";
 
@@ -43,9 +43,15 @@ export function commandForKey(press: KeyPress, ctx: KeyContext): Command | undef
 /** Ctrl/Cmd combinations. */
 function commandForModifier(key: string, shift: boolean): Command | undefined {
   // Ctrl and Cmd are treated alike
-  // Shift reverses the direction of Enter
+  // Shift reverses the direction of Enter and of tab switching
   switch (key) {
-    case "o": return "open";
+    // Ctrl+T ("new tab") opens the file picker: a new tab is always a new file
+    case "o": case "t": return "open";
+    case "w": return "close-tab";
+    // Ctrl+Tab and Ctrl+PageDown/PageUp cycle through the tabs, like a browser
+    case "tab": return shift ? "previous-tab" : "next-tab";
+    case "pagedown": return "next-tab";
+    case "pageup": return "previous-tab";
     case "f": return "search";
     case "g": return "goto";
     case "c": return "copy";

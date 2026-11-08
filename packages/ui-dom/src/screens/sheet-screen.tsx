@@ -118,7 +118,7 @@ export function SheetScreen({ doc }: SheetScreenProps): ReactElement {
   const closeSearch = useCallback(() => { setSearchOpen(false); search.clear(); }, [search]);
   const setZoom = useCallback((z: number) => { patch({ zoom: clampZoom(z), fit: "none" }); }, [patch]);
 
-  const copy = useCallback(() => { void viewer.copySelection(doc.id).then((ok) => { if (ok) services.notify(t("ui.copied")); }); }, [viewer, doc.id, services]);
+  const copy = useCallback(() => { void viewer.copySelection(doc.id).then((ok) => { if (ok) services.notify(t("ui.copied"), { level: "success" }); }); }, [viewer, doc.id, services]);
   const onCommand = useCallback((command: Command) => {
     // Each command maps to one action
     // Escape closes go-to before search

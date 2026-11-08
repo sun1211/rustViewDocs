@@ -4,6 +4,7 @@ import type { DocumentUi } from "@viewdocs/react";
 import { t } from "../i18n.js";
 import type { MoreAction } from "../logic/more-items.js";
 import type { Panel } from "./screen-context.js";
+import type { Notify } from "./use-notifications.js";
 
 /** Everything an action may touch. */
 export interface ActionContext {
@@ -12,7 +13,7 @@ export interface ActionContext {
   readonly ui: DocumentUi;
   readonly patch: (patch: Partial<DocumentUi>) => void;
   readonly openPanel: (panel: Panel) => void;
-  readonly notify: (text: string) => void;
+  readonly notify: Notify;
 }
 
 /** Runs one action. Failures surface as typed errors to the caller, which shows a toast. */
@@ -45,7 +46,7 @@ export async function applyMoreAction(action: MoreAction, ctx: ActionContext): P
     case "recalc":
       // Recalculation is off by default and runs only on request, under a time limit in the host (convention §11.4)
       await viewer.recalc(doc.id, undefined);
-      ctx.notify(t("ui.recalculated"));
+      ctx.notify(t("ui.recalculated"), { level: "success" });
       return;
     case "notes":
       patch({ notesOpen: !ui.notesOpen });

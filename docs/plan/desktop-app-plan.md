@@ -77,6 +77,9 @@ lets the user read them quickly. There is no edit, save, export, share or print 
 | F-UI-11 | Interactions: page box, search keys, go-to, password, buttons, zoom menu | done |
 | F-UI-12 | Whole app over the protocol: home, Word, Excel, PowerPoint, dialogs, theme, drop | done |
 | F-UI-13 | Sheet painter: windowing, frozen rows, headings, hashes, marks, gridlines | done |
+| F-UI-14 | Document tabs: one tab per open file, "+" opens the picker, close/switch by click, middle click and keys | done |
+| F-UI-15 | Notifications: levels, title, action, close, countdown that pauses, repeats fold, failed open as an error card | done |
+| F-UI-16 | Confirmation dialogs: badge, subject box, hint and a safe default button | done |
 
 ### 2.4 Desktop app
 
@@ -159,7 +162,7 @@ baselines (review the images first).
 | F-DESK-82 | The font notice lists what was replaced, appears once per open, and closes with OK, Enter or Escape | E2E `05-dialogs` | done |
 | F-DESK-83 | While a dialog is open the viewer behind it ignores the keyboard, and Escape closes the dialog | E2E `05-dialogs` | done |
 | F-DESK-84 | The shortcut list and the properties dialog open from the menu and the file chip and close with Escape or their button | E2E `05-dialogs` | done |
-| F-DESK-85 | A toast says what happened, sits above the status bar, disappears by itself, and a newer one replaces it | E2E `05-dialogs` | done |
+| F-DESK-85 | A notification says what happened, sits above the status bar, disappears by itself, and a repeat folds into the same card | E2E `05-dialogs` | done |
 | F-DESK-86 | The changed-on-disk banner offers Reload, can be dismissed, and comes back when the file changes again | E2E `05-dialogs` | done |
 | F-DESK-87 | A file that fails to open next to an open document is a message, and the open document stays | E2E `05-dialogs` | done |
 | F-DESK-88 | A large file shows progress while it opens: the loading bar and the page-shaped skeleton | E2E `05-dialogs` | done |

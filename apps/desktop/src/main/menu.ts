@@ -16,7 +16,8 @@ export function installMenu(isMac: boolean, isDev: boolean, actions: MenuActions
     submenu: [
       { label: "Open…", accelerator: "CmdOrCtrl+O", click: actions.open },
       { type: "separator" },
-      isMac ? { role: "close" } : { role: "quit" },
+      // Ctrl/Cmd+W closes a document tab (the renderer handles it), so closing the whole window moves to Shift+Ctrl/Cmd+W
+      isMac ? { role: "close", accelerator: "Shift+CmdOrCtrl+W" } : { role: "quit" },
     ],
   };
   const view: MenuItemConstructorOptions = {
@@ -27,12 +28,17 @@ export function installMenu(isMac: boolean, isDev: boolean, actions: MenuActions
       ...(isDev ? ([{ type: "separator" }, { role: "toggleDevTools" }] as MenuItemConstructorOptions[]) : []),
     ],
   };
+  const windowMenu: MenuItemConstructorOptions = {
+    label: "Window",
+    submenu: [{ role: "minimize" }, { role: "zoom" }, ...(isMac ? ([{ type: "separator" }, { role: "front" }] as MenuItemConstructorOptions[]) : [])],
+  };
   const template: MenuItemConstructorOptions[] = [
     ...(isMac ? ([{ role: "appMenu" }] as MenuItemConstructorOptions[]) : []),
     file,
     { role: "editMenu" },
     view,
-    { role: "windowMenu" },
+    // The stock window menu binds Ctrl/Cmd+W to "Close Window", which would swallow the key before the tab strip sees it
+    windowMenu,
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }

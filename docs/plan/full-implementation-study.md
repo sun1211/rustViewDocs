@@ -146,6 +146,8 @@ switch needed no change in core.
 | F-CORE-15 | Stores (zustand/vanilla) + `connectStores` | partial | done |
 | F-CORE-16 | Testing: fakes for every interface, `document-engine.contract.ts`, `compareImages` | partial | done |
 | F-CORE-17 | Cancellation (`AbortSignal`) and deadlines on open/render/find/recalc | todo | done |
+| F-CORE-30 | Tab order rules: successor on close, wrap-around stepping | todo | done |
+| F-CORE-31 | Notification rules: levels, durations, folding repeats, visible cap | todo | done |
 
 ---
 
