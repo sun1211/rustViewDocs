@@ -253,14 +253,35 @@ await suite("Design", {}, async () => {
     await goHome();
   });
 
-  await test("[F-FIG-17] the home screen lists FigCraft among the formats, and a recent document reopens from it", async () => {
-    // 1. The format list names FigCraft
-    check((await textOf("empty-state")).includes("FigCraft"), "the home screen mentions FigCraft");
+  await test("[F-FIG-17] the home screen lists Figma among the formats, and a recent document reopens from it", async () => {
+    // 1. The format list names the design kind: Figma (a short label, so the row of formats stays on one line)
+    check((await textOf("empty-state")).includes("Figma"), "the home screen mentions Figma");
     // 2. The app is among the recent files and reopens through its token
     await byId("recent-item").filter({ hasText: "Trail app.figcraft" }).first().click();
     await expectDocument("Trail app.figcraft");
     await byId("page-canvas").first().waitFor({ timeout: 20000 });
     check((await totalPages()) === "/ 3", "three screens again");
+    await dismissIfOpen();
+    await goHome();
+  });
+
+  await test("[F-FIG-18] [F-FIG-19] [F-FIG-20] [F-FIG-21] opens a Figma .fig: screens, stored outlines, a component override and property, stored text and search", async () => {
+    // 1. The file opens like any design: two screens (the frame and the component), view only
+    await openAndWait(fixtures().figma, "Wallet screens.fig");
+    check((await textOf("file-chip")).includes("View only"), "view only badge beside the name");
+    check((await totalPages()) === "/ 2", "two screens");
+    // 2. Pixels of the first screen: the red square, the instance whose fill is overridden to blue, the instance whose square a property hides, the stored glyphs
+    const k = await scaleOf(300);
+    check(near(await colourAt(k, 40, 40), [255, 0, 0], 20), `red square (${await colourAt(k, 40, 40)})`);
+    check(near(await colourAt(k, 120, 40), [0, 0, 255], 20), `overridden instance is blue (${await colourAt(k, 120, 40)})`);
+    check(near(await colourAt(k, 180, 40), [255, 255, 255], 20), `hidden layer leaves white (${await colourAt(k, 180, 40)})`);
+    check((await countIn(k, [20, 100, 140, 130], "r < 60 && g < 60 && b < 60")) > 300, "the word is drawn from the stored glyphs");
+    // 3. The component itself is the second screen, drawn with its default (visible) square
+    await showPage(2);
+    check(near(await colourAt(await scaleOf(40, 2), 20, 20, 2), [0, 255, 0], 20), "the component's own square is green");
+    // 4. The stored text is searchable
+    await search("hello");
+    await expectCount("^1 of 1");
     await dismissIfOpen();
     await goHome();
   });
