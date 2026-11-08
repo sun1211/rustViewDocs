@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Banner, CellBar, GoToPopover, LoadingBar, NotesPanel, PageIndicator, SearchBar, SheetTabs, StatusBar, Toast } from "../src/components/bars.js";
 import { Button } from "../src/components/button.js";
+import { DocumentTabs } from "../src/components/document-tabs.js";
+import { NotificationStack } from "../src/components/notifications.js";
 import { InfoModal, LargeFileModal, LinkConfirmModal, PasswordModal, ShortcutsModal, WarningsModal } from "../src/components/dialogs.js";
 import { IconButton } from "../src/components/icon-button.js";
 import { MoreMenu } from "../src/components/more-menu.js";
@@ -315,5 +317,40 @@ describe("interaction", () => {
     // Choosing closes the menu
     expect(c.querySelector('[role="menu"]')).toBeNull();
     expect(createRef).toBeDefined();
+  });
+});
+
+describe("tabs, notifications and confirmations", () => {
+  it("[F-UI-14] the tab strip marks the active tab, the changed file and the opening placeholder, with + after the last tab", () => {
+    const out = html(<DocumentTabs tabs={[{ id: "a", name: "A.docx", kind: "word", active: true, changed: false }, { id: "b", name: "B.xlsx", kind: "sheet", active: false, changed: true }]} opening={["C.pptx"]} onActivate={noop} onClose={noop} onAdd={noop} />);
+    // The strip is a tablist; the active tab carries the selected-state class
+    expect(out).toContain('role="tablist"');
+    expect(out).toContain("is-active");
+    expect(out).toContain("doc-tab-changed");
+    expect(out).toContain("doc-tab-pending");
+    expect(out).toContain("Close A.docx");
+    // The + button comes after the tab list
+    // The "+" button sits right after the last (placeholder) tab, not at the far end of the bar
+    expect(out.indexOf("tab-add")).toBeGreaterThan(out.indexOf("doc-tab-pending"));
+  });
+
+  it("[F-UI-15] a toast shows level, title, count, action and close; the stack draws nothing when empty", () => {
+    // A fully loaded card: every optional part is present, so every part must be drawn
+    const out = html(<Toast tone="warning" title="Careful" count={3} actionLabel="Fix" onAction={noop} onDismiss={noop} durationMs={6000}>Something</Toast>);
+    for (const part of ["is-warning", "Careful", "×3", "Fix", "toast-close", "vd-toast__bar"]) expect(out).toContain(part);
+    // Nothing to say: no empty region is left in the page
+    expect(html(<NotificationStack items={[]} onDismiss={noop} onAction={noop} />)).toBe("");
+    // A success card is a polite live region
+    const stack = html(<NotificationStack items={[{ id: "n1", level: "success", title: undefined, message: "Copied", actionLabel: undefined, count: 1, durationMs: 3000, stamp: 0 }]} onDismiss={noop} onAction={noop} />);
+    expect(stack).toContain('role="status"');
+    expect(stack).toContain("Copied");
+  });
+
+  it("[F-UI-16] confirmations show a badge, the subject in a detail box and a hint; the safe button has the focus", () => {
+    // The link dialog shows the URL in the detail box and a hint about what opening does
+    const link = html(<LinkConfirmModal url="https://example.com/x" onAnswer={noop} />);
+    for (const part of ["modal-badge", "https://example.com/x", "confirm-hint", "link-cancel", "link-open"]) expect(link).toContain(part);
+    const large = html(<LargeFileModal bytes={80 * 1024 * 1024} fileName="Big.xlsx" onAnswer={noop} />);
+    for (const part of ["is-warning", "Big.xlsx", "80", "Open anyway", "Cancel"]) expect(large).toContain(part);
   });
 });

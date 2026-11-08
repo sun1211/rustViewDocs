@@ -321,7 +321,7 @@ await suite("Word", {}, async () => {
       await byId("toast").waitFor({ timeout: 3000 });
       check((await textOf("toast")).includes("blocked"), `blocked message for ${blocked}`);
       check((await count("link-modal")) === 0, "no dialog for a blocked link");
-      await byId("toast").waitFor({ state: "detached", timeout: 6000 });
+      await byId("toast").waitFor({ state: "detached", timeout: 9000 });
     }
     check((await opened()).length === 1, "nothing but the confirmed link was opened");
     // Internal link: goes to the appendix (last page) without asking

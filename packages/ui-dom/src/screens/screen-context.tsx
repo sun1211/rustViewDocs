@@ -1,9 +1,10 @@
-// Services shared by the screens: notifications, the dialogs opened from menus, keyboard commands, host and layout class.
+// Services shared by the screens: notifications (levels, titles, actions), the dialogs opened from menus, keyboard commands, host and layout class.
 import { createContext, useContext, useEffect, type MutableRefObject } from "react";
 import type { ThemeName } from "@viewdocs/tokens";
 import type { Breakpoint } from "../dom-hooks.js";
 import type { Command } from "../logic/keys.js";
 import type { HostBridge } from "./host.js";
+import type { Notify } from "./use-notifications.js";
 
 /** Panels opened from the More menu or the file chip. */
 export type Panel = "info" | "shortcuts";
@@ -16,7 +17,7 @@ export interface ScreenServices {
   readonly host: HostBridge;
   readonly breakpoint: Breakpoint;
   readonly theme: ThemeName;
-  readonly notify: (text: string) => void;
+  readonly notify: Notify;
   readonly openPanel: (panel: Panel) => void;
   readonly commands: MutableRefObject<CommandHandler | undefined>;
   readonly loading: boolean;

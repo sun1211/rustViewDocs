@@ -12,10 +12,18 @@ component, same names and class names) and `apps/desktop`.
 | More menu lists "Print" | not offered | printing is a later phase (`Printer` interface, Phase 7); capability `print` is "none" |
 | Word More menu has "Rotate view" | replaced by "Show markup", "Show field codes" and "Paper" | those are the Word view options the engine supports (WordCraft `RenderOptions`) |
 | "Open state of the sidebar is remembered" | `showSidebar` in `settings.json` for Word and PowerPoint; Excel starts closed each time | the design gives Excel a hidden-by-default sidebar |
-| FileChip click opens "file info popover" | a modal "Document properties" with the list of other open files | multiple open documents need a way to switch without adding a tab strip |
+| FileChip click opens "file info popover" | a modal "Document properties" with the list of other open files, plus a tab strip (`DocumentTabs`, 36 px, above the top bar) | multiple open documents are tabs; "+" right after the last tab opens the file picker; the design sheet predates tabs |
 | Components are placeholders drawn from HTML | pages, slides and cells are drawn from the engine (bitmaps on canvas, a canvas grid painter) | design: "this component is a placeholder; the engine paints real content" |
 | Icons are hand-drawn placeholders | the same paths, drawn in code | no icon source exists in the repository (convention §11.7) |
 | Font not bundled | Inter when installed, otherwise the system font | design "Type" |
+
+## Additions after the design sheet
+
+| Component | What it is |
+|---|---|
+| `DocumentTabs` | One tab per open file (format icon, name, close ×, dot when the file changed on disk, spinner tab while opening), "+" after the last tab. Active tab = accent tint. Keys: Ctrl/⌘ W close, Ctrl/⌘ Tab / Shift+Tab switch, Ctrl/⌘ T open; middle click closes. Closing selects the tab that slides into its place (core `features/tabs`) |
+| `Toast` / `NotificationStack` | ShareX-style feedback in the bottom-right corner: level badge (success, info, warning, error), optional title, message, one action ("Try again"), close, countdown edge that pauses on hover or focus. Repeats fold into "×n"; at most four cards (core `features/notifications`). Errors stay 9 s, success 3 s |
+| `ConfirmModal` | Badge (info, caution, danger) + title, one-sentence message, a detail box for the subject (URL, file name and size), a hint line, Cancel and a named primary action. The safe button has the focus. Used by the link and large-file questions; the password, warnings, properties and shortcut dialogs share the badge |
 
 ## Responsive behaviour
 

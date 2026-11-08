@@ -11,6 +11,16 @@
   "ui.reload": "Reload",
   "ui.copied": "Copied to clipboard",
 
+  "ui.tabs.label": "Open documents",
+  "ui.tabs.add": "Open a file in a new tab",
+  "ui.tabs.close": "Close {name}",
+  "ui.tabs.opening": "Opening {name}…",
+  "ui.tabs.changed": "{name} changed on disk",
+
+  "ui.notify.region": "Notifications",
+  "ui.notify.dismiss": "Dismiss notification",
+  "ui.notify.repeated": "Repeated {count} times",
+
   "ui.page.previous": "Previous page",
   "ui.page.next": "Next page",
   "ui.page.input-label": "Page number",
@@ -141,11 +151,13 @@
   "ui.link.text": "This link goes outside the document. It will open in your browser.",
   "ui.link.open": "Open link",
   "ui.link.blocked": "This kind of link is blocked.",
+  "ui.link.where": "Opens in your default browser. The document never loads it.",
   "ui.link.dead": "That link doesn't lead anywhere in this document.",
 
   "ui.large.title": "Large file",
   "ui.large.text": "This file is {size}. Opening it may take a while and use a lot of memory.",
   "ui.large.open": "Open anyway",
+  "ui.large.hint": "Cancel and nothing is read from the file.",
 
   "ui.warnings.title": "Shown with some changes",
   "ui.warnings.text": "Parts of this document can't be shown exactly.",
@@ -169,6 +181,8 @@
 
   "ui.shortcuts.title": "Keyboard shortcuts",
   "ui.shortcuts.open": "Open a file",
+  "ui.shortcuts.close-tab": "Close the tab",
+  "ui.shortcuts.switch-tab": "Next or previous tab",
   "ui.shortcuts.search": "Search",
   "ui.shortcuts.next-hit": "Next match",
   "ui.shortcuts.previous-hit": "Previous match",
