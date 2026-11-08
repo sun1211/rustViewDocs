@@ -60,9 +60,10 @@ export function SheetViewer(props: SheetViewerProps): ReactElement {
     if (!scroller || frame.current !== 0) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = 0;
-      setScroll({ x: scroller.scrollLeft / zoom, y: scroller.scrollTop / zoom });
+      // The offsets are moved to whole device pixels so cell edges drawn from them stay sharp while scrolling
+      setScroll({ x: Math.round(scroller.scrollLeft * dpr) / dpr / zoom, y: Math.round(scroller.scrollTop * dpr) / dpr / zoom });
     });
-  }, [scroller, zoom]);
+  }, [scroller, zoom, dpr]);
 
   // Paint whenever anything visible changed: scroll, size, data, selection, search marks, theme
   useEffect(() => {
@@ -82,7 +83,7 @@ export function SheetViewer(props: SheetViewerProps): ReactElement {
     // 3. Draw
     paintSheet({
       ctx, width, height, scrollX: scroll.x, scrollY: scroll.y, metrics, styles: controller.styles, cellAt: (r, c) => controller.cellAt(r, c),
-      objects: controller.objects, images, palette: palette.current, showGridlines, active: selection.active, range: selection.range, hits, currentHit,
+      objects: controller.objects, images, palette: palette.current, showGridlines, active: selection.active, range: selection.range, hits, currentHit, deviceScale: dpr * zoom,
     });
   }, [canvas, controller, metrics, size, scroll, zoom, dpr, version, images, showGridlines, selection, hits, currentHit, theme]);
 
@@ -183,6 +184,9 @@ function resizeCanvas(canvas: HTMLCanvasElement, cssWidth: number, cssHeight: nu
   const h = Math.round(cssHeight * dpr);
   if (canvas.width !== w) canvas.width = w;
   if (canvas.height !== h) canvas.height = h;
+  // Show it on exactly those device pixels: a CSS size that is not a whole number of them makes the browser resample the whole grid
+  canvas.style.width = `${w / dpr}px`;
+  canvas.style.height = `${h / dpr}px`;
 }
 
 /** The core link target for a sheet link: internal ones name a cell, external ones are URLs. */

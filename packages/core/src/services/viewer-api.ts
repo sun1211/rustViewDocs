@@ -139,8 +139,8 @@ export interface ViewerApi {
   renderPage(docId: string, index: number, scale: number, signal?: AbortSignal): Promise<Bitmap>;
   /** Renders a rectangle of a Word page (a tile for high zoom). */
   renderTile(docId: string, page: number, scale: number, area: RectPt, signal?: AbortSignal): Promise<Bitmap>;
-  /** A small preview for the thumbnail list. */
-  thumbnail(docId: string, index: number, signal?: AbortSignal): Promise<Bitmap>;
+  /** A small preview for the thumbnail list; `scale` is device px per point (the list asks for its own width in device pixels so it is shown 1:1). */
+  thumbnail(docId: string, index: number, scale?: number, signal?: AbortSignal): Promise<Bitmap>;
   /** Text runs and link regions for the text layer, selection and link hit areas. */
   pageContent(docId: string, index: number): Promise<PageContent>;
   /** Per-slide metadata (title, notes, hidden, transition…). */

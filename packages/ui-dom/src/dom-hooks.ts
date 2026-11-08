@@ -66,6 +66,19 @@ export function useDevicePixelRatio(): number {
   return dpr;
 }
 
+/** The value, once it has stopped changing for `delayMs` (the first value is immediate): what costs work to follow, such as new bitmaps for a zoom. */
+export function useSettled<T>(value: T, delayMs: number): T {
+  // The first render takes the value at once; later changes wait for quiet
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    // Nothing to wait for while the settled value is the current one
+    if (Object.is(settled, value)) return undefined;
+    const timer = setTimeout(() => { setSettled(value); }, delayMs);
+    return () => { clearTimeout(timer); };
+  }, [value, settled, delayMs]);
+  return settled;
+}
+
 /** True when the OS asks for dark colours. */
 export function useSystemDark(): boolean {
   // Follows the OS setting live

@@ -52,6 +52,28 @@ export interface SheetPaint {
   /** Keys (`row * MAX_COLS + col`) of cells matched by the search. */
   readonly hits: ReadonlySet<number>;
   readonly currentHit: number | undefined;
+  /** Device pixels per sheet px (device pixel ratio times zoom): rectangle edges and lines are moved onto whole device pixels so they stay sharp. Default 1. */
+  readonly deviceScale?: number | undefined;
+}
+
+/** A sheet-px coordinate moved to the nearest whole device pixel: an edge that falls between two device pixels is drawn as a soft two-pixel band. */
+function crisp(p: SheetPaint, v: number): number {
+  const s = p.deviceScale ?? 1;
+  return Math.round(v * s) / s;
+}
+
+/** Fills a rectangle whose four edges sit on whole device pixels (adjacent cells then share exact edges, so no seams or soft borders). */
+function fillCrisp(p: SheetPaint, x: number, y: number, w: number, h: number): void {
+  // Snap both corners, not the size, so neighbours that touch keep touching
+  const x0 = crisp(p, x), y0 = crisp(p, y);
+  p.ctx.fillRect(x0, y0, crisp(p, x + w) - x0, crisp(p, y + h) - y0);
+}
+
+/** A gridline along the right or bottom edge of a box: `thick` sheet px (a whole number of device pixels, at least one) wide, inside the box. */
+function edgeCrisp(p: SheetPaint, x: number, y: number, w: number, h: number, side: "right" | "bottom"): void {
+  const s = p.deviceScale ?? 1;
+  const thick = Math.max(1, Math.round(s)) / s;
+  if (side === "right") { const x1 = crisp(p, x + w); fillCrisp(p, x1 - thick, y, thick, h); } else { const y1 = crisp(p, y + h); fillCrisp(p, x, y1 - thick, w, thick); }
 }
 
 /** Width cache for text measurement (measuring dominates a repaint otherwise); bounded so it cannot grow without limit. */
@@ -81,6 +103,9 @@ function fontFor(style: StyleRecord | undefined, palette: SheetPalette): string 
 /** Paints the whole sheet: background, frozen and scrolling regions, headings, selection. */
 export function paintSheet(p: SheetPaint): void {
   const { ctx, width, height, metrics, palette } = p;
+  // Pictures and charts drawn smaller than they are are averaged (the browser's default quality only samples a few source pixels)
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   // 1. Clear to the page colour
   ctx.fillStyle = palette.page;
   ctx.fillRect(0, 0, width, height);
@@ -151,11 +176,11 @@ function paintRegion(p: SheetPaint, range: CellRange): void {
       const key = row * MAX_COLS + col;
       // Background: search marks win over conditional fills, which win over the style fill
       const fill = p.currentHit === key ? palette.hitCurrent : p.hits.has(key) ? palette.hit : (cell?.cf?.scaleFill ?? cell?.cf?.fill ?? style?.fill);
-      if (fill) { ctx.fillStyle = fill; ctx.fillRect(x, y, rect.w, rect.h); }
+      if (fill) { ctx.fillStyle = fill; fillCrisp(p, x, y, rect.w, rect.h); }
       if (p.showGridlines) {
         ctx.fillStyle = palette.gridline;
-        ctx.fillRect(x + rect.w - 1, y, 1, rect.h);
-        ctx.fillRect(x, y + rect.h - 1, rect.w, 1);
+        edgeCrisp(p, x, y, rect.w, rect.h, "right");
+        edgeCrisp(p, x, y, rect.w, rect.h, "bottom");
       }
       if (cell) paintCell(p, cell, style, x, y, rect.w, rect.h, isEmpty);
       if (style) paintBorders(ctx, style, x, y, rect.w, rect.h);
@@ -187,7 +212,7 @@ function paintCell(p: SheetPaint, cell: CellView, style: StyleRecord | undefined
   const tx = align === "right" ? x + w - 3 : align === "center" ? x + w / 2 : x + 3 + indent;
   ctx.textAlign = align;
   const ty = style?.align.v === "top" ? y + 10 : style?.align.v === "bottom" || style === undefined ? y + h - 10 : y + h / 2;
-  if (style?.align.wrap) paintWrapped(ctx, show, tx, y, w - 6, h); else ctx.fillText(show, tx, ty);
+  if (style?.align.wrap) paintWrapped(ctx, show, tx, y, w - 6, h); else ctx.fillText(show, crisp(p, tx), crisp(p, ty));
   // Underline and strike-through from the style
   if (style?.font.underline && style.font.underline !== "none") ctx.fillRect(align === "right" ? tx - textWidth : tx, ty + 7, textWidth, 1);
   if (style?.font.strike) ctx.fillRect(align === "right" ? tx - textWidth : tx, ty, textWidth, 1);
@@ -303,12 +328,12 @@ function paintHeadings(p: SheetPaint, body: CellRange): void {
   ctx.fillRect(0, 0, rhw, height);
   const draw = (label: string, x: number, y: number, w: number, h: number, selected: boolean): void => {
     // A heading cell has a fill, a label and two borders
-    if (selected) { ctx.fillStyle = palette.accentTint; ctx.fillRect(x, y, w, h); }
+    if (selected) { ctx.fillStyle = palette.accentTint; fillCrisp(p, x, y, w, h); }
     ctx.fillStyle = selected ? palette.accent : palette.headerInk;
-    ctx.fillText(label, x + w / 2, y + h / 2);
+    ctx.fillText(label, crisp(p, x + w / 2), crisp(p, y + h / 2));
     ctx.fillStyle = palette.border;
-    ctx.fillRect(x + w - 1, y, 1, h);
-    ctx.fillRect(x, y + h - 1, w, 1);
+    edgeCrisp(p, x, y, w, h, "right");
+    edgeCrisp(p, x, y, w, h, "bottom");
   };
   const r = p.range;
   // Columns: the frozen ones first, then the scrolled ones (which may start under the frozen block)
@@ -330,8 +355,8 @@ function paintHeadings(p: SheetPaint, body: CellRange): void {
   ctx.fillStyle = palette.header;
   ctx.fillRect(0, 0, rhw, chh);
   ctx.fillStyle = palette.border;
-  ctx.fillRect(rhw - 1, 0, 1, chh);
-  ctx.fillRect(0, chh - 1, rhw, 1);
+  edgeCrisp(p, 0, 0, rhw, chh, "right");
+  edgeCrisp(p, 0, 0, rhw, chh, "bottom");
 }
 
 /** The selected range tint and the 2 px outline of the active cell. */
@@ -350,7 +375,7 @@ function paintSelection(p: SheetPaint): void {
     // A light wash of the accent colour: text underneath stays at full contrast (an opaque tint would grey it out)
     ctx.fillStyle = palette.accent;
     ctx.globalAlpha = 0.14;
-    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    fillCrisp(p, x0, y0, x1 - x0, y1 - y0);
     ctx.globalAlpha = 1;
   }
   // The active cell keeps its own outline (merged cells outline the whole merge)

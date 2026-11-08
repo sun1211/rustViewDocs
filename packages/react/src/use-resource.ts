@@ -102,11 +102,11 @@ export function useTileBitmap(req: PageRequest & { readonly scale: number; reado
   return useCachedLoad(bitmaps, key, req.enabled, req.priority, (signal) => viewer.renderTile(req.docId, req.index, req.scale, req.area, signal));
 }
 
-/** A thumbnail of a page or slide. */
-export function useThumbnail(req: PageRequest): Loaded<Bitmap> {
+/** A thumbnail of a page or slide, at `scale` device px per point (the default when none is given). */
+export function useThumbnail(req: PageRequest & { readonly scale?: number | undefined }): Loaded<Bitmap> {
   const { viewer, bitmaps } = useRuntime();
-  const key = `${req.docId}:${req.revision}:${req.index}:thumb`;
-  return useCachedLoad(bitmaps, key, req.enabled, req.priority, (signal) => viewer.thumbnail(req.docId, req.index, signal));
+  const key = `${req.docId}:${req.revision}:${req.index}:thumb:${req.scale ?? ""}`;
+  return useCachedLoad(bitmaps, key, req.enabled, req.priority, (signal) => viewer.thumbnail(req.docId, req.index, req.scale, signal));
 }
 
 /** Text runs and link regions of a page (for the text layer, selection and links). */

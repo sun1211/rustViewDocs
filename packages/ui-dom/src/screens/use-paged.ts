@@ -4,6 +4,7 @@ import type { PageLayoutMode, SizePt } from "@viewdocs/core/domain";
 import { clampZoom, layoutPages, nextZoomStep, previousZoomStep, type PagedLayout } from "@viewdocs/core/features";
 import { usePageSizes, type DocumentUi, type FitMode } from "@viewdocs/react";
 import { PAGE_GAP } from "@viewdocs/tokens";
+import { useDevicePixelRatio } from "../dom-hooks.js";
 import { fitReferencePage, zoomForFit } from "../logic/fit.js";
 import { clampIndex } from "../logic/pager.js";
 import type { ScrollRequest } from "../viewers/paged-viewer.js";
@@ -39,6 +40,8 @@ export interface PagedState {
 /** Sizes, effective zoom, layout and navigation of a paged document. */
 export function usePaged({ docId, revision, ui, patch, mode }: PagedInput): PagedState {
   const sizes = usePageSizes(docId, revision).value;
+  // Pages take whole device pixels, so their bitmaps can be shown 1:1 (a bitmap that is resampled by the browser is blurred)
+  const dpr = useDevicePixelRatio();
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [scrollRequest, setScrollRequest] = useState<ScrollRequest | undefined>(undefined);
   const nonce = useRef(0);
@@ -47,8 +50,8 @@ export function usePaged({ docId, revision, ui, patch, mode }: PagedInput): Page
   const reference = sizes ? fitReferencePage(ui.fit, sizes, ui.current, mode) : undefined;
   const zoom = zoomForFit(ui.fit, ui.zoom, reference, viewport, mode === "facing" ? PAGE_GAP : 0);
   const layout = useMemo(
-    () => (sizes ? layoutPages(sizes, { zoom, gapCss: PAGE_GAP, viewportWidthCss: viewport.width, mode, current: ui.current }) : undefined),
-    [sizes, zoom, viewport.width, mode, ui.current],
+    () => (sizes ? layoutPages(sizes, { zoom, gapCss: PAGE_GAP, viewportWidthCss: viewport.width, mode, current: ui.current, devicePixelRatio: dpr }) : undefined),
+    [sizes, zoom, viewport.width, mode, ui.current, dpr],
   );
 
   // Viewport size updates are ignored when unchanged so the layout is not recomputed for nothing

@@ -21,12 +21,23 @@ export interface BitmapCanvasProps {
   readonly bitmap: Bitmap;
   readonly className?: string | undefined;
   readonly testId?: string | undefined;
+  /**
+   * Device pixels per CSS pixel. When given, the canvas takes exactly the bitmap's size in device pixels (bitmap size / ratio), so every bitmap pixel is
+   * one device pixel; without it CSS decides the size and the browser resamples whenever that is not the bitmap's size.
+   */
+  readonly pixelRatio?: number | undefined;
 }
 
-/** A canvas showing a bitmap, sized by CSS (the bitmap's pixels map to device pixels). */
-export function BitmapCanvas({ bitmap, className, testId }: BitmapCanvasProps): ReactElement {
+/** A canvas showing a bitmap: 1:1 on the device pixels when the pixel ratio is known, otherwise stretched to the size CSS gives it. */
+export function BitmapCanvas({ bitmap, className, testId, pixelRatio }: BitmapCanvasProps): ReactElement {
   const [canvas, ref] = useElement<HTMLCanvasElement>();
   // Draw after layout so the canvas never shows a stale frame between render and paint
   useLayoutEffect(() => { if (canvas) drawBitmap(canvas, bitmap); }, [canvas, bitmap]);
-  return <canvas ref={ref} className={className} data-testid={testId} />;
+  return <canvas ref={ref} className={className} style={getExactStyle(bitmap, pixelRatio)} data-testid={testId} />;
+}
+
+/** The CSS size that maps the bitmap onto whole device pixels; nothing when the ratio is unknown. */
+function getExactStyle(bitmap: Bitmap, pixelRatio: number | undefined): { width: number; height: number } | undefined {
+  if (pixelRatio === undefined) return undefined;
+  return { width: bitmap.width / pixelRatio, height: bitmap.height / pixelRatio };
 }

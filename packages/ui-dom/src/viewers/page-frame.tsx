@@ -2,7 +2,7 @@
 import { memo, useMemo, type ReactElement } from "react";
 import type { FindHit, LinkTarget, RectPt, SizePt } from "@viewdocs/core/domain";
 import type { RectCss } from "@viewdocs/core/domain";
-import { needsTiles, planTiles } from "@viewdocs/core/features";
+import { needsTiles, planBitmap, planTiles } from "@viewdocs/core/features";
 import { usePageBitmap, usePageContent, useTileBitmap } from "@viewdocs/react";
 import { t } from "../i18n.js";
 import { classNames } from "../logic/class-names.js";
@@ -19,8 +19,10 @@ export interface PageFrameProps {
   readonly index: number;
   readonly rect: RectCss;
   readonly size: SizePt;
-  /** Device pixels per point for the sharp bitmap. */
+  /** Device pixels per point the sharp bitmap is requested at (follows the zoom once it has stopped changing). */
   readonly scale: number;
+  /** Device pixels per CSS pixel: bitmaps are shown on whole device pixels. */
+  readonly dpr: number;
   /** CSS pixels per point. */
   readonly cssPerPt: number;
   /** Inside the viewport (priority 0, text layer on) rather than just buffered. */
@@ -38,7 +40,9 @@ export const PageFrame = memo(function PageFrame(props: PageFrameProps): ReactEl
   // Layers, bottom to top: bitmap, tiles, text, search marks, links
   // A page shows its label while its bitmap is missing
   // The page box has the page size at the current zoom
-  const { docId, revision, index, rect, size, scale, cssPerPt, visible, kind, hits, currentHit, viewPt, onLink } = props;
+  const { docId, revision, index, rect, size, dpr, cssPerPt, visible, kind, hits, currentHit, viewPt, onLink } = props;
+  // The scale is planned so the bitmap is a whole number of device pixels, the size the page box has on screen (the layout uses the same plan)
+  const scale = planBitmap(size.w, size.h, props.scale).scale;
   // The base bitmap never exceeds MAX_BASE_SIDE; beyond that, tiles of the visible area sharpen it
   const baseScale = Math.min(scale, MAX_BASE_SIDE / Math.max(size.w, size.h));
   const base = usePageBitmap({ docId, revision, index, scale: baseScale, enabled: true, priority: visible ? 0 : 1 });
@@ -55,8 +59,8 @@ export const PageFrame = memo(function PageFrame(props: PageFrameProps): ReactEl
       data-page={index}
       data-testid="page-frame"
     >
-      {renderBase(base.bitmap)}
-      {tiles.map((area) => <TileLayer key={`${area.x}:${area.y}`} docId={docId} revision={revision} index={index} scale={scale} area={area} cssPerPt={cssPerPt} />)}
+      {renderBase(base.bitmap, rect, dpr)}
+      {tiles.map((area) => <TileLayer key={`${area.x}:${area.y}`} docId={docId} revision={revision} index={index} scale={scale} area={area} dpr={dpr} />)}
       {renderTextLayer(visible, index, content.value?.runs, cssPerPt)}
       <div className="vd-overlay">
         {hits.map((hit, i) => <div key={i} className={getHitClass(hit === currentHit)} style={rectStyle(hit.rect, cssPerPt)} data-testid={getHitTestId(hit === currentHit)} />)}
@@ -71,10 +75,13 @@ function getPageBoxClass(pending: boolean, failed: boolean): string {
   return classNames("vd-pagebox", pending && !failed && "is-pending", failed && "is-failed");
 }
 
-/** The base bitmap, once there is one (a stale one from another scale is stretched by CSS). */
-function renderBase(bitmap: Parameters<typeof BitmapCanvas>[0]["bitmap"] | undefined): ReactElement | undefined {
+/** The base bitmap, once there is one. It is shown 1:1 on device pixels when it is the size of the page box; a stale one from another scale is stretched to the box. */
+function renderBase(bitmap: Parameters<typeof BitmapCanvas>[0]["bitmap"] | undefined, rect: RectCss, dpr: number): ReactElement | undefined {
   if (!bitmap) return undefined;
-  return <BitmapCanvas bitmap={bitmap} testId="page-canvas" />;
+  // The bitmap is the planned size when it covers exactly the device pixels of the box (a bitmap from another zoom does not)
+  const exact = Math.abs(bitmap.width - rect.w * dpr) < 0.01 && Math.abs(bitmap.height - rect.h * dpr) < 0.01;
+  const pixelRatio = exact ? dpr : undefined;
+  return <BitmapCanvas bitmap={bitmap} pixelRatio={pixelRatio} testId="page-canvas" />;
 }
 
 /** The text layer, for pages in view with content loaded. */
@@ -115,15 +122,15 @@ function describeLink(target: LinkTarget): string {
   return target.kind;
 }
 
-/** One tile of a very zoomed page, drawn over the base bitmap at its place. */
-function TileLayer({ docId, revision, index, scale, area, cssPerPt }: { readonly docId: string; readonly revision: number; readonly index: number; readonly scale: number; readonly area: RectPt; readonly cssPerPt: number }): ReactElement | undefined {
+/** One tile of a very zoomed page, drawn over the base bitmap at its place, on whole device pixels and 1:1. */
+function TileLayer({ docId, revision, index, scale, area, dpr }: { readonly docId: string; readonly revision: number; readonly index: number; readonly scale: number; readonly area: RectPt; readonly dpr: number }): ReactElement | undefined {
   // Until the tile arrives the stretched base bitmap stays visible
-  // Tiles are positioned in CSS px from their point rectangle
+  // A tile starts on a whole device pixel (tiles are a whole number of device pixels apart) and is as big as its own bitmap
   const tile = useTileBitmap({ docId, revision, index, scale, area, enabled: true, priority: 0 });
   if (!tile.value) return undefined;
   return (
-    <div style={{ position: "absolute", left: area.x * cssPerPt, top: area.y * cssPerPt, width: area.w * cssPerPt, height: area.h * cssPerPt }} data-testid="page-tile">
-      <BitmapCanvas bitmap={tile.value} />
+    <div style={{ position: "absolute", left: Math.round(area.x * scale) / dpr, top: Math.round(area.y * scale) / dpr, width: tile.value.width / dpr, height: tile.value.height / dpr }} data-testid="page-tile">
+      <BitmapCanvas bitmap={tile.value} pixelRatio={dpr} />
     </div>
   );
 }

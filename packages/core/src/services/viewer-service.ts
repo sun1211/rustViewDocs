@@ -342,10 +342,10 @@ export class ViewerService implements ViewerApi {
   }
 
   /** Thumbnail of a page or slide. */
-  async thumbnail(docId: string, index: number, signal?: AbortSignal): Promise<Bitmap> {
+  async thumbnail(docId: string, index: number, scale?: number, signal?: AbortSignal): Promise<Bitmap> {
     const h = this.paged(docId);
     this.checkIndex(index, pageCountOf(h));
-    return this.deps.render.thumbnail(docId, h, index, signal);
+    return this.deps.render.thumbnail(docId, h, index, scale, signal);
   }
 
   /** Text runs and link regions of a page or slide. */

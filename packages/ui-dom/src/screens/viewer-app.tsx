@@ -10,7 +10,7 @@ import { DocumentTabs, type DocumentTab } from "../components/document-tabs.js";
 import { NotificationStack } from "../components/notifications.js";
 import { InfoModal, LargeFileModal, LinkConfirmModal, PasswordModal, ShortcutsModal, WarningsModal } from "../components/dialogs.js";
 import { EmptyState, ErrorState, Skeleton, hasFiles } from "../components/states.js";
-import { useBreakpoint, useSystemDark, useWindowKeys } from "../dom-hooks.js";
+import { useBreakpoint, useDevicePixelRatio, useSystemDark, useWindowKeys } from "../dom-hooks.js";
 import { t } from "../i18n.js";
 import { commandForKey, type Command } from "../logic/keys.js";
 import { applyTheme, resolveTheme } from "../theme.js";
@@ -60,6 +60,9 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
 
   // The theme is a set of CSS variables on the root element (tokens → CSS, convention §16)
   useEffect(() => { applyTheme(document.documentElement, theme); }, [theme]);
+  // The device pixel ratio as a CSS variable: layout that must land on whole device pixels (centred thumbnails) rounds with it, and stays right when the window resizes
+  const dpr = useDevicePixelRatio();
+  useEffect(() => { document.documentElement.style.setProperty("--dpr", String(dpr)); }, [dpr]);
   // The window title follows the document
   useEffect(() => { host.setTitle?.(active ? `${active.name} – ${t("ui.app-name")}` : t("ui.app-name")); }, [host, active?.name]);
 

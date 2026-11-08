@@ -2,11 +2,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import type { LinkTarget, SlideInfo } from "@viewdocs/core/domain";
 import type { ViewerDocument } from "@viewdocs/core/services";
-import { ignoreGone, useCapabilities, useDocumentUi, useSearch, useThumbnail, useViewSettings, useViewer } from "@viewdocs/react";
+import { ignoreGone, useCapabilities, useDocumentUi, usePageSizes, useSearch, useThumbnail, useViewSettings, useViewer } from "@viewdocs/react";
 import { GoToPopover, NotesPanel } from "../components/bars.js";
 import { Sidebar } from "../components/sidebar.js";
 import { SlideGrid, type SlideGridItem } from "../components/slideshow-parts.js";
-import { ThumbnailList } from "../components/thumbnail-list.js";
+import { ThumbnailList, thumbnailScale } from "../components/thumbnail-list.js";
+import { useDevicePixelRatio, useElement, useElementSize, useSettled } from "../dom-hooks.js";
 import { ViewerShell } from "../components/viewer-shell.js";
 import { t } from "../i18n.js";
 import type { Command } from "../logic/keys.js";
@@ -161,14 +162,21 @@ function SlideGridView({ doc, count, current, hidden, onPick }: { readonly doc: 
 
 /** One slide in the grid; thumbnails load as the cell scrolls into the rendered range (low priority). */
 function GridThumb({ docId, revision, index }: { readonly docId: string; readonly revision: number; readonly index: number }): ReactElement {
-  const thumb = useThumbnail({ docId, revision, index, enabled: true, priority: 2 });
-  return <span className="vd-thumb__img" style={{ padding: 0, aspectRatio: "16 / 9", display: "block" }}>{renderGridBitmap(thumb.value)}</span>;
+  // The cell's width comes from the grid: the thumbnail is requested at that many device pixels (once the width stops changing) and shown on them
+  const dpr = useDevicePixelRatio();
+  const [box, boxRef] = useElement<HTMLSpanElement>();
+  const width = useSettled(useElementSize(box).width, 120);
+  const size = usePageSizes(docId, revision).value?.[index];
+  const scale = thumbnailScale(size, width, dpr);
+  // Nothing is requested until the size and the width are known
+  const thumb = useThumbnail({ docId, revision, index, scale, enabled: scale !== undefined, priority: 2 });
+  return <span ref={boxRef} className="vd-thumb__img" style={{ padding: 0, aspectRatio: "16 / 9", display: "block" }}>{renderGridBitmap(thumb.value, dpr)}</span>;
 }
 
-/** The thumbnail pixels, once loaded. */
-function renderGridBitmap(bitmap: Parameters<typeof BitmapCanvas>[0]["bitmap"] | undefined): ReactElement | undefined {
+/** The thumbnail pixels, once loaded, one bitmap pixel per device pixel. */
+function renderGridBitmap(bitmap: Parameters<typeof BitmapCanvas>[0]["bitmap"] | undefined, dpr: number): ReactElement | undefined {
   if (!bitmap) return undefined;
-  return <BitmapCanvas bitmap={bitmap} className="vd-thumb__canvas" />;
+  return <BitmapCanvas bitmap={bitmap} className="vd-thumb__canvas" pixelRatio={dpr} />;
 }
 
 /** The sidebar of slide thumbnails (always on, no tabs). */

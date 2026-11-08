@@ -6,7 +6,7 @@ import type { RectPt } from "../domain/units.js";
 import { CancelledError, LimitError, ValidationError } from "../errors/index.js";
 import { bitmapSize } from "../features/paged-view/coordinates.js";
 import { LruCache } from "../features/render-plan/lru-cache.js";
-import { planRender, scaleBucket } from "../features/render-plan/plan.js";
+import { planRender } from "../features/render-plan/plan.js";
 import { pageCountOf, pageSizeOf, type PagedHandle } from "../features/paged-view/handles.js";
 import type { DesignHandle, PdfHandle, VectorHandle, WordHandle } from "../interfaces/document-engine.js";
 import type { OpenLimits } from "../domain/models.js";
@@ -17,6 +17,9 @@ import type { Unsubscribe } from "../interfaces/platform.js";
 export interface PageReadyEvent { readonly docId: string; readonly index: number; readonly key: string }
 
 /** Renders pages/slides/tiles with caching, de-duplication and cancellation. */
+/** Device px per point of a thumbnail when the caller does not say (a page is then about 120 px wide). */
+export const THUMBNAIL_SCALE = 0.2;
+
 export class RenderService {
   private readonly cache: LruCache<Bitmap>;
   private readonly inFlight = new Map<string, { readonly promise: Promise<Bitmap>; readonly controller: AbortController; readonly docId: string; readonly index: number }>();
@@ -30,11 +33,11 @@ export class RenderService {
   /** Subscribes to page-ready events. */
   onPageReady(listener: (e: PageReadyEvent) => void): Unsubscribe { return this.events.on(listener); }
 
-  /** Cache key: document, index, scale bucket, tile and the view hash (paper/markup/mode change the pixels). */
+  /** Cache key: document, index, exact scale, tile and the view hash (paper/markup/mode change the pixels). */
   key(docId: string, index: number, scale: number, viewHash: string, tile?: RectPt, step?: number): string {
     const t = tile ? `@${tile.x.toFixed(1)},${tile.y.toFixed(1)}` : "";
     const s = step === undefined ? "" : `#${step}`;
-    return `${docId}:${index}:${scaleBucket(scale).toFixed(4)}:${viewHash}${t}${s}`;
+    return `${docId}:${index}:${scale.toFixed(6)}:${viewHash}${t}${s}`;
   }
 
   /** Checks a request against the bitmap limits before any engine work (check before allocating). */
@@ -58,9 +61,8 @@ export class RenderService {
     // Same request already running: share it
     const running = this.inFlight.get(k);
     if (running) return running.promise;
-    // Render the bucketed scale so cached bitmaps match their key exactly
-    const s = scaleBucket(scale);
-    return this.start(k, docId, index, signal, (sig) => renderPaged(handle, index, s, step, sig));
+    // Render exactly the scale asked for: the caller sized the page box to the pixels this scale gives, so any other scale would be resampled on screen
+    return this.start(k, docId, index, signal, (sig) => renderPaged(handle, index, scale, step, sig));
   }
 
   /** Renders a tile of a Word or PDF page (high zoom). */
@@ -71,7 +73,7 @@ export class RenderService {
     const k = this.key(docId, page, scale, viewHash, area);
     const hit = this.cache.get(k);
     if (hit) return hit;
-    return this.start(k, docId, page, signal, (sig) => handle.renderArea({ page, scale: scaleBucket(scale), area }, sig));
+    return this.start(k, docId, page, signal, (sig) => handle.renderArea({ page, scale, area }, sig));
   }
 
   /** Starts an engine render, links the caller's signal, caches and announces the result. */
@@ -107,9 +109,9 @@ export class RenderService {
     return plan.render;
   }
 
-  /** Thumbnail at a small fixed scale (~0.2 device px per point). */
-  thumbnail(docId: string, handle: PagedHandle, index: number, signal?: AbortSignal): Promise<Bitmap> {
-    return this.render(docId, handle, index, 0.2, "thumb", undefined, signal);
+  /** Thumbnail at the scale the caller needs for its size in device pixels (about 0.2 device px per point when it gives none). */
+  thumbnail(docId: string, handle: PagedHandle, index: number, scale = THUMBNAIL_SCALE, signal?: AbortSignal): Promise<Bitmap> {
+    return this.render(docId, handle, index, scale, "thumb", undefined, signal);
   }
 
   /** Drops every cached bitmap of a document (close, reload, view change). */

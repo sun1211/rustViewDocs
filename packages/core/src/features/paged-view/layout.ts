@@ -1,6 +1,7 @@
 // Page arrangement for the Word and Slides viewers: positions, visible range, current page.
 // Pattern: $WORDCRAFT ui-egui canvas (render only visible pages, cache by page and scale).
 
+import { planBitmap, renderScale, snapToDevice } from "./coordinates.js";
 import { clampZoom } from "./zoom.js";
 import type { PageLayoutMode } from "../../domain/models.js";
 import type { RectCss, SizePt } from "../../domain/units.js";
@@ -9,7 +10,11 @@ import type { RectCss, SizePt } from "../../domain/units.js";
 export interface PagedLayout { readonly pages: readonly { readonly index: number; readonly rect: RectCss }[]; readonly widthCss: number; readonly heightCss: number }
 
 /** Inputs for `layoutPages`. */
-export interface PagedOptions { readonly zoom: number; readonly gapCss: number; readonly viewportWidthCss: number; readonly mode: PageLayoutMode; readonly current?: number }
+export interface PagedOptions {
+  readonly zoom: number; readonly gapCss: number; readonly viewportWidthCss: number; readonly mode: PageLayoutMode; readonly current?: number;
+  /** When given, every page takes whole device pixels (the size of its bitmap) and sits on a device pixel boundary, so the bitmap can be shown 1:1. */
+  readonly devicePixelRatio?: number;
+}
 
 /** Points → CSS px factor at zoom 1. */
 const CSS_PER_PT = 96 / 72;
@@ -22,14 +27,19 @@ export function layoutPages(sizes: readonly SizePt[], o: PagedOptions): PagedLay
   const pages: { index: number; rect: RectCss }[] = [];
   // No pages: an empty layout as wide as the viewport
   if (sizes.length === 0) return { pages, widthCss: o.viewportWidthCss, heightCss: 0 };
-  const w = (i: number): number => (sizes[i]?.w ?? 0) * k;
-  const h = (i: number): number => (sizes[i]?.h ?? 0) * k;
+  // With a device pixel ratio a page is as many device pixels as its bitmap (the engine rounds up), and every position is snapped to a device pixel
+  const dpr = o.devicePixelRatio;
+  const scale = dpr === undefined ? 0 : renderScale(clampZoom(o.zoom), dpr);
+  const plan = (i: number): { readonly w: number; readonly h: number } => planBitmap(sizes[i]?.w ?? 0, sizes[i]?.h ?? 0, scale);
+  const w = (i: number): number => (dpr === undefined ? (sizes[i]?.w ?? 0) * k : plan(i).w / dpr);
+  const h = (i: number): number => (dpr === undefined ? (sizes[i]?.h ?? 0) * k : plan(i).h / dpr);
+  const snap = (v: number): number => (dpr === undefined ? v : snapToDevice(v, dpr));
 
   if (o.mode === "single") {
     // Only the current page, centred with a margin
     const i = Math.min(Math.max(o.current ?? 0, 0), sizes.length - 1);
     const cw = Math.max(o.viewportWidthCss, w(i) + pad * 2);
-    pages.push({ index: i, rect: { x: (cw - w(i)) / 2, y: pad, w: w(i), h: h(i) } });
+    pages.push({ index: i, rect: { x: snap((cw - w(i)) / 2), y: pad, w: w(i), h: h(i) } });
     return { pages, widthCss: cw, heightCss: h(i) + pad * 2 };
   }
 
@@ -49,7 +59,7 @@ export function layoutPages(sizes: readonly SizePt[], o: PagedOptions): PagedLay
   for (const r of rows) {
     // A row is as tall as its tallest page; pages are centred horizontally
     const rh = Math.max(...r.map(h));
-    let x = (contentW - rowW(r)) / 2;
+    let x = snap((contentW - rowW(r)) / 2);
     // The cover page sits in the right-hand slot of the first spread
     if (o.mode === "facing" && r.length === 1 && r[0] === 0) x += w(0) + pad;
     for (const i of r) {

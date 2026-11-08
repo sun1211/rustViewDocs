@@ -2,6 +2,7 @@
 // the engine's show controller, so transitions and animations play exactly as the engine renders them.
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import type { ShowStep, SizePt } from "@viewdocs/core/domain";
+import { planBitmap } from "@viewdocs/core/features";
 import { useViewer } from "@viewdocs/react";
 import { useDevicePixelRatio, useElement, useElementSize, useWindowKeys } from "../dom-hooks.js";
 import { classNames } from "../logic/class-names.js";
@@ -41,9 +42,12 @@ export function SlideshowScreen(props: SlideshowScreenProps): ReactElement {
   const [idle, setIdle] = useState(false);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  // Fit the slide inside the stage (points → CSS px), and pick the bitmap resolution from that
-  const cssPerPt = size.width > 0 ? Math.min(size.width / slideSize.w, size.height / slideSize.h) : 1;
-  const pixelScale = Math.min(cssPerPt * dpr, MAX_FRAME_SIDE / Math.max(slideSize.w, slideSize.h));
+  // Fit the slide inside the stage in whole device pixels: the frame is requested at exactly that size and shown on exactly those pixels (a frame that is
+  // not the size of its box is resampled by the browser)
+  const fitDevice = size.width > 0 ? Math.min((size.width * dpr) / slideSize.w, (size.height * dpr) / slideSize.h) : dpr;
+  const frame = planBitmap(slideSize.w, slideSize.h, Math.min(Math.floor(slideSize.w * fitDevice) / slideSize.w, MAX_FRAME_SIDE / Math.max(slideSize.w, slideSize.h)));
+  const pixelScale = frame.scale;
+  const cssPerPt = frame.w / dpr / slideSize.w;
 
   // Play the step: request frames while the transition and animations run, then one settled frame
   useEffect(() => {
@@ -100,7 +104,7 @@ export function SlideshowScreen(props: SlideshowScreenProps): ReactElement {
 
   return (
     <div ref={stageRef} className={getShowClass(idle)} onPointerMove={wake} onClick={onNext} role="presentation" data-testid="slideshow">
-      <div style={{ position: "relative", width: slideSize.w * cssPerPt, height: slideSize.h * cssPerPt }}>
+      <div style={{ position: "relative", width: frame.w / dpr, height: frame.h / dpr }}>
         <canvas ref={canvasRef} style={{ width: "100%", height: "100%" }} data-testid="show-canvas" />
         <SlideMedia docId={docId} index={step.slide} cssPerPt={cssPerPt} />
       </div>

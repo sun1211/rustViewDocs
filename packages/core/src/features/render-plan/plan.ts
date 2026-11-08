@@ -31,9 +31,3 @@ export function planRender(i: RenderPlanInput): RenderPlan {
   // 3. Anything in flight that scrolled out of the wanted window is cancelled
   return { render: out, cancel: i.inFlight.filter((n) => !want.has(n)) };
 }
-
-/** Quantises a render scale so tiny zoom changes reuse cached bitmaps (steps of ~6 %). */
-export function scaleBucket(scale: number): number {
-  // Logarithmic buckets: 16 per doubling
-  return Math.pow(2, Math.round(Math.log2(Math.max(scale, 1e-3)) * 16) / 16);
-}

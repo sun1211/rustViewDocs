@@ -1,9 +1,10 @@
 // ThumbnailList (design "ThumbnailList"): page or slide thumbnails with the number under each. Virtualised: only the
 // thumbnails near the viewport are mounted, and each loads at low priority so the page being read renders first.
-import { memo, useEffect, useMemo, useState, type ReactElement } from "react";
+import { memo, useEffect, useMemo, useState, type CSSProperties, type ReactElement } from "react";
 import type { SizePt } from "@viewdocs/core/domain";
+import { planBitmap } from "@viewdocs/core/features";
 import { useThumbnail } from "@viewdocs/react";
-import { useElement, useElementSize } from "../dom-hooks.js";
+import { useDevicePixelRatio, useElement, useElementSize } from "../dom-hooks.js";
 import { Icon } from "../icons/icon.js";
 import { t } from "../i18n.js";
 import { classNames } from "../logic/class-names.js";
@@ -12,6 +13,15 @@ import { BitmapCanvas } from "../viewers/bitmap-canvas.js";
 
 /** Image width in CSS px: pages use the design's 120 px, slides the full 200 px column. */
 const THUMB_WIDTH = { page: 120, slide: 200 } as const;
+
+/**
+ * The scale to request a thumbnail at so its bitmap is exactly as wide as the box it fills on screen, in device pixels (a fixed small scale is stretched by
+ * the browser on a retina display). Undefined until the page size and the box width are known.
+ */
+export function thumbnailScale(size: SizePt | undefined, widthCss: number, dpr: number): number | undefined {
+  if (size === undefined || size.w <= 0 || widthCss <= 0) return undefined;
+  return planBitmap(size.w, size.h, Math.round(widthCss * dpr) / size.w).scale;
+}
 /** Label (16) + gap (4) + padding (12) around the image. */
 const ITEM_CHROME = 32;
 /** Space between items. */
@@ -108,7 +118,10 @@ const ThumbnailItem = memo(function ThumbnailItem(props: ThumbnailItemProps): Re
   // The image keeps the page's aspect ratio before it loads
   // Hidden slides carry an eye-off mark
   const { docId, revision, kind, index, size, top, width, active, hidden, onSelect } = props;
-  const thumb = useThumbnail({ docId, revision, index, enabled: true, priority: 2 });
+  // The bitmap is requested at the pixels the box covers on this display, and shown on exactly those pixels
+  const dpr = useDevicePixelRatio();
+  const scale = thumbnailScale(size, width, dpr);
+  const thumb = useThumbnail({ docId, revision, index, scale, enabled: scale !== undefined, priority: 2 });
   const height = size ? (width * size.h) / Math.max(1, size.w) : width;
   return (
     <button
@@ -120,8 +133,8 @@ const ThumbnailItem = memo(function ThumbnailItem(props: ThumbnailItemProps): Re
       onClick={() => { onSelect(index); }}
       data-testid="thumbnail"
     >
-      <span className="vd-thumb__img" style={{ width, height, padding: 0, display: "block", position: "relative" }}>
-        {renderThumb(thumb.value)}
+      <span className="vd-thumb__img" style={getThumbBoxStyle(width, height)}>
+        {renderThumb(thumb.value, dpr)}
         {renderHiddenMark(hidden)}
       </span>
       {index + 1}
@@ -129,15 +142,23 @@ const ThumbnailItem = memo(function ThumbnailItem(props: ThumbnailItemProps): Re
   );
 });
 
+/**
+ * The thumbnail box: centred in its column, but with the offset rounded down to a whole device pixel. A column that is not exactly as wide as the thumbnail
+ * (an odd width around an even one) would otherwise put it between two device pixels, and the browser resamples the bitmap to draw it there.
+ */
+function getThumbBoxStyle(width: number, height: number): CSSProperties {
+  return { width, height, padding: 0, display: "block", position: "relative", alignSelf: "flex-start", marginLeft: `round(down, calc((100% - ${width}px) / 2), calc(1px / var(--dpr, 1)))` };
+}
+
 /** Active = accent tint (design "Selected-state rule"). */
 function getThumbClass(kind: "page" | "slide", active: boolean): string {
   return classNames("vd-thumb", `vd-thumb--${kind}`, active && "is-active");
 }
 
-/** The thumbnail pixels, once loaded (an empty white box shows meanwhile). */
-function renderThumb(bitmap: Parameters<typeof BitmapCanvas>[0]["bitmap"] | undefined): ReactElement | undefined {
+/** The thumbnail pixels, once loaded (an empty white box shows meanwhile), one bitmap pixel per device pixel. */
+function renderThumb(bitmap: Parameters<typeof BitmapCanvas>[0]["bitmap"] | undefined, dpr: number): ReactElement | undefined {
   if (!bitmap) return undefined;
-  return <BitmapCanvas bitmap={bitmap} className="vd-thumb__canvas" />;
+  return <BitmapCanvas bitmap={bitmap} className="vd-thumb__canvas" pixelRatio={dpr} />;
 }
 
 /** The "hidden slide" mark. */

@@ -2,9 +2,9 @@
 // Only pages near the viewport are mounted; each loads its bitmap through the prioritised queue and cancels on leaving.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import type { FindHit, LinkTarget, SizePt } from "@viewdocs/core/domain";
-import { needsTiles, renderScale, scaleBucket, type PagedLayout } from "@viewdocs/core/features";
+import { needsTiles, renderScale, type PagedLayout } from "@viewdocs/core/features";
 import { hitsByPage, useViewer } from "@viewdocs/react";
-import { useDevicePixelRatio, useElement, useElementSize } from "../dom-hooks.js";
+import { useDevicePixelRatio, useElement, useElementSize, useSettled } from "../dom-hooks.js";
 import { anchoredScrollTop, computeViewportState, mountedPages, scrollTargetFor, type ViewportState } from "../logic/viewport.js";
 import { MAX_BASE_SIDE, PageFrame } from "./page-frame.js";
 import { positionFromNode } from "./text-layer.js";
@@ -46,6 +46,8 @@ const TILE_SCROLL_STEP = 128;
 const TILE_MARGIN = 128;
 /** CSS px per point at zoom 1 (96 dpi over 72 pt per inch). */
 const CSS_PER_PT_AT_ZOOM_1 = 96 / 72;
+/** New bitmaps are requested once the zoom has stood still this long (ms): a wheel or pinch zoom changes it every frame and each value would cost a render. */
+const ZOOM_SETTLE_MS = 90;
 
 /** The scrolling page list. */
 export function PagedViewer(props: PagedViewerProps): ReactElement {
@@ -64,7 +66,9 @@ export function PagedViewer(props: PagedViewerProps): ReactElement {
   // Scroll position in coarse steps, kept only while pages are tiled (it decides which tiles are requested)
   const [tileScroll, setTileScroll] = useState({ x: 0, y: 0 });
   const k = zoom * CSS_PER_PT_AT_ZOOM_1;
-  const scale = scaleBucket(renderScale(zoom, dpr));
+  // Bitmaps are requested at exactly the scale the pages have on screen (anything else is resampled and blurred), but only once the zoom has settled;
+  // until then the previous bitmap is stretched to the page box
+  const scale = useSettled(renderScale(zoom, dpr), ZOOM_SETTLE_MS);
   const firstSize = sizes[0];
   const tiled = firstSize !== undefined && needsTiles(firstSize.w, firstSize.h, scale, MAX_BASE_SIDE);
 
@@ -174,6 +178,7 @@ export function PagedViewer(props: PagedViewerProps): ReactElement {
             sizes={sizes}
             placed={placed}
             scale={scale}
+            dpr={dpr}
             k={k}
             visible={isVisible(state, index)}
             hits={getPageHits(byPage, index)}
@@ -218,6 +223,7 @@ interface FrameForProps {
   readonly sizes: readonly SizePt[];
   readonly placed: ReadonlyMap<number, { readonly x: number; readonly y: number; readonly w: number; readonly h: number }>;
   readonly scale: number;
+  readonly dpr: number;
   readonly k: number;
   readonly visible: boolean;
   readonly hits: readonly (FindHit & { readonly kind: "paged" })[];
@@ -248,6 +254,7 @@ function FrameFor(p: FrameForProps): ReactElement | undefined {
       rect={rect}
       size={size}
       scale={p.scale}
+      dpr={p.dpr}
       cssPerPt={p.k}
       visible={p.visible}
       kind={p.kind}
