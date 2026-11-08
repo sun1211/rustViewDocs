@@ -54,7 +54,7 @@ mobile feasibility are checked by spikes (§14.3) before they become a Contract.
 
 | Platform | App | UI tech | Where the engine runs | Parity target | Status |
 |---|---|---|---|---|---|
-| Desktop (Windows, macOS, Linux) | `apps/desktop` | Electron renderer (React DOM) | `@viewdocs/engine-ts` in an Electron **utility process** | **Full** (all three document kinds, all viewer features) | **First** |
+| Desktop (Windows, macOS, Linux) | `apps/desktop` | Electron renderer (React DOM) | `@viewdocs/engine-ts` in an Electron **utility process** | **Full** (all four document kinds, all viewer features) | **First** |
 | Web | `apps/web` | React DOM SPA / PWA | `@viewdocs/engine-ts` in a **Web Worker** | Full viewing; smaller size limits, bundled fonts only | Second |
 | Mobile (iOS, Android) | `apps/mobile` | React Native (bare, no Expo) + Skia | `@viewdocs/engine-ts` on a **background JavaScript runtime** (Proposed, spike T1) | Viewing with tighter memory and size limits | Third |
 | CLI | `apps/cli` | none (Node) | `@viewdocs/engine-ts` in process | Render a page/slide/sheet to PNG, dump text, run the golden corpus (test harness) | Fourth (small) |
@@ -216,7 +216,7 @@ enforces it (`convention.md` §5.1).
 
 | Layer / module | Contents | Ported / derived from |
 |---|---|---|
-| `domain/models` | `DocumentKind` (`word` · `sheet` · `slides`), `DocumentInfo`, `OpenRequest`, `OpenLimits`, `PageInfo`, `SlideInfo`, `SheetInfo`, `Bitmap`, `Rect/Point/Size` (with space brands), `Pos`, `Hit`, `Link`, `OutlineItem`, `FindHit`, `Warning`, `RecentFile`, `ViewSettings` | Interfaces of `$WORDCRAFT` (`Document`, `Page`, `Pos`), `$DECKCRAFT` (`Presentation`, `Placed`), `$GRIDCRAFT` (`Workbook`, `Sheet`, `Cell`) reduced to what a viewer shows |
+| `domain/models` | `DocumentKind` (`word` · `sheet` · `slides` · `pdf`), `DocumentInfo`, `OpenRequest`, `OpenLimits`, `PageInfo`, `SlideInfo`, `SheetInfo`, `Bitmap`, `Rect/Point/Size` (with space brands), `Pos`, `Hit`, `Link`, `OutlineItem`, `FindHit`, `Warning`, `RecentFile`, `ViewSettings` | Interfaces of `$WORDCRAFT` (`Document`, `Page`, `Pos`), `$DECKCRAFT` (`Presentation`, `Placed`), `$GRIDCRAFT` (`Workbook`, `Sheet`, `Cell`) reduced to what a viewer shows |
 | `domain/rules` | Page/zoom bounds, tile size, maximum bitmap side, memory budgets, grid limits (1,048,576 × 16,384), safe link schemes | `$WORDCRAFT render::MAX_SIDE`, `$GRIDCRAFT core` limits |
 | `formats/detect` | `detectKind(head, name)`: ZIP → read the central directory names (`word/`, `xl/`, `ppt/`, `[Content_Types].xml`), OLE signature → legacy kind hint, `{\rtf`, SQLite-free; extension only breaks ties. The engine's own sniff is authoritative; this first pass routes and shows early errors | `$CRAFT_ANYTHING engine/src/target.rs::sniff` (byte-signature table), `$WORDCRAFT engine/io.rs signature_contradicts / open_by_content`, `$GRIDCRAFT xlsx::sniff`, `$DECKCRAFT pptx::sniff` |
 | `formats/support` | Supported-format matrix as data: extension → kind → engine capability flags (password, legacy, import-only) | Research docs, §9.1 |
@@ -241,7 +241,7 @@ enforces it (`convention.md` §5.1).
 
 ```ts
 // ---- the document engine -----------------------------------------------------
-export type DocumentKind = "word" | "sheet" | "slides"
+export type DocumentKind = "word" | "sheet" | "slides" | "pdf"
 
 /** The only door to Office parsing. Implemented by @viewdocs/engine-ts (ADR 0018). */
 export interface DocumentEngine {
@@ -260,7 +260,7 @@ export interface EngineOpenRequest {
   readonly password?: string                           // memory only, never persisted or logged
   readonly limits: OpenLimits
 }
-export type EngineDocument = WordHandle | SlidesHandle | SheetHandle
+export type EngineDocument = WordHandle | PdfHandle | SlidesHandle | SheetHandle
 
 interface HandleBase {
   readonly kind: DocumentKind
@@ -285,6 +285,24 @@ export interface WordHandle extends HandleBase {
   find(query: string, opts: FindOptions): readonly FindHit[]
   outline(): readonly OutlineItem[]
   links(page: number): readonly LinkRegion[]
+}
+
+// ---- PDF: paged, raster (ADR 0021) -------------------------------------------
+// The Word shape without re-layout: pages are fixed, so the only view option is the paper theme.
+export interface PdfHandle extends HandleBase {
+  readonly kind: "pdf"
+  readonly pageCount: number
+  pageSize(index: number): SizePt                      // crop box after /Rotate, times /UserUnit
+  setView(view: PdfView): void                         // paper theme (light · dark · sepia): pixels only
+  render(req: PageRenderRequest, signal?: AbortSignal): Promise<Bitmap>
+  renderArea(req: AreaRenderRequest, signal?: AbortSignal): Promise<Bitmap>
+  hitTest(page: number, pt: PointPt): Hit | undefined
+  selectionRects(from: Pos, to: Pos): readonly { page: number; rect: RectPt }[]
+  textRuns(page: number): readonly TextRun[]
+  text(range?: { from: Pos; to: Pos }): string
+  find(query: string, opts: FindOptions, signal?: AbortSignal): Promise<readonly FindHit[]>
+  outline(): readonly OutlineItem[]                    // bookmarks; explicit, named and name-tree destinations resolved
+  links(page: number): readonly LinkRegion[]           // URI and GoTo only: scripts and launch actions never become links
 }
 
 // ---- Slides: paged, raster ---------------------------------------------------
@@ -472,11 +490,12 @@ packages/engine-ts/src/
 ├── formats/        Word inputs other than docx: doc, rtf, odt, html, markdown, text
 ├── word/           docx reader, model, layout (pagination, tables, notes, columns, floats), WordHandle
 ├── slides/         pptx reader, themes, preset shapes, slide renderer, animations and transitions, SlidesHandle
+├── pdf/            PDF syntax (xref, repair, filters, security), content interpreter, fonts, colour, images, shadings, text, outline, PdfHandle
 └── sheet/          xlsx/xlsb/xls/ods/csv readers, number formats, conditional formats, formula engine, SheetHandle
 ```
 
 - **Layering:** foundation folders (`package`, `crypto`, `image`, `fonts`, `raster`, `scene`) never import the kind
-  folders (`word`, `slides`, `sheet`, `chart`, `formats`); dependency-cruiser enforces it.
+  folders (`word`, `slides`, `sheet`, `pdf`, `chart`, `formats`); dependency-cruiser enforces it.
 - **Lazy work:** a handle parses on open and lays out or renders on first use; sheet cells are fetched in windows;
   rendered slide scenes are cached with a bound.
 - **The host is not the engine.** Each app wraps `createTsEngine()` in its own worker or process host in the
@@ -846,6 +865,9 @@ Legend: ✅ full · ◐ reduced · — not applicable. The authoritative per-pla
 | Open dispatch, password flow (`$WORDCRAFT engine/io.rs`, `$GRIDCRAFT engine/io.rs`, `$DECKCRAFT engine/cmd/file.rs`) | `engine.ts`, `package/{opc,cfb,xml}`, `crypto/*` | `DocumentService`, `formats/detect-kind` | ✅ | ✅ | ✅ |
 | Page layout (text wrap around floats, charts and SmartArt in documents) and rasterisation (`$WORDCRAFT layout`, `render`) | `word/{docx,layout,handle}`, `scene/*`, `raster/*`, `fonts/*`, `image/*` | `WordHandle` + `RenderService`, `features/paged-view`, `features/render-plan` | ✅ | ✅ | ◐ |
 | Other Word inputs (`$WORDCRAFT docbin`, `formats`) | `formats/{doc,rtf,odt,html,markdown,text}` | same `WordHandle` | ✅ | ✅ | ✅ |
+| PDF syntax, repair, filters and security (`$PDFCRAFT cos`, `filters`, `crypt`, `hayro-syntax`) | `pdf/{objects,parser,document,filters,ccitt,crypt}` | `DocumentService`, `formats/detect-kind` | ✅ | ✅ | ✅ |
+| PDF page rendering: interpreter, fonts, colour, images, shadings, patterns (`$PDFCRAFT hayro-interpret`, `hayro`) | `pdf/{interp,page,display,font/*,colorspace,functions,image,shading,raster}` over `raster/canvas` | `PdfHandle` + `RenderService` (paged path shared with Word) | ✅ | ✅ | ◐ |
+| PDF text runs, find, bookmarks and links (`$PDFCRAFT render/text`, `inspect`) | `pdf/{text,outline,handle}` | `SelectionService`, `OutlineService`, `features/paged-view` | ✅ | ✅ | ✅ |
 | Slide rendering, SmartArt drawings, shadows (`$DECKCRAFT render`, `model`, `text`) | `slides/{deck,render,shapes,theme}`, `chart/chart`, `scene/offset` | `SlidesHandle` + `RenderService` | ✅ | ✅ | ◐ |
 | Slide show, animations, transitions (`$DECKCRAFT anim`) | `slides/{anim,handle}` (`show` controller, `frame(t)`) | `SlideShowService`, `features/slide-show` | ✅ | ✅ | ◐ |
 | Slide media (`$DECKCRAFT media` replaced by platform players) | `slides/handle` `media()` | `MediaHost` | ✅ | ✅ | ✅ |
@@ -866,7 +888,8 @@ Legend: ✅ full · ◐ reduced · — not applicable. The authoritative per-pla
 | Editor, undo, commands, MCP, UI crates | **not ported** (view-only) | **Not ported** (view-only) | — | — | — |
 
 Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is kept in
-[`plan/full-implementation-study.md`](plan/full-implementation-study.md) §7.
+[`plan/full-implementation-study.md`](plan/full-implementation-study.md) §7; the PDF kind (`F-PDF-*`) in
+[`plan/pdf-view-plan.md`](plan/pdf-view-plan.md).
 
 ---
 
@@ -895,6 +918,7 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 | 0017 | Developer CLI lives in `tools/viewdocs-dev` |
 | 0018 | **TypeScript is the document engine** (`@viewdocs/engine-ts`); Rust engines are the read-only reference |
 | 0020 | **Desktop process model:** services and engine in one utility process; protocol to the renderer; path-masking; new UI packages and dependencies |
+| 0021 | **PDF is the fourth document kind:** a paged raster like Word (`ENGINE_API_VERSION` 1 → 2), drawn by the engine's own interpreter and rasteriser; view-only, hostile input |
 
 ### 14.2 Pending
 
@@ -948,6 +972,7 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 | 2 | **Slides** and **Sheets** in `engine-ts` + core features (show, links, media, grid-view); contract suites for all three kinds (**done**; remaining features tracked in `plan/`) | all |
 | 3 | Desktop app: shell, open/recent/associations, paged viewer, text layer, search, outline, thumbnails, sheet viewer, slide show | desktop |
 | 4 | Hardening: hostile corpus, limits, recovery, accessibility, i18n | desktop |
+| 4a | **PDF** as a fourth kind (ADR 0021): engine (`engine-ts/src/pdf`), core plumbing, `PdfScreen`, unit and end-to-end tests (**done**; known gaps in `plan/pdf-view-plan.md`) | desktop first, all through the shared paged path |
 | 5 | Web (PWA) | web |
 | 6 | Mobile | iOS, Android |
 | 7 | Print/export view, CLI, optional recalc UI, packaging polish → **v1.0** | all |
