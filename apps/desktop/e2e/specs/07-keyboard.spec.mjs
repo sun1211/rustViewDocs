@@ -195,7 +195,9 @@ await suite("Keyboard and accessibility", {}, async () => {
     // 1. A document with an outline, to have tabs, a tree and menus on screen
     await openAndWait(fixtures().guide, "Style guide.docx");
     check((await byId("sidebar-tab-thumbs").getAttribute("role")) === "tab" && (await byId("sidebar-tab-thumbs").getAttribute("aria-selected")) === "true", "tab selected");
-    check((await page().locator('[role="tablist"]').count()) === 1, "tablist");
+    // Two tab lists: the open documents (labelled) and the sidebar's Thumbs/Outline; the document's own tab is selected
+    check((await page().locator('[role="tablist"]').count()) === 2, "two tab lists");
+    check((await page().locator('[role="tablist"][aria-label="Open documents"] [role="tab"][aria-selected="true"]').count()) === 1, "the open document's tab is selected");
     await byId("sidebar-tab-outline").click();
     check((await byId("sidebar-tab-outline").getAttribute("aria-selected")) === "true" && (await byId("sidebar-tab-thumbs").getAttribute("aria-selected")) === "false", "tab state moves");
     check((await byId("outline-tree").getAttribute("role")) === "tree" && (await byId("outline-row").first().getAttribute("role")) === "treeitem", "outline tree");

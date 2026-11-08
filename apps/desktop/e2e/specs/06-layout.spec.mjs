@@ -216,7 +216,11 @@ await suite("Layout and design system", {}, async () => {
     check((await h(".vd-statusbar")) === 28, `status bar ${await h(".vd-statusbar")}`);
     check((await h(".vd-cellbar")) === 32, `cell bar ${await h(".vd-cellbar")}`);
     check((await h(".vd-sheettabs")) === 32, `sheet tabs ${await h(".vd-sheettabs")}`);
-    check((await h(".vd-iconbtn")) === 36 && (await w(".vd-iconbtn")) === 36, "icon button 36 x 36");
+    check((await h(".vd-topbar .vd-iconbtn")) === 36 && (await w(".vd-topbar .vd-iconbtn")) === 36, "top bar icon button 36 x 36");
+    // The document tab strip: 36 px above the top bar, with a 28 px "+"; a tab fills what is left under the strip's 1 px border and 4 px top padding (31 px)
+    check((await h(".vd-tabstrip")) === 36, `tab strip ${await h(".vd-tabstrip")}`);
+    check((await h(".vd-tabstrip .vd-iconbtn")) === 28 && (await w(".vd-tabstrip .vd-iconbtn")) === 28, "tab strip add button 28 x 28");
+    check((await h(".vd-doctab")) === 31, `document tab ${await h(".vd-doctab")}`);
     check((await h(".vd-file")) === 36, `file chip ${await h(".vd-file")}`);
     // 2. The search bar and the sidebar when they are open
     await press("ControlOrMeta+f");

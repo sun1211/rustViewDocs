@@ -103,7 +103,7 @@ await suite("App shell", {}, async () => {
     check((await title()) === "ViewDocs", "title back to the app name");
   });
 
-  await test("[F-DESK-07] several documents can be open: switch from the properties dialog and the last one closed falls back", async () => {
+  await test("[F-DESK-07] several documents can be open: switch from the properties dialog, and closing one selects the tab that slides into its place", async () => {
     await openAndWait(fixtures().report, "Quarterly report.docx");
     await openAndWait(fixtures().budget, "Budget 2026.xlsx", "sheet-canvas");
     await openAndWait(fixtures().deck, "Pitch deck.pptx");
@@ -114,11 +114,11 @@ await suite("App shell", {}, async () => {
     await byId("open-file-item").filter({ hasText: "Quarterly" }).click();
     await expectDocument("Quarterly report.docx");
     check((await count("pager-input")) === 1, "back in the Word screen");
-    // Closing the active document activates the last remaining one
+    // Closing the active document selects the tab that slides into its place: Quarterly was first, so its right neighbour (Budget) takes over
     await byId("file-chip").click();
     await byId("info-close-file").click();
     await page().waitForTimeout(300);
-    check((await textOf("file-chip")).includes("Pitch deck.pptx"), `fell back to ${await textOf("file-chip")}`);
+    check((await textOf("file-chip")).includes("Budget 2026.xlsx"), `the neighbour took over: ${await textOf("file-chip")}`);
     await goHome();
   });
 

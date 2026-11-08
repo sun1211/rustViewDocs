@@ -2,7 +2,7 @@
 // changed-on-disk banner, failed opens next to an open document, and progress while a large file opens.
 import { copyFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, byId, check, count, dataDir, dismissIfOpen, expectDocument, fixtures, goHome, openAndWait, openFile, page, press, suite, test, textOf } from "../lib/harness.mjs";
+import { app, byId, check, count, cssVar, dataDir, dismissIfOpen, dismissWarnings, expectDocument, fixtures, goHome, openAndWait, openFile, page, press, suite, test, textOf } from "../lib/harness.mjs";
 
 const dialogs = ["password-modal", "link-modal", "large-file-modal", "warnings-modal", "info-modal", "shortcuts-modal"];
 
@@ -213,3 +213,76 @@ async function app_open_tall() {
   await byId("sheet-canvas").waitFor({ timeout: 20000 });
   check((await count("loading-bar")) === 0, "progress gone once the sheet is open");
 }
+
+/** Starts a scenario from the home screen, whatever an earlier scenario left open. */
+const fresh = async () => { await dismissIfOpen(); await goHome(); };
+
+await suite("Notification cards", {}, async () => {
+  await test("[F-DESK-177] a notification card has its parts (tone badge, message, close, countdown), pauses under the pointer, closes on request, and Try again folds into the same card", async () => {
+    // 1. A blocked link in the guide is a warning card with a filled icon badge, a close button and a countdown bar
+    await fresh();
+    await openAndWait(fixtures().guide, "Style guide.docx");
+    await page().locator('[data-testid="page-link"]').first().waitFor({ timeout: 10000 });
+    await page().locator('[data-testid="page-link"][aria-label="javascript:alert(1)"]').click({ force: true });
+    await byId("toast").waitFor({ timeout: 3000 });
+    check(((await byId("toast-card").getAttribute("class")) ?? "").includes("is-warning"), "the card has the warning tone");
+    check((await page().locator(".vd-toast__icon .vd-icon").count()) === 1 && (await count("toast-close")) === 1, "icon badge and close button");
+    check((await page().locator(".vd-toast__bar").count()) === 1, "a countdown bar");
+    // 2. A warning stays 6 s: under the pointer it stays longer and the bar stops; moving away lets it go
+    await byId("toast").hover();
+    await page().waitForTimeout(7000);
+    check((await count("toast")) === 1, "still there after 7 s under the pointer");
+    check((await page().locator(".vd-toast__bar").evaluate((e) => getComputedStyle(e).animationPlayState)) === "paused", "the countdown bar is paused");
+    await page().mouse.move(8, 400);
+    await byId("toast").waitFor({ state: "detached", timeout: 12000 });
+    // 3. The close button removes a card at once
+    await page().locator('[data-testid="page-link"][aria-label="javascript:alert(1)"]').click({ force: true });
+    await byId("toast").waitFor({ timeout: 3000 });
+    await byId("toast-close").click();
+    await byId("toast").waitFor({ state: "detached", timeout: 2000 });
+    // 4. A file that cannot be read next to the open document: an error card announced at once, with a title and Try again
+    await openFile(fixtures().broken);
+    await byId("toast").waitFor({ timeout: 10000 });
+    check((await byId("toast").getAttribute("role")) === "alert", "an error is announced at once");
+    check((await textOf("toast-title")) === "This file can't be opened." && (await textOf("toast-action")) === "Try again", `${await textOf("toast")}`);
+    // 5. Try again reads the file again: it fails the same way, so the card folds into itself and counts the repeat
+    await byId("toast-action").click();
+    await page().waitForFunction(() => document.querySelector('[data-testid="toast-count"]')?.textContent === "×2", undefined, { timeout: 10000 });
+    check((await count("toast")) === 1, "one card for the repeat");
+    await byId("toast-close").click();
+    await goHome();
+  });
+});
+
+await suite("Confirmation dialogs", { env: { VIEWDOCS_E2E_LIMITS: JSON.stringify({ softFileBytes: 1000, maxFileBytes: 1000000 }) } }, async () => {
+  await test("[F-DESK-176] the large-file and link questions follow the design: tone badge, one sentence, the subject in a box, a hint, the safe button focused", async () => {
+    // 1. The guide is above the lowered soft limit: the large-file question shows a warning badge, the file and its size, and a hint
+    await fresh();
+    await openFile(fixtures().guide);
+    await byId("large-file-modal").waitFor({ timeout: 10000 });
+    check(((await byId("modal-badge").getAttribute("class")) ?? "").includes("is-warning"), "warning badge");
+    check((await byId("large-file-modal").locator("h3").textContent()) === "Large file", "title");
+    const detail = await textOf("confirm-detail");
+    check(detail.includes("Style guide.docx") && /\d+(\.\d)? (KB|MB)/.test(detail), `the subject box names the file and size: ${detail}`);
+    check((await count("confirm-hint")) === 1, "a hint about cancelling");
+    check((await textOf("large-cancel")) === "Cancel" && (await textOf("large-open")) === "Open anyway", "two named buttons");
+    // 2. Opening is merely slow, so the primary button has the focus and Enter confirms
+    check((await page().evaluate(() => document.activeElement?.getAttribute("data-testid"))) === "large-open", "the primary button is focused");
+    await press("Enter");
+    await expectDocument("Style guide.docx");
+    await dismissWarnings();
+    // 3. The link question: an info badge, the URL in the mono face inside the box, a hint
+    await page().locator('[data-testid="page-link"][aria-label="https://example.com/guide"]').click({ force: true });
+    await byId("link-modal").waitFor();
+    check(((await byId("modal-badge").getAttribute("class")) ?? "").includes("is-info"), "info badge");
+    const face = await byId("link-url").evaluate((e) => getComputedStyle(e).fontFamily.split(",")[0].replace(/["']/g, "").trim());
+    check(face === (await cssVar("--font-mono")).split(",")[0].replace(/["']/g, "").trim(), `the URL uses the mono face (${face})`);
+    check((await count("confirm-hint")) === 1 && (await textOf("link-url")) === "https://example.com/guide", "the URL and a hint");
+    // 4. Opening a link is the risky choice: Cancel has the focus, so a reflex Enter cancels and nothing opens
+    check((await page().evaluate(() => document.activeElement?.getAttribute("data-testid"))) === "link-cancel", "Cancel is focused");
+    await press("Enter");
+    await byId("link-modal").waitFor({ state: "detached" });
+    check((await count("toast")) === 0 && (await textOf("file-chip")).includes("Style guide.docx"), "nothing opened, nothing said");
+    await goHome();
+  });
+});
