@@ -1,11 +1,12 @@
 // Fakes for every interface (convention §12): used by core tests, UI development and E2E (VIEWDOCS_E2E_FAKE_ENGINE).
 
 import type { Bitmap, DocumentInfo, EngineDetection, FontFile, OpenLimits } from "../domain/models.js";
+import type { PdfView } from "../domain/pdf.js";
 import type { CellView } from "../domain/sheet.js";
 import type { ShowStartOptions, ShowStep, SlideInfo } from "../domain/slides.js";
 import { NeedsPasswordError, NotFoundError, WrongPasswordError } from "../errors/index.js";
 import { limitsFor } from "../formats/limits.js";
-import { ENGINE_API_VERSION, type DocumentEngine, type EngineCapabilities, type EngineDocument, type EngineOpenRequest, type SheetHandle, type SlideShowController, type SlidesHandle, type WordHandle } from "../interfaces/document-engine.js";
+import { ENGINE_API_VERSION, type DocumentEngine, type EngineCapabilities, type EngineDocument, type EngineOpenRequest, type PdfHandle, type SheetHandle, type SlideShowController, type SlidesHandle, type WordHandle } from "../interfaces/document-engine.js";
 import type { Clipboard, Clock, FileSource, KeyValueStore, LinkConfirmRequest, LinkLauncher, OpenedFile, PasswordRequest, SafeUrl, ViewInteraction, WarningsRequest, LargeFileRequest } from "../interfaces/platform.js";
 
 /** Limits used by tests (desktop profile). */
@@ -122,6 +123,7 @@ export const FAKE_CAPABILITIES: EngineCapabilities = {
   word: { formats: ["docx", "doc", "rtf", "odt", "html", "md", "txt"], password: true, legacy: ["doc"], recalc: false },
   sheet: { formats: ["xlsx", "xlsb", "xls", "ods", "csv", "tsv"], password: true, legacy: ["xls"], recalc: true },
   slides: { formats: ["pptx"], password: false, legacy: [], recalc: false },
+  pdf: { formats: ["pdf"], password: true, legacy: [], recalc: false },
 };
 
 /** A Word handle with `pages` blank letter pages and one heading. */
@@ -145,6 +147,29 @@ export function fakeWord(pages = 3, info: Partial<DocumentInfo> = {}): WordHandl
     outline: () => [{ title: "Intro", level: 1, target: { kind: "page", index: 0 }, children: [] }],
     links: () => [],
     dispose: () => { disposed++; void disposed; },
+  };
+}
+
+/** A PDF handle with `pages` blank pages; `views` records every `setView` call so tests can see what the engine was told. */
+export function fakePdf(pages = 2, views: PdfView[] = [], info: Partial<DocumentInfo> = {}): PdfHandle {
+  return {
+    // A4 pages with blank bitmaps, one text run per page, and one link on the first page
+    kind: "pdf", info: { kind: "pdf", sourceFormat: "pdf", encrypted: false, ...info }, warnings: [], missingFonts: [],
+    pageCount: pages,
+    pageSize: () => ({ w: 595, h: 842 }),
+    // The engine's only view setting is the paper theme; every call is recorded for the test
+    setView: (v) => { views.push(v); },
+    render: async (req) => blankBitmap(Math.ceil(595 * req.scale), Math.ceil(842 * req.scale)),
+    renderArea: async (req) => blankBitmap(Math.ceil(req.area.w * req.scale), Math.ceil(req.area.h * req.scale)),
+    hitTest: () => undefined,
+    selectionRects: (from, to) => [{ page: from.page, rect: { x: 72, y: 72, w: (to.offset - from.offset) * 6, h: 14 } }],
+    textRuns: (p) => [{ rect: { x: 72, y: 72, w: 42, h: 14 }, text: `page ${p}`, edgesPt: Array.from({ length: 7 }, (_, i) => 72 + i * 6) }],
+    text: (range) => (range ? `range ${range.from.offset}-${range.to.offset}` : "pdf text"),
+    // Only the query "pdf" has a hit (on the second page)
+    find: async (q) => (q === "pdf" ? [{ kind: "paged", index: 1, rect: { x: 72, y: 72, w: 20, h: 14 }, text: "pdf" }] : []),
+    outline: () => [{ title: "Bookmark", level: 1, target: { kind: "page", index: 1 }, children: [] }],
+    links: (p) => (p === 0 ? [{ rect: { x: 10, y: 10, w: 40, h: 12 }, target: { kind: "url", url: "https://example.org/" } }] : []),
+    dispose: () => undefined,
   };
 }
 

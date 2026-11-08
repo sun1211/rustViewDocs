@@ -4,6 +4,7 @@
 import type { Pos } from "../domain/models.js";
 import type { CellRange } from "../domain/sheet.js";
 import type { PointPt, RectPt } from "../domain/units.js";
+import { isTextPaged } from "../features/paged-view/handles.js";
 import { orderPositions, positionAt, selectionRects, selectionText } from "../features/selection/selection.js";
 import type { EngineDocument } from "../interfaces/document-engine.js";
 import type { Clipboard, Unsubscribe } from "../interfaces/platform.js";
@@ -56,8 +57,8 @@ export class SelectionService {
   rects(handle: EngineDocument, sel: Selection): readonly { readonly page: number; readonly rect: RectPt }[] {
     if (sel.kind !== "text" || handle.kind === "sheet") return [];
     const { from, to } = orderPositions(sel.anchor, sel.focus);
-    // Word engines compute rectangles themselves; slides use the shared run maths
-    if (handle.kind === "word") return handle.selectionRects(from, to);
+    // Word and PDF engines compute rectangles themselves; slides use the shared run maths
+    if (isTextPaged(handle)) return handle.selectionRects(from, to);
     return selectionRects(from, to, (i) => handle.textRuns(i));
   }
 
@@ -69,8 +70,8 @@ export class SelectionService {
     if (sel.kind === "cells") return handle.kind === "sheet" ? this.sheets.copyRange(docId, handle, sel.sheet, sel.range) : "";
     if (handle.kind === "sheet") return "";
     const { from, to } = orderPositions(sel.anchor, sel.focus);
-    // Word: engine text(range) is authoritative; slides: assembled from runs
-    if (handle.kind === "word") return handle.text({ from, to });
+    // Word and PDF: engine text(range) is authoritative; slides: assembled from runs
+    if (isTextPaged(handle)) return handle.text({ from, to });
     return selectionText(from, to, (i) => handle.textRuns(i));
   }
 

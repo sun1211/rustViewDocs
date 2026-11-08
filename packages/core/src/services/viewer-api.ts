@@ -5,6 +5,7 @@ import type { CellInfo, CellRange, CellView, SheetGeometry, SheetObjects, SheetS
 import type { MediaItem, ShowStartOptions, ShowStep, SlideInfo } from "../domain/slides.js";
 import type { PointPt, RectPt, SizePt } from "../domain/units.js";
 import type { WordView } from "../domain/word.js";
+import type { PdfView } from "../domain/pdf.js";
 import type { ErrorDescription } from "../errors/index.js";
 import type { PlatformCapabilities } from "../features/capabilities/capabilities.js";
 import type { NavigationTarget } from "../features/links/navigation.js";
@@ -30,6 +31,8 @@ export interface ViewerDocument {
   readonly sheets?: readonly SheetSummary[];
   /** Current Word view (word only). */
   readonly word?: WordView;
+  /** Current PDF view (pdf only): the paper theme. */
+  readonly pdf?: PdfView;
   /** Bumps whenever the engine view changes (page count or layout); UI caches key on it. */
   readonly revision: number;
 }

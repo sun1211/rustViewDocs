@@ -7,16 +7,14 @@ import { CancelledError, LimitError, ValidationError } from "../errors/index.js"
 import { bitmapSize } from "../features/paged-view/coordinates.js";
 import { LruCache } from "../features/render-plan/lru-cache.js";
 import { planRender, scaleBucket } from "../features/render-plan/plan.js";
-import type { SlidesHandle, WordHandle } from "../interfaces/document-engine.js";
+import { pageCountOf, pageSizeOf, type PagedHandle } from "../features/paged-view/handles.js";
+import type { PdfHandle, WordHandle } from "../interfaces/document-engine.js";
 import type { OpenLimits } from "../domain/models.js";
 import { Emitter } from "./events.js";
 import type { Unsubscribe } from "../interfaces/platform.js";
 
 /** A page or slide became available in the cache. */
 export interface PageReadyEvent { readonly docId: string; readonly index: number; readonly key: string }
-
-/** Paged documents the service can render. */
-export type PagedHandle = WordHandle | SlidesHandle;
 
 /** Renders pages/slides/tiles with caching, de-duplication and cancellation. */
 export class RenderService {
@@ -41,11 +39,11 @@ export class RenderService {
 
   /** Checks a request against the bitmap limits before any engine work (check before allocating). */
   private validate(handle: PagedHandle, index: number, scale: number): void {
-    const count = handle.kind === "word" ? handle.pageCount : handle.slideCount;
+    const count = pageCountOf(handle);
     // Indices from outside core are validated at the boundary
     if (!Number.isInteger(index) || index < 0 || index >= count) throw new ValidationError("index");
     if (!(scale > 0) || scale > this.limits.maxRenderScale) throw new LimitError("maxRenderScale", scale, this.limits.maxRenderScale);
-    const size = handle.kind === "word" ? handle.pageSize(index) : handle.slideSize;
+    const size = pageSizeOf(handle, index);
     const px = bitmapSize(size.w, size.h, scale);
     if (Math.max(px.w, px.h) > this.limits.maxBitmapSide) throw new LimitError("maxBitmapSide", Math.max(px.w, px.h), this.limits.maxBitmapSide);
   }
@@ -62,11 +60,11 @@ export class RenderService {
     if (running) return running.promise;
     // Render the bucketed scale so cached bitmaps match their key exactly
     const s = scaleBucket(scale);
-    return this.start(k, docId, index, signal, (sig) => handle.kind === "word" ? handle.render({ page: index, scale: s }, sig) : handle.render(step === undefined ? { slide: index, scale: s } : { slide: index, scale: s, step }, sig));
+    return this.start(k, docId, index, signal, (sig) => renderPaged(handle, index, s, step, sig));
   }
 
-  /** Renders a tile of a Word page (high zoom). */
-  async renderTile(docId: string, handle: WordHandle, page: number, scale: number, area: RectPt, viewHash = "", signal?: AbortSignal): Promise<Bitmap> {
+  /** Renders a tile of a Word or PDF page (high zoom). */
+  async renderTile(docId: string, handle: WordHandle | PdfHandle, page: number, scale: number, area: RectPt, viewHash = "", signal?: AbortSignal): Promise<Bitmap> {
     // Tiles are bounded by area, not by page size, so only the scale limit applies
     if (!(scale > 0) || scale > this.limits.maxRenderScale) throw new LimitError("maxRenderScale", scale, this.limits.maxRenderScale);
     if (page < 0 || page >= handle.pageCount) throw new ValidationError("page");
@@ -96,7 +94,7 @@ export class RenderService {
 
   /** Plans and starts renders for the visible range; cancels in-flight pages that scrolled away. */
   prefetch(docId: string, handle: PagedHandle, visible: { readonly first: number; readonly last: number }, scale: number, viewHash = "", buffer = 1): readonly number[] {
-    const total = handle.kind === "word" ? handle.pageCount : handle.slideCount;
+    const total = pageCountOf(handle);
     const inFlight = [...this.inFlight.values()].filter((f) => f.docId === docId);
     const plan = planRender({
       total, visible, buffer, inFlight: inFlight.map((f) => f.index),
@@ -126,4 +124,11 @@ export class RenderService {
 
   /** Bytes held by the cache. */
   get cachedBytes(): number { return this.cache.bytes; }
+}
+
+/** Starts the engine render for any paged handle: pages for Word and PDF, slides (optionally a show step) for Slides. */
+function renderPaged(handle: PagedHandle, index: number, scale: number, step: number | undefined, signal: AbortSignal): Promise<Bitmap> {
+  // Slides take a slide index and an optional animation step; Word and PDF take a page index
+  if (handle.kind === "slides") return handle.render(step === undefined ? { slide: index, scale } : { slide: index, scale, step }, signal);
+  return handle.render({ page: index, scale }, signal);
 }

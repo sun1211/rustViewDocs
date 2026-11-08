@@ -7,7 +7,7 @@ import { formatForExtension } from "./support.js";
 import { listZipNames, readStoredEntry } from "./zip-directory.js";
 
 /** The container family of the bytes. */
-export type Container = "zip" | "ole" | "rtf" | "html" | "text" | "unknown";
+export type Container = "zip" | "ole" | "pdf" | "rtf" | "html" | "text" | "unknown";
 
 /** Result of the routing sniff. */
 export interface Detection {
@@ -23,6 +23,23 @@ export interface Detection {
 
 /** OLE compound-file signature. */
 const OLE_SIG = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1] as const;
+
+/** How far into the file a PDF header may sit (the PDF reference tells readers to accept junk before it). */
+const PDF_HEADER_WINDOW = 1024;
+
+/** Offset of "%PDF-" followed by a digit within the first KiB, or -1. Engine: $PDFCRAFT hayro-syntax pdf::find_version. */
+function findPdfHeader(bytes: Uint8Array): number {
+  // A file shorter than the header cannot hold one; longer files are searched only in the first KiB
+  const end = Math.min(bytes.length - 5, PDF_HEADER_WINDOW);
+  // Scan for "%PDF-d" (0x25 0x50 0x44 0x46 0x2d + an ASCII digit); stops at the first match
+  for (let i = 0; i < end; i++) {
+    if (bytes[i] === 0x25 && bytes[i + 1] === 0x50 && bytes[i + 2] === 0x44 && bytes[i + 3] === 0x46 && bytes[i + 4] === 0x2d) {
+      const v = bytes[i + 5] ?? 0;
+      if (v >= 0x30 && v <= 0x39) return i;
+    }
+  }
+  return -1;
+}
 
 /** True when `bytes` contains `text` encoded as UTF-16LE (OLE directory entry names). */
 function containsUtf16(bytes: Uint8Array, text: string): boolean {
@@ -96,11 +113,14 @@ export function detectKind(bytes: Uint8Array, name: string): Detection {
     if (o.encrypted) return result("ole", ext?.kind, ext?.format, true);
     return result("ole", o.kind ?? ext?.kind, o.format ?? ext?.format);
   }
-  // 3. Text-based formats: look at the first bytes only
+  // 3. PDF: the header sits at offset 0, or later only when the extension also says PDF (junk before the header)
+  const pdfAt = findPdfHeader(bytes);
+  if (pdfAt === 0 || (pdfAt > 0 && ext?.format === "pdf")) return result("pdf", "pdf", "pdf");
+  // 4. Text-based formats: look at the first bytes only
   const head = new TextDecoder("latin1").decode(bytes.subarray(0, 512)).replace(/^\uFEFF|^\xEF\xBB\xBF/, "").trimStart().toLowerCase();
   if (head.startsWith("{\\rtf")) return result("rtf", "word", "rtf");
   if (head.startsWith("<!doctype html") || head.startsWith("<html")) return result("html", "word", "html");
-  // 4. Plain text: trust the extension (csv/tsv → sheet, md/txt → word) when the bytes have no NULs
+  // 5. Plain text: trust the extension (csv/tsv → sheet, md/txt → word) when the bytes have no NULs
   if (ext && (ext.format === "csv" || ext.format === "tsv" || ext.format === "md" || ext.format === "txt") && !bytes.subarray(0, 4096).includes(0)) {
     return result("text", ext.kind, ext.format);
   }

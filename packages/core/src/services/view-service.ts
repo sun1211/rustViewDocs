@@ -36,7 +36,9 @@ export class ViewService {
     };
     // Remember the state per document for later zoom/paper changes
     this.states.set(docId, s);
+    // Word gets the whole view; a PDF only has a paper theme
     if (handle.kind === "word") handle.setView(s.word);
+    else if (handle.kind === "pdf") handle.setView({ paper: s.word.paper });
     return s;
   }
 
@@ -65,13 +67,14 @@ export class ViewService {
   /** Selects a sheet tab. */
   setSheet(docId: string, sheet: number): void { this.update(docId, { sheet: Math.max(0, Math.floor(sheet)) }); }
 
-  /** Changes the Word view (mode, markup, field codes, paper): re-layout in the engine and drop cached pixels. */
+  /** Changes the Word view (mode, markup, field codes, paper), or a PDF's paper: the engine applies it and cached pixels are dropped. */
   setWordView(docId: string, handle: EngineDocument, patch: Partial<WordView>): void {
     const s = this.states.get(docId);
-    if (!s || handle.kind !== "word") return;
+    if (!s || (handle.kind !== "word" && handle.kind !== "pdf")) return;
     const word: WordView = { ...s.word, ...patch };
-    // 1. The engine re-lays out (page count may change in web/read modes)
-    handle.setView(word);
+    // 1. The engine re-lays out (page count may change in web/read modes); a PDF only repaints with the new paper
+    if (handle.kind === "word") handle.setView(word);
+    else handle.setView({ paper: word.paper });
     // 2. Old bitmaps show the old view: drop them
     this.render.invalidate(docId);
     // 3. Keep the current page in range after re-layout

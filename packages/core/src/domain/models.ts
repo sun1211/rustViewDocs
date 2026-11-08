@@ -2,8 +2,8 @@
 
 import type { RectPt } from "./units.js";
 
-/** The three document kinds, as data (no TS enum, convention §7). */
-export const DOCUMENT_KINDS = ["word", "sheet", "slides"] as const;
+/** The four document kinds, as data (no TS enum, convention §7). `pdf` joined with ADR 0021. */
+export const DOCUMENT_KINDS = ["word", "sheet", "slides", "pdf"] as const;
 /** A document kind. */
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 

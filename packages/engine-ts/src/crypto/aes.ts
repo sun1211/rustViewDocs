@@ -1,4 +1,5 @@
-// AES decryption (128/192/256) with ECB and CBC chaining, for ECMA-376 encrypted packages. Decrypt only.
+// AES (128/192/256) with ECB and CBC chaining: decryption for ECMA-376 packages and PDF streams, and CBC encryption
+// (no padding) which only the PDF R6 password hash needs. The engine never writes files; nothing here encrypts user data.
 
 /** S-box and inverse S-box, generated once per call site import (pure data, no state mutated later). */
 const { SBOX, INV } = (() => {
@@ -64,6 +65,47 @@ function decryptBlock(s: Uint8Array, rk: Uint8Array, rounds: number): void {
       s[c * 4 + 3] = gmul(a0, 11) ^ gmul(a1, 13) ^ gmul(a2, 9) ^ gmul(a3, 14);
     }
   }
+}
+
+/** Encrypts one 16-byte block in place. */
+function encryptBlock(s: Uint8Array, rk: Uint8Array, rounds: number): void {
+  // Forward cipher: initial round key, then SubBytes, ShiftRows, MixColumns (not in the last round), round key
+  const add = (r: number): void => { for (let i = 0; i < 16; i++) s[i] = s[i]! ^ rk[r * 16 + i]!; };
+  add(0);
+  for (let r = 1; r <= rounds; r++) {
+    for (let i = 0; i < 16; i++) s[i] = SBOX[s[i]!]!;
+    // ShiftRows (column-major state): row `row` moves left by `row` columns
+    const t = Uint8Array.from(s);
+    for (let c = 0; c < 4; c++) for (let row = 0; row < 4; row++) s[c * 4 + row] = t[((c + row) % 4) * 4 + row]!;
+    if (r !== rounds) {
+      // MixColumns
+      for (let c = 0; c < 4; c++) {
+        const a0 = s[c * 4]!, a1 = s[c * 4 + 1]!, a2 = s[c * 4 + 2]!, a3 = s[c * 4 + 3]!;
+        s[c * 4] = gmul(a0, 2) ^ gmul(a1, 3) ^ a2 ^ a3;
+        s[c * 4 + 1] = a0 ^ gmul(a1, 2) ^ gmul(a2, 3) ^ a3;
+        s[c * 4 + 2] = a0 ^ a1 ^ gmul(a2, 2) ^ gmul(a3, 3);
+        s[c * 4 + 3] = gmul(a0, 3) ^ a1 ^ a2 ^ gmul(a3, 2);
+      }
+    }
+    add(r);
+  }
+}
+
+/** AES-CBC encryption without padding (the data length is rounded down to whole blocks). */
+export function aesCbcEncrypt(key: Uint8Array, iv: Uint8Array, data: Uint8Array): Uint8Array {
+  const { rk, rounds } = expandKey(key);
+  const out = new Uint8Array(data.length - (data.length % 16));
+  let prev = Uint8Array.from(iv.subarray(0, 16));
+  // Each block is XORed with the previous ciphertext (the IV first), then encrypted
+  for (let o = 0; o + 16 <= data.length; o += 16) {
+    const s = new Uint8Array(16);
+    for (let i = 0; i < 16; i++) s[i] = data[o + i]! ^ prev[i]!;
+    encryptBlock(s, rk, rounds);
+    out.set(s, o);
+    // The ciphertext block chains into the next block's XOR
+    prev = s;
+  }
+  return out;
 }
 
 /** AES-CBC decryption (no padding removal; ECMA-376 data is block aligned). */

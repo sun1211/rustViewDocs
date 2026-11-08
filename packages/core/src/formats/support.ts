@@ -35,6 +35,7 @@ export const SUPPORTED_FORMATS: readonly FormatSupport[] = [
   { ext: "ods", kind: "sheet", format: "ods", openable: true, legacy: false, password: false },
   { ext: "csv", kind: "sheet", format: "csv", openable: true, legacy: false, password: false },
   { ext: "tsv", kind: "sheet", format: "tsv", openable: true, legacy: false, password: false },
+  { ext: "pdf", kind: "pdf", format: "pdf", openable: true, legacy: false, password: true },
   { ext: "pptx", kind: "slides", format: "pptx", openable: true, legacy: false, password: false },
   { ext: "ppsx", kind: "slides", format: "pptx", openable: true, legacy: false, password: false },
   { ext: "potx", kind: "slides", format: "pptx", openable: true, legacy: false, password: false },

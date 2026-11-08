@@ -25,6 +25,18 @@ export interface TrueTypeFont {
   /** False when the font has no classic kerning pairs, so callers can skip the lookup. */
   readonly hasKerning: boolean;
   outline(gid: number): GlyphOutline | undefined;
+  /** Number of glyphs in the font (from `maxp`). */
+  readonly numGlyphs: number;
+  /** True when the font has a cmap subtable for this platform and encoding. */
+  hasCmap(platformId: number, encodingId: number): boolean;
+  /** Glyph id for a character code in the given cmap subtable (formats 0, 4, 6 and 12); 0 when absent or unmapped. PDF simple fonts need this. */
+  cmapLookup(platformId: number, encodingId: number, code: number): number;
+}
+
+/** Options for `parseTrueType`. */
+export interface ParseOptions {
+  /** Accept fonts without a usable Unicode cmap (PDF subset fonts): `glyphId` then returns 0 for everything. */
+  readonly lenient?: boolean;
 }
 
 /** Thrown for structurally invalid fonts (callers skip the font). */
@@ -40,7 +52,7 @@ class Reader {
 }
 
 /** Parses a TrueType/OpenType font with `glyf` outlines (CFF-only fonts are rejected). */
-export function parseTrueType(bytes: Uint8Array): TrueTypeFont {
+export function parseTrueType(bytes: Uint8Array, opts: ParseOptions = {}): TrueTypeFont {
   const r = new Reader(bytes);
   // 1. Table directory: tag → offset/length
   const numTables = r.u16(4);
@@ -74,21 +86,28 @@ export function parseTrueType(bytes: Uint8Array): TrueTypeFont {
   if (os2) { bold = r.u16(os2.off + 4) >= 600; italic = (r.u16(os2.off + 62) & 1) !== 0; }
 
   // 3. Character map: prefer Unicode full (format 12), else BMP (format 4)
-  const cmap = t("cmap").off;
+  // A lenient parse (PDF subset fonts) tolerates a missing cmap table
+  const cmapTable = opts.lenient ? tables.get("cmap") : t("cmap");
+  const cmap = cmapTable ? cmapTable.off : -1;
   let cmap4 = -1, cmap12 = -1;
-  for (let i = 0; i < r.u16(cmap + 2) && i < 64; i++) {
+  const subtables: { pid: number; eid: number; sub: number; fmt: number }[] = [];
+  for (let i = 0; i < (cmap >= 0 ? r.u16(cmap + 2) : 0) && i < 64; i++) {
     const p = cmap + 4 + i * 8;
     const pid = r.u16(p), eid = r.u16(p + 2), sub = cmap + r.u32(p + 4);
     const fmt = r.u16(sub);
+    // Every subtable is remembered with its platform and encoding for raw lookups by PDF simple fonts
+    subtables.push({ pid, eid, sub, fmt });
     if (fmt === 12 && (pid === 3 && eid === 10 || pid === 0)) cmap12 = sub;
     if (fmt === 4 && (pid === 3 && (eid === 1 || eid === 0) || pid === 0)) cmap4 = sub;
   }
-  if (cmap4 < 0 && cmap12 < 0) throw new FontFormatError("cmap");
+  if (cmap4 < 0 && cmap12 < 0 && !opts.lenient) throw new FontFormatError("cmap");
   const cache = new Map<number, number>();
   // Latin-1 (the code points nearly all text uses) in a flat table: -1 = not looked up yet
   const latin = new Int32Array(256).fill(-1);
   const lookupGlyph = (cp: number): number => {
     let g = 0;
+    // A lenient parse of a font with no Unicode cmap (PDF subsets) maps nothing through Unicode
+    if (cmap12 < 0 && cmap4 < 0) return 0;
     if (cmap12 >= 0) {
       // Format 12: sequential groups (start, end, startGlyph), binary search
       const n = r.u32(cmap12 + 12);
@@ -207,7 +226,50 @@ export function parseTrueType(bytes: Uint8Array): TrueTypeFont {
     return outlines.get(gid);
   };
 
+  // Raw subtable lookup by platform/encoding (PDF §9.6.5.4 picks subtables itself): formats 0, 4, 6 and 12
+  // Raw subtable lookup by format; PDF picks subtables itself (ISO 32000-2 §9.6.5.4)
+  const rawLookup = (sub: number, fmt: number, code: number): number => {
+    let g = 0;
+    // Format 0 is a flat table of 256 glyph ids
+    if (fmt === 0) g = code >= 0 && code < 256 ? r.u8(sub + 6 + code) : 0;
+    else if (fmt === 6) {
+      // Trimmed table: first code, count, then glyph ids
+      const first = r.u16(sub + 6), count = r.u16(sub + 8);
+      g = code >= first && code < first + count ? r.u16(sub + 10 + (code - first) * 2) : 0;
+    } else if (fmt === 4 && code >= 0 && code <= 0xffff) {
+      const segX2 = r.u16(sub + 6);
+      const ends = sub + 14, starts = ends + segX2 + 2, deltas = starts + segX2, ranges = deltas + segX2;
+      // Segments are sorted by end code: the first one whose end is at or after the code is the candidate
+      for (let s = 0; s < segX2 && s < 2 * 65535; s += 2) {
+        if (code > r.u16(ends + s)) continue;
+        const start = r.u16(starts + s);
+        if (code < start) break;
+        const delta = r.i16(deltas + s), ro = r.u16(ranges + s);
+        if (ro === 0) g = (code + delta) & 0xffff;
+        else { const gi = r.u16(ranges + s + ro + (code - start) * 2); g = gi === 0 ? 0 : (gi + delta) & 0xffff; }
+        break;
+      }
+    } else if (fmt === 12) {
+      const n = Math.min(r.u32(sub + 12), 100_000);
+      let lo = 0, hi = n - 1;
+      // Binary search over (start, end, startGlyph) groups
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1, q = sub + 16 + mid * 12;
+        const s = r.u32(q), e = r.u32(q + 4);
+        if (code < s) hi = mid - 1; else if (code > e) lo = mid + 1; else { g = r.u32(q + 8) + (code - s); break; }
+      }
+    }
+    return g >= numGlyphs ? 0 : g;
+  };
   return {
+    numGlyphs,
+    hasCmap: (pid, eid) => subtables.some((s) => s.pid === pid && s.eid === eid),
+    cmapLookup: (pid, eid, code) => {
+      // A damaged subtable only loses its lookups
+      const s = subtables.find((x) => x.pid === pid && x.eid === eid);
+      if (!s) return 0;
+      try { return rawLookup(s.sub, s.fmt, code); } catch { return 0; }
+    },
     family: readFamily(r, tables.get("name")) ?? "Unknown", bold, italic, unitsPerEm, ascender, descender, lineGap,
     glyphId, advance, outline, kerning: (a, b) => kernPairs.get((a << 16) | b) ?? 0, hasKerning: kernPairs.size > 0,
   };

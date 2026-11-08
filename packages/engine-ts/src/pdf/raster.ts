@@ -1,0 +1,539 @@
+// Display list → bitmap (software, straight-alpha RGBA): fills (non-zero and even-odd), strokes with caps, joins and
+// dashes, images under any affine placement, shadings, tiling patterns, clip paths (boxes for rectangles, coverage masks
+// otherwise), constant alpha, separable blend modes and soft masks. One display list serves every scale and tile.
+// Engine: hayro (render_into with x_offset/y_offset/width/height), vello_cpu as the reference rasteriser; here the
+// engine's own `Canvas` paints (signed-area anti-aliased fills).
+
+import type { Bitmap, PaperTheme } from "@viewdocs/core";
+import { Canvas, parseColor, type PaintFn, type Rgba } from "../raster/canvas.js";
+import type { Polyline } from "../raster/path.js";
+import { PAPER_COLORS, mapColor } from "../scene/paper.js";
+import type { BlendMode, Clip, DisplayOp, MeshShading, PageDisplay, PdfImage, SoftMask, TilingPattern } from "./display.js";
+import { IDENTITY, applyMatrix, invertMatrix, meanScale, multiply, type Matrix } from "./geometry.js";
+
+/** Rendering options. */
+export interface PdfRenderOptions {
+  /** Device pixels per point. */
+  readonly scale: number;
+  /** Area of the page to render in points (a tile); default the whole page. */
+  readonly area?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  readonly paper?: PaperTheme;
+  readonly signal?: AbortSignal;
+}
+
+/** A resolved clip in device pixels: a box, and a coverage mask when the clip is not a rectangle. */
+interface ResolvedClip {
+  readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number;
+  readonly mask: { readonly x0: number; readonly y0: number; readonly w: number; readonly h: number; readonly data: Uint8Array } | undefined;
+}
+
+/** Per-render state shared by all ops (and by nested renders of soft masks and pattern cells, which get their own). */
+interface Target {
+  readonly canvas: Canvas;
+  readonly d: Matrix;
+  readonly paper: PaperTheme;
+  readonly signal: AbortSignal | undefined;
+  readonly clips: Map<Clip, ResolvedClip>;
+  readonly masks: Map<SoftMask, Uint8Array | undefined>;
+  readonly cells: Map<TilingPattern, Cell | undefined>;
+  readonly shrunk: WeakMap<PdfImage, Map<number, PdfImage>>;
+  readonly colors: Map<number, string>;
+}
+
+/** Clips kept per render (non-rectangular clips hold a mask the size of their box). */
+const MAX_CACHED_CLIPS = 24;
+/** Largest pattern-cell side in pixels. */
+const MAX_CELL = 2048;
+
+/** Rasterises a page (or a tile of it). Throws the signal's reason when aborted. */
+export function renderDisplay(page: PageDisplay, o: PdfRenderOptions): Bitmap {
+  const area = o.area ?? { x: 0, y: 0, w: page.width, h: page.height };
+  // 1. Bitmap size in device pixels (rounded up so nothing is cut)
+  const w = Math.max(1, Math.ceil(area.w * o.scale)), h = Math.max(1, Math.ceil(area.h * o.scale));
+  const paper = o.paper ?? "light";
+  const canvas = new Canvas(w, h, parseColor(PAPER_COLORS[paper].paper));
+  // 2. Page points → device pixels, shifted by the tile origin
+  const d: Matrix = [o.scale, 0, 0, o.scale, -area.x * o.scale, -area.y * o.scale];
+  const t = newTarget(canvas, d, paper, o.signal);
+  drawOps(t, page.ops);
+  return { width: w, height: h, rgba: canvas.rgba };
+}
+
+/** A fresh target over a canvas. */
+function newTarget(canvas: Canvas, d: Matrix, paper: PaperTheme, signal: AbortSignal | undefined): Target {
+  return { canvas, d, paper, signal, clips: new Map(), masks: new Map(), cells: new Map(), shrunk: new WeakMap(), colors: new Map() };
+}
+
+/** Paints a list of ops onto a target. */
+function drawOps(t: Target, ops: readonly DisplayOp[]): void {
+  let n = 0;
+  // Check for cancellation every 100 ops (rendering is synchronous)
+  for (const op of ops) {
+    if (++n % 100 === 0 && t.signal?.aborted) throw t.signal.reason;
+    drawOp(t, op);
+  }
+}
+
+/** Paints one op with its clip, soft mask, blend mode and alpha. */
+function drawOp(t: Target, op: DisplayOp): void {
+  const c = t.canvas;
+  // Resolve the clip chain first: an empty clip means nothing of this op can show
+  const rc = resolveClip(t, op.clip);
+  // A clip with an empty box clips everything away
+  if (rc.x1 <= rc.x0 || rc.y1 <= rc.y0) return;
+  c.clipBox = { x0: rc.x0, y0: rc.y0, x1: rc.x1, y1: rc.y1 };
+  c.clipMask = rc.mask;
+  if (op.mask) {
+    const sm = softMaskOf(t, op.mask);
+    if (!sm) { c.clipBox = undefined; c.clipMask = undefined; return; }
+    c.clipMask = mergeMasks(c, rc, sm);
+  }
+  // Blend mode and the op's own kind of painting apply only while this op draws
+  c.blendFn = blendFunction(op.blend);
+  try {
+    switch (op.t) {
+      case "fill": drawFill(t, op); break;
+      case "stroke": drawStroke(t, op); break;
+      case "image": drawImage(t, op); break;
+      case "shade": drawShade(t, op); break;
+    }
+  } finally {
+    // The canvas state belongs to this op only
+    c.clipBox = undefined; c.clipMask = undefined; c.blendFn = undefined;
+  }
+}
+
+// ---- clips and masks -------------------------------------------------------------------------------------
+
+/** Resolves a clip chain into a device box and, for non-rectangular clips, a coverage mask (cached, bounded). */
+function resolveClip(t: Target, clip: Clip | undefined): ResolvedClip {
+  const full: ResolvedClip = { x0: 0, y0: 0, x1: t.canvas.width, y1: t.canvas.height, mask: undefined };
+  if (!clip) return full;
+  const hit = t.clips.get(clip);
+  if (hit) return hit;
+  const parent = resolveClip(t, clip.parent);
+  const dev = clip.path.transform(t.d);
+  const rect = dev.asRect();
+  let out: ResolvedClip;
+  if (rect) {
+    // An axis-aligned rectangle is applied as a pixel box (edges snapped to the nearest pixel)
+    out = { x0: Math.max(parent.x0, Math.round(rect[0])), y0: Math.max(parent.y0, Math.round(rect[1])), x1: Math.min(parent.x1, Math.round(rect[2])), y1: Math.min(parent.y1, Math.round(rect[3])), mask: parent.mask };
+  } else {
+    const own = t.canvas.coverageMask(dev.flatten(IDENTITY), clip.evenOdd);
+    if (!own) out = { x0: 0, y0: 0, x1: 0, y1: 0, mask: undefined };
+    else {
+      // Intersect with the parent: multiply coverages over the common box
+      const x0 = Math.max(parent.x0, own.x0), y0 = Math.max(parent.y0, own.y0), x1 = Math.min(parent.x1, own.x0 + own.w), y1 = Math.min(parent.y1, own.y0 + own.h);
+      if (x1 <= x0 || y1 <= y0) out = { x0: 0, y0: 0, x1: 0, y1: 0, mask: undefined };
+      else {
+        const w = x1 - x0, h = y1 - y0, data = new Uint8Array(w * h);
+        const pm = parent.mask;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          let v = own.data[(y + y0 - own.y0) * own.w + (x + x0 - own.x0)]!;
+          // The parent's own mask (when it has one) multiplies in
+          if (pm) { const px = x + x0 - pm.x0, py = y + y0 - pm.y0; v = px >= 0 && py >= 0 && px < pm.w && py < pm.h ? Math.round((v * pm.data[py * pm.w + px]!) / 255) : 0; }
+          data[y * w + x] = v;
+        }
+        out = { x0, y0, x1, y1, mask: { x0, y0, w, h, data } };
+      }
+    }
+  }
+  // Bounded cache: forget the oldest entries (ops using one clip are usually consecutive)
+  if (t.clips.size >= MAX_CACHED_CLIPS) { const first = t.clips.keys().next().value; if (first) t.clips.delete(first); }
+  t.clips.set(clip, out);
+  return out;
+}
+
+/** Renders a soft mask's group and converts it to per-pixel coverage over the whole canvas. */
+function softMaskOf(t: Target, sm: SoftMask): Uint8Array | undefined {
+  if (t.masks.has(sm)) return t.masks.get(sm);
+  const w = t.canvas.width, h = t.canvas.height;
+  // The group renders into its own canvas the size of the target; luminosity masks start from their backdrop colour
+  const layer = new Canvas(w, h, sm.luminosity ? { r: sm.backdrop[0], g: sm.backdrop[1], b: sm.backdrop[2], a: 1 } : undefined);
+  const sub = newTarget(layer, t.d, "light", t.signal);
+  drawOps(sub, sm.ops);
+  const out = new Uint8Array(w * h);
+  // Luminosity: the group composited over its backdrop, as gray; alpha: the group's own alpha
+  for (let i = 0; i < w * h; i++) {
+    const p = i * 4;
+    out[i] = sm.luminosity ? Math.round(0.3 * layer.rgba[p]! + 0.59 * layer.rgba[p + 1]! + 0.11 * layer.rgba[p + 2]!) : layer.rgba[p + 3]!;
+  }
+  // Soft masks are rendered once per render and reused by every op that names them
+  t.masks.set(sm, out);
+  return out;
+}
+
+/** The product of a clip's mask (or box) and a full-canvas soft mask, over the clip's box. */
+function mergeMasks(c: Canvas, rc: ResolvedClip, sm: Uint8Array): { x0: number; y0: number; w: number; h: number; data: Uint8Array } {
+  // The merged mask covers the clip's box; each pixel multiplies the clip coverage by the soft mask
+  const w = rc.x1 - rc.x0, h = rc.y1 - rc.y0;
+  const data = new Uint8Array(w * h);
+  // A rectangular clip has no mask of its own (the box alone limits it)
+  const cm = rc.mask;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const X = rc.x0 + x, Y = rc.y0 + y;
+    let v = sm[Y * c.width + X]!;
+    if (cm) { const px = X - cm.x0, py = Y - cm.y0; v = px >= 0 && py >= 0 && px < cm.w && py < cm.h ? Math.round((v * cm.data[py * cm.w + px]!) / 255) : 0; }
+    data[y * w + x] = v;
+  }
+  return { x0: rc.x0, y0: rc.y0, w, h, data };
+}
+
+/** The separable blend function of a mode (undefined for Normal). Inputs are backdrop and source in 0..1. */
+function blendFunction(mode: BlendMode): ((b: number, s: number) => number) | undefined {
+  switch (mode) {
+    // Separable blend functions of ISO 32000-2 §11.3.5 on 0..1 channel values: backdrop b, source s
+    case "Multiply": return (b, s) => b * s;
+    case "Screen": return (b, s) => b + s - b * s;
+    case "Overlay": return (b, s) => hardLight(s, b);
+    case "Darken": return Math.min;
+    case "Lighten": return Math.max;
+    case "ColorDodge": return (b, s) => (b === 0 ? 0 : s >= 1 ? 1 : Math.min(1, b / (1 - s)));
+    case "ColorBurn": return (b, s) => (b >= 1 ? 1 : s <= 0 ? 0 : 1 - Math.min(1, (1 - b) / s));
+    case "HardLight": return hardLight;
+    case "SoftLight": return (b, s) => {
+      // W3C compositing spec formula
+      if (s <= 0.5) return b - (1 - 2 * s) * b * (1 - b);
+      const d = b <= 0.25 ? ((16 * b - 12) * b + 4) * b : Math.sqrt(b);
+      return b + (2 * s - 1) * (d - b);
+    };
+    // Difference and Exclusion are symmetric in backdrop and source
+    case "Difference": return (b, s) => Math.abs(b - s);
+    case "Exclusion": return (b, s) => b + s - 2 * b * s;
+    default: return undefined;
+  }
+}
+
+/** HardLight(backdrop, source): Multiply or Screen depending on the source. */
+function hardLight(b: number, s: number): number {
+  return s <= 0.5 ? b * 2 * s : b + (2 * s - 1) - b * (2 * s - 1);
+}
+
+// ---- colour ----------------------------------------------------------------------------------------------
+
+/** A solid colour under the paper theme and the op's alpha. */
+function solid(t: Target, rgb: readonly [number, number, number], alpha: number): Rgba {
+  // Light paper leaves document colours alone; dark and sepia remap them as Word pages do
+  if (t.paper === "light") return { r: rgb[0], g: rgb[1], b: rgb[2], a: alpha };
+  // Mapped colours are cached by their 24-bit value
+  const key = (rgb[0] << 16) | (rgb[1] << 8) | rgb[2];
+  let hex = t.colors.get(key);
+  if (!hex) {
+    hex = mapColor("#" + key.toString(16).padStart(6, "0"), t.paper);
+    t.colors.set(key, hex);
+  }
+  return parseColor(hex, alpha);
+}
+
+// ---- fills and strokes -----------------------------------------------------------------------------------
+
+function drawFill(t: Target, op: Extract<DisplayOp, { t: "fill" }>): void {
+  // Flatten into device pixels, then fill with a colour or the repeating pattern cell
+  const polys = op.path.flatten(t.d);
+  if (polys.length === 0) return;
+  const paint = op.paint.kind === "rgb" ? constPaint(solid(t, op.paint.color, op.alpha)) : tilingPaint(t, op.paint.pattern, op.alpha);
+  if (paint) t.canvas.fillPolylines(polys, paint, op.evenOdd);
+}
+
+function constPaint(c: Rgba): PaintFn {
+  return () => c;
+}
+
+function drawStroke(t: Target, op: Extract<DisplayOp, { t: "stroke" }>): void {
+  const k = meanScale(t.d);
+  // Device-space width; below one pixel the line is drawn one pixel wide with proportionally less ink
+  // A stroke thinner than a pixel is drawn one pixel wide with less ink, so hairlines stay visible but light
+  const wDev = op.width * k;
+  const eff = Math.max(1, wDev);
+  const thin = wDev < 1 && wDev > 0 ? wDev : 1;
+  const polys = op.path.flatten(t.d);
+  const dash = op.dash.map((x) => x * k);
+  // The stroke becomes polygons (segment quads, joins, caps, dashes) filled with the non-zero rule
+  const outline = strokeOutline(polys, eff, op.cap, op.join, op.miter, dash, op.phase * k);
+  if (outline.length === 0) return;
+  const paint = op.paint.kind === "rgb" ? constPaint(solid(t, op.paint.color, op.alpha * thin)) : tilingPaint(t, op.paint.pattern, op.alpha * thin);
+  if (paint) t.canvas.fillPolylines(outline, paint, false);
+}
+
+/** Signed area of a point list (negative = the orientation every stroke polygon uses). */
+function area(pts: readonly number[]): number {
+  let a = 0;
+  // Shoelace formula over the closed point list
+  const n = pts.length / 2;
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; a += pts[i * 2]! * pts[j * 2 + 1]! - pts[j * 2]! * pts[i * 2 + 1]!; }
+  return a / 2;
+}
+
+/** A polygon in the common (negative-area) orientation, so overlapping stroke pieces union under the non-zero rule. */
+function oriented(pts: number[]): Polyline {
+  // Positive area means the opposite winding: reverse the points so every stroke piece has the same orientation
+  if (area(pts) > 0) {
+    const r: number[] = [];
+    for (let i = pts.length / 2 - 1; i >= 0; i--) r.push(pts[i * 2]!, pts[i * 2 + 1]!);
+    return { pts: r, closed: true };
+  }
+  return { pts, closed: true };
+}
+
+/** A circle polygon (device space). */
+function disc(cx: number, cy: number, r: number): Polyline {
+  // More segments for bigger circles, bounded so a huge radius stays cheap
+  const n = Math.max(8, Math.min(48, Math.ceil(r * 3)));
+  const pts: number[] = [];
+  for (let i = 0; i < n; i++) { const a = (2 * Math.PI * i) / n; pts.push(cx + r * Math.cos(a), cy + r * Math.sin(a)); }
+  return oriented(pts);
+}
+
+/** Splits polylines into dashes by the pattern (lengths in device pixels) starting `phase` into it. */
+function dashed(polys: readonly Polyline[], pattern: readonly number[], phase: number): Polyline[] {
+  // A pattern with no length cannot dash anything, so the line stays solid
+  const total = pattern.reduce((a, b) => a + b, 0);
+  if (!(total > 0)) return [...polys];
+  const out: Polyline[] = [];
+  for (const p of polys) {
+    const pts = p.closed ? [...p.pts, p.pts[0]!, p.pts[1]!] : p.pts;
+    // Position inside the pattern at the start of every subpath
+    // Start inside the pattern at the phase offset
+    let idx = 0, left = pattern[0]!, on = true, ph = ((phase % total) + total) % total;
+    while (ph > 0) { if (ph >= left) { ph -= left; idx = (idx + 1) % pattern.length; left = pattern[idx]!; on = !on; } else { left -= ph; ph = 0; } }
+    let cur: number[] = on ? [pts[0]!, pts[1]!] : [];
+    let guard = 0;
+    for (let i = 0; i + 3 < pts.length && guard < 200_000; i += 2) {
+      let x0 = pts[i]!, y0 = pts[i + 1]!;
+      const x1 = pts[i + 2]!, y1 = pts[i + 3]!;
+      let seg = Math.hypot(x1 - x0, y1 - y0);
+      // Walk the segment, switching on/off each time the current dash or gap runs out
+      while (seg > left && guard++ < 200_000) {
+        const f = left / seg;
+        x0 += (x1 - x0) * f; y0 += (y1 - y0) * f; seg -= left;
+        if (on) { cur.push(x0, y0); out.push({ pts: cur, closed: false }); cur = []; } else cur = [x0, y0];
+        on = !on; idx = (idx + 1) % pattern.length; left = pattern[idx]! || 0.01;
+      }
+      left -= seg;
+      if (on) { if (cur.length === 0) cur.push(x0, y0); cur.push(x1, y1); }
+    }
+    if (on && cur.length >= 4) out.push({ pts: cur, closed: false });
+  }
+  return out;
+}
+
+/**
+ * The outline of a stroke as polygons: a quad per segment, join pieces at interior vertices and caps at open ends.
+ * Cap: 0 butt, 1 round, 2 square. Join: 0 miter (with the limit), 1 round, 2 bevel.
+ */
+function strokeOutline(polys: readonly Polyline[], width: number, cap: number, join: number, miterLimit: number, dash: readonly number[], phase: number): Polyline[] {
+  const hw = width / 2;
+  const src = dash.length > 0 ? dashed(polys, dash, phase) : polys;
+  const out: Polyline[] = [];
+  for (const p of src) {
+    // Remove repeated points so every segment has a direction
+    const pts: number[] = [];
+    for (let i = 0; i + 1 < p.pts.length; i += 2) {
+      const x = p.pts[i]!, y = p.pts[i + 1]!;
+      if (pts.length < 2 || Math.hypot(x - pts[pts.length - 2]!, y - pts[pts.length - 1]!) > 1e-6) pts.push(x, y);
+    }
+    // A closed path that returns to its start repeats the first point: drop it so the join there is computed once
+    if (p.closed && pts.length >= 4 && Math.hypot(pts[0]! - pts[pts.length - 2]!, pts[1]! - pts[pts.length - 1]!) < 1e-6) { pts.pop(); pts.pop(); }
+    const n = pts.length / 2;
+    // A single point draws a dot with round caps and nothing otherwise
+    if (n < 2) { if (n === 1 && cap === 1) out.push(disc(pts[0]!, pts[1]!, hw)); else if (n === 1 && cap === 2) out.push(oriented([pts[0]! - hw, pts[1]! - hw, pts[0]! + hw, pts[1]! - hw, pts[0]! + hw, pts[1]! + hw, pts[0]! - hw, pts[1]! + hw])); continue; }
+    const segs = p.closed ? n : n - 1;
+    for (let s = 0; s < segs; s++) {
+      const ax = pts[s * 2]!, ay = pts[s * 2 + 1]!, bx = pts[((s + 1) % n) * 2]!, by = pts[((s + 1) % n) * 2 + 1]!;
+      const len = Math.hypot(bx - ax, by - ay);
+      const ux = (bx - ax) / len, uy = (by - ay) / len, nx = -uy * hw, ny = ux * hw;
+      // Square caps extend the first and last segments of an open path by half the width
+      const ea = !p.closed && s === 0 && cap === 2 ? hw : 0, eb = !p.closed && s === segs - 1 && cap === 2 ? hw : 0;
+      out.push(oriented([ax - ux * ea + nx, ay - uy * ea + ny, bx + ux * eb + nx, by + uy * eb + ny, bx + ux * eb - nx, by + uy * eb - ny, ax - ux * ea - nx, ay - uy * ea - ny]));
+      // Join at the end of this segment (interior vertices; all vertices of a closed path)
+      const hasNext = p.closed || s < segs - 1;
+      if (hasNext && hw > 0.6) {
+        const cx = pts[((s + 1) % n) * 2]!, cy = pts[((s + 1) % n) * 2 + 1]!, dx = pts[((s + 2) % n) * 2]!, dy = pts[((s + 2) % n) * 2 + 1]!;
+        const l2 = Math.hypot(dx - cx, dy - cy);
+        if (l2 > 1e-9) {
+          const vx = (dx - cx) / l2, vy = (dy - cy) / l2;
+          const cross = ux * vy - uy * vx;
+          const dot = ux * vx + uy * vy;
+          if (Math.abs(cross) > 1e-6 || dot < 0) {
+            if (join === 1) out.push(disc(cx, cy, hw));
+            else {
+              // The outer side of the turn is opposite the turning direction
+              const side = cross > 0 ? -1 : 1;
+              const p1x = cx + side * -uy * hw, p1y = cy + side * ux * hw, p2x = cx + side * -vy * hw, p2y = cy + side * vx * hw;
+              const tri = [cx, cy, p1x, p1y, p2x, p2y];
+              // Miter: extend the two outer edges to their intersection when within the limit
+              const sinHalf = Math.sqrt(Math.max(0, (1 - dot) / 2));
+              if (join === 0 && sinHalf > 1e-6 && 1 / sinHalf <= miterLimit) {
+                const mx = p1x + p2x - 2 * cx, my = p1y + p2y - 2 * cy;
+                const ml = Math.hypot(mx, my);
+                if (ml > 1e-9) { const tip = hw / sinHalf; tri.splice(4, 0, cx + (mx / ml) * tip, cy + (my / ml) * tip); }
+              }
+              out.push(oriented(tri));
+            }
+          }
+        }
+      }
+    }
+    // Round caps at the two ends of an open path
+    if (!p.closed && cap === 1) { out.push(disc(pts[0]!, pts[1]!, hw)); out.push(disc(pts[(n - 1) * 2]!, pts[(n - 1) * 2 + 1]!, hw)); }
+  }
+  return out;
+}
+
+// ---- images ----------------------------------------------------------------------------------------------
+
+function drawImage(t: Target, op: Extract<DisplayOp, { t: "image" }>): void {
+  const img = op.image.get();
+  if (!img) return;
+  // Unit square → page → device; image row 0 is the top (v = 1)
+  const full = multiply(op.matrix, t.d);
+  const inv = invertMatrix(full);
+  if (!inv) return;
+  const corners = [applyMatrix(full, 0, 0), applyMatrix(full, 1, 0), applyMatrix(full, 1, 1), applyMatrix(full, 0, 1)];
+  const quad: Polyline = oriented(corners.flatMap((c) => c));
+  // Pixels of the image per device pixel along each axis: above ~1.5 the image is reduced first (box filter) to avoid aliasing
+  const sx = img.width / Math.max(1e-6, Math.hypot(full[0], full[1])), sy = img.height / Math.max(1e-6, Math.hypot(full[2], full[3]));
+  const factor = Math.floor(Math.min(sx, sy));
+  const src = factor >= 2 ? shrink(t, img, factor) : img;
+  const stencilColor = img.stencil ? solid(t, op.color, 1) : undefined;
+  const sw = src.width, sh = src.height;
+  // Smooth (bilinear) when /Interpolate asks for it, when shrinking, and for mild upscaling; strong upscaling (more than two
+  // device pixels per image pixel) stays blocky so pixel art, barcodes and QR codes keep their edges
+  const smooth = op.interpolate || Math.max(sx, sy) > 0.5;
+  const paint: PaintFn = (x, y) => {
+    // Device pixel centre → unit square → image pixel coordinates
+    const u = inv[0] * x + inv[2] * y + inv[4], v = inv[1] * x + inv[3] * y + inv[5];
+    const ix = u * sw, iy = (1 - v) * sh;
+    const px = bilinearOrNearest(src, ix, iy, smooth);
+    const a = (px[3] / 255) * op.alpha;
+    return stencilColor ? { r: stencilColor.r, g: stencilColor.g, b: stencilColor.b, a: a * stencilColor.a } : { r: px[0], g: px[1], b: px[2], a };
+  };
+  t.canvas.fillPolylines([quad], paint, false);
+}
+
+/** Samples an image at fractional pixel coordinates (clamped at the edges). */
+function bilinearOrNearest(img: PdfImage, x: number, y: number, smooth: boolean): [number, number, number, number] {
+  const w = img.width, h = img.height, d = img.rgba;
+  // Nearest neighbour keeps hard edges when an image is scaled up a lot
+  if (!smooth) {
+    const xi = Math.min(w - 1, Math.max(0, Math.floor(x))), yi = Math.min(h - 1, Math.max(0, Math.floor(y)));
+    const o = (yi * w + xi) * 4;
+    return [d[o]!, d[o + 1]!, d[o + 2]!, d[o + 3]!];
+  }
+  // Bilinear between the four neighbours of the sample point (centres at half-integers)
+  const fx = x - 0.5, fy = y - 0.5;
+  const x0 = Math.floor(fx), y0 = Math.floor(fy);
+  const tx = fx - x0, ty = fy - y0;
+  const cl = (v: number, m: number): number => Math.min(m - 1, Math.max(0, v));
+  const xa = cl(x0, w), xb = cl(x0 + 1, w), ya = cl(y0, h), yb = cl(y0 + 1, h);
+  // Mix each of the four channels over the two rows, then between them
+  const out: [number, number, number, number] = [0, 0, 0, 0];
+  for (let k = 0; k < 4; k++) {
+    const top = d[(ya * w + xa) * 4 + k]! * (1 - tx) + d[(ya * w + xb) * 4 + k]! * tx;
+    const bot = d[(yb * w + xa) * 4 + k]! * (1 - tx) + d[(yb * w + xb) * 4 + k]! * tx;
+    out[k] = top * (1 - ty) + bot * ty;
+  }
+  return out;
+}
+
+/** An image reduced by an integer factor with a box filter (alpha-weighted so transparent pixels do not darken edges); cached. */
+function shrink(t: Target, img: PdfImage, factor: number): PdfImage {
+  // Reduced copies are cached per image and factor
+  let byFactor = t.shrunk.get(img);
+  if (!byFactor) { byFactor = new Map(); t.shrunk.set(img, byFactor); }
+  // Reuse the reduced copy of this size when there is one
+  const hit = byFactor.get(factor);
+  if (hit) return hit;
+  const w = Math.max(1, Math.floor(img.width / factor)), h = Math.max(1, Math.floor(img.height / factor));
+  const out = new Uint8Array(w * h * 4);
+  const d = img.rgba;
+  // Each output pixel averages a factor×factor block
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let r = 0, g = 0, b = 0, a = 0, n = 0;
+    for (let j = 0; j < factor; j++) for (let i = 0; i < factor; i++) {
+      const sx = Math.min(img.width - 1, x * factor + i), sy = Math.min(img.height - 1, y * factor + j);
+      const o = (sy * img.width + sx) * 4, wa = d[o + 3]!;
+      r += d[o]! * wa; g += d[o + 1]! * wa; b += d[o + 2]! * wa; a += wa; n++;
+    }
+    const o = (y * w + x) * 4;
+    if (a > 0) { out[o] = Math.round(r / a); out[o + 1] = Math.round(g / a); out[o + 2] = Math.round(b / a); }
+    out[o + 3] = Math.round(a / n);
+  }
+  const res: PdfImage = { width: w, height: h, stencil: img.stencil, rgba: out };
+  byFactor.set(factor, res);
+  return res;
+}
+
+// ---- shadings and patterns -------------------------------------------------------------------------------
+
+function drawShade(t: Target, op: Extract<DisplayOp, { t: "shade" }>): void {
+  const full = multiply(op.matrix, t.d);
+  const sh = op.shading;
+  const c = t.canvas;
+  if (sh.kind === "mesh") { drawMesh(t, sh, full, op.alpha); return; }
+  // Device pixels map back into shading space through the inverse matrix
+  const inv = invertMatrix(full);
+  if (!inv) return;
+  // A shading fills the whole clip box; the clip mask and box limit what actually shows
+  const box = c.clipBox!;
+  const bb = sh.bbox;
+  const paint: PaintFn = (x, y) => {
+    // Device pixel → shading space; outside the shading's bounding box nothing is painted
+    const sx = inv[0] * x + inv[2] * y + inv[4], sy = inv[1] * x + inv[3] * y + inv[5];
+    if (bb && (sx < bb[0] || sx > bb[2] || sy < bb[1] || sy > bb[3])) return { r: 0, g: 0, b: 0, a: 0 };
+    const col = sh.colorAt(sx, sy);
+    if (col[3] === 0 && sh.background) return solid(t, sh.background, op.alpha);
+    return col[3] === 0 ? { r: 0, g: 0, b: 0, a: 0 } : solid(t, [col[0], col[1], col[2]], op.alpha * col[3]);
+  };
+  c.fillRectFast(box.x0, box.y0, box.x1, box.y1, paint);
+}
+
+function drawMesh(t: Target, sh: MeshShading, full: Matrix, alpha: number): void {
+  const tr = sh.triangles;
+  // Per-triangle scratch for the three vertex colours
+  const tmp: number[][] = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  // Each triangle: transform the vertices to device space and fill with interpolated colours (mapped for the paper theme)
+  for (let i = 0; i + 14 < tr.length; i += 15) {
+    const v: [number, number][] = [];
+    for (let k = 0; k < 3; k++) {
+      const o = i + k * 5;
+      v.push(applyMatrix(full, tr[o]!, tr[o + 1]!));
+      const rgb = solid(t, [Math.round(tr[o + 2]!), Math.round(tr[o + 3]!), Math.round(tr[o + 4]!)], 1);
+      tmp[k] = [rgb.r, rgb.g, rgb.b];
+    }
+    t.canvas.fillTriangle(v[0]![0], v[0]![1], tmp[0]!, v[1]![0], v[1]![1], tmp[1]!, v[2]![0], v[2]![1], tmp[2]!, alpha);
+  }
+}
+
+/** A rendered pattern cell and the mapping into it. */
+interface Cell { readonly canvas: Canvas; readonly sxk: number; readonly syk: number }
+
+/** A paint function repeating a tiling pattern's cell over the plane. */
+function tilingPaint(t: Target, p: TilingPattern, alpha: number): PaintFn | undefined {
+  // Pattern space to device pixels; the cell is rendered once per render and then sampled for every pixel
+  const full = multiply(p.matrix, t.d);
+  const inv = invertMatrix(full);
+  if (!inv) return undefined;
+  let cell = t.cells.get(p);
+  if (!t.cells.has(p)) {
+    // Render one cell at about the device resolution: pattern space → cell pixels
+    const s = meanScale(full);
+    const cw = Math.max(1, Math.min(MAX_CELL, Math.ceil(p.xstep * s))), ch = Math.max(1, Math.min(MAX_CELL, Math.ceil(p.ystep * s)));
+    const canvas = new Canvas(cw, ch);
+    const sxk = cw / p.xstep, syk = ch / p.ystep;
+    const m: Matrix = [sxk, 0, 0, syk, -p.bbox[0] * sxk, -p.bbox[1] * syk];
+    const sub = newTarget(canvas, m, "light", t.signal);
+    try { drawOps(sub, p.ops); cell = { canvas, sxk, syk }; } catch (e) { if (t.signal?.aborted) throw e; cell = undefined; }
+    t.cells.set(p, cell);
+  }
+  if (!cell) return undefined;
+  const cv = cell.canvas;
+  return (x, y) => {
+    // Device pixel → pattern space → position inside the repeating cell
+    const px = inv[0] * x + inv[2] * y + inv[4], py = inv[1] * x + inv[3] * y + inv[5];
+    const u = (((px - p.bbox[0]) % p.xstep) + p.xstep) % p.xstep, v = (((py - p.bbox[1]) % p.ystep) + p.ystep) % p.ystep;
+    const cx = Math.min(cv.width - 1, Math.floor(u * cell!.sxk)), cy = Math.min(cv.height - 1, Math.floor(v * cell!.syk));
+    const o = (cy * cv.width + cx) * 4;
+    return { r: cv.rgba[o]!, g: cv.rgba[o + 1]!, b: cv.rgba[o + 2]!, a: (cv.rgba[o + 3]! / 255) * alpha };
+  };
+}

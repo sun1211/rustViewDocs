@@ -1,7 +1,7 @@
 // settings.json: view preferences only, zod-validated, versioned, unknown keys preserved (architect §5.3).
 
 import { z } from "zod";
-import type { RecentFile, ViewSettings } from "../domain/models.js";
+import { DOCUMENT_KINDS, type RecentFile, type ViewSettings } from "../domain/models.js";
 import { DEFAULT_VIEW_SETTINGS, updateViewSettings } from "../features/view-settings/view-settings.js";
 import { addRecent } from "../features/recents/recents.js";
 import type { Clock, KeyValueStore } from "../interfaces/platform.js";
@@ -13,7 +13,7 @@ export const SETTINGS_KEY = "settings.json";
 export const SETTINGS_VERSION = 1;
 
 /** Recent-file entry schema. */
-const recentSchema = z.object({ name: z.string(), sourceId: z.string(), kind: z.enum(["word", "sheet", "slides"]).optional(), openedAt: z.number() });
+const recentSchema = z.object({ name: z.string(), sourceId: z.string(), kind: z.enum(DOCUMENT_KINDS).optional(), openedAt: z.number() });
 /** View settings schema; each field falls back to its default when invalid. */
 const viewSchema = z.object({
   zoom: z.number().catch(DEFAULT_VIEW_SETTINGS.zoom),

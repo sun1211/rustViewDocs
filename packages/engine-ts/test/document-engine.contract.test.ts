@@ -5,6 +5,7 @@ import { createTsEngine } from "../src/index.js";
 import { docx, pptx, xlsx } from "./fixtures/ooxml.js";
 import { doc, encryptAgile, xls, xlsb } from "./fixtures/binary.js";
 import { csv, html, md, ods, odt, rtf, txt } from "./fixtures/text-formats.js";
+import { simplePdf } from "./fixtures/pdf.js";
 import { PACK } from "./helpers.js";
 
 documentEngineContract({ describe, it, expect: expect as never }, () => { const e = createTsEngine(); void e.registerFonts(PACK); return e; }, [
@@ -22,4 +23,6 @@ documentEngineContract({ describe, it, expect: expect as never }, () => { const 
   { name: "a.xls", bytes: xls(), kind: "sheet", format: "xls", text: "Hello", count: 1 },
   { name: "a.xlsb", bytes: xlsb(), kind: "sheet", format: "xlsb", text: "Bin text", count: 1 },
   { name: "secret.docx", bytes: encryptAgile(docx({ paragraphs: 3 }), "pw"), kind: "word", format: "docx", text: "Quarterly Report", password: "pw" },
+  { name: "a.pdf", bytes: simplePdf(), kind: "pdf", format: "pdf", text: "Hello PDF world", count: 1 },
+  { name: "secret.pdf", bytes: simplePdf({ encrypt: { kind: "aesv2", user: "pw", owner: "owner" } }), kind: "pdf", format: "pdf", text: "Hello PDF world", count: 1, password: "pw" },
 ]);

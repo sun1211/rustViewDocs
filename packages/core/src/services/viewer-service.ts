@@ -2,14 +2,15 @@
 // slide-show services, so a UI never touches an engine handle (architect §4.6, convention §0.1).
 // Engine: $WORDCRAFT engine/io.rs (open), $GRIDCRAFT engine/io.rs (open), $DECKCRAFT engine/cmd/file.rs (open).
 import { assertNever } from "../domain/assert-never.js";
-import type { Bitmap, FindHit, FindOptions, LinkTarget, OpenLimits, OutlineItem, Pos, ViewSettings } from "../domain/models.js";
+import { DOCUMENT_KINDS, type Bitmap, type FindHit, type FindOptions, type LinkTarget, type OpenLimits, type OutlineItem, type Pos, type ViewSettings } from "../domain/models.js";
 import type { CellInfo, CellRange, CellView, SheetGeometry, SheetObjects, StyleRecord } from "../domain/sheet.js";
 import type { MediaItem, ShowStartOptions, ShowStep, SlideInfo } from "../domain/slides.js";
 import type { PointPt, RectPt, SizePt } from "../domain/units.js";
 import type { WordView } from "../domain/word.js";
 import { CancelledError, NotFoundError, ValidationError, describeError, isCancelled } from "../errors/index.js";
 import type { PlatformCapabilities } from "../features/capabilities/capabilities.js";
-import type { EngineDocument, SlidesHandle, WordHandle } from "../interfaces/document-engine.js";
+import { pageCountOf, pageSizeOf, type PagedHandle, type TextPagedHandle } from "../features/paged-view/handles.js";
+import type { EngineDocument, SlidesHandle } from "../interfaces/document-engine.js";
 import type { FileSource, OpenedFile, Unsubscribe } from "../interfaces/platform.js";
 import type { DocumentEvent, DocumentService, OpenDocument } from "./document-service.js";
 import { Emitter } from "./events.js";
@@ -105,6 +106,7 @@ export class ViewerService implements ViewerApi {
     // Counts and kind-specific fields depend on the handle type
     switch (h.kind) {
       case "word": return { ...base, count: h.pageCount, word: this.deps.views.get(d.id)?.word ?? { mode: "print", markup: true, fieldCodes: false, paper: "light" } };
+      case "pdf": return { ...base, count: h.pageCount, pdf: { paper: this.deps.views.get(d.id)?.word.paper ?? "light" } };
       case "slides": return { ...base, count: h.slideCount, slideSize: h.slideSize };
       case "sheet": return { ...base, count: h.sheets.length, sheets: h.sheets };
       default: return assertNever(h);
@@ -172,6 +174,9 @@ export class ViewerService implements ViewerApi {
     if (doc.handle.kind === "word") {
       const v = settings.view;
       views.setWordView(doc.id, doc.handle, { markup: v.showMarkup, fieldCodes: v.showFieldCodes, paper: v.paper });
+    } else if (doc.handle.kind === "pdf") {
+      // A PDF only has the paper theme
+      views.setWordView(doc.id, doc.handle, { paper: settings.view.paper });
     }
   }
 
@@ -210,7 +215,7 @@ export class ViewerService implements ViewerApi {
   async pickAndOpen(signal?: AbortSignal): Promise<void> {
     let picked: readonly OpenedFile[] | undefined;
     try {
-      picked = await this.deps.files.pick({ kinds: ["word", "sheet", "slides"], multiple: true }, signal);
+      picked = await this.deps.files.pick({ kinds: DOCUMENT_KINDS, multiple: true }, signal);
     } catch (e) {
       // A chosen file that vanished or cannot be read fails here (describing it); show it like any failed open
       if (isCancelled(e)) return;
@@ -304,8 +309,8 @@ export class ViewerService implements ViewerApi {
     const h = this.paged(docId);
     let sizes = this.sizes.get(docId);
     if (!sizes) {
-      // Slides share one size; Word pages may differ (sections)
-      sizes = h.kind === "slides" ? Array.from({ length: h.slideCount }, () => h.slideSize) : Array.from({ length: h.pageCount }, (_, i) => h.pageSize(i));
+      // Slides share one size; Word and PDF pages may differ (sections, mixed page boxes)
+      sizes = Array.from({ length: pageCountOf(h) }, (_, i) => pageSizeOf(h, i));
       this.sizes.set(docId, sizes);
     }
     return sizes;
@@ -314,13 +319,13 @@ export class ViewerService implements ViewerApi {
   /** Renders a page or slide (cached by the render service). */
   async renderPage(docId: string, index: number, scale: number, signal?: AbortSignal): Promise<Bitmap> {
     const h = this.paged(docId);
-    this.checkIndex(index, countOf(h));
+    this.checkIndex(index, pageCountOf(h));
     return this.deps.render.render(docId, h, index, scale, this.deps.views.viewHash(docId), undefined, signal);
   }
 
-  /** Renders a tile of a Word page. */
+  /** Renders a tile of a Word or PDF page. */
   async renderTile(docId: string, page: number, scale: number, area: RectPt, signal?: AbortSignal): Promise<Bitmap> {
-    const h = this.word(docId);
+    const h = this.textPaged(docId);
     this.checkIndex(page, h.pageCount);
     return this.deps.render.renderTile(docId, h, page, scale, area, this.deps.views.viewHash(docId), signal);
   }
@@ -328,14 +333,14 @@ export class ViewerService implements ViewerApi {
   /** Thumbnail of a page or slide. */
   async thumbnail(docId: string, index: number, signal?: AbortSignal): Promise<Bitmap> {
     const h = this.paged(docId);
-    this.checkIndex(index, countOf(h));
+    this.checkIndex(index, pageCountOf(h));
     return this.deps.render.thumbnail(docId, h, index, signal);
   }
 
   /** Text runs and link regions of a page or slide. */
   async pageContent(docId: string, index: number): Promise<PageContent> {
     const h = this.paged(docId);
-    this.checkIndex(index, countOf(h));
+    this.checkIndex(index, pageCountOf(h));
     return { runs: h.textRuns(index), links: h.links(index) };
   }
 
@@ -357,7 +362,7 @@ export class ViewerService implements ViewerApi {
   /** Text position under a point. */
   async positionAt(docId: string, index: number, pt: PointPt): Promise<Pos | undefined> {
     const h = this.paged(docId);
-    this.checkIndex(index, countOf(h));
+    this.checkIndex(index, pageCountOf(h));
     return this.deps.selection.positionAt(h, index, pt);
   }
 
@@ -501,9 +506,9 @@ export class ViewerService implements ViewerApi {
 
   // ---- view and settings ---------------------------------------------------------------------------
 
-  /** Changes the Word view; layout, outline, selection and search all refer to the old layout and are reset. */
+  /** Changes the Word view (or a PDF's paper); layout, outline, selection and search all refer to the old layout and are reset. */
   async setWordView(docId: string, patch: Partial<WordView>): Promise<void> {
-    const h = this.word(docId);
+    const h = this.textPaged(docId);
     const { views, outline, selection, search } = this.deps;
     // 1. The engine re-lays out and the render cache drops the old pixels
     views.setWordView(docId, h, patch);
@@ -538,17 +543,17 @@ export class ViewerService implements ViewerApi {
     return doc;
   }
 
-  /** A page-based handle (Word or Slides). */
-  private paged(docId: string): WordHandle | SlidesHandle {
+  /** A page-based handle (Word, PDF or Slides). */
+  private paged(docId: string): PagedHandle {
     const h = this.open(docId).handle;
     if (h.kind === "sheet") throw new ValidationError("kind");
     return h;
   }
 
-  /** A Word handle. */
-  private word(docId: string): WordHandle {
+  /** A Word or PDF handle: pages of positioned text (tiles, view changes). */
+  private textPaged(docId: string): TextPagedHandle {
     const h = this.open(docId).handle;
-    if (h.kind !== "word") throw new ValidationError("kind");
+    if (h.kind !== "word" && h.kind !== "pdf") throw new ValidationError("kind");
     return h;
   }
 
@@ -570,11 +575,6 @@ export class ViewerService implements ViewerApi {
   private checkIndex(index: number, count: number): void {
     if (!Number.isInteger(index) || index < 0 || index >= count) throw new ValidationError("index");
   }
-}
-
-/** Number of pages or slides of a paged handle. */
-function countOf(h: WordHandle | SlidesHandle): number {
-  return h.kind === "word" ? h.pageCount : h.slideCount;
 }
 
 /** Removes one occurrence of a name from the list of files being opened. */

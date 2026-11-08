@@ -5,10 +5,11 @@ import type { Bitmap, DocumentInfo, DocumentKind, EngineDetection, FindHit, Find
 import type { CellInfo, CellRange, CellView, SheetGeometry, SheetObjects, SheetSummary, StyleRecord } from "../domain/sheet.js";
 import type { MediaItem, ShowStartOptions, ShowStep, SlideInfo, SlideRenderRequest } from "../domain/slides.js";
 import type { PointPt, RectPt, SizePt } from "../domain/units.js";
+import type { PdfView } from "../domain/pdf.js";
 import type { AreaRenderRequest, PageRenderRequest, WordView } from "../domain/word.js";
 
-/** Current contract version; adapters report the version they implement. */
-export const ENGINE_API_VERSION = 1;
+/** Current contract version; adapters report the version they implement. 2 = the `pdf` kind (ADR 0021). */
+export const ENGINE_API_VERSION = 2;
 
 /** What the engine can do per kind (architect §4.5). */
 export interface KindCapabilities {
@@ -74,6 +75,25 @@ export interface WordHandle extends HandleBase {
   links(page: number): readonly LinkRegion[];
 }
 
+/** PDF: fixed-layout pages rendered to bitmaps (ADR 0021); the Word shape without re-layout. */
+export interface PdfHandle extends HandleBase {
+  readonly kind: "pdf";
+  readonly pageCount: number;
+  /** Page size in points: the crop box after /Rotate, times /UserUnit. */
+  pageSize(index: number): SizePt;
+  /** Paper theme for later renders (pixels only; the pages do not change). */
+  setView(view: PdfView): void;
+  render(req: PageRenderRequest, signal?: AbortSignal): Promise<Bitmap>;
+  renderArea(req: AreaRenderRequest, signal?: AbortSignal): Promise<Bitmap>;
+  hitTest(page: number, pt: PointPt): Hit | undefined;
+  selectionRects(from: Pos, to: Pos): readonly { readonly page: number; readonly rect: RectPt }[];
+  textRuns(page: number): readonly TextRun[];
+  text(range?: { readonly from: Pos; readonly to: Pos }): string;
+  find(query: string, opts: FindOptions, signal?: AbortSignal): Promise<readonly FindHit[]>;
+  outline(): readonly OutlineItem[];
+  links(page: number): readonly LinkRegion[];
+}
+
 /** The engine's slide-show state machine (DeckCraft `anim::ShowState` + `Timeline`). */
 export interface SlideShowController {
   start(opts?: ShowStartOptions): ShowStep;
@@ -120,7 +140,7 @@ export interface SheetHandle extends HandleBase {
 }
 
 /** Any open document. */
-export type EngineDocument = WordHandle | SlidesHandle | SheetHandle;
+export type EngineDocument = WordHandle | PdfHandle | SlidesHandle | SheetHandle;
 
 /** Rectangle helper type re-exported for adapters. */
 export type { RectPt };

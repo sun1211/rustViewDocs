@@ -10,6 +10,7 @@ import { FontDb } from "./fonts/font-db.js";
 import { parseCfb } from "./package/cfb.js";
 import { OpcPackage } from "./package/opc.js";
 import { ImageCache } from "./scene/render-scene.js";
+import { openPdf } from "./pdf/open.js";
 import { openSheetFormat } from "./sheet/open.js";
 import { createSlidesHandle } from "./slides/handle.js";
 import { readPptx } from "./slides/deck.js";
@@ -20,6 +21,7 @@ export const TS_CAPABILITIES: EngineCapabilities = {
   word: { formats: ["docx", "doc", "rtf", "odt", "html", "md", "txt"], password: true, legacy: ["doc"], recalc: false },
   sheet: { formats: ["xlsx", "xlsb", "xls", "ods", "csv", "tsv"], password: true, legacy: ["xls"], recalc: true },
   slides: { formats: ["pptx"], password: true, legacy: [], recalc: false },
+  pdf: { formats: ["pdf"], password: true, legacy: [], recalc: false },
 };
 
 /** The TypeScript engine adapter. One instance holds the registered fonts (no module state). */
@@ -74,6 +76,8 @@ export class TsDocumentEngine implements DocumentEngine {
       if (d.format === "xls") return openSheetFormat("xls", bytes, deps, cf);
       throw new UnsupportedFormatError(d.format ?? "ole", true);
     }
+    // 3a. PDF: its own container, read by the PDF engine (it decrypts with the password itself)
+    if (d.container === "pdf") return openPdf(bytes, { fonts: this.fonts, limits: req.limits, password: req.password });
     // 3. Text formats need no container
     if (d.container === "rtf" || d.container === "html") return openWordFormat(d.container, bytes, deps);
     if (d.container === "text") {
@@ -89,6 +93,8 @@ export class TsDocumentEngine implements DocumentEngine {
       case "slides":
         if (d.format !== "pptx") throw new UnsupportedFormatError(d.format);
         return createSlidesHandle(readPptx(pkg), deps);
+      // PDF never reaches the ZIP branch: its container is "pdf" and was handled above
+      case "pdf": throw new UnsupportedFormatError(d.format);
     }
   }
 }

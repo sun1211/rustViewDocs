@@ -58,24 +58,109 @@ export class Canvas {
   /** While set, pixels outside this device-pixel box are left alone (clipped items). */
   clipBox: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number } | undefined;
 
+  /** While set, painting is multiplied by this coverage mask (clip paths and soft masks); the mask covers a device-pixel box. */
+  clipMask: { readonly x0: number; readonly y0: number; readonly w: number; readonly h: number; readonly data: Uint8Array } | undefined;
+
+  /** While set, source colours are blended with the backdrop through this separable function (inputs and output 0..1). */
+  blendFn: ((backdrop: number, source: number) => number) | undefined;
+
   /** Composites a colour onto one pixel with coverage `cov` (0..1). */
   private blend(i: number, c: Rgba, cov: number): void {
     // Source alpha scaled by coverage; nothing to do when transparent
-    const sa = c.a * cov;
+    let sa = c.a * cov;
     if (sa <= 0) return;
-    // A clipped item paints only inside its box (pixel index → column and row)
-    const cb = this.clipBox;
-    if (cb) { const p = i >> 2, x = p % this.width, y = (p - x) / this.width; if (x < cb.x0 || x >= cb.x1 || y < cb.y0 || y >= cb.y1) return; }
+    // A clipped item paints only inside its box and mask (pixel index → column and row)
+    const cb = this.clipBox, cm = this.clipMask;
+    if (cb || cm) {
+      const p = i >> 2, x = p % this.width, y = (p - x) / this.width;
+      if (cb && (x < cb.x0 || x >= cb.x1 || y < cb.y0 || y >= cb.y1)) return;
+      if (cm) {
+        // The mask scales the coverage; outside its box nothing is painted
+        const mx = x - cm.x0, my = y - cm.y0;
+        if (mx < 0 || my < 0 || mx >= cm.w || my >= cm.h) return;
+        sa *= cm.data[my * cm.w + mx]! / 255;
+        if (sa <= 0) return;
+      }
+    }
     const d = this.rgba;
     const da = d[i + 3]! / 255;
+    let sr = c.r, sg = c.g, sb = c.b;
+    // A blend function replaces the source colour by its mix with the backdrop (weighted by the backdrop's alpha)
+    const bf = this.blendFn;
+    if (bf && da > 0) {
+      sr = (1 - da) * sr + da * 255 * bf(d[i]! / 255, sr / 255);
+      sg = (1 - da) * sg + da * 255 * bf(d[i + 1]! / 255, sg / 255);
+      sb = (1 - da) * sb + da * 255 * bf(d[i + 2]! / 255, sb / 255);
+    }
     const oa = sa + da * (1 - sa);
     // Straight-alpha source-over: weighted average of colours, renormalised by the output alpha
     const k = da * (1 - sa);
     // Source-over: mix colours weighted by alpha, then store the combined alpha
-    d[i] = Math.round((c.r * sa + d[i]! * k) / oa);
-    d[i + 1] = Math.round((c.g * sa + d[i + 1]! * k) / oa);
-    d[i + 2] = Math.round((c.b * sa + d[i + 2]! * k) / oa);
+    d[i] = Math.round((sr * sa + d[i]! * k) / oa);
+    d[i + 1] = Math.round((sg * sa + d[i + 1]! * k) / oa);
+    d[i + 2] = Math.round((sb * sa + d[i + 2]! * k) / oa);
     d[i + 3] = Math.round(oa * 255);
+  }
+
+  /**
+   * Coverage (0..255) of closed polylines inside the canvas, as a mask over their clipped bounding box: used for clip
+   * paths. Returns undefined when nothing is covered.
+   */
+  coverageMask(polys: readonly Polyline[], evenOdd: boolean): { readonly x0: number; readonly y0: number; readonly w: number; readonly h: number; readonly data: Uint8Array } | undefined {
+    // 1. Bounding box clipped to the canvas
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const p of polys) for (let i = 0; i < p.pts.length; i += 2) {
+      const x = p.pts[i]!, y = p.pts[i + 1]!;
+      if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    if (!(maxX > minX && maxY > minY)) return undefined;
+    const bx = Math.max(0, Math.floor(minX)), by = Math.max(0, Math.floor(minY));
+    const bw = Math.min(this.width, Math.ceil(maxX)) - bx, bh = Math.min(this.height, Math.ceil(maxY)) - by;
+    if (bw <= 0 || bh <= 0 || (bw + 2) * bh > MAX_ACC) return undefined;
+    // 2. Accumulate signed areas exactly as `fillPolylines` does
+    const stride = bw + 2;
+    if (this.acc.length < stride * bh) this.acc = new Float32Array(stride * bh);
+    const a = this.acc;
+    a.fill(0, 0, stride * bh);
+    for (const p of polys) {
+      const n = p.pts.length / 2;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        drawLine(a, stride, bw, bh, p.pts[i * 2]! - bx, p.pts[i * 2 + 1]! - by, p.pts[j * 2]! - bx, p.pts[j * 2 + 1]! - by);
+      }
+    }
+    // 3. Integrate each row into 8-bit coverage
+    // The mask is as large as the clipped bounding box only, not the whole canvas
+    const data = new Uint8Array(bw * bh);
+    for (let y = 0; y < bh; y++) {
+      let s = 0;
+      for (let x = 0; x < bw; x++) {
+        s += a[y * stride + x]!;
+        data[y * bw + x] = Math.round(255 * (evenOdd ? Math.abs(s - 2 * Math.round(s / 2)) : Math.min(1, Math.abs(s))));
+      }
+    }
+    return { x0: bx, y0: by, w: bw, h: bh, data };
+  }
+
+  /** Fills a triangle with per-vertex colours (Gouraud shading, no edge anti-aliasing): the mesh shadings. */
+  fillTriangle(x0: number, y0: number, c0: readonly number[], x1: number, y1: number, c1: readonly number[], x2: number, y2: number, c2: readonly number[], opacity: number): void {
+    // Bounding box clipped to the canvas
+    const minX = Math.max(0, Math.floor(Math.min(x0, x1, x2))), maxX = Math.min(this.width - 1, Math.ceil(Math.max(x0, x1, x2)));
+    const minY = Math.max(0, Math.floor(Math.min(y0, y1, y2))), maxY = Math.min(this.height - 1, Math.ceil(Math.max(y0, y1, y2)));
+    const det = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2);
+    if (Math.abs(det) < 1e-9 || !Number.isFinite(det)) return;
+    const eps = -0.0005;
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        // Barycentric coordinates of the pixel centre; a small negative tolerance closes seams between neighbours
+        const px = x + 0.5, py = y + 0.5;
+        const l0 = ((y1 - y2) * (px - x2) + (x2 - x1) * (py - y2)) / det;
+        const l1 = ((y2 - y0) * (px - x2) + (x0 - x2) * (py - y2)) / det;
+        const l2 = 1 - l0 - l1;
+        if (l0 < eps || l1 < eps || l2 < eps) continue;
+        this.blend((y * this.width + x) * 4, { r: l0 * c0[0]! + l1 * c1[0]! + l2 * c2[0]!, g: l0 * c0[1]! + l1 * c1[1]! + l2 * c2[1]!, b: l0 * c0[2]! + l1 * c1[2]! + l2 * c2[2]!, a: opacity }, 1);
+      }
+    }
   }
 
   /** Composites a colour through an 8-bit alpha mask (mw × mh) placed at (x0, y0) in device pixels (shadows). */
@@ -108,8 +193,8 @@ export class Canvas {
     }
   }
 
-  /** Fills closed polylines (non-zero-like: overlapping coverage is clamped). */
-  fillPolylines(polys: readonly Polyline[], paint: PaintFn): void {
+  /** Fills closed polylines (non-zero-like: overlapping coverage is clamped; `evenOdd` folds it so overlaps cancel). */
+  fillPolylines(polys: readonly Polyline[], paint: PaintFn, evenOdd = false): void {
     // 1. Bounding box clipped to the canvas
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const p of polys) for (let i = 0; i < p.pts.length; i += 2) {
@@ -140,7 +225,8 @@ export class Canvas {
       const row = y * stride;
       for (let x = 0; x < bw; x++) {
         s += a[row + x]!;
-        const cov = Math.min(1, Math.abs(s));
+        // Non-zero: clamp the signed area; even-odd: fold it into a triangle wave so a double cover cancels
+        const cov = evenOdd ? Math.abs(s - 2 * Math.round(s / 2)) : Math.min(1, Math.abs(s));
         if (cov > 0.002) this.blend(((y + by) * this.width + x + bx) * 4, paint(x + bx + 0.5, y + by + 0.5), cov);
       }
     }
