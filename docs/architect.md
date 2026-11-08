@@ -529,7 +529,7 @@ packages/engine-ts/src/
 ├── word/           docx reader, model, layout (pagination, tables, notes, columns, floats), WordHandle
 ├── slides/         pptx reader, themes, preset shapes, slide renderer, animations and transitions, SlidesHandle
 ├── pdf/            PDF syntax (xref, repair, filters, security), content interpreter, fonts, colour, images, shadings, text, outline, PdfHandle; the display list and rasteriser (shader paints, transparency groups) the vector kind reuses
-├── design/         FigCraft reader (zip or JSON), model, shapes, paints, lowering of the stored scene, effects, text, DesignHandle
+├── design/         FigCraft reader (zip or JSON), Figma `.fig` reader (`figma/`: container, kiwi, scene, paints, text), model, shapes, paints, lowering of the stored scene, effects, text, DesignHandle
 ├── vector/         VectorCraft reader (gzip, JSON, images), model, lowering to the display list, gradients, meshes, effects, live blends/repeats/envelopes, text, VectorHandle
 └── sheet/          xlsx/xlsb/xls/ods/csv readers, number formats, conditional formats, formula engine, SheetHandle
 ```
@@ -961,6 +961,7 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 | 0018 | **TypeScript is the document engine** (`@viewdocs/engine-ts`); Rust engines are the read-only reference |
 | 0020 | **Desktop process model:** services and engine in one utility process; protocol to the renderer; path-masking; new UI packages and dependencies |
 | 0021 | **PDF is the fourth document kind:** a paged raster like Word (`ENGINE_API_VERSION` 1 → 2), drawn by the engine's own interpreter and rasteriser; view-only, hostile input |
+| 0024 | **Figma `.fig` files open as designs:** a second input of the `design` kind (kiwi message, zstd and deflate chunks, stored outlines and glyph layouts, instances expanded from their mains); one new engine dependency, `fzstd`; no `ENGINE_API_VERSION` change |
 | 0023 | **Interface designs (FigCraft) are the sixth document kind:** one page per screen (`ENGINE_API_VERSION` 3 → 4); the file stores the editor's results, so the engine draws the stored scene through the shared display list (plus backdrop blur and boolean ops); view-only, hostile input |
 | 0022 | **Vector art (VectorCraft) is the fifth document kind:** one page per artboard (`ENGINE_API_VERSION` 2 → 3), lowered to the PDF display list (plus shader paints and transparency groups); view-only, hostile input |
 

@@ -4,8 +4,8 @@ Inputs: [`research/figcraft-study-and-port.md`](../research/figcraft-study-and-p
 [ADR 0023](../adr/0023-design-document-kind.md) (the contract change), `convention.md` (§11.6 engine rules, §15 coverage contract).
 
 Scope: **view only**. Open a `.figcraft` archive (or its `document.json`), draw each top-level frame of every document page as a screen, zoom, scroll, thumbnails, search and copy
-text, the outline (document pages and their screens), paper themes. No editing, no saving, no export, no prototype playback, no history, no external reads. The other formats FigCraft
-imports (SVG, REST JSON, `.fig`, Sketch, Penpot) are **out** (study §11).
+text, the outline (document pages and their screens), paper themes. No editing, no saving, no export, no prototype playback, no history, no external reads. Figma `.fig` files are the second input of this kind
+([ADR 0024](../adr/0024-figma-fig-files.md), ids F-FIG-18 to 21). The other formats FigCraft imports (SVG, REST JSON, Sketch, Penpot) are **out** (study §11).
 
 Status values: **done**, **partial** (what is missing is named), **todo**, **out** (with the reason in the study §11).
 
@@ -30,6 +30,10 @@ Status values: **done**, **partial** (what is missing is named), **todo**, **out
 | F-FIG-15 | View: paper themes, zoom, tiles, thumbnails through the paged viewer | shared | done |
 | F-FIG-16 | Hostile input: named limits (archive size, nodes, depth, vertices, paints, effects), cycles in the node graph, typed errors, no execution, no external read | `format` limits | done |
 | F-FIG-17 | UI: design screen (sidebar with thumbnails and outline, search, go-to, status bar, More menu), file chip, recents, open flow | `ui-dom` | done |
+| F-FIG-18 | Open Figma `.fig` files: a zip holding `canvas.fig` or a bare canvas; deflate and zstd chunks inflated within a cap; the kiwi schema and message decoded with bounded depth, counts and values; FigJam refused; typed errors for damaged and hostile data; detection by content, `fig` format row | `format::fig` (`import`, `kiwi`), ADR 0024 | done |
+| F-FIG-19 | Figma scene: document pages without the internal canvas, sections looked through, top-level frames as screens; transforms, clipping, solid, gradient and image paints, effects and blend modes from the stored layers; stored fill and stroke outlines drawn as the editor resolved them, stored boolean results | `format::fig::map` (`layer`, `paint`) | partial: shared styles and variable modes are not applied (stored paints are drawn); image crop and tile; non-separable blend modes |
+| F-FIG-20 | Figma text: the glyph outlines and line layout the file stores (with per-run fills and decorations), runs for search, copy and selection; the design engine's own layout when none is stored or it is stale | `format::fig::map::text` | partial: no shaping or mixed fonts in the fallback layout; text on a path is not drawn |
+| F-FIG-21 | Component instances: layers expanded from the main component; override rows and derived-layout rows matched by id path (current ids and old override keys, outer instances win, stale layout of resized nested instances ignored); component property values for visibility, text and instance swaps; recursion and missing mains handled | `format::fig::map::component` | partial: slots, and constraint fitting of resized instances that store no layout |
 
 ## 2. Order of work
 
@@ -42,6 +46,6 @@ Status values: **done**, **partial** (what is missing is named), **todo**, **out
 
 ## 3. Status
 
-First round complete: all 17 ids have unit tests; the user-visible ones (01, 03 to 17) also have scenarios in `apps/desktop/e2e/specs/12-design.spec.mjs` (14 scenarios, all passing in
+First round complete: ids 01 to 17 (FigCraft files). Ids 18 to 21 (Figma `.fig`, ADR 0024) are covered by `packages/engine-ts/test/figma-read.test.ts`, `figma-scene.test.ts`, `packages/core/test/formats/detect-kind.test.ts` and one E2E scenario in `12-design.spec.mjs`. All 17 first-round ids have unit tests; the user-visible ones (01, 03 to 17) also have scenarios in `apps/desktop/e2e/specs/12-design.spec.mjs` (14 scenarios, all passing in
 the real app). 10 ids are **done**, 7 are **partial** (the gap is named in the table), none is todo. `pnpm check` and `pnpm test` pass. Known gaps, not in the id list: fidelity against FigCraft
 itself was never measured; no file from the real editor other than the five examples was tried; SVG and the other import formats are out of scope (study §11).
