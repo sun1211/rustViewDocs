@@ -6,6 +6,8 @@ export * from "./view-service.js";
 export * from "./sheet-service.js";
 export * from "./selection-service.js";
 export * from "./search-service.js";
+export * from "./indexing-service.js";
+export * from "./hybrid-search-service.js";
 export * from "./outline-service.js";
 export * from "./link-service.js";
 export * from "./slide-show-service.js";

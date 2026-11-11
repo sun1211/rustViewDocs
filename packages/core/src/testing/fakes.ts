@@ -1,11 +1,12 @@
 // Fakes for every interface (convention §12): used by core tests, UI development and E2E (VIEWDOCS_E2E_FAKE_ENGINE).
 
-import type { Bitmap, DocumentInfo, EngineDetection, FontFile, OpenLimits } from "../domain/models.js";
+import type { Bitmap, DocumentInfo, EngineDetection, FindHit, FindOptions, FontFile, OpenLimits, TextRun } from "../domain/models.js";
 import type { PdfView } from "../domain/pdf.js";
 import type { CellView } from "../domain/sheet.js";
 import type { ShowStartOptions, ShowStep, SlideInfo } from "../domain/slides.js";
 import { NeedsPasswordError, NotFoundError, WrongPasswordError } from "../errors/index.js";
 import { limitsFor } from "../formats/limits.js";
+import { findInText } from "../features/search/query.js";
 import { ENGINE_API_VERSION, type DocumentEngine, type EngineCapabilities, type EngineDocument, type EngineOpenRequest, type PdfHandle, type SheetHandle, type SlideShowController, type SlidesHandle, type VectorHandle, type WordHandle, type DesignHandle } from "../interfaces/document-engine.js";
 import type { Clipboard, Clock, FileSource, KeyValueStore, LinkConfirmRequest, LinkLauncher, OpenedFile, PasswordRequest, SafeUrl, ViewInteraction, WarningsRequest, LargeFileRequest } from "../interfaces/platform.js";
 
@@ -298,6 +299,106 @@ export function fakeSheet(hiddenRows: readonly number[] = []): SheetHandle {
     outline: () => [{ title: "Summary", level: 1, target: { kind: "sheet", index: 0 }, children: [] }],
     recalc: async () => undefined,
     dispose: () => undefined,
+  };
+}
+
+/** One text run per line, top to bottom, 12 pt high (what the search tests and scripted handles feed the indexer). */
+export function textLines(lines: readonly string[]): TextRun[] {
+  // Characters are not measured: search only reads the text and the baseline
+  return lines.map((text, i) => ({ rect: { x: 72, y: 72 + i * 16, w: text.length * 6, h: 12 }, text, edgesPt: [] }));
+}
+
+/** Hits of `query` in the scripted lines of each page, as the engines report them (one rectangle per match on the line's baseline). */
+function findInPages(pages: readonly (readonly string[])[], query: string, opts: FindOptions): FindHit[] {
+  // Every line is searched on its own, so a match never spans two lines (like the engines' text runs)
+  const hits: FindHit[] = [];
+  pages.forEach((lines, index) => {
+    lines.forEach((line, row) => {
+      // One hit per match, on the line's baseline and as wide as the query
+      for (const at of findInText(line, query, opts)) hits.push({ kind: "paged", index, rect: { x: 72 + at * 6, y: 72 + row * 16, w: query.length * 6, h: 12 }, text: line.slice(at, at + query.length) });
+    });
+  });
+  return hits;
+}
+
+/** A Word handle whose page `p` holds the lines `pages[p]` (blank pages when a page has none). */
+export function scriptedWord(pages: readonly (readonly string[])[], info: Partial<DocumentInfo> = {}): WordHandle {
+  // The plain fake with its text runs replaced; everything else (sizes, bitmaps) stays as in `fakeWord`
+  return { ...fakeWord(pages.length, info), textRuns: (p) => textLines(pages[p] ?? []), find: async (q, opts) => findInPages(pages, q, opts) };
+}
+
+/** What a scripted slide shows. */
+export interface ScriptedSlide {
+  readonly title?: string;
+  readonly lines?: readonly string[];
+  readonly notes?: string;
+  readonly comments?: readonly string[];
+  readonly hidden?: boolean;
+}
+
+/** A Slides handle with the given titles, text, notes and comments. */
+export function scriptedSlides(slides: readonly ScriptedSlide[]): SlidesHandle {
+  // Every other member (rendering, links, show) is the plain fake
+  const base = fakeSlides([], {}, slides.length);
+  return {
+    ...base,
+    // Slide info carries title, notes, comments and the hidden flag; the text runs carry the body lines
+    slideInfo: (i) => {
+      // An unknown index gets an empty slide, like the plain fake
+      const slide = slides[i];
+      return { ...(slide?.title !== undefined ? { title: slide.title } : {}), ...(slide?.notes !== undefined ? { notes: slide.notes } : {}), hidden: slide?.hidden ?? false, clickSteps: 0, comments: (slide?.comments ?? []).map((text) => ({ text })) };
+    },
+    textRuns: (i) => textLines(slides[i]?.lines ?? []),
+    // The find looks in the body lines of every slide, hidden ones included
+    find: async (q, opts) => findInPages(slides.map((sl) => sl.lines ?? []), q, opts),
+  };
+}
+
+/** What a scripted sheet holds: rows of cell texts (empty string = empty cell). */
+export interface ScriptedSheet {
+  readonly name: string;
+  readonly visibility?: "visible" | "hidden" | "veryHidden";
+  readonly rows: readonly (readonly string[])[];
+  readonly hiddenRows?: readonly number[];
+}
+
+/** A Sheet handle whose tabs hold the given rows. */
+export function scriptedSheet(sheets: readonly ScriptedSheet[]): SheetHandle {
+  // Everything not scripted (styles, objects, find) is the plain fake
+  const base = fakeSheet();
+  return {
+    ...base,
+    sheets: sheets.map((s) => ({ name: s.name, visibility: s.visibility ?? "visible" })),
+    // Used area, hidden rows: from the script
+    geometry: (sheet) => {
+      // Used rows and columns come from the longest script row
+      const s = sheets[sheet];
+      return { ...base.geometry(0), hiddenRows: [...(s?.hiddenRows ?? [])], usedRows: s?.rows.length ?? 0, usedCols: Math.max(0, ...(s?.rows ?? []).map((r) => r.length)) };
+    },
+    // The non-empty cells of the requested range
+    window: (sheet, range) => {
+      // Only cells inside both the script and the requested range exist
+      const out: CellView[] = [];
+      const rows = sheets[sheet]?.rows ?? [];
+      for (let r = range.firstRow; r <= Math.min(range.lastRow, rows.length - 1); r++) {
+        const cells = rows[r] ?? [];
+        for (let c = range.firstCol; c <= Math.min(range.lastCol, cells.length - 1); c++) {
+          // Empty strings are empty cells and are not returned
+          const text = cells[c] ?? "";
+          if (text !== "") out.push({ row: r, col: c, text, numeric: false, styleId: 0 });
+        }
+      }
+      return out;
+    },
+    // The find looks in every cell of every tab, in reading order
+    find: async (q, opts) => {
+      // Sheets, rows and cells in reading order; a cell holds a match when its text does
+      const hits: FindHit[] = [];
+      sheets.forEach((sheet, si) => sheet.rows.forEach((cells, r) => cells.forEach((text, c) => {
+        if (findInText(text, q, opts).length > 0) hits.push({ kind: "cell", sheet: si, row: r, col: c, text });
+      })));
+      return hits;
+    },
   };
 }
 

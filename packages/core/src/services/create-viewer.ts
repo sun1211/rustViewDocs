@@ -1,6 +1,8 @@
 // Composition of the core services into one `ViewerService`, written once and reused by every app (architect §4.6).
 // Apps pass in their adapters (engine, file source, key-value store, clipboard, link launcher); everything else is core.
 import type { FontFile, OpenLimits } from "../domain/models.js";
+import type { SearchLimits } from "../domain/search.js";
+import { searchLimitsFor } from "../formats/limits.js";
 import type { PlatformDeclaration } from "../features/capabilities/capabilities.js";
 import type { DocumentEngine } from "../interfaces/document-engine.js";
 import type { Clipboard, Clock, FileSource, FontProvider, KeyValueStore, LinkLauncher } from "../interfaces/platform.js";
@@ -9,6 +11,8 @@ import { AppService } from "./app-service.js";
 import type { Scheduler } from "./deadline.js";
 import { DocumentService } from "./document-service.js";
 import { FontService } from "./font-service.js";
+import { HybridSearchService } from "./hybrid-search-service.js";
+import { IndexingService } from "./indexing-service.js";
 import { LinkService } from "./link-service.js";
 import { OutlineService } from "./outline-service.js";
 import { RecentFilesService } from "./recent-files-service.js";
@@ -41,6 +45,10 @@ export interface CreateViewerDeps {
   readonly newId?: () => string;
   /** Byte budget of the host's bitmap cache (default 256 MiB). */
   readonly renderBudgetBytes?: number;
+  /** Search index and query limits (default: the desktop profile). */
+  readonly searchLimits?: SearchLimits;
+  /** Gives other work a turn between indexing slices (default: a zero-delay timer; tests pass a no-op). */
+  readonly yieldToHost?: () => Promise<void>;
 }
 
 /** Builds and boots the services; resolves when the font pack is registered. */
@@ -60,8 +68,12 @@ export async function createViewer(deps: CreateViewerDeps): Promise<ViewerServic
     files: deps.files, engine: deps.engine, interaction: dialogs, clock: deps.clock, limits: deps.limits,
     ...(deps.log ? { log: deps.log } : {}), ...(deps.scheduler ? { scheduler: deps.scheduler } : {}), ...(deps.newId ? { newId: deps.newId } : {}),
   });
-  // 5. The facade ties them together
+  // 5. Hybrid search: one in-memory index of the open documents, filled lazily, and the queries over it
+  const searchLimits = deps.searchLimits ?? searchLimitsFor("desktop");
+  const indexing = new IndexingService({ limits: searchLimits, openLimits: deps.limits, clock: deps.clock, ...(deps.yieldToHost ? { yieldToHost: deps.yieldToHost } : {}), ...(deps.log ? { log: deps.log } : {}) });
+  // 6. The facade ties them together
   return new ViewerService({
+    indexing, hybrid: new HybridSearchService(indexing, searchLimits),
     documents, render, views: new ViewService(render, settings.view), sheets,
     selection: new SelectionService(deps.clipboard, sheets), search: new SearchService(deps.limits, deps.scheduler),
     outline: new OutlineService(), links: new LinkService(deps.launcher, dialogs), show: new SlideShowService(deps.clock, deps.scheduler),

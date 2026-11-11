@@ -1,7 +1,8 @@
 // The viewer API: everything a UI needs, addressed by document id, with plain serialisable data only.
 // Apps never hold engine handles: they call this interface directly (in process) or through `@viewdocs/protocol`.
-import type { Bitmap, DocumentInfo, DocumentKind, FindHit, FindOptions, LinkRegion, LinkTarget, OutlineItem, Pos, RecentFile, TextRun, ViewSettings, Warning } from "../domain/models.js";
+import type { Bitmap, DocumentInfo, DocumentKind, FindHit, LinkRegion, LinkTarget, OutlineItem, Pos, RecentFile, TextRun, ViewSettings, Warning } from "../domain/models.js";
 import type { CellInfo, CellRange, CellView, SheetGeometry, SheetObjects, SheetSummary, StyleRecord } from "../domain/sheet.js";
+import type { SearchIndexInfo, SearchRequest, SearchResponse, ViewerFindOptions } from "../domain/search.js";
 import type { MediaItem, ShowStartOptions, ShowStep, SlideInfo } from "../domain/slides.js";
 import type { PointPt, RectPt, SizePt } from "../domain/units.js";
 import type { WordView } from "../domain/word.js";
@@ -67,6 +68,8 @@ export interface ViewerSnapshot {
   /** The dialog to show now, if any. */
   readonly dialog: ViewerDialog | undefined;
   readonly show: ViewerShow | undefined;
+  /** How many documents the search index is still reading, and a counter that changes with it (re-ask when it moves). */
+  readonly searchIndex: SearchIndexInfo;
 }
 
 /** Text runs and link regions of one page or slide, in points. */
@@ -162,11 +165,17 @@ export interface ViewerApi {
 
   // ---- search, outline, links -------------------------------------------------------------------
   /** Finds a query (a newer search cancels this one); an empty query clears. */
-  search(docId: string, query: string, options: FindOptions, signal?: AbortSignal): Promise<SearchOutcome>;
+  search(docId: string, query: string, options: ViewerFindOptions, signal?: AbortSignal): Promise<SearchOutcome>;
   /** Moves to the next or previous hit, wrapping. */
   searchStep(docId: string, direction: SearchDirection): Promise<SearchStep>;
   /** Clears the search of a document. */
   clearSearch(docId: string): Promise<void>;
+  /** Starts indexing every open document for hybrid search (and documents opened later); idempotent, returns at once. */
+  prepareSearch(): Promise<void>;
+  /** Hybrid search over the open documents (ADR 0025): ranked passages with snippets and per-document index coverage. */
+  searchAll(request: SearchRequest, signal?: AbortSignal): Promise<SearchResponse>;
+  /** Up to three alternative spellings of a query, drawn from one document's own words (empty until it is indexed). */
+  suggest(docId: string, query: string): Promise<readonly string[]>;
   /** Headings, slide titles or sheet tabs as one tree. */
   outline(docId: string): Promise<readonly OutlineItem[]>;
   /** Applies the link policy: internal links navigate, external ones ask, unsafe ones are blocked. */

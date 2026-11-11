@@ -2,8 +2,9 @@
 // slide-show services, so a UI never touches an engine handle (architect §4.6, convention §0.1).
 // Engine: $WORDCRAFT engine/io.rs (open), $GRIDCRAFT engine/io.rs (open), $DECKCRAFT engine/cmd/file.rs (open).
 import { assertNever } from "../domain/assert-never.js";
-import { DOCUMENT_KINDS, type Bitmap, type FindHit, type FindOptions, type LinkTarget, type OpenLimits, type OutlineItem, type Pos, type ViewSettings } from "../domain/models.js";
+import { DOCUMENT_KINDS, type Bitmap, type FindHit, type LinkTarget, type OpenLimits, type OutlineItem, type Pos, type ViewSettings } from "../domain/models.js";
 import type { CellInfo, CellRange, CellView, SheetGeometry, SheetObjects, StyleRecord } from "../domain/sheet.js";
+import type { SearchRequest, SearchResponse, ViewerFindOptions } from "../domain/search.js";
 import type { MediaItem, ShowStartOptions, ShowStep, SlideInfo } from "../domain/slides.js";
 import type { PointPt, RectPt, SizePt } from "../domain/units.js";
 import type { WordView } from "../domain/word.js";
@@ -15,6 +16,8 @@ import type { EngineDocument, SlidesHandle } from "../interfaces/document-engine
 import type { FileSource, OpenedFile, Unsubscribe } from "../interfaces/platform.js";
 import type { DocumentEvent, DocumentService, OpenDocument } from "./document-service.js";
 import { Emitter } from "./events.js";
+import type { HybridSearchService } from "./hybrid-search-service.js";
+import type { IndexableDocument, IndexingService } from "./indexing-service.js";
 import type { LinkService } from "./link-service.js";
 import type { OutlineService } from "./outline-service.js";
 import type { RecentFilesService } from "./recent-files-service.js";
@@ -36,6 +39,9 @@ export interface ViewerDeps {
   readonly sheets: SheetService;
   readonly selection: SelectionService;
   readonly search: SearchService;
+  /** Hybrid search: the in-memory index of the open documents and the queries over it (ADR 0025). */
+  readonly indexing: IndexingService;
+  readonly hybrid: HybridSearchService;
   readonly outline: OutlineService;
   readonly links: LinkService;
   readonly show: SlideShowService;
@@ -61,13 +67,19 @@ export class ViewerService implements ViewerApi {
   private showState: ViewerShow | undefined;
   private revision = 0;
   private publishQueued = false;
+  /** True once the user has used search: documents opened from then on are indexed without being asked. */
+  private searchWarm = false;
+  /** Changes whenever an index changes state, so the UI knows to ask again. */
+  private indexRevision = 0;
 
   constructor(private readonly deps: ViewerDeps) {
     // 1. Document lifecycle drives the list, the active document and the failure state
     deps.documents.onEvent((e) => this.onDocumentEvent(e));
     // 2. Dialog queue changes (password asked, answered…) reach the UI through the snapshot
     deps.dialogs.onChange(() => this.publish());
-    // 3. Slide-show steps (including timer-driven ones) update the show state
+    // 3. Index progress (started, finished, dropped) reaches the UI through the snapshot
+    deps.indexing.onChange(() => { this.indexRevision += 1; this.publish(); });
+    // 4. Slide-show steps (including timer-driven ones) update the show state
     deps.show.onEvent((e) => {
       this.showState = e.type === "step" ? { docId: e.docId, step: e.step, stepStartedAt: e.startedAt } : undefined;
       this.publish();
@@ -98,6 +110,7 @@ export class ViewerService implements ViewerApi {
       capabilities,
       dialog: dialogs.current(),
       show: this.showState,
+      searchIndex: { pending: this.deps.indexing.pending(), revision: this.indexRevision },
     };
   }
 
@@ -146,6 +159,8 @@ export class ViewerService implements ViewerApi {
         this.opening = removeOne(this.opening, e.doc.file.name);
         this.attachView(e.doc);
         this.activeId = e.doc.id;
+        // Once search is in use, a new document becomes searchable without a further request
+        this.indexIfWarm(e.doc);
         break;
       case "failed":
         // Cancellation is not an error for the UI (convention §10)
@@ -164,6 +179,7 @@ export class ViewerService implements ViewerApi {
         // The new document replaces the old one; the old one's "closed" event already cleaned up
         this.changedOnDisk.delete(e.previousId);
         this.activeId = e.doc.id;
+        this.indexIfWarm(e.doc);
         break;
     }
     this.publish();
@@ -194,8 +210,9 @@ export class ViewerService implements ViewerApi {
 
   /** Frees everything cached for a closed document. */
   private dropDocument(id: string): void {
-    const { render, sheets, search, selection, outline, show, links } = this.deps;
-    // 1. Services drop their caches and per-document state
+    const { render, sheets, search, selection, outline, show, links, indexing } = this.deps;
+    // 1. Services drop their caches and per-document state (the search index frees the document's passages)
+    indexing.drop(id);
     render.invalidate(id);
     sheets.drop(id);
     search.clear(id);
@@ -406,14 +423,15 @@ export class ViewerService implements ViewerApi {
   // ---- search, outline, links ---------------------------------------------------------------------
 
   /** Finds a query; superseded searches resolve with the newest result's empty placeholder. */
-  async search(docId: string, query: string, options: FindOptions, signal?: AbortSignal): Promise<SearchOutcome> {
+  async search(docId: string, query: string, options: ViewerFindOptions, signal?: AbortSignal): Promise<SearchOutcome> {
     const handle = this.open(docId).handle;
     // On sheets, hits inside hidden rows or columns cannot be shown or selected, so they are not offered
     const accept = handle.kind === "sheet" ? (hit: FindHit): boolean => this.isShownCell(docId, handle, hit) : undefined;
     const session = await this.deps.search.search(docId, handle, query, options, signal, accept);
     // A newer search replaced this one: report cancellation so the UI ignores it
     if (!session && query.trim() !== "") throw new CancelledError();
-    return session ? { query: session.query, hits: session.hits, position: session.position } : { query: "", hits: [], position: -1 };
+    // Nothing is selected until the first step, even when an anchor moved the cursor to just before its hit
+    return session ? { query: session.query, hits: session.hits, position: -1 } : { query: "", hits: [], position: -1 };
   }
 
   /** True unless the hit is a cell in a hidden row or column (those have no area on screen). */
@@ -435,6 +453,41 @@ export class ViewerService implements ViewerApi {
   /** Clears the search. */
   async clearSearch(docId: string): Promise<void> {
     this.deps.search.clear(docId);
+  }
+
+  /** Indexes every open document and, from now on, every document that opens. */
+  async prepareSearch(): Promise<void> {
+    this.searchWarm = true;
+    // Indexing runs in the background; the call returns at once and progress arrives through the snapshot
+    for (const doc of this.deps.documents.list()) void this.deps.indexing.ensure(this.indexable(doc));
+  }
+
+  /** Hybrid search over the open documents; a scope naming a document that is not open is a typed error. */
+  async searchAll(request: SearchRequest, signal?: AbortSignal): Promise<SearchResponse> {
+    // An id from outside is never trusted
+    if (request.scope.kind === "document") this.open(request.scope.docId);
+    // Searching starts the index (a no-op when it is already built or being built)
+    await this.prepareSearch();
+    return this.deps.hybrid.search(request, signal);
+  }
+
+  /** Alternative spellings from one document's words; starts that document's index if search was not used yet. */
+  async suggest(docId: string, query: string): Promise<readonly string[]> {
+    // Suggestions need the document's words: start its index now, answer with what exists so far
+    const doc = this.open(docId);
+    this.searchWarm = true;
+    void this.deps.indexing.ensure(this.indexable(doc));
+    return this.deps.hybrid.suggest(docId, query);
+  }
+
+  /** What indexing needs to know about an open document. */
+  private indexable(doc: OpenDocument): IndexableDocument {
+    return { id: doc.id, name: doc.file.name, kind: doc.kind, revision: this.revisions.get(doc.id) ?? 0, handle: doc.handle };
+  }
+
+  /** Starts indexing a document when search is in use. */
+  private indexIfWarm(doc: OpenDocument): void {
+    if (this.searchWarm) void this.deps.indexing.ensure(this.indexable(doc));
   }
 
   /** The outline tree. */
@@ -530,6 +583,9 @@ export class ViewerService implements ViewerApi {
     this.sizes.delete(docId);
     // 3. Bump the revision so UI caches keyed on it refetch
     this.revisions.set(docId, (this.revisions.get(docId) ?? 0) + 1);
+    // 4. The indexed text belongs to the old layout (page numbers moved): drop it, and read it again if search is in use
+    this.deps.indexing.drop(docId);
+    this.indexIfWarm(this.open(docId));
     this.publish();
   }
 

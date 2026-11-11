@@ -6,3 +6,4 @@ export * from "./word.js";
 export * from "./pdf.js";
 export * from "./slides.js";
 export * from "./sheet.js";
+export * from "./search.js";

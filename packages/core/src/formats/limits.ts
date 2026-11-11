@@ -2,6 +2,7 @@
 // Engine: $GRIDCRAFT xlsx reader caps (512 MB per part, 1 GB per package) are the upper bound for desktop.
 
 import type { OpenLimits } from "../domain/models.js";
+import type { SearchLimits } from "../domain/search.js";
 
 /** Platform profiles with different memory budgets. */
 export type LimitsProfile = "desktop" | "web" | "mobile";
@@ -39,4 +40,20 @@ export function resolveLimits(base: OpenLimits, overrides?: Partial<OpenLimits>)
     if (typeof v === "number" && Number.isFinite(v) && v > 0) out[k] = v;
   }
   return out;
+}
+
+/** Search limits per profile (ADR 0025): memory the index may take and the work one query may ask for. */
+export function searchLimitsFor(profile: LimitsProfile): SearchLimits {
+  // Desktop: the whole document of ordinary size, bounded by text volume and time
+  const desktop: SearchLimits = { maxChunksPerDocument: 100_000, maxCharsPerDocument: 24_000_000, maxIndexMillis: 120_000, sliceMillis: 12, maxCandidates: 1000, maxPageSize: 200 };
+  switch (profile) {
+    case "desktop":
+      return desktop;
+    case "web":
+      // Browsers: one tab's memory budget
+      return { ...desktop, maxChunksPerDocument: 50_000, maxCharsPerDocument: 12_000_000 };
+    case "mobile":
+      // Phones: a quarter of the desktop text volume and a shorter wait
+      return { ...desktop, maxChunksPerDocument: 20_000, maxCharsPerDocument: 6_000_000, maxIndexMillis: 60_000, maxCandidates: 400, maxPageSize: 100 };
+  }
 }
