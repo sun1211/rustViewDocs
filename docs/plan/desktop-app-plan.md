@@ -212,6 +212,14 @@ baselines (review the images first).
 | F-DESK-181 | Page thumbnails (120 CSS px), slide thumbnails and the slide grid are requested at their on-screen device width and shown pixel for pixel | E2E `14-sharpness` | done |
 | F-DESK-182 | The sheet grid canvas and the slide show frame are shown pixel for pixel | E2E `14-sharpness` | done |
 | F-DESK-183 | Text on a page is crisp: most of its ink is fully dark pixels, not soft grey ones (guard against a return to blur) | E2E `14-sharpness` | done |
+| F-DESK-184 | Ctrl/⌘ K opens the command palette with a short list of commands and the open documents; typing narrows it, Enter runs the command, Ctrl/⌘ K and Escape close it | E2E `15-search` | done |
+| F-DESK-185 | Ctrl/⌘ Shift+F finds text in every open document (Word pages, slide notes, sheet cells) with places, excerpts, marks and signal badges; a typo is found as a "Similar" hit; filters narrow it and an unknown one is shown | E2E `15-search` | done |
+| F-DESK-186 | Choosing a text hit opens its document at the place (a sheet's cell selected on its sheet, a note's slide, a Word page far from the first) with the find bar on the matched word | E2E `15-search` | done |
+| F-DESK-187 | The find bar offers the document's own close words after "No results"; clicking one runs the corrected search | E2E `15-search` | done |
+| F-DESK-188 | The outline filter keeps matching headings and their parents, forgives typos, still navigates, says when nothing matches and restores the outline when cleared | E2E `15-search` | done |
+| F-DESK-189 | The home screen filters the remembered files by name (typos included) once more are remembered than listed, and a match opens | E2E `15-search` | done |
+| F-DESK-190 | The palette in the light and the dark theme: default list and text hits (visual baselines) | E2E `15-search` | done |
+| F-DESK-191 | At phone width the palette fits the window and lists its rows | E2E `15-search` | done |
 | F-DESK-160 | A long Word document (1,500 paragraphs) shows its first page within 2 seconds and says how many pages it has | E2E `09-performance` | done |
 | F-DESK-161 | Jumping to the end and back shows the target page within 2 seconds | E2E `09-performance` | done |
 | F-DESK-162 | Scrolling through the whole document never blocks a frame for long, and memory stays bounded | E2E `09-performance` | done |

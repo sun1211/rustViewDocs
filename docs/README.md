@@ -4,7 +4,7 @@
 |---|---|
 | [architect.md](architect.md) | System architecture for every platform |
 | [convention.md](convention.md) | Repo-wide rules (wins over code; architect wins on design) |
-| [plan/](plan/) | Phases, studies and status: `full-implementation-study.md` (core and engine), `desktop-app-plan.md` (UI and desktop app), `pdf-view-plan.md` (PDF kind), `vector-view-plan.md` (VectorCraft kind), `design-view-plan.md` (FigCraft kind and Figma `.fig` files) |
+| [plan/](plan/) | Phases, studies and status: `full-implementation-study.md` (core and engine), `desktop-app-plan.md` (UI and desktop app), `pdf-view-plan.md` (PDF kind), `vector-view-plan.md` (VectorCraft kind), `design-view-plan.md` (FigCraft kind and Figma `.fig` files), `search-plan.md` (hybrid search: core, protocol, palette and list filters) |
 | [adr/](adr/) | Architecture decision records (`0000-template.md`) |
 | [research/](research/) | Engine studies; `research/<engine>/` folders are read-only upstream copies |
 | [design/](design/) | Design system (`viewdocs-design-system.html`), deliberate deviations and responsive behaviour |

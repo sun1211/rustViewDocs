@@ -226,7 +226,7 @@ enforces it (`convention.md` §5.1).
 | `features/render-plan` | Which `(page, scale, tile)` to request, priority (visible → neighbours → thumbnails), cancel set, cache keys, LRU eviction by bytes | Same |
 | `features/grid-view` | Prefix sums for column widths/row heights, visible window, frozen panes, merged cells, header labels (A…XFD), text overflow and clipping decisions, `#####` rule, hit-test cell, selection model, copy-as-TSV | `$GRIDCRAFT ui-egui` rules (reference only), `model::LineInfo` |
 | `features/selection` | Pointer → `Pos` mapping requests, selection rectangles, copy text assembly (word/slides) | `$WORDCRAFT layout::hit`, `$DECKCRAFT text::TextLayout` |
-| `features/search` | Query normalisation, result ordering, next/previous, highlight rectangle requests (page/slide/sheet variants) | Engines' `find` |
+| `features/search` | Query normalisation and next/previous for the in-document find (engines' `find`); and **hybrid search** ([ADR 0025](adr/0025-hybrid-search.md)): tokenizer, query parser, BM25, typo and prefix tolerance, weighted RRF fusion, chunking, snippets, the in-memory `HybridIndex`, ranking of the app's own lists, metrics | Engines' `find`; `gitextension/docs/researchs/hybrid_search.md` |
 | `features/outline` | Heading tree, slide titles/sections, sheet tabs → one `OutlineItem` tree | `$WORDCRAFT layout::outline`, `$DECKCRAFT Presentation.sections` |
 | `features/slide-show` | Controller over the engine's show state (clicks, auto-advance, hidden slides, custom shows, presenter data) | `$DECKCRAFT anim::ShowState / Timeline` |
 | `features/view-settings` | Zoom, layout mode, theme (light/dark/sepia paper), markup visibility (comments, tracked changes), formula display (sheets) | `$WORDCRAFT RenderOptions`, `LayoutOptions` |
@@ -479,7 +479,9 @@ reference for the phase gates.
 | `ViewService` | Per-document view state: zoom, layout mode, scroll anchor, current page/slide/sheet, theme, markup toggles | `RenderService` |
 | `SheetService` | Windowed fetch of cells with band cache, geometry cache, objects (charts as primitives), cell info, optional recalc | `SheetHandle` |
 | `SelectionService` | Pointer → position, selection rectangles, copy to `Clipboard` | handles, `Clipboard` |
-| `SearchService` | Find, result navigation, highlight rectangles, cancellation of stale queries | handles |
+| `SearchService` | In-document find, result navigation (optionally starting at a place), highlight rectangles, cancellation of stale queries | handles |
+| `IndexingService` | The in-memory hybrid index of the open documents: pages, slides and sheet rows read in time slices, progress, limits, dropped on close or layout change | handles, `Clock` |
+| `HybridSearchService` | Ranked text search across the open documents (exact, lexical, approximate, fused), filters, paging over a fixed pool, coverage, did-you-mean | `IndexingService` |
 | `OutlineService` | Merged outline tree per document | handles |
 | `LinkService` | Link classification (core policy), internal navigation, external launch with confirmation | `LinkLauncher`, `ViewInteraction` |
 | `SlideShowService` | Show state, steps, auto-advance timers, presenter data, media cues | `SlidesHandle` |
@@ -935,6 +937,7 @@ Legend: ✅ full · ◐ reduced · — not applicable. The authoritative per-pla
 | Hooks: page and tile bitmaps, sheet windows, search, outline, show | — | `@viewdocs/react` | ✅ | ✅ | — |
 | Screens and components of the design system, canvas grid painter, paged viewer, slide show | — | `@viewdocs/ui-dom` | ✅ | ✅ | — |
 | Desktop shell: windows, dialogs, clipboard, links, launch and drop, engine process | — | `apps/desktop` | ✅ | — | — |
+| Hybrid search across open documents, the command palette and list filters (`gitextension/docs/researchs/hybrid_search.md`, ADR 0025) | — (reads text through `textRuns`, `slideInfo`, `window`) | `features/search`, `IndexingService`, `HybridSearchService`, `ViewerApi.searchAll` | ✅ | ✅ | ✅ |
 | Outline (`$WORDCRAFT layout::outline`, `$DECKCRAFT sections`) | `word/layout` headings, slide titles, sheet names | `OutlineService`, `features/outline` | ✅ | ✅ | ✅ |
 | Font substitution and embedded fonts (`$WORDCRAFT fonts`, `$DECKCRAFT fonts`) | `fonts/{truetype,font-db}` | `FontService`, `@viewdocs/fonts` | ✅ | ◐ (pack only) | ◐ |
 | Comments, tracked changes display (`$WORDCRAFT LayoutOptions`) | `word/layout` (markup, field codes, view modes, paper) | `ViewService` markup toggles | ✅ | ✅ | ✅ |
@@ -974,6 +977,7 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 | 0020 | **Desktop process model:** services and engine in one utility process; protocol to the renderer; path-masking; new UI packages and dependencies |
 | 0021 | **PDF is the fourth document kind:** a paged raster like Word (`ENGINE_API_VERSION` 1 → 2), drawn by the engine's own interpreter and rasteriser; view-only, hostile input |
 | 0024 | **Figma `.fig` files open as designs:** a second input of the `design` kind (kiwi message, zstd and deflate chunks, stored outlines and glyph layouts, instances expanded from their mains); one new engine dependency, `fzstd`; no `ENGINE_API_VERSION` change |
+| 0025 | **Hybrid search across open documents:** exact, lexical (BM25) and approximate (typo, prefix) signals fused by weighted RRF in `core`; in-memory index per open document, no persisted text, no semantic signal in v1; `ViewerApi` gains `prepareSearch`, `searchAll`, `suggest`, the find an anchor; `PROTOCOL_VERSION` 2 |
 | 0023 | **Interface designs (FigCraft) are the sixth document kind:** one page per screen (`ENGINE_API_VERSION` 3 → 4); the file stores the editor's results, so the engine draws the stored scene through the shared display list (plus backdrop blur and boolean ops); view-only, hostile input |
 | 0022 | **Vector art (VectorCraft) is the fifth document kind:** one page per artboard (`ENGINE_API_VERSION` 2 → 3), lowered to the PDF display list (plus shader paints and transparency groups); view-only, hostile input |
 
