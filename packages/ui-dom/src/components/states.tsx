@@ -1,11 +1,12 @@
 // Home, error and skeleton states (design "EmptyState", "ErrorState"): quiet, no promos, no cloud.
-import type { DragEvent, ReactElement } from "react";
+import { useMemo, useState, type DragEvent, type ReactElement } from "react";
 import type { DocumentKind, RecentFile } from "@viewdocs/core/domain";
 import type { ErrorDescription } from "@viewdocs/core/errors";
 import { Icon, getKindIcon, type IconName } from "../icons/icon.js";
 import { t } from "../i18n.js";
 import { classNames } from "../logic/class-names.js";
 import { describeErrorParams, describeRecents, formatKindLabel } from "../logic/format.js";
+import { filterRecents } from "../logic/palette.js";
 import { Button } from "./button.js";
 
 /** Props of the home state. */
@@ -21,6 +22,8 @@ export interface EmptyStateProps {
 
 /** Number of recent files listed on the home screen (design: "five recent files"). */
 export const HOME_RECENT_LIMIT = 5;
+/** Matches listed while the recent files are filtered (the filter exists to reach the ones the list of five hides). */
+export const FILTERED_RECENT_LIMIT = 8;
 
 /** Big dashed drop zone with "Open file", the supported formats and the recent list. */
 export function EmptyState({ recents, over, now, onOpen, onOpenRecent, onClearRecents }: EmptyStateProps): ReactElement {
@@ -66,13 +69,49 @@ function renderRecents(recents: readonly RecentFile[], now: number, onOpenRecent
   // Newest first, at most five
   // Clearing the list is the only management offered
   if (recents.length === 0) return undefined;
+  return <RecentList recents={recents} now={now} onOpenRecent={onOpenRecent} onClear={onClear} />;
+}
+
+/** The recent files with a filter field once there are more of them than the list shows. */
+function RecentList({ recents, now, onOpenRecent, onClear }: { readonly recents: readonly RecentFile[]; readonly now: number; readonly onOpenRecent: (id: string) => void; readonly onClear: () => void }): ReactElement {
+  // The filter is the list's own state; a blank one shows the newest five as before
+  const [filter, setFilter] = useState("");
+  const matches = useMemo(() => filterRecents(recents, filter), [recents, filter]);
+  // Filtering reaches the files the list of five hides, so it lists a few more
+  const limit = filter.trim() === "" ? HOME_RECENT_LIMIT : FILTERED_RECENT_LIMIT;
   return (
     <div className="vd-recent" data-testid="recent-list">
       <h5>{t("ui.empty.recent")}</h5>
-      {describeRecents(recents, now, HOME_RECENT_LIMIT).map(({ recent, when }) => <RecentRow key={recent.sourceId} recent={recent} when={when} onOpen={onOpenRecent} />)}
+      {renderRecentFilter(recents.length > HOME_RECENT_LIMIT, filter, setFilter)}
+      {describeRecents(matches, now, limit).map(({ recent, when }) => <RecentRow key={recent.sourceId} recent={recent} when={when} onOpen={onOpenRecent} />)}
+      {renderNoRecentMatch(matches.length === 0)}
       <button type="button" onClick={onClear} data-testid="clear-recents">{t("ui.empty.clear-recent")}</button>
     </div>
   );
+}
+
+/** The filter field, shown only when the list hides some recent files. */
+function renderRecentFilter(show: boolean, value: string, onChange: (value: string) => void): ReactElement | undefined {
+  // Only worth a field when some remembered files are not in the list
+  if (!show) return undefined;
+  // The text is the list's own state; typing re-ranks the recent files
+  return (
+    <input
+      type="search"
+      className="vd-recent__filter"
+      value={value}
+      placeholder={t("ui.empty.filter")}
+      aria-label={t("ui.empty.filter")}
+      onChange={(e) => { onChange(e.target.value); }}
+      data-testid="recent-filter"
+    />
+  );
+}
+
+/** "No recent file matches." when the filter removed everything. */
+function renderNoRecentMatch(none: boolean): ReactElement | undefined {
+  if (!none) return undefined;
+  return <p className="vd-state__text" data-testid="recent-filter-none">{t("ui.empty.filter-none")}</p>;
 }
 
 /** One recent file. */

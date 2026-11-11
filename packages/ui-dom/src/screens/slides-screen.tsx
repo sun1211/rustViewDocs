@@ -21,6 +21,7 @@ import { applyMoreAction } from "./more-actions.js";
 import { PagedTopBar } from "./paged-chrome.js";
 import { useCommands, useScreenServices } from "./screen-context.js";
 import { usePaged } from "./use-paged.js";
+import { useSearchHandoff } from "./use-search-handoff.js";
 
 /** Props of the screen. */
 export interface SlidesScreenProps {
@@ -64,6 +65,9 @@ export function SlidesScreen({ doc }: SlidesScreenProps): ReactElement {
     if (wide) void viewer.updateView({ showSidebar: !sidebarOpen }); else setDrawerOpen(!drawerOpen);
   }, [viewer, wide, sidebarOpen, drawerOpen]);
   const closeSearch = useCallback(() => { setSearchOpen(false); search.clear(); }, [search]);
+
+  // A palette result for this deck: show its slide and open the find bar at it
+  useSearchHandoff(ui.pendingFind, patch, search, paged.count > 0, () => { setSearchOpen(true); }, (loc) => { if (loc.kind === "slide") paged.goTo(loc.index); });
 
   // A search hit lives on a slide: show that slide
   const hit = search.current;

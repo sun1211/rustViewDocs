@@ -66,6 +66,30 @@ function TabButton({ id, icon, label, active, onSelect }: { readonly id: string;
   );
 }
 
+/** The field above the outline tree: typing keeps the headings that match (typos and word starts included) and their parents. */
+export function OutlineFilter({ value, onChange }: { readonly value: string; readonly onChange: (value: string) => void }): ReactElement {
+  // Escape clears the field first; the app's own Escape handling only runs when the field is already empty
+  const handleKeyDown = (event: { readonly key: string; stopPropagation: () => void }): void => {
+    if (event.key === "Escape" && value !== "") { event.stopPropagation(); onChange(""); }
+  };
+  // The field is a search input: it is announced as one and has its own clear control in the browser
+  // Typing changes only the filter text; the tree below is computed from it by core's `filterOutline`
+  return (
+    <div className="vd-outline__filter">
+      <input
+        type="search"
+        className="vd-outline__filterfield"
+        value={value}
+        placeholder={t("ui.outline.filter")}
+        aria-label={t("ui.outline.filter")}
+        onChange={(e) => { onChange(e.target.value); }}
+        onKeyDown={handleKeyDown}
+        data-testid="outline-filter"
+      />
+    </div>
+  );
+}
+
 /** A visible row of the flattened outline. */
 export interface OutlineRow {
   readonly key: string;

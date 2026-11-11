@@ -2,10 +2,11 @@
 // The same screen shows PDF pages (`PdfScreen` in pdf-screen.tsx): a page is a page, whatever made it (ADR 0021).
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import type { LinkTarget, OutlineItem } from "@viewdocs/core/domain";
+import { filterOutline } from "@viewdocs/core/features";
 import type { ViewerDocument } from "@viewdocs/core/services";
 import { ignoreGone, isFeatureAvailable, useCapabilities, useDocumentUi, useOutline, useSearch, useViewSettings, useViewer, type SidebarTab } from "@viewdocs/react";
 import { GoToPopover, PageIndicator } from "../components/bars.js";
-import { OutlineTree, Sidebar, flattenOutline, type OutlineRow } from "../components/sidebar.js";
+import { OutlineFilter, OutlineTree, Sidebar, flattenOutline, type OutlineRow } from "../components/sidebar.js";
 import { ThumbnailList } from "../components/thumbnail-list.js";
 import { ViewerShell } from "../components/viewer-shell.js";
 import { t } from "../i18n.js";
@@ -17,10 +18,13 @@ import { applyMoreAction } from "./more-actions.js";
 import { PagedTopBar } from "./paged-chrome.js";
 import { useCommands, useScreenServices } from "./screen-context.js";
 import { usePaged } from "./use-paged.js";
+import { useSearchHandoff } from "./use-search-handoff.js";
 import { handleLinkOutcome } from "./links.js";
 
 /** Shared empty outline so an unloaded outline keeps a stable identity. */
 const NO_OUTLINE: readonly OutlineItem[] = [];
+/** Shared empty set of collapsed headings (a filtered outline shows every heading it kept). */
+const NO_COLLAPSED: ReadonlySet<string> = new Set();
 
 /** Props of the Word screen. */
 export interface WordScreenProps {
@@ -58,6 +62,7 @@ export function PagedTextScreen({ doc, kind }: PagedTextScreenProps): ReactEleme
   const [gotoOpen, setGotoOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const [outlineFilter, setOutlineFilter] = useState("");
   const wide = services.breakpoint === "desktop";
   const sidebarOpen = wide ? (view?.showSidebar ?? true) : drawerOpen;
 
@@ -67,6 +72,9 @@ export function PagedTextScreen({ doc, kind }: PagedTextScreenProps): ReactEleme
     else setDrawerOpen(!drawerOpen);
   }, [viewer, wide, sidebarOpen, drawerOpen]);
   const closeSearch = useCallback(() => { setSearchOpen(false); search.clear(); }, [search]);
+
+  // A palette result for this document: show its page and open the find bar at it
+  useSearchHandoff(ui.pendingFind, patch, search, paged.count > 0, () => { setSearchOpen(true); }, (loc) => { if (loc.kind === "page") paged.goTo(loc.index); });
 
   // Jump to the current search hit: its page, and (continuous) the line it is on
   const hit = search.current;
@@ -89,7 +97,10 @@ export function PagedTextScreen({ doc, kind }: PagedTextScreenProps): ReactEleme
   useCommands(onCommand);
 
   const outlineItems = outline.value ?? NO_OUTLINE;
-  const rows = useMemo(() => flattenOutline(outlineItems, collapsed), [outlineItems, collapsed]);
+  // The filter keeps matching headings and their parents; while filtering, nothing is collapsed so every match is visible
+  const filtering = outlineFilter.trim() !== "";
+  const shownItems = useMemo(() => filterOutline(outlineItems, outlineFilter), [outlineItems, outlineFilter]);
+  const rows = useMemo(() => flattenOutline(shownItems, filtering ? NO_COLLAPSED : collapsed), [shownItems, filtering, collapsed]);
   const canFullscreen = services.host.canFullscreen && isFeatureAvailable(capabilities, "view.paged");
   const showScrim = !wide && drawerOpen;
   const showStatus = view?.showStatusBar ?? true;
@@ -116,7 +127,7 @@ export function PagedTextScreen({ doc, kind }: PagedTextScreenProps): ReactEleme
       topbar={topBar}
       banner={renderBanner(services.loading, doc, viewer)}
       search={renderSearch(searchOpen, search, undefined, closeSearch)}
-      sidebar={renderSidebar({ open: sidebarOpen, drawer: !wide, tab: ui.sidebarTab, onTab: (tab) => { patch({ sidebarTab: tab }); }, doc, paged, rows, outlineLoading: outline.pending, collapsed, setCollapsed, goTo: paged.goTo, current: ui.current })}
+      sidebar={renderSidebar({ open: sidebarOpen, drawer: !wide, tab: ui.sidebarTab, onTab: (tab) => { patch({ sidebarTab: tab }); }, doc, paged, rows, outlineLoading: outline.pending, filter: outlineFilter, onFilter: setOutlineFilter, collapsed, setCollapsed, goTo: paged.goTo, current: ui.current })}
       scrim={renderDrawerScrim(showScrim, () => { setDrawerOpen(false); })}
       overlay={renderGoTo(gotoOpen, paged.count, closeGoto, submitGoto, ui.current)}
       status={renderStatus(showStatus, t("viewer.page-of", { page: ui.current + 1, count: paged.count }), t(`ui.status.mode-${mode}`), paged.zoom)}
@@ -180,6 +191,9 @@ interface SidebarInput {
   readonly paged: ReturnType<typeof usePaged>;
   readonly rows: readonly OutlineRow[];
   readonly outlineLoading: boolean;
+  /** The outline filter text and its setter. */
+  readonly filter: string;
+  readonly onFilter: (filter: string) => void;
   readonly collapsed: ReadonlySet<string>;
   readonly setCollapsed: (set: ReadonlySet<string>) => void;
   readonly goTo: (index: number, options?: { readonly smooth?: boolean }) => void;
@@ -212,7 +226,19 @@ function renderSidebarBody(s: SidebarInput, sizes: NonNullable<ReturnType<typeof
   if (s.tab === "thumbs") {
     return <ThumbnailList docId={s.doc.id} revision={s.doc.revision} kind="page" sizes={sizes} current={s.current} onSelect={(i) => { s.goTo(i); }} />;
   }
-  if (s.rows.length === 0 && !s.outlineLoading) return <p className="vd-state__text" style={{ padding: 8 }}>{t("ui.outline.empty")}</p>;
+  // A document with no headings has nothing to filter; a filter that matches nothing says so
+  if (s.rows.length === 0 && s.filter.trim() === "" && !s.outlineLoading) return <p className="vd-state__text" style={{ padding: 8 }}>{t("ui.outline.empty")}</p>;
+  return (
+    <>
+      <OutlineFilter value={s.filter} onChange={s.onFilter} />
+      {renderOutlineBody(s, toggle)}
+    </>
+  );
+}
+
+/** The tree, or "No headings match." when a filter removed everything. */
+function renderOutlineBody(s: SidebarInput, toggle: (row: OutlineRow) => void): ReactElement {
+  if (s.rows.length === 0 && s.filter.trim() !== "") return <p className="vd-state__text" style={{ padding: 8 }} data-testid="outline-filter-none">{t("ui.outline.filter-none")}</p>;
   return <OutlineTree rows={s.rows} activeKey={activeOutlineKey(s.rows, s.current)} onSelect={(row) => { s.goTo(row.target.index, { smooth: true }); }} onToggle={toggle} />;
 }
 

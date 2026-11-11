@@ -1,6 +1,7 @@
 // `t()`: looks up a message in the English catalogs and fills `{name}` placeholders and ICU plurals (convention §16).
 // Document content (file names, sheet names, author) is never passed through here as a key, only as a parameter.
 import errors from "@viewdocs/i18n/catalogs/en/errors.json" with { type: "json" };
+import search from "@viewdocs/i18n/catalogs/en/search.json" with { type: "json" };
 import ui from "@viewdocs/i18n/catalogs/en/ui.json" with { type: "json" };
 import viewer from "@viewdocs/i18n/catalogs/en/viewer.json" with { type: "json" };
 import warnings from "@viewdocs/i18n/catalogs/en/warnings.json" with { type: "json" };
@@ -9,7 +10,7 @@ import warnings from "@viewdocs/i18n/catalogs/en/warnings.json" with { type: "js
 export type MessageParams = Readonly<Record<string, string | number>>;
 
 /** All messages by key; English is the source (more languages add catalogs, never code). */
-const MESSAGES: Readonly<Record<string, string>> = { ...errors, ...ui, ...viewer, ...warnings };
+const MESSAGES: Readonly<Record<string, string>> = { ...errors, ...ui, ...search, ...viewer, ...warnings };
 
 /** Plural categories for English: exactly one is "one", everything else "other". */
 const PLURALS = new Intl.PluralRules("en");

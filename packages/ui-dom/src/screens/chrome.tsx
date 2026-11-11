@@ -27,6 +27,8 @@ export function renderSearch(open: boolean, search: SearchState, where: string |
       position={search.position}
       searching={search.searching}
       where={where}
+      suggestions={search.suggestions}
+      onSuggestion={search.setQuery}
       onQuery={search.setQuery}
       onMatchCase={search.setMatchCase}
       onNext={search.next}

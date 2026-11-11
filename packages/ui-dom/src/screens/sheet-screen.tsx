@@ -21,6 +21,7 @@ import { renderBanner, renderSearch, renderStatus } from "./chrome.js";
 import { handleLinkOutcome } from "./links.js";
 import { applyMoreAction } from "./more-actions.js";
 import { useCommands, useScreenServices } from "./screen-context.js";
+import { useSearchHandoff } from "./use-search-handoff.js";
 
 /** Props of the screen. */
 export interface SheetScreenProps {
@@ -116,6 +117,9 @@ export function SheetScreen({ doc }: SheetScreenProps): ReactElement {
     if (wide) patch({ sheetSidebarOpen: !ui.sheetSidebarOpen }); else setDrawerOpen(!drawerOpen);
   }, [wide, patch, ui.sheetSidebarOpen, drawerOpen]);
   const closeSearch = useCallback(() => { setSearchOpen(false); search.clear(); }, [search]);
+
+  // A palette result for this workbook: select its cell (on its sheet) and open the find bar at it
+  useSearchHandoff(ui.pendingFind, patch, search, true, () => { setSearchOpen(true); }, (loc) => { if (loc.kind === "cell") goTo(loc.sheet, loc.row, loc.col); });
   const setZoom = useCallback((z: number) => { patch({ zoom: clampZoom(z), fit: "none" }); }, [patch]);
 
   const copy = useCallback(() => { void viewer.copySelection(doc.id).then((ok) => { if (ok) services.notify(t("ui.copied"), { level: "success" }); }); }, [viewer, doc.id, services]);

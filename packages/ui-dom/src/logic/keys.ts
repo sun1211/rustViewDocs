@@ -4,7 +4,7 @@ import type { DocumentKind } from "@viewdocs/core/domain";
 
 /** What a key press can ask for. */
 export type Command =
-  | "open" | "close-tab" | "next-tab" | "previous-tab" | "search" | "search-next" | "search-previous" | "goto" | "next-page" | "previous-page" | "first-page" | "last-page"
+  | "open" | "close-tab" | "next-tab" | "previous-tab" | "palette" | "search-all" | "search" | "search-next" | "search-previous" | "goto" | "next-page" | "previous-page" | "first-page" | "last-page"
   | "zoom-in" | "zoom-out" | "zoom-actual" | "fit-width" | "fit-page" | "toggle-sidebar" | "fullscreen" | "present"
   | "toggle-notes" | "toggle-grid" | "escape" | "copy";
 
@@ -52,7 +52,10 @@ function commandForModifier(key: string, shift: boolean): Command | undefined {
     case "tab": return shift ? "previous-tab" : "next-tab";
     case "pagedown": return "next-tab";
     case "pageup": return "previous-tab";
-    case "f": return "search";
+    // Ctrl/Cmd+Shift+F searches the text of every open document; plain Ctrl/Cmd+F finds in this one
+    case "f": return shift ? "search-all" : "search";
+    // Ctrl/Cmd+K opens the palette: commands, documents, recent files and text
+    case "k": return "palette";
     case "g": return "goto";
     case "c": return "copy";
     case "=": case "+": return "zoom-in";

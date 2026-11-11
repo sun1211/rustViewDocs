@@ -370,6 +370,8 @@ function shortcutRows(): readonly ShortcutRow[] {
     { keys: "Ctrl/⌘ O", label: t("ui.shortcuts.open") },
     { keys: "Ctrl/⌘ W", label: t("ui.shortcuts.close-tab") },
     { keys: "Ctrl/⌘ Tab / Shift+Tab", label: t("ui.shortcuts.switch-tab") },
+    { keys: "Ctrl/⌘ K", label: t("ui.shortcuts.palette") },
+    { keys: "Ctrl/⌘ Shift+F", label: t("ui.shortcuts.search-all") },
     { keys: "Ctrl/⌘ F", label: t("ui.shortcuts.search") },
     { keys: "Enter / Shift+Enter", label: t("ui.shortcuts.next-hit") },
     { keys: "Ctrl/⌘ G", label: t("ui.shortcuts.goto") },

@@ -1,11 +1,13 @@
 // The app root (design "ViewerShell" + "HomeScreen"): chooses what to show from the host snapshot, owns the window-level
 // keyboard, drag and drop, theme, dialogs and toasts. It contains no document logic: that is core's.
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactElement } from "react";
+import { assertNever } from "@viewdocs/core/domain";
 import { stepTab } from "@viewdocs/core/features";
 import type { ViewerDocument, ViewerDialog, ViewerSnapshot } from "@viewdocs/core/services";
-import { ViewerProvider, useSnapshot, useViewer } from "@viewdocs/react";
+import { ViewerProvider, useRuntime, useSnapshot, useViewer } from "@viewdocs/react";
 import type { ViewerApi } from "@viewdocs/core/services";
 import { LoadingBar } from "../components/bars.js";
+import { CommandPalette } from "../components/command-palette.js";
 import { DocumentTabs, type DocumentTab } from "../components/document-tabs.js";
 import { NotificationStack } from "../components/notifications.js";
 import { InfoModal, LargeFileModal, LinkConfirmModal, PasswordModal, ShortcutsModal, WarningsModal } from "../components/dialogs.js";
@@ -13,6 +15,7 @@ import { EmptyState, ErrorState, Skeleton, hasFiles } from "../components/states
 import { useBreakpoint, useDevicePixelRatio, useSystemDark, useWindowKeys } from "../dom-hooks.js";
 import { t } from "../i18n.js";
 import { commandForKey, type Command } from "../logic/keys.js";
+import { pendingFindFor, type CommandContext, type PaletteAction, type PaletteMode } from "../logic/palette.js";
 import { applyTheme, resolveTheme } from "../theme.js";
 import { SlideshowScreen } from "../viewers/slideshow-screen.js";
 import type { HostBridge } from "./host.js";
@@ -51,6 +54,9 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
   const breakpoint = useBreakpoint();
   const systemDark = useSystemDark();
   const [panel, setPanel] = useState<Panel | undefined>(undefined);
+  // The palette (Ctrl/Cmd+K) or the content search (Ctrl/Cmd+Shift+F), while open
+  const [palette, setPalette] = useState<PaletteMode | undefined>(undefined);
+  const { ui: documentUi } = useRuntime();
   const notifications = useNotifications();
   const { notify } = notifications;
   const [dragOver, setDragOver] = useState(false);
@@ -87,25 +93,63 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
   const dispatch = useCallback((command: Command) => {
     // App-level commands first; the rest go to the screen that is showing
     if (command === "open") { void viewer.pickAndOpen(); return; }
+    // The palette opens over everything; Ctrl/Cmd+Shift+F opens it on the text of the open documents (with none open, on everything)
+    if (command === "palette") { setPalette((open) => (open === undefined ? "all" : undefined)); return; }
+    if (command === "search-all") { setPalette((snapshot?.documents.length ?? 0) > 0 ? "content" : "all"); return; }
     if (isTabCommand(command)) { runTabCommand(command, snapshot, viewer); return; }
     if (command === "escape" && snapshot?.dialog) { void viewer.answerDialog(snapshot.dialog.id, undefined); return; }
+    if (command === "escape" && palette) { setPalette(undefined); return; }
     if (command === "escape" && panel) { setPanel(undefined); return; }
     if (command === "escape" && snapshot?.show) { void viewer.stopShow(snapshot.show.docId); return; }
     commands.current?.(command);
     // The tab commands read the whole snapshot (document order, active tab), so it is a dependency too
-}, [viewer, snapshot, panel]);
+}, [viewer, snapshot, panel, palette]);
 
   const handleKey = useCallback((event: KeyboardEvent) => {
     // The slide show handles its own keys
     if (showing) return;
-    const command = commandForKey(event, { kind: active?.kind, searchOpen: false, typing: isTypingTarget(event.target), modal: dialogOpen || panel !== undefined });
+    const command = commandForKey(event, { kind: active?.kind, searchOpen: false, typing: isTypingTarget(event.target), modal: dialogOpen || panel !== undefined || palette !== undefined });
     if (command === undefined) return;
     // Handled keys must not also do the browser's thing (Ctrl+F find, Ctrl+G, F5 reload, zoom); copy is the exception:
     // its default raises the copy event that the page viewer turns into the engine's text, so it must still happen
     if (command !== "copy") event.preventDefault();
     dispatch(command);
-  }, [showing, active?.kind, dialogOpen, panel, dispatch]);
+  }, [showing, active?.kind, dialogOpen, panel, palette, dispatch]);
   useWindowKeys(handleKey);
+
+  const runPaletteAction = useCallback((action: PaletteAction) => {
+    // The palette closes first, so the command or the opened document gets the keyboard
+    setPalette(undefined);
+    switch (action.kind) {
+      case "command":
+        dispatch(action.command);
+        return;
+      // Panels (properties, shortcuts) are the app shell's own state
+      case "panel":
+        setPanel(action.panel);
+        return;
+      case "theme":
+        void viewer.updateView({ appTheme: action.theme });
+        return;
+      case "activate":
+        void viewer.activate(action.docId);
+        return;
+      // A recent file is opened through the host again: the file may have moved
+      case "recent":
+        void viewer.openRecent(action.sourceId);
+        return;
+      case "hit": {
+        // The document's screen takes the request once it is shown: it opens the find bar at the place of the hit
+        const doc = snapshot?.documents.find((d) => d.id === action.hit.docId);
+        if (!doc) return;
+        documentUi.patch(doc.id, doc.kind, { pendingFind: pendingFindFor(action.hit) });
+        void viewer.activate(doc.id);
+        return;
+      }
+      default:
+        assertNever(action);
+    }
+  }, [dispatch, viewer, snapshot, documentUi]);
 
   const handleDrop = useCallback((event: DragEvent) => {
     // Dropped files are resolved by the host (it keeps the paths) and opened like any other
@@ -123,8 +167,9 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
   };
   const showVeil = dragOver && active !== undefined;
   // While a dialog or panel is open the viewer behind it is inert: it takes no focus, clicks or keys
-  const behindModal = dialogOpen || panel !== undefined;
+  const behindModal = dialogOpen || panel !== undefined || palette !== undefined;
 
+  const paletteCommands = useMemo(() => ({ kind: active?.kind, documentCount: snapshot?.documents.length ?? 0, capabilities: snapshot?.capabilities, canFullscreen: host.canFullscreen }), [active?.kind, snapshot?.documents.length, snapshot?.capabilities, host.canFullscreen]);
   const services: ScreenServices = useMemo(() => ({ host, breakpoint, theme, notify, openPanel: setPanel, commands, loading: (snapshot?.opening.length ?? 0) > 0 }), [host, breakpoint, theme, notify, snapshot?.opening.length]);
 
   return (
@@ -139,6 +184,7 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
       >
         <div className="vd-app__main" inert={behindModal}>{renderBody(snapshot, active, dragOver, viewer, host)}</div>
         {renderPanel(panel, active, snapshot, viewer, () => { setPanel(undefined); })}
+        {renderPalette(palette, snapshot, active, paletteCommands, runPaletteAction, () => { setPalette(undefined); })}
         {renderDialog(snapshot?.dialog, viewer)}
         {renderDropVeil(showVeil)}
         <NotificationStack items={notifications.items} onDismiss={notifications.dismiss} onAction={notifications.runAction} />
@@ -314,6 +360,13 @@ function renderPanel(panel: Panel | undefined, active: ViewerDocument | undefine
     );
   }
   return undefined;
+}
+
+/** The palette, while open. Keyed by mode so switching between the two starts a fresh field. */
+function renderPalette(mode: PaletteMode | undefined, snapshot: ViewerSnapshot | undefined, active: ViewerDocument | undefined, commands: CommandContext, onRun: (action: PaletteAction) => void, onClose: () => void): ReactElement | undefined {
+  // Closed, or before the first snapshot: nothing to search
+  if (mode === undefined || !snapshot) return undefined;
+  return <CommandPalette key={mode} mode={mode} documents={snapshot.documents} activeId={active?.id} recents={snapshot.recents} commands={commands} onRun={onRun} onClose={onClose} />;
 }
 
 /** The dialog core is waiting on, if any. */

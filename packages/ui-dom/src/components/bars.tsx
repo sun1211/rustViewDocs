@@ -19,6 +19,9 @@ export interface SearchBarProps {
   readonly searching: boolean;
   /** Excel names the sheet of the current hit. */
   readonly where: string | undefined;
+  /** Spellings of words of this document that are close to the query, offered when nothing was found. */
+  readonly suggestions?: readonly string[] | undefined;
+  readonly onSuggestion?: ((query: string) => void) | undefined;
   readonly onQuery: (query: string) => void;
   readonly onMatchCase: (matchCase: boolean) => void;
   readonly onNext: () => void;
@@ -53,6 +56,7 @@ export function SearchBar(props: SearchBarProps): ReactElement {
         data-testid="search-input"
       />
       <span className={getCountClass(props)} role="status" data-testid="search-count">{getCountText(props)}</span>
+      {renderSuggestions(props)}
       <IconButton icon="up" label={t("ui.search.previous")} shortcut="Shift+Enter" onClick={onPrevious} disabled={props.total === 0} testId="search-previous" />
       <IconButton icon="down" label={t("ui.search.next")} shortcut="Enter" onClick={onNext} disabled={props.total === 0} testId="search-next" />
       <label className="vd-check">
@@ -62,6 +66,20 @@ export function SearchBar(props: SearchBarProps): ReactElement {
       <span className="vd-topbar__spacer" />
       <IconButton icon="close" label={t("ui.search.close")} shortcut="Esc" onClick={onClose} testId="search-close" />
     </div>
+  );
+}
+
+/** "Did you mean: renewal": the document's own close words, as buttons that run the corrected search (only after "No results"). */
+function renderSuggestions(p: SearchBarProps): ReactElement | undefined {
+  // Suggestions are optional: callers that do not offer them pass nothing
+  const list = p.suggestions ?? [];
+  // They belong to the "No results" note: while there are hits or a search runs they would only be noise
+  if (list.length === 0 || !showsNone(p)) return undefined;
+  return (
+    <span className="vd-search__suggest" data-testid="search-suggestions">
+      <span>{t("ui.search.suggest")}</span>
+      {list.map((text) => <button key={text} type="button" className="vd-search__suggestion" onClick={() => { p.onSuggestion?.(text); }} data-testid="search-suggestion">{text}</button>)}
+    </span>
   );
 }
 
