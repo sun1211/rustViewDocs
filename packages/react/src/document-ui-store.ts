@@ -1,7 +1,7 @@
 // Per-document view state that lives in the UI: zoom, fit mode, layout, current page or slide, sheet tab, panels.
 // Transitions use core's pure zoom functions (architect §4.3 `features/paged-view`); nothing here touches the engine.
 import { MAX_ZOOM, MIN_ZOOM, clampZoom, nextZoomStep, previousZoomStep } from "@viewdocs/core/features";
-import type { DocumentKind, PageLayoutMode } from "@viewdocs/core/domain";
+import type { ChunkLocation, DocumentKind, PageLayoutMode } from "@viewdocs/core/domain";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 /** How the zoom is chosen: a fixed value, or recomputed from the viewport. */
@@ -9,6 +9,12 @@ export type FitMode = "none" | "width" | "page";
 
 /** The sidebar tab shown for Word documents. */
 export type SidebarTab = "thumbs" | "outline";
+
+/** A search result the user chose in the palette: the place to show and a word that really occurs there (for the find bar). */
+export interface PendingFind {
+  readonly query: string;
+  readonly location: ChunkLocation;
+}
 
 /** UI state of one document. */
 export interface DocumentUi {
@@ -26,6 +32,8 @@ export interface DocumentUi {
   readonly gridOpen: boolean;
   /** Selected cell of the active sheet. */
   readonly cell: { readonly row: number; readonly col: number } | undefined;
+  /** A palette result waiting for the document's screen to open at it (the screen takes it once and clears it). */
+  readonly pendingFind: PendingFind | undefined;
 }
 
 /** State of the store: UI state by document id. */
@@ -36,7 +44,7 @@ export interface DocumentUiState {
 /** Defaults for a document that has no state yet; Word and PDF fit the width, Slides and vector artboards the page, until the user zooms. */
 export function initialDocumentUi(kind: DocumentKind): DocumentUi {
   const fit: FitMode = kind === "word" || kind === "pdf" ? "width" : kind === "slides" || kind === "vector" || kind === "design" ? "page" : "none";
-  return { zoom: 1, fit, layout: "continuous", current: 0, sheet: 0, sidebarTab: "thumbs", sheetSidebarOpen: false, notesOpen: false, gridOpen: false, cell: undefined };
+  return { zoom: 1, fit, layout: "continuous", current: 0, sheet: 0, sidebarTab: "thumbs", sheetSidebarOpen: false, notesOpen: false, gridOpen: false, cell: undefined, pendingFind: undefined };
 }
 
 /** The store and its actions. */

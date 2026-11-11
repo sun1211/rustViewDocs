@@ -7,5 +7,6 @@ export * from "./use-resource.js";
 export * from "./sheet-controller.js";
 export * from "./use-sheet.js";
 export * from "./use-search.js";
+export * from "./use-workspace-search.js";
 export * from "./use-slide-show.js";
 export * from "./is-gone.js";
