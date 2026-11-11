@@ -302,6 +302,31 @@ body{overflow:hidden;-webkit-font-smoothing:antialiased}
 .vd-spinner{flex:none;width:14px;height:14px;border:2px solid var(--border-strong);border-top-color:var(--accent);border-radius:var(--radius-pill);animation:vd-spin 800ms linear infinite}
 @keyframes vd-spin{to{transform:rotate(360deg)}}
 
+/* mobile (design "Mobile"): bottom sheet, phone search bar, bottom navigation, 44px touch targets */
+.vd-drawerscrim{position:absolute;inset:0;background:var(--scrim);z-index:calc(var(--z-drawer) - 1)}
+.vd-sheet{position:absolute;left:0;right:0;bottom:0;z-index:var(--z-modal);padding:8px 0 16px;background:var(--topbar);border-radius:var(--radius-lg) var(--radius-lg) 0 0;box-shadow:var(--shadow-modal);color:var(--text)}
+.vd-sheet__grab{width:36px;height:4px;margin:0 auto 8px;border-radius:var(--radius-pill);background:var(--border-strong)}
+.vd-sheet__title{padding:4px 16px 8px;font:500 13px/20px var(--font-sans);color:var(--text-muted)}
+.vd-sheet .vd-menu{min-width:0;width:100%;padding:0;border:0;box-shadow:none;border-radius:0}
+.vd-sheet .vd-menu__item{height:48px;padding:0 16px}
+.vd-search--mobile{gap:4px;padding:0 8px}
+.vd-search--mobile .vd-search__field{flex:1;min-width:0}
+.vd-search--mobile .vd-iconbtn{width:36px;height:36px}
+.vd-search--mobile .vd-search__count{min-width:0;white-space:nowrap}
+.vd-mnav{height:56px;display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 8px;background:var(--topbar);border-top:1px solid var(--border);flex:none}
+.vd-mnav .vd-iconbtn{width:44px;height:44px}
+.vd-mnav__pos{font:500 13px/20px var(--font-sans);color:var(--text-muted);min-width:56px;text-align:center}
+.vd-mobile .vd-iconbtn{width:44px;height:44px}
+.vd-mobile .vd-topbar{padding:0 4px;gap:0}
+.vd-mobile .vd-file{flex:1;min-width:0}
+.vd-mobile .vd-topbar__spacer{display:none}
+.vd-mobile .vd-pageinput{width:40px}
+.vd-mobile .vd-pager .vd-tipwrap{display:none}
+.vd-sheet .vd-menu__item kbd{display:none}
+.vd-mobile .vd-sheettabs .vd-iconbtn{display:none}
+.vd-mobile .vd-sheettabs .vd-stats{display:none}
+.vd-mobile .vd-sheettab{height:36px}
+
 /* responsive (design "Layout"): drawer sidebar under 1200px, phone layout under 768px */
 @media (max-width:1199px){
   .vd-sidebar.is-drawer{position:absolute;top:0;bottom:0;left:0;z-index:var(--z-drawer);box-shadow:var(--shadow-modal)}

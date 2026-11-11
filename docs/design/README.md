@@ -35,3 +35,7 @@ One rule is the app's own addition, mirrored into the design file so the two sta
 | ≥ 1200 px | full layout, sidebar beside the canvas |
 | 768–1199 px | sidebar is a drawer over a scrim; Fit options merge into the zoom dropdown |
 | < 768 px | top bar keeps toggle, name, page box, search, more; floating page indicator; no zoom controls (pinch) |
+
+## Mobile group (added to the design sheet)
+
+The sheet has a "Mobile" group with 390 px phone frames: `MobileScreen` (Word), `MobileExcelScreen`, `MobileSlidesScreen`, `MobileSearchScreen`, `MobileDrawerScreen`, `MobileMenuScreen`, `MobileHomeScreen`, and the parts they use: `BottomSheet` (the More menu on phones), `MobileSearchBar` and `MobileNav` (slides: previous, position, next, all slides, Present). Phone rules: 44 px touch targets, no zoom buttons or page arrows (swipe and pinch), the sidebar is a drawer over the scrim, the sheet tabs scroll. The `.vd-sheet`, `.vd-search--mobile`, `.vd-mnav` and `.vd-mobile` rules are in the design sheet and mirrored into `viewdocs.css` (`[F-UI-17]`).
