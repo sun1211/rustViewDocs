@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
 import { CancelledError, NotFoundError, ValidationError } from "@viewdocs/core/errors";
 import { createViewer, type ViewerApi, type ViewerSnapshot } from "@viewdocs/core/services";
-import { FakeClipboard, FakeClock, FakeDocumentEngine, FakeLinkLauncher, MemoryFileSource, MemoryKeyValueStore, TEST_LIMITS, fakeWord } from "@viewdocs/core/testing";
-import { MAX_IN_FLIGHT, METHODS, METHOD_NAMES, RemoteError, createInProcessPair, createRemoteViewer, describeAny, serveViewer } from "../src/index.js";
+import { FakeClipboard, FakeClock, FakeDocumentEngine, FakeLinkLauncher, MemoryFileSource, MemoryKeyValueStore, TEST_LIMITS, fakeWord, scriptedWord } from "@viewdocs/core/testing";
+import { MAX_IN_FLIGHT, METHODS, METHOD_NAMES, PROTOCOL_VERSION, RemoteError, createInProcessPair, createRemoteViewer, describeAny, serveViewer } from "../src/index.js";
 
 // A minimal Word package so detection routes the file to the fake engine
 const docx = zipSync({ "word/document.xml": strToU8("<w:document/>") });
@@ -157,5 +157,66 @@ describe("protocol", () => {
     // The 20 requests over the limit were refused with a typed error
     expect(outcomes).toHaveLength(20);
     expect(describeAny(outcomes[0]).key).toBe("error.validation");
+  });
+  it("[F-SEARCH-15] carries hybrid search across the transport: prepare, search, suggest and the snapshot's index state", async () => {
+    // A real viewer over a scripted two-page document, served on one end and used through the other
+    const files = new MemoryFileSource();
+    const file = files.add("f", "lease.docx", docx);
+    const viewer = await createViewer({
+      engine: new FakeDocumentEngine(() => scriptedWord([["The invoice is due monthly"], ["Late fee applies"]])), files, store: new MemoryKeyValueStore(), clock: new FakeClock(),
+      clipboard: new FakeClipboard(), launcher: new FakeLinkLauncher(), limits: TEST_LIMITS, platform: {}, fontPack: [], newId: () => "d1", yieldToHost: async () => undefined,
+    });
+    const [host, ui] = createInProcessPair();
+    serveViewer(viewer, host);
+    const remote = createRemoteViewer(ui);
+    await remote.openFiles([file]);
+    // Indexing starts on request and finishes in the background; the snapshot says when
+    await remote.prepareSearch();
+    for (let i = 0; i < 100 && (await remote.snapshot()).searchIndex.pending > 0; i++) await new Promise((r) => setTimeout(r, 2));
+    expect((await remote.snapshot()).searchIndex.pending).toBe(0);
+    // A search crosses the wire with its scope, and the hit comes back as plain data (ranges, not HTML)
+    const res = await remote.searchAll({ query: "late fee", scope: { kind: "document", docId: "d1" }, limit: 5 });
+    expect(res.hits[0]).toMatchObject({ docName: "lease.docx", location: { kind: "page", index: 1 } });
+    expect(res.hits[0]?.snippet.marks.length).toBeGreaterThan(0);
+    expect(await remote.suggest("d1", "invoise")).toEqual(["invoice"]);
+    // Cancellation reaches the host like any other call
+    const controller = new AbortController();
+    const cancelled = remote.searchAll({ query: "invoice", scope: { kind: "all" } }, controller.signal);
+    controller.abort();
+    await expect(cancelled).rejects.toBeInstanceOf(CancelledError);
+  });
+
+  it("[F-SEARCH-15] refuses malformed search arguments before core runs, and the version marks the new methods", async () => {
+    const calls: string[] = [];
+    const [host, ui] = createInProcessPair();
+    serveViewer(stub({ searchAll: async () => { calls.push("searchAll"); return {}; }, suggest: async () => { calls.push("suggest"); return []; } }), host);
+    const replies: Array<{ id: number; ok: boolean }> = [];
+    ui.onMessage((f) => replies.push(f as { id: number; ok: boolean }));
+    // Wrong shapes: no scope, an unknown scope kind, a document scope without an id, an over-long query, silly sizes, a bad id
+    const bad: unknown[][] = [
+      [{ query: "x" }],
+      [{ query: "x", scope: { kind: "everything" } }],
+      [{ query: "x", scope: { kind: "document" } }],
+      [{ query: "y".repeat(5000), scope: { kind: "all" } }],
+      [{ query: "x", scope: { kind: "all" }, limit: 0 }],
+      [{ query: "x", scope: { kind: "all" }, limit: 100_000 }],
+      [{ query: "x", scope: { kind: "all" }, offset: -1 }],
+      [{ query: "x", scope: { kind: "all" }, candidateLimit: 1e9 }],
+    ];
+    bad.forEach((args, i) => ui.send({ t: "req", id: i + 1, method: "searchAll", args }));
+    ui.send({ t: "req", id: 100, method: "suggest", args: ["", "x"] });
+    ui.send({ t: "req", id: 101, method: "suggest", args: ["d1", "y".repeat(5000)] });
+    await new Promise((r) => setTimeout(r, 10));
+    // Every one is answered with an error and none reached the viewer
+    expect(calls).toEqual([]);
+    expect(replies.every((r) => r.ok === false)).toBe(true);
+    expect(replies).toHaveLength(bad.length + 2);
+    // A well-formed request does reach it
+    ui.send({ t: "req", id: 200, method: "searchAll", args: [{ query: "x", scope: { kind: "all" } }] });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(calls).toEqual(["searchAll"]);
+    // The method table grew, so the version moved
+    expect(PROTOCOL_VERSION).toBe(2);
+    expect(METHOD_NAMES).toEqual(expect.arrayContaining(["prepareSearch", "searchAll", "suggest"]));
   });
 });

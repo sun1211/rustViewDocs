@@ -7,7 +7,7 @@ export const METHOD_NAMES = [
   "snapshot", "pickAndOpen", "openFiles", "openRecent", "activate", "close", "reload", "dismissFailure", "dismissChange", "answerDialog",
   "pageSizes", "renderPage", "renderTile", "thumbnail", "pageContent", "slideInfos", "media",
   "positionAt", "selectText", "selectCells", "clearSelection", "copySelection",
-  "search", "searchStep", "clearSearch", "outline", "activateLink",
+  "search", "searchStep", "clearSearch", "prepareSearch", "searchAll", "suggest", "outline", "activateLink",
   "sheetStyles", "sheetGeometry", "sheetWindow", "sheetObjects", "cellInfo", "recalc",
   "startShow", "showNext", "showPrevious", "showGoto", "showFrame", "showPresenter", "stopShow",
   "setWordView", "updateView", "clearRecents",

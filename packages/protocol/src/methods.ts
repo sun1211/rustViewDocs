@@ -1,7 +1,7 @@
 // The method table: for every `ViewerApi` method, the zod schema of its arguments and how the host runs it.
 // The UI process is untrusted (convention §11.2): nothing it sends reaches core before it passes these schemas.
 import { z } from "zod";
-import type { FindOptions, Pos, ViewSettings } from "@viewdocs/core/domain";
+import type { Pos, SearchRequest, ViewerFindOptions, ViewSettings } from "@viewdocs/core/domain";
 import type { WordView } from "@viewdocs/core/domain";
 import type { ViewerApi } from "@viewdocs/core/services";
 import { METHOD_NAMES, type RemoteMethodName } from "./method-names.js";
@@ -20,7 +20,19 @@ const pointPt = z.object({ x: finite, y: finite });
 const pos = z.object({ page: index, run: index, offset: index });
 const cellRange = z.object({ firstRow: index, firstCol: index, lastRow: index, lastCol: index });
 const openedFile = z.object({ id: z.string().min(1).max(512), name: z.string().min(1).max(1024), size: z.number().int().min(0) });
-const findOptions = z.object({ matchCase: z.boolean().optional(), wholeWord: z.boolean().optional(), maxResults: z.number().int().min(1).max(100_000).optional() });
+const chunkLocation = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("page"), index }),
+  z.object({ kind: z.literal("slide"), index }),
+  z.object({ kind: z.literal("cell"), sheet: index, row: index, col: index }),
+]);
+const findOptions = z.object({ matchCase: z.boolean().optional(), wholeWord: z.boolean().optional(), maxResults: z.number().int().min(1).max(100_000).optional(), anchor: chunkLocation.optional() });
+const searchRequest = z.object({
+  query: z.string().max(MAX_TEXT),
+  scope: z.discriminatedUnion("kind", [z.object({ kind: z.literal("all") }), z.object({ kind: z.literal("document"), docId })]),
+  limit: z.number().int().min(1).max(1000).optional(),
+  offset: z.number().int().min(0).max(1_000_000).optional(),
+  candidateLimit: z.number().int().min(1).max(10_000).optional(),
+});
 const wordViewPatch = z.object({
   mode: z.enum(["print", "web", "read"]).optional(), markup: z.boolean().optional(), fieldCodes: z.boolean().optional(),
   paper: z.enum(["light", "dark", "sepia"]).optional(), webWidthPt: z.number().min(100).max(10_000).optional(),
@@ -86,9 +98,12 @@ export const METHODS = {
   selectCells: method(z.tuple([docId, index, cellRange]), (v, [d, sh, r]) => v.selectCells(d, sh, r)),
   clearSelection: method(z.tuple([docId]), (v, [d]) => v.clearSelection(d)),
   copySelection: method(z.tuple([docId]), (v, [d]) => v.copySelection(d)),
-  search: method(z.tuple([docId, z.string().max(MAX_TEXT), findOptions]), (v, [d, q, o], s) => v.search(d, q, defined(o) as FindOptions, s)),
+  search: method(z.tuple([docId, z.string().max(MAX_TEXT), findOptions]), (v, [d, q, o], s) => v.search(d, q, defined(o) as ViewerFindOptions, s)),
   searchStep: method(z.tuple([docId, z.enum(["next", "previous"])]), (v, [d, dir]) => v.searchStep(d, dir)),
   clearSearch: method(z.tuple([docId]), (v, [d]) => v.clearSearch(d)),
+  prepareSearch: method(z.tuple([]), (v) => v.prepareSearch()),
+  searchAll: method(z.tuple([searchRequest]), (v, [r], s) => v.searchAll(defined(r) as SearchRequest, s)),
+  suggest: method(z.tuple([docId, z.string().max(MAX_TEXT)]), (v, [d, q]) => v.suggest(d, q)),
   outline: method(z.tuple([docId]), (v, [d]) => v.outline(d)),
   activateLink: method(z.tuple([docId, linkTarget]), (v, [d, t]) => v.activateLink(d, t)),
   sheetStyles: method(z.tuple([docId]), (v, [d]) => v.sheetStyles(d)),

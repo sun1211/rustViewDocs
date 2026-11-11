@@ -5,7 +5,7 @@ import type { ErrorDescription } from "@viewdocs/core/errors";
 import type { ViewerSnapshot } from "@viewdocs/core/services";
 
 /** Version of the frame format and method table; bump when either changes incompatibly. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** Limits on what a peer may send in one request (hostile-input rule: the UI process is untrusted). */
 export const MAX_METHOD_NAME = 64;
