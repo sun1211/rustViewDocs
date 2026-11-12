@@ -227,12 +227,11 @@ await suite("Notification cards", {}, async () => {
     await byId("toast").waitFor({ timeout: 3000 });
     check(((await byId("toast-card").getAttribute("class")) ?? "").includes("is-warning"), "the card has the warning tone");
     check((await page().locator(".vd-toast__icon .vd-icon").count()) === 1 && (await count("toast-close")) === 1, "icon badge and close button");
-    check((await page().locator(".vd-toast__bar").count()) === 1, "a countdown bar");
+    check((await page().locator(".vd-toast__bar").count()) === 0, "no countdown bar");
     // 2. A warning stays 6 s: under the pointer it stays longer and the bar stops; moving away lets it go
     await byId("toast").hover();
     await page().waitForTimeout(7000);
     check((await count("toast")) === 1, "still there after 7 s under the pointer");
-    check((await page().locator(".vd-toast__bar").evaluate((e) => getComputedStyle(e).animationPlayState)) === "paused", "the countdown bar is paused");
     await page().mouse.move(8, 400);
     await byId("toast").waitFor({ state: "detached", timeout: 12000 });
     // 3. The close button removes a card at once

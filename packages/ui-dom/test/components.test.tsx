@@ -337,7 +337,7 @@ describe("tabs, notifications and confirmations", () => {
   it("[F-UI-15] a toast shows level, title, count, action and close; the stack draws nothing when empty", () => {
     // A fully loaded card: every optional part is present, so every part must be drawn
     const out = html(<Toast tone="warning" title="Careful" count={3} actionLabel="Fix" onAction={noop} onDismiss={noop} durationMs={6000}>Something</Toast>);
-    for (const part of ["is-warning", "Careful", "×3", "Fix", "toast-close", "vd-toast__bar"]) expect(out).toContain(part);
+    for (const part of ["is-warning", "Careful", "×3", "Fix", "toast-close"]) expect(out).toContain(part);
     // Nothing to say: no empty region is left in the page
     expect(html(<NotificationStack items={[]} onDismiss={noop} onAction={noop} />)).toBe("");
     // A success card is a polite live region
