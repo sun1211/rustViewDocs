@@ -59,9 +59,6 @@ function NotificationCard({ item, onDismiss, onAction }: CardProps): ReactElemen
         actionLabel={item.actionLabel}
         onAction={() => { onAction(item); }}
         onDismiss={() => { onDismiss(item.id); }}
-        durationMs={item.durationMs}
-        stamp={item.stamp}
-        paused={paused}
       >
         {item.message}
       </Toast>

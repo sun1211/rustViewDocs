@@ -1,5 +1,5 @@
 // Search bar, go-to popover, cell bar, sheet tabs, notes strip, status bar, loading bar, page indicator, toast and banner.
-import { useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
+import { useEffect, useState, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
 import type { NotificationLevel } from "@viewdocs/core/features";
 import type { SheetSummary } from "@viewdocs/core/domain";
 import { useElement } from "../dom-hooks.js";
@@ -349,21 +349,16 @@ export interface ToastProps {
   readonly onAction?: (() => void) | undefined;
   /** Shows the close button when given. */
   readonly onDismiss?: (() => void) | undefined;
-  /** Shows the countdown bar for this many ms when given (it restarts when `stamp` changes). */
-  readonly durationMs?: number | undefined;
-  readonly stamp?: number | undefined;
-  /** Freezes the countdown bar while the pointer is over the card. */
-  readonly paused?: boolean | undefined;
 }
 
 /** Icon per level: a check for success, "i" for news, a triangle for problems. */
 const TOAST_ICONS: Readonly<Record<NotificationLevel, IconName>> = { success: "check", info: "info", warning: "alert", error: "alert" };
 
-/** A notification card (design "Toast"): level icon, optional title, message, action, close and countdown. */
-export function Toast({ children, tone, title, count, actionLabel, onAction, onDismiss, durationMs, stamp, paused }: ToastProps): ReactElement {
+/** A notification card (design "Toast"): level icon, optional title, message, action and close. */
+export function Toast({ children, tone, title, count, actionLabel, onAction, onDismiss }: ToastProps): ReactElement {
   // The level decides the icon and colour; a card without a level reads as plain information
   const level: NotificationLevel = tone ?? "info";
-  // Layout: icon badge, body (title + message), count, action, close; the countdown bar lies along the bottom edge
+  // Layout: icon badge, body (title + message), count, action, close
   return (
     <div className={getToastClass(level)} data-testid="toast-card">
       <span className="vd-toast__icon"><Icon name={TOAST_ICONS[level]} /></span>
@@ -374,7 +369,6 @@ export function Toast({ children, tone, title, count, actionLabel, onAction, onD
       {renderToastCount(count)}
       {renderToastAction(actionLabel, onAction)}
       {renderToastDismiss(onDismiss)}
-      {renderToastBar(durationMs, stamp, paused)}
     </div>
   );
 }
@@ -412,22 +406,6 @@ function renderToastDismiss(onDismiss: (() => void) | undefined): ReactElement |
       <Icon name="close" size={14} />
     </button>
   );
-}
-
-/** The thin countdown bar along the bottom edge; keyed by `stamp` so a repeat restarts it. */
-function renderToastBar(durationMs: number | undefined, stamp: number | undefined, paused: boolean | undefined): ReactElement | undefined {
-  if (durationMs === undefined) return undefined;
-  return <i key={getBarKey(stamp)} className="vd-toast__bar" style={getToastBarStyle(durationMs, paused === true)} aria-hidden="true" />;
-}
-
-/** The bar's React key: a repeat bumps `stamp`, which remounts the bar and restarts its animation. */
-function getBarKey(stamp: number | undefined): number {
-  return stamp === undefined ? 0 : stamp;
-}
-
-/** The bar's animation runs for the visible time and freezes while the card is paused. */
-function getToastBarStyle(durationMs: number, paused: boolean): CSSProperties {
-  return { animationDuration: `${durationMs}ms`, animationPlayState: paused ? "paused" : "running" };
 }
 
 /** Props of the banner (the "file changed on disk" strip). */

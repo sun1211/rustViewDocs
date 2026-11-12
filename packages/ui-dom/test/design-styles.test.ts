@@ -57,10 +57,10 @@ describe("the app stylesheet follows the design system", () => {
   });
 
   it("[F-UI-17] the three newer components are in the design sheet and in the app: document tabs, notification toast, confirm dialog", () => {
-    // The rules that make each one what it is: the tab strip and tab, the toast with its countdown bar, the dialog badge and subject box
+    // The rules that make each one what it is: the tab strip and tab, the toast, the dialog badge and subject box
     const design = parseRules(/<style[^>]*>([\s\S]*?)<\/style>/.exec(readFileSync(join(import.meta.dirname, "../../../docs/design/viewdocs-design-system.html"), "utf8"))?.[1] ?? "");
     const app = parseRules(readFileSync(join(import.meta.dirname, "../src/styles/viewdocs.css"), "utf8"));
-    for (const selector of [".vd-tabstrip", ".vd-doctab", ".vd-doctab.is-active", ".vd-toast", ".vd-toast__bar", ".vd-modal__badge", ".vd-modal__detail"]) {
+    for (const selector of [".vd-tabstrip", ".vd-doctab", ".vd-doctab.is-active", ".vd-toast", ".vd-modal__badge", ".vd-modal__detail"]) {
       expect(design.has(selector), `${selector} in the design`).toBe(true);
       expect(app.has(selector), `${selector} in the app`).toBe(true);
     }
