@@ -207,7 +207,7 @@ baselines (review the images first).
 | F-DESK-174 | A spinner tab while a file is opening; a dot and a tooltip on a tab whose file changed on disk; Reload clears the dot | E2E `13-tabs` | done |
 | F-DESK-175 | At phone width the strip scrolls inside itself: no sideways page scroll (tooltip included), the + stays reachable, the active tab stays in view | E2E `13-tabs` | done |
 | F-DESK-176 | The large-file and link questions follow the design: tone badge, one sentence, the subject in a box (mono URL), a hint, the safe button focused; Enter on the focused button answers | E2E `05-dialogs` | done |
-| F-DESK-177 | A notification card has a tone badge, close and countdown bar; the countdown pauses under the pointer; close removes it; Try again folds into the same card (×2) | E2E `05-dialogs` | done |
+| F-DESK-177 | A notification card has a tone badge and close, with no edge line or countdown bar; the timer pauses under the pointer; close removes it; Try again folds into the same card (×2) | E2E `05-dialogs` | done |
 | F-DESK-180 | Pages are shown pixel for pixel at 1x and 2x, at every zoom and for every kind of document (Word, PDF, vector, design): bitmap size equals the device pixels covered, on a device pixel | E2E `14-sharpness` | done |
 | F-DESK-181 | Page thumbnails (120 CSS px), slide thumbnails and the slide grid are requested at their on-screen device width and shown pixel for pixel | E2E `14-sharpness` | done |
 | F-DESK-182 | The sheet grid canvas and the slide show frame are shown pixel for pixel | E2E `14-sharpness` | done |

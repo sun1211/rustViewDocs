@@ -219,7 +219,7 @@ const fresh = async () => { await dismissIfOpen(); await goHome(); };
 
 await suite("Notification cards", {}, async () => {
   await test("[F-DESK-177] a notification card has its parts (tone badge, message, close, countdown), pauses under the pointer, closes on request, and Try again folds into the same card", async () => {
-    // 1. A blocked link in the guide is a warning card with a filled icon badge, a close button and a countdown bar
+    // 1. A blocked link in the guide is a warning card with a filled icon badge, a close button, no edge line and no countdown bar
     await fresh();
     await openAndWait(fixtures().guide, "Style guide.docx");
     await page().locator('[data-testid="page-link"]').first().waitFor({ timeout: 10000 });
@@ -228,7 +228,7 @@ await suite("Notification cards", {}, async () => {
     check(((await byId("toast-card").getAttribute("class")) ?? "").includes("is-warning"), "the card has the warning tone");
     check((await page().locator(".vd-toast__icon .vd-icon").count()) === 1 && (await count("toast-close")) === 1, "icon badge and close button");
     check((await page().locator(".vd-toast__bar").count()) === 0, "no countdown bar");
-    // 2. A warning stays 6 s: under the pointer it stays longer and the bar stops; moving away lets it go
+    // 2. A warning stays 6 s: under the pointer it stays longer; moving away lets it go
     await byId("toast").hover();
     await page().waitForTimeout(7000);
     check((await count("toast")) === 1, "still there after 7 s under the pointer");
