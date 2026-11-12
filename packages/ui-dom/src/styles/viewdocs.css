@@ -283,11 +283,12 @@ body{overflow:hidden;-webkit-font-smoothing:antialiased}
 .vd-tabstrip{display:flex;align-items:center;gap:4px;height:var(--control);padding:0 8px;background:var(--sidebar);border-bottom:1px solid var(--border);flex:none}
 .vd-tabstrip__list{display:flex;align-items:flex-end;gap:2px;min-width:0;height:100%;padding-top:4px;overflow-x:auto;scrollbar-width:none}
 .vd-tabstrip__list::-webkit-scrollbar{display:none}
-.vd-tabstrip .vd-iconbtn{width:28px;height:28px;flex:none}
+.vd-tabstrip .vd-iconbtn{width:28px;height:28px;flex:none;background:var(--hover)}
+.vd-tabstrip .vd-iconbtn:hover{background:var(--pressed)}
 .vd-tabstrip .vd-icon{width:16px;height:16px}
 /* the "+" sits at the right edge when tabs fill the strip: its tooltip grows leftwards so it never widens the page */
 .vd-tabstrip .vd-tip{left:auto;right:0;transform:none}
-.vd-doctab{position:relative;flex:0 1 200px;min-width:96px;display:flex;align-items:center;height:100%;border-radius:0;color:var(--text-muted);font:500 13px/20px var(--font-sans)}
+.vd-doctab{position:relative;flex:0 1 200px;min-width:96px;display:flex;align-items:center;height:100%;border-radius:var(--radius-sm) var(--radius-sm) 0 0;color:var(--text-muted);font:500 13px/20px var(--font-sans)}
 .vd-doctab:hover{background:var(--hover);color:var(--text)}
 .vd-doctab.is-active{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
 .vd-doctab__main{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:100%;padding:0 4px 0 12px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
