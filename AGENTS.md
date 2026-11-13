@@ -9,4 +9,6 @@ Read `docs/convention.md` (rules) and `docs/architect.md` (design) before changi
 - No `null`, no `any`, no `console.*`, no TS `enum`, named exports, `.js` relative imports, JSDoc on exports.
 - Inline step comments in every function (§7.1): `pnpm check:comments`.
 - Before finishing: `pnpm check` (typecheck, lint, boundaries, comments, trace) and `pnpm test`.
+- Mobile (`apps/mobile`, `packages/ui-native`): bare React Native, **no Expo**; read `docs/mobile/convention.md`. Metro consumes built `dist/`, so run
+  `pnpm typecheck` after editing a package. iOS end-to-end: `pnpm --filter @viewdocs/mobile start:e2e`, then `e2e:ios:debug` (Detox, ADR 0028).
 - Commits: Conventional Commits, **no co-author or AI trailers** (§17.1).

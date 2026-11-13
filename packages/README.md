@@ -7,6 +7,7 @@
 | `@viewdocs/node` | Node adapters for core interfaces: read-only `NodeFileSource`, `NodeKeyValueStore`, `NodeFontProvider`, `readFontPack`, `StderrLogSink` |
 | `@viewdocs/protocol` | Service RPC between a UI and the host that owns the engine: frames, a zod-validated method table, `serveViewer`, `createRemoteViewer`, transports |
 | `@viewdocs/react` | Hooks over the viewer API: provider, snapshot store, cached and cancellable page/tile/thumbnail loading, sheet controller, search, outline, slide show |
+| `@viewdocs/ui-native` | The mobile UI (React Native, bare, no Expo): theme, dialogs, the paged viewer, the Skia sheet painter, the slide show and the app root. Draws with Skia; Jest for components (`pnpm --filter @viewdocs/ui-native test`) |
 | `@viewdocs/ui-dom` | The design system as React components and screens (Word, Excel, PowerPoint, home, dialogs), the paged viewer, the canvas sheet painter and the slide show |
 | `@viewdocs/fonts` | OFL metric-compatible font pack (Carlito, Caladea, Liberation) with `manifest.json` hashes |
 | `@viewdocs/tokens` | Design tokens (data), equal to the design system's token export |

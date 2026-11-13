@@ -1,0 +1,103 @@
+# Mobile convention (`apps/mobile`, `packages/ui-native`)
+
+Status: **Active.** Adds to [`../convention.md`](../convention.md); it may not relax it. Decisions: [ADR 0011](../adr/0011-mobile-platform.md)
+(platform, runtime, host), [ADR 0028](../adr/0028-detox-mobile-e2e.md) (Detox). Plan: [`../plan/mobile-app-plan.md`](../plan/mobile-app-plan.md).
+
+Mobile is **bare React Native 0.88, new architecture, Hermes**. No Expo. The native projects (`ios/`, `android/`) are committed and
+configured in Xcode and Gradle files.
+
+## Processes and folders
+
+| Folder | Runs in | May import | Must not |
+|---|---|---|---|
+| `apps/mobile/src/engine` | the engine host (today the UI's JavaScript thread, behind a `Transport`) | `core`, `engine-ts`, `protocol`, `engine/host-io` | touch a native module, the file system, the clipboard or the network (it receives them as `HostIo`) |
+| `apps/mobile/src/runtime` | UI runtime | `core`, `protocol`, `engine/host` (to start it) | decide anything about documents |
+| `apps/mobile/src/adapters` | UI runtime | React Native, native modules, `core` types | hold viewer logic; log document content |
+| `apps/mobile/src/e2e` | UI runtime, **E2E build only** | anything above | be reachable from a shipping bundle |
+| `apps/mobile/src/App.tsx`, `index.js` | UI runtime | `ui-native`, `react`, `core`, adapters | import `engine-ts` |
+| `packages/ui-native` | UI runtime | `core` (types and pure layers), `react`, `tokens`, `i18n`, RN libraries | import the engine, a transport, `ui-dom` or Node |
+
+Boundaries are enforced by dependency-cruiser (`ui-native-allowed-deps`, `ui-dom-not-native`, `mobile-ui-not-engine`,
+`mobile-no-desktop-ui`) and `pnpm check:mobile` (no Expo anywhere).
+
+## Rules
+
+1. **View only.** No write, save, export, share-out or print path. Files come in (picker, "Open in", Android VIEW intents); nothing
+   goes out except a confirmed external link and copied text. `saveDocuments` of the picker library is never imported.
+2. **The UI never sees a path.** File ids in snapshots are per-session tokens (`engine/masked-viewer.ts`); the host resolves them.
+   Picked files are copied into the cache first; the host reads that copy, read-only.
+3. **No network in a shipping build.** The release manifests carry no `INTERNET` permission and no usage descriptions; Metro and Detox
+   need the network only in debug. Nothing in a document is fetched.
+4. **No document content, paths or passwords in logs.** Logging goes through core's `Log` to `adapters/native-log-sink.ts`, the one
+   file allowed to call `console` (ADR 0011 §9).
+5. **No Expo.** Every native dependency is a row of [`apps/mobile/DEPENDENCIES.md`](../../apps/mobile/DEPENDENCIES.md): purpose, iOS Pod,
+   Android Gradle, new-architecture support, 16 KB page-size support, licence. A React Native upgrade is an ADR.
+6. **Heavy work is the host's.** The UI runtime never calls `engine-ts` or core services. It uses the viewer proxy
+   (`createRemoteViewer`) through `@viewdocs/react` hooks. A call into the host is bounded; the supervisor proves it is alive.
+7. **Pixels are 1:1.** A page is requested at its on-screen device pixels (`PixelRatio`) and drawn 1:1 (desktop F-DESK-180). The
+   layout plan (`layoutPages` with `devicePixelRatio`) and the bitmap request use the same `planBitmap`.
+8. **Touch targets are 44 pt**; icon buttons carry a label (it is the accessible name and the test label).
+9. **Rendering rule §8 applies** to every `.tsx` here (ESLint). **Inline step comments §7.1 apply** to everything, including Detox specs.
+10. **Test hooks exist only in the E2E build** (`VIEWDOCS_E2E=1`). `scripts/verify-no-e2e.mjs` bundles with and without the flag and fails
+    if the release bundle contains a seam sentinel.
+
+## Build and run
+
+```text
+pnpm install
+pnpm typecheck                      # builds packages/*/dist: Metro consumes the built packages
+pnpm --filter @viewdocs/mobile ios  # development build in the simulator (Metro on :8081)
+pnpm --filter @viewdocs/mobile start:e2e   # Metro for the E2E debug build (VIEWDOCS_E2E=1, cache reset)
+```
+
+- **Metro resolves workspace packages to their built `dist/`.** After changing a package under `packages/`, run `pnpm typecheck` (or
+  `tsc -b`) before reloading the app, or the app runs the old code.
+- Hoisted install (`node-linker=hoisted`): `metro.config.js` watches the repo root and resolves `.js` relative imports to `.ts`/`.tsx`.
+- Native changes (a new native dependency): `cd apps/mobile/ios && pod install`, then rebuild. The iOS font and fixture resources are
+  copied by the `Copy ViewDocs resources` run-script phase (`scripts/copy-resources.mjs`).
+- Node for Xcode script phases comes from `ios/.xcode.env` and the machine-local `ios/.xcode.env.local`.
+
+## End-to-end suite
+
+Run from `apps/mobile`. iOS simulator (iPhone 17 on iOS 26.5 by default; `DETOX_IOS_DEVICE`, `DETOX_IOS_OS` override):
+
+```text
+pnpm e2e:ios:debug         # build the E2E app (Debug, needs `pnpm start:e2e` running) and run every spec
+pnpm e2e:ios               # the same against a Release build: the JS bundle is embedded, no Metro needed
+pnpm e2e:ios:tablet        # iPad Air 11-inch (M4)
+pnpm e2e:real:ios          # shipping build, no seam: e2e/real
+```
+
+| Spec | Covers | Ids |
+|---|---|---|
+| `01-home` | home, picker, recents, relaunch | F-MOB-20…23 |
+| `02-word` | first page, scrolling, go-to, thumbnails, outline, pinch, More sheet, properties, links | F-MOB-24…32 |
+| `03-sheet` | grid, selection, go-to, formula bar, tabs, far rows, CSV, gridlines | F-MOB-33…40 |
+| `04-slides` | pager, grid, notes, slide show | F-MOB-41…45 |
+| `05-other-kinds` | PDF, vector, design, text formats, renamed files | F-MOB-46…50 |
+| `06-dialogs` | password, large file, hard limit, failed opens, warnings | F-MOB-51…56 |
+| `07-search` | find bar, no results, cell hits | F-MOB-57…59 |
+| `08-layout` | rotation keeps the place, theme, top bar below the status bar | F-MOB-60…62 |
+| `09-lifecycle` | background and return, memory warning, engine crash, give-up and Restart, liveness probe | F-MOB-64…68 |
+| `real/00-boot` | the shipping build with no seam: cold starts, background | F-MOB-80, 81 |
+
+Test-writing rules:
+
+- Names are `[F-MOB-nn] behaviour sentence`; `pnpm check:trace` reads them.
+- Open documents with `openFixture(name)` (desktop's fixtures); a dialog the open raises is answered through `pickFixture` + the
+  "Open file" button (the app awaits the open; the `open` command would wait for the dialog).
+- Containers (`screen-*`) are asserted with `toExist`; leaves with `toBeVisible`. **Skia canvases are neither visible nor readable to Detox:**
+  use `seeDrawnPage()`, which also checks that a bitmap reached the UI cache.
+- New interactive elements get a unique `testID` (`<area>-<thing>`, kebab-case) and an accessibility label.
+- The seam's commands (`reset`, `open`, `pick`, `limits`, `crash`, `probe`, `memwarn`, `read`) are in `src/e2e/commands.ts`.
+
+### Manual release checklist (not automatable, MOB-36)
+
+Detox cannot drive these: the **system document picker** (Files, iCloud, Drive), **"Open in"** from Files and from another app, a
+**physical iPhone and iPad**, and **low-memory devices**. Before a release: pick each kind from Files; open from Mail and Files;
+check the picker's cancel; run the app on the oldest supported iPhone and a 3 GB Android phone and open the large fixtures.
+
+## Packaging (MOB-38, not done)
+
+App icon and launch screen with attributions, signing from files outside the repo, Hermes bytecode, release manifests without network
+permission, the privacy manifest, the Android 16 KB page-size check of every native library, TestFlight and the Play internal track.

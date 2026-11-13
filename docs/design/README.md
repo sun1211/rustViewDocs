@@ -39,3 +39,19 @@ One rule is the app's own addition, mirrored into the design file so the two sta
 ## Mobile group (added to the design sheet)
 
 The sheet has a "Mobile" group with 390 px phone frames: `MobileScreen` (Word), `MobileExcelScreen`, `MobileSlidesScreen`, `MobileSearchScreen`, `MobileDrawerScreen`, `MobileMenuScreen`, `MobileHomeScreen`, and the parts they use: `BottomSheet` (the More menu on phones), `MobileSearchBar` and `MobileNav` (slides: previous, position, next, all slides, Present). Phone rules: 44 px touch targets, no zoom buttons or page arrows (swipe and pinch), the sidebar is a drawer over the scrim, the sheet tabs scroll. The `.vd-sheet`, `.vd-search--mobile`, `.vd-mnav` and `.vd-mobile` rules are in the design sheet and mirrored into `viewdocs.css` (`[F-UI-17]`).
+
+## Mobile deviations (`@viewdocs/ui-native`)
+
+The native screens follow the "Mobile" group of the design sheet (390 px frames). Where they differ or add:
+
+- **Touch targets are 44 pt** everywhere (the design's 36 px desktop control grows); the top bar is 48 pt plus the status-bar inset.
+- **More is a bottom sheet** with 48 pt rows; the row's accessible name carries its value (`Paper, Dark`). The keyboard-shortcut item is left out. Items that
+  cycle on desktop still cycle (layout, paper, theme).
+- **No zoom buttons or Fit menu on phones:** pinch zooms (the pages preview as a picture while the fingers move and are drawn again at the exact
+  scale when the zoom settles). Fit width is the default for Word and PDF, fit page for slides and artboards.
+- **The page box is a position chip** ("3 / 24") in the top bar that opens a go-to dialog; a floating "Page 3 of 24" pill shows the place while scrolling.
+- **Slides** have the bottom bar (previous, position, next, all slides, Present) and swipe to change slide; the slide show is a full-screen
+  layer with controls that hide after 2.5 s. The slide grid is a bottom sheet.
+- **Sheets** keep the cell bar and put the sheet tabs along the bottom; quick statistics are not shown on phones.
+- **Reduced motion** is respected: the loading bar is a still line.
+- New strings live in `packages/i18n/catalogs/en/mobile.json` (one catalog per feature); icons come from `@viewdocs/tokens` and are drawn with `react-native-svg`.

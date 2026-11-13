@@ -56,7 +56,7 @@ mobile feasibility are checked by spikes (§14.3) before they become a Contract.
 |---|---|---|---|---|---|
 | Desktop (Windows, macOS, Linux) | `apps/desktop` | Electron renderer (React DOM) | `@viewdocs/engine-ts` in an Electron **utility process** | **Full** (all four document kinds, all viewer features) | **First** |
 | Web | `apps/web` | React DOM SPA / PWA | `@viewdocs/engine-ts` in a **Web Worker** | Full viewing; smaller size limits, bundled fonts only | Second |
-| Mobile (iOS, Android) | `apps/mobile` | React Native (bare, no Expo) + Skia | `@viewdocs/engine-ts` on a **background JavaScript runtime** (Proposed, spike T1) | Viewing with tighter memory and size limits | Third |
+| Mobile (iOS, Android) | `apps/mobile` | React Native (bare, no Expo) + Skia | `@viewdocs/engine-ts` behind a `Transport` on the **UI's JavaScript thread, time-sliced** today; a worker runtime is the planned step (ADR 0011, spike T1 open) | Viewing with tighter memory and size limits | Third |
 | CLI | `apps/cli` | none (Node) | `@viewdocs/engine-ts` in process | Render a page/slide/sheet to PNG, dump text, run the golden corpus (test harness) | Fourth (small) |
 
 **The central problem:** Office files are large, complex and hostile, and the same viewer must run on three
@@ -645,6 +645,11 @@ flowchart LR
 
 ### 6.3 Mobile (`apps/mobile`)
 
+**Status (ADR 0011, 2026-11-13):** React Native 0.88.1 (new architecture, Hermes). The engine host (`apps/mobile/src/engine/host.ts`) is the desktop
+host with the device behind `HostIo`; it runs on the UI's JavaScript thread behind a `Transport` and a supervisor (restart with back-off).
+Candidate A (`react-native-bare-kit`) was dropped (it needs `bare-stow` linking and a second JS engine); candidate B (a second Hermes
+runtime, `react-native-worklets` Bundle Mode) is unmeasured. **Spike T1 on devices is open.** The UI is `@viewdocs/ui-native` (Skia bitmaps
+and sheet grid, Gesture Handler pinch). End-to-end: Detox on the iOS simulator (ADR 0028).
 
 - UI in React Native with `@viewdocs/ui-native`; page list/pager with pinch zoom; Skia grid painter for sheets.
 - Engine: `engine-ts` on a **background JavaScript runtime** so layout never blocks the UI thread (for example a
@@ -885,7 +890,7 @@ viewDocs/
 ├── apps/
 │   ├── desktop/              Electron: src/main · src/preload · src/renderer · src/engine (utility) · build/
 │   ├── web/                  Vite React SPA/PWA           [Phase 5]
-│   ├── mobile/               bare React Native (ios/, android/)  [Phase 6]
+│   ├── mobile/               bare React Native (ios/, android/)  [Phase 6: started; iOS simulator verified]
 │   └── cli/                  Node CLI                     [Phase 7]
 ├── packages/
 │   ├── core/  protocol/  react/  ui-dom/  ui-native/
@@ -903,7 +908,7 @@ viewDocs/
   3. engine contract suite on the **corpus + hostile corpus** on Node, browser and Hermes, on ubuntu, macOS, Windows
   4. golden-image comparison (engine output vs goldens; later software rasteriser vs platform painters, ADR 0018)
   5. `ui-dom` component tests · 6. desktop E2E (Playwright-Electron) · 7. web E2E (Playwright)
-  8. mobile unit + Maestro smoke · 9. i18n check · 10. packaging (signed on release tags)
+  8. mobile unit + **Detox** (ADR 0028) · 9. i18n check · 10. packaging (signed on release tags)
 - **Delivery:** desktop via electron-builder (NSIS + DMG + AppImage/deb) with electron-updater; web as a static PWA;
   mobile via TestFlight / Play internal.
 
@@ -980,6 +985,8 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 | 0024 | **Figma `.fig` files open as designs:** a second input of the `design` kind (kiwi message, zstd and deflate chunks, stored outlines and glyph layouts, instances expanded from their mains); one new engine dependency, `fzstd`; no `ENGINE_API_VERSION` change |
 | 0025 | **Hybrid search across open documents:** exact, lexical (BM25) and approximate (typo, prefix) signals fused by weighted RRF in `core`; in-memory index per open document, no persisted text, no semantic signal in v1; `ViewerApi` gains `prepareSearch`, `searchAll`, `suggest`, the find an anchor; `PROTOCOL_VERSION` 2 |
 | 0026 | **No bitmap transport codec and no rasteriser pool (measured):** a run-length code costs about 75 % of the wire time it would save on text pages, and a worker pool draws a three-page burst 2.4 times faster in isolation but not faster in the app, where the transfer to the renderer is the critical path; the engine keeps drawing on its own thread, bitmaps stay a plain structured clone |
+| 0011 | **Mobile platform and engine host:** React Native 0.88.1 (peer `react ^19.3` matches the workspace, no override), the host as a `HostIo`-parameterised composition root behind a `Transport`, a supervisor with back-off, Skia drawing 1:1, the font pack copied into the bundle at build time; the runtime choice (UI thread today, worker runtime later) waits for T1 on devices |
+| 0028 | **Detox for mobile end-to-end tests** (the plan reserved 0026; 0026 and 0027 went to performance round 3): an E2E-build-only seam with a command overlay, desktop's fixtures, picker and browser doubles; Skia canvases proven by a bitmap probe; physical iPhones and the system picker stay manual |
 | 0027 | **Memory release, ordered requests and `PROTOCOL_VERSION` 3:** `ViewerApi.releaseMemory("background" \| "suspend")`, a FIFO request server that applies cancels on arrival, `ServeOptions` (`onLoad`, `defer`), cache budgets per platform profile, `lateWarnings` in snapshots |
 | 0023 | **Interface designs (FigCraft) are the sixth document kind:** one page per screen (`ENGINE_API_VERSION` 3 → 4); the file stores the editor's results, so the engine draws the stored scene through the shared display list (plus backdrop blur and boolean ops); view-only, hostile input |
 | 0022 | **Vector art (VectorCraft) is the fifth document kind:** one page per artboard (`ENGINE_API_VERSION` 2 → 3), lowered to the PDF display list (plus shader paints and transparency groups); view-only, hostile input |
