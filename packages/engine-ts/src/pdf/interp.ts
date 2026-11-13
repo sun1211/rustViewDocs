@@ -7,10 +7,12 @@
 
 import type { FontDb } from "../fonts/font-db.js";
 import { DEVICE_CMYK, DEVICE_GRAY, DEVICE_RGB, parseColorSpace, type ColorSpace, type Rgb } from "./colorspace.js";
+import type { JpegScale } from "../image/jpeg.js";
+import type { PictureKeeper } from "../image/picture-cache.js";
 import type { BlendMode, Clip, DisplayOp, ImageRef, OpBase, Paint, PdfImage, Shading, SoftMask, TilingPattern } from "./display.js";
 import type { PdfDocument } from "./document.js";
 import { IDENTITY, PdfPath, applyMatrix, meanScale, multiply, type Matrix } from "./geometry.js";
-import { decodePdfImage, expandInlineDict } from "./image.js";
+import { decodePdfImage, expandInlineDict, isReducibleJpeg } from "./image.js";
 import { PdfKeyword, PdfName, PdfRef, PdfStream, PdfString, dictOf, isArray, numberOf, type PdfDict, type PdfObj } from "./objects.js";
 import { Lexer, indexOfBytes } from "./parser.js";
 import { loadFont, type PdfFont, type PdfGlyph } from "./font/font.js";
@@ -25,6 +27,10 @@ export interface InterpContext {
   readonly fontCache: WeakMap<PdfDict, PdfFont | undefined>;
   /** Object numbers of optional-content groups that are off in the default configuration. */
   readonly hiddenOcgs: ReadonlySet<number>;
+  /** The engine's picture budget: decoded images are kept there instead of for as long as their page stays interpreted. */
+  readonly pictures?: PictureKeeper | undefined;
+  /** Whether JPEGs drawn small may be decoded at reduced size (the engine option; default yes). */
+  readonly reducedJpeg?: boolean | undefined;
 }
 
 /** Mutable counters shared by one page's interpreters (nested forms, patterns and glyphs draw into the same budget). */
@@ -635,14 +641,22 @@ export class Interpreter {
     const doc = this.ctx.doc;
     // Images decode lazily on first paint, so a page that is never rendered never decodes them; the result is kept for later renders
     const res = this.resources;
-    let cached: PdfImage | undefined;
-    let tried = false;
+    const pictures = this.ctx.pictures;
+    // Without a picture cache the decoded images are kept here, by reduction (a failed decode is remembered as "no image")
+    const local = new Map<number, PdfImage | undefined>();
+    // The stream object is the owner of its decoded image in the picture cache (one decode however many pages interpret it)
+    const decode = (d: JpegScale): PdfImage | undefined => { try { return decodePdfImage(doc, s, res, 0, d); } catch { doc.warn("image-skipped"); return undefined; } };
+    const reducible = this.ctx.reducedJpeg !== false && isReducibleJpeg(doc, s.dict);
     const ref: ImageRef = {
-      width: Math.trunc(doc.num(s.dict, "Width") ?? 0), height: Math.trunc(doc.num(s.dict, "Height") ?? 0),
-      get(): PdfImage | undefined {
-        // A failed decode is remembered as "no image" so it is not retried on every render
-        if (!tried) { tried = true; try { cached = decodePdfImage(doc, s, res); } catch { doc.warn("image-skipped"); } }
-        return cached;
+      width: Math.trunc(doc.num(s.dict, "Width") ?? 0), height: Math.trunc(doc.num(s.dict, "Height") ?? 0), reducible,
+      get(scaleDenom: JpegScale = 1): PdfImage | undefined {
+        // Only a reducible image has copies at other sizes; every other image is one decode, whatever was asked, and a full decode that
+        // exists already serves every size
+        const d = reducible && !(pictures?.peek(s, "pdf-image") ?? local.get(1)) ? scaleDenom : 1;
+        // With a budget the picture cache keeps the image (and remembers a failed decode); without one it is kept here
+        if (pictures) return pictures.keep(s, d === 1 ? "pdf-image" : `pdf-image/${d}`, () => decode(d));
+        if (!local.has(d)) local.set(d, decode(d));
+        return local.get(d);
       },
     };
     this.pushImage(ref, doc.resolve(s.dict.get("Interpolate")) === true);

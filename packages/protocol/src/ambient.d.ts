@@ -14,5 +14,9 @@ declare class AbortController {
 }
 /** Delivery of in-process frames after the sender returns. */
 declare function queueMicrotask(callback: () => void): void;
+/** A turn of the event loop: the server starts one request per turn so frames that arrived meanwhile (cancels most of all) are read first. */
+declare function setTimeout(callback: () => void, ms: number): unknown;
+/** Node's (and Electron's) cheaper turn of the event loop; absent in browsers and workers, where `setTimeout` is used instead. */
+declare const setImmediate: ((callback: () => void) => unknown) | undefined;
 /** Deep copy with the same rules as a real message port; the in-process transport uses it to catch non-cloneable data. */
 declare function structuredClone<T>(value: T): T;

@@ -78,12 +78,13 @@ export async function launch({ env = {}, argv = [], keepData = false } = {}) {
     });
   });
   // Anything the page logs as an error (CSP violation, React error) is reported at the end of the suite
-  state.page.on("console", (m) => { if (m.type() === "error") state.problems.push(`console: ${m.text()}`); });
+  state.page.on("console", (m) => { if (m.type() === "error") state.problems.push(`console: ${m.text()}${m.location().url ? ` (${m.location().url})` : ""}`); });
   state.page.on("pageerror", async (e) => {
     const calls = await state.page.evaluate(() => (window.__failedCalls ?? []).slice(-4)).catch(() => []);
     state.problems.push(`pageerror: ${e.message} (failed calls: ${calls.join("; ") || "none"})`);
   });
-  await state.page.reload();
+  // An engine that dies at boot makes the app reload its own window, which can abort this reload; that load is the one waited for next
+  await state.page.reload().catch((error) => { if (!String(error.message).includes("ERR_ABORTED")) throw error; });
   await state.page.waitForSelector('[data-testid="app"]', { timeout: 20000 });
   // The default window is 1280 x 860, but a smaller display clamps it, and the layout under test changes with the width
   // (the sidebar is a drawer below 1200 px): pin the size so a run means the same on every screen

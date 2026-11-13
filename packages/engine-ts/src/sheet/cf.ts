@@ -88,7 +88,7 @@ export class CfEvaluator {
     const node = top ? shiftNode(ast, r - top.r0, c - top.c0) : ast;
     const ctx: EvalCtx = {
       wb: this.wb, sheet: this.sheet.name, row: r, col: c, now: () => 0, fns: FUNCTIONS,
-      cell: (s, rr, cc) => { const m = this.wb.sheets.find((x) => x.model.name.toLowerCase() === s.toLowerCase())?.model; const cell = m?.rows.get(rr)?.get(cc); return cell ? rawToScalar(cell.raw) : undefined; },
+      cell: (s, rr, cc) => { const m = this.wb.sheets.find((x) => x.meta.name.toLowerCase() === s.toLowerCase())?.model; const cell = m?.rows.get(rr)?.get(cc); return cell ? rawToScalar(cell.raw) : undefined; },
     };
     return evaluateAt(node, ctx);
   }

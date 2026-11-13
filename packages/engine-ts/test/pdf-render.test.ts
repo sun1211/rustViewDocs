@@ -3,7 +3,13 @@
 import { describe, expect, it } from "vitest";
 import type { Bitmap, PdfHandle } from "@viewdocs/core";
 import { RUN_CODES } from "../src/pdf/ccitt.js";
+import type { DisplayOp, PageDisplay, PdfImage } from "../src/pdf/display.js";
+import { PdfPath, applyMatrix, invertMatrix, multiply, type Matrix } from "../src/pdf/geometry.js";
+import { Canvas, parseColor, type PaintFn } from "../src/raster/canvas.js";
+import type { Polyline } from "../src/raster/path.js";
+import { renderDisplay, shrinkImage, weakReductions } from "../src/pdf/raster.js";
 import { pageWith, tinyJpeg, type ObjDef } from "./fixtures/pdf.js";
+import { scanPdf } from "./fixtures/photos.js";
 import { inked, openBytes } from "./helpers.js";
 
 type Rgb = readonly [number, number, number];
@@ -395,5 +401,225 @@ describe("F-PDF-19 paper themes and tiles", () => {
     const ac = new AbortController();
     ac.abort();
     await expect(h.render({ page: 0, scale: 1 }, ac.signal)).rejects.toMatchObject({ kind: "cancelled" });
+  });
+});
+
+/** The reduction exactly as it was written before the row-hoisted fast path: every source coordinate clamped, per pixel. */
+function shrinkByDefinition(img: PdfImage, factor: number): PdfImage {
+  // 1. The reduced size, and the destination
+  const w = Math.max(1, Math.floor(img.width / factor)), h = Math.max(1, Math.floor(img.height / factor));
+  const out = new Uint8Array(w * h * 4);
+  const d = img.rgba;
+  // 2. Each output pixel averages a factor × factor block, every source coordinate clamped, alpha-weighted
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let r = 0, g = 0, b = 0, a = 0, n = 0;
+    for (let j = 0; j < factor; j++) for (let i = 0; i < factor; i++) {
+      const sx = Math.min(img.width - 1, x * factor + i), sy = Math.min(img.height - 1, y * factor + j);
+      const o = (sy * img.width + sx) * 4, wa = d[o + 3]!;
+      r += d[o]! * wa; g += d[o + 1]! * wa; b += d[o + 2]! * wa; a += wa; n++;
+    }
+    // 3. Colours weighted by alpha, alpha the plain average
+    const o = (y * w + x) * 4;
+    if (a > 0) { out[o] = Math.round(r / a); out[o + 1] = Math.round(g / a); out[o + 2] = Math.round(b / a); }
+    out[o + 3] = Math.round(a / n);
+  }
+  return { width: w, height: h, stencil: img.stencil, rgba: out };
+}
+
+/** Deterministic pseudo-random numbers (a xorshift), so a failing case can be rerun. */
+function rng(seed: number): () => number {
+  let s = seed >>> 0 || 1;
+  return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+}
+
+/** A page of one image op placed by `matrix`, over a white page of the given size. */
+function imagePage(image: PdfImage, matrix: Matrix, opts: { readonly interpolate?: boolean; readonly alpha?: number; readonly onGet?: () => void } = {}): PageDisplay {
+  // The ref returns the same object every time (like the interpreter's), and reports each lookup to the caller
+  const op: DisplayOp = { t: "image", image: { width: image.width, height: image.height, get: () => { opts.onGet?.(); return image; } }, matrix, color: [0, 0, 0], interpolate: opts.interpolate ?? false, clip: undefined, alpha: opts.alpha ?? 1, blend: "normal", mask: undefined };
+  return { width: 200, height: 200, ops: [op] };
+}
+
+/** Byte equality at native speed; a deep `toEqual` over 160 KB arrays is far too slow for hundreds of cases. */
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && Buffer.compare(Buffer.from(a.buffer, a.byteOffset, a.length), Buffer.from(b.buffer, b.byteOffset, b.length)) === 0;
+
+describe("F-PERF-07 reduced images are kept between renders", () => {
+  it("[F-PERF-07] the reduction gives the bytes of the clamped per-pixel definition, for every factor and size (edges included)", () => {
+    // Sizes smaller than the factor take the clamped path; the others take the fast path; alpha varies so weighting matters
+    const next = rng(7);
+    // 300 random images, each reduced by the code under test and by the definition
+    for (let round = 0; round < 300; round++) {
+      const w = 1 + Math.floor(next() * 40), h = 1 + Math.floor(next() * 40), factor = 2 + Math.floor(next() * 8);
+      const rgba = new Uint8Array(w * h * 4);
+      for (let i = 0; i < rgba.length; i++) rgba[i] = i % 4 === 3 && next() < 0.3 ? Math.floor(next() * 256) : Math.floor(next() * 256);
+      // A stencil (colour carried by alpha) every fifth round: its reduction keeps the flag
+      const img: PdfImage = { width: w, height: h, stencil: round % 5 === 0, rgba };
+      expect(shrinkImage(img, factor), `${w}x${h} by ${factor}`).toEqual(shrinkByDefinition(img, factor));
+    }
+  });
+
+  it("[F-PERF-07] a cache owned by the caller reduces an image once for any number of renders; without one every render reduces again", () => {
+    // The picture is read through a getter, so the number of times the reduction reads its pixels is an observable
+    const w = 120, h = 90, rgba = new Uint8Array(w * h * 4).fill(180);
+    let reads = 0;
+    const image = { width: w, height: h, stencil: false, get rgba(): Uint8Array { reads++; return rgba; } } as PdfImage;
+    // 120 pixels drawn on 20 device pixels: a factor of 6, so it is reduced
+    const page = imagePage(image, [20, 0, 0, 15, 10, 10]);
+    const shrunk = weakReductions();
+    const a = renderDisplay(page, { scale: 1, shrunk });
+    const afterFirst = reads;
+    expect(afterFirst).toBeGreaterThan(0);
+    // Thumbnail, a tile and the same scale again, with the caller's cache: no further read of the full-size pixels
+    renderDisplay(page, { scale: 1, shrunk });
+    renderDisplay(page, { scale: 1, shrunk, area: { x: 0, y: 0, w: 100, h: 100 } });
+    expect(reads).toBe(afterFirst);
+    // Without a cache of its own the render reduces again (the behaviour before the change, still true for a bare call)
+    const b = renderDisplay(page, { scale: 1 });
+    expect(reads).toBeGreaterThan(afterFirst);
+    expect(b.rgba).toEqual(a.rgba);
+  });
+
+  it("[F-PERF-07] a scanned PDF renders the same bytes from one handle (page, thumbnail, four tiles, twice over) as from a fresh handle each time", async () => {
+    // Every request has its own fresh handle as the reference; the long-lived handle serves all of them from its caches
+    const bytes = scanPdf({ count: 2, w: 320, h: 416 });
+    const long = (await openBytes("scan.pdf", bytes)) as PdfHandle;
+    // Page, thumbnails at two sizes, four tiles of a zoomed page, another page, and the first thumbnail again
+    const requests: readonly (readonly [number, number, { x: number; y: number; w: number; h: number } | undefined])[] = [
+      [0, 1, undefined], [0, 0.3, undefined], [0, 0.2, undefined],
+      ...[0, 1, 2, 3].map((k) => [0, 0.5, { x: (k % 2) * 306, y: Math.floor(k / 2) * 396, w: 306, h: 396 }] as const),
+      [1, 0.25, undefined], [0, 0.3, undefined],
+    ];
+    for (let pass = 0; pass < 2; pass++) {
+      for (const [page, scale, area] of requests) {
+        const fresh = (await openBytes("scan.pdf", bytes)) as PdfHandle;
+        const want = area ? await fresh.renderArea({ page, scale, area }) : await fresh.render({ page, scale });
+        const got = area ? await long.renderArea({ page, scale, area }) : await long.render({ page, scale });
+        if (!sameBytes(got.rgba, want.rgba)) expect(got.rgba, `pass ${pass} page ${page} scale ${scale} ${area ? "tile" : ""}`).toEqual(want.rgba);
+      }
+    }
+  }, 60_000);
+});
+
+// ---- the PDF image paint against the paint it replaced (F-PERF-09) ----------------------------------------------
+
+/** `bilinearOrNearest` as it was: an array per sample. */
+function referenceSample(img: PdfImage, x: number, y: number, smooth: boolean): [number, number, number, number] {
+  // 1. Nearest neighbour keeps hard edges when an image is scaled up a lot
+  const w = img.width, h = img.height, d = img.rgba;
+  if (!smooth) {
+    const xi = Math.min(w - 1, Math.max(0, Math.floor(x))), yi = Math.min(h - 1, Math.max(0, Math.floor(y)));
+    const o = (yi * w + xi) * 4;
+    return [d[o]!, d[o + 1]!, d[o + 2]!, d[o + 3]!];
+  }
+  // 2. Bilinear between the four neighbours of the sample point (centres at half-integers), clamped at the edges
+  const fx = x - 0.5, fy = y - 0.5;
+  const x0 = Math.floor(fx), y0 = Math.floor(fy);
+  const tx = fx - x0, ty = fy - y0;
+  const cl = (v: number, m: number): number => Math.min(m - 1, Math.max(0, v));
+  const xa = cl(x0, w), xb = cl(x0 + 1, w), ya = cl(y0, h), yb = cl(y0 + 1, h);
+  const out: [number, number, number, number] = [0, 0, 0, 0];
+  // 3. Each channel mixed over the two rows, then between them
+  for (let k = 0; k < 4; k++) {
+    const top = d[(ya * w + xa) * 4 + k]! * (1 - tx) + d[(ya * w + xb) * 4 + k]! * tx;
+    const bot = d[(yb * w + xa) * 4 + k]! * (1 - tx) + d[(yb * w + xb) * 4 + k]! * tx;
+    out[k] = top * (1 - ty) + bot * ty;
+  }
+  return out;
+}
+
+/** The shoelace area and the orientation `oriented` gave the image quad. */
+function orientedQuad(pts: number[]): Polyline {
+  // The shoelace area decides the winding; a positive area is reversed so every quad has the same orientation
+  let a = 0;
+  const n = pts.length / 2;
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; a += pts[i * 2]! * pts[j * 2 + 1]! - pts[j * 2]! * pts[i * 2 + 1]!; }
+  if (a / 2 > 0) { const r: number[] = []; for (let i = n - 1; i >= 0; i--) r.push(pts[i * 2]!, pts[i * 2 + 1]!); return { pts: r, closed: true }; }
+  return { pts, closed: true };
+}
+
+/** The image op's painting as it was: a closure returning a colour object per pixel, through `fillPolylines`. */
+function referenceImagePaint(canvas: Canvas, d: Matrix, image: PdfImage, matrix: Matrix, color: readonly [number, number, number], interpolate: boolean, alpha: number): void {
+  // 1. Unit square → page → device, the quad of the image, and the inverse that maps device pixels back into it
+  const full = multiply(matrix, d);
+  const inv = invertMatrix(full);
+  if (!inv) return;
+  const corners = [applyMatrix(full, 0, 0), applyMatrix(full, 1, 0), applyMatrix(full, 1, 1), applyMatrix(full, 0, 1)];
+  const quad = orientedQuad(corners.flatMap((c) => c));
+  // 2. Reduced first when drawn much smaller than it is (the definition's reduction, no cache)
+  const sx = image.width / Math.max(1e-6, Math.hypot(full[0], full[1])), sy = image.height / Math.max(1e-6, Math.hypot(full[2], full[3]));
+  const factor = Math.floor(Math.min(sx, sy));
+  const src = factor >= 2 ? shrinkByDefinition(image, factor) : image;
+  const stencilColor = image.stencil ? parseColor(`#${color.map((c) => c.toString(16).padStart(2, "0")).join("")}`, 1) : undefined;
+  const sw = src.width, sh = src.height;
+  const smooth = interpolate || Math.max(sx, sy) > 0.5;
+  // 3. A colour object per pixel, through the polygon fill (the path under test avoids exactly this)
+  const paint: PaintFn = (x, y) => {
+    // Device pixel centre → unit square → image pixel coordinates, sampled, alpha scaled by the op's constant alpha
+    const u = inv[0] * x + inv[2] * y + inv[4], v = inv[1] * x + inv[3] * y + inv[5];
+    const ix = u * sw, iy = (1 - v) * sh;
+    const px = referenceSample(src, ix, iy, smooth);
+    const a = (px[3] / 255) * alpha;
+    return stencilColor ? { r: stencilColor.r, g: stencilColor.g, b: stencilColor.b, a: a * stencilColor.a } : { r: px[0], g: px[1], b: px[2], a };
+  };
+  canvas.fillPolylines([quad], paint, false);
+}
+
+describe("F-PERF-09 PDF images paint the bytes of the per-pixel path", () => {
+  it("[F-PERF-09] 400 random images (upright, flipped, rotated, sheared; stencils; interpolation; alpha; reduced and enlarged) equal the reference", () => {
+    // A comparison of two blank pages proves nothing: count the cases that really painted something
+    let painted = 0;
+    for (let n = 0; n < 400; n++) {
+      const next = rng(n * 7919 + 11);
+      // 1. An image of 1 to 60 pixels a side with mixed alpha (a stencil carries its coverage in alpha and no colour)
+      const w = 1 + Math.floor(next() * 60), h = 1 + Math.floor(next() * 60);
+      const stencil = n % 9 === 0;
+      const rgba = new Uint8Array(w * h * 4);
+      for (let i = 0; i < rgba.length; i += 4) {
+        rgba[i] = stencil ? 0 : Math.floor(next() * 256); rgba[i + 1] = stencil ? 0 : Math.floor(next() * 256); rgba[i + 2] = stencil ? 0 : Math.floor(next() * 256);
+        rgba[i + 3] = n % 3 === 0 ? 255 : next() < 0.15 ? 0 : Math.floor(next() * 256);
+      }
+      const image: PdfImage = { width: w, height: h, stencil, rgba };
+      // 2. Placement: a scaled unit square, half the cases rotated or sheared, some mirrored (negative scale), some drawn tiny
+      //    (reduced by a factor), some huge (enlarged blocky or smooth), fractional offsets
+      const sxPt = (n % 4 === 0 ? 4 : 20) + next() * (n % 5 === 0 ? 8 : 150), syPt = (n % 4 === 0 ? 4 : 20) + next() * (n % 5 === 0 ? 8 : 150);
+      const angle = n % 2 === 0 ? 0 : next() * Math.PI * 2, shear = n % 7 === 0 ? next() - 0.5 : 0;
+      const flip = n % 6 === 0 ? -1 : 1;
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      const matrix: Matrix = [sxPt * cos * flip, sxPt * sin * flip, -syPt * sin + shear * sxPt, syPt * cos, 20 + next() * 90, 20 + next() * 90];
+      const interpolate = n % 3 === 1, alpha = n % 4 === 3 ? 0.4 + next() * 0.6 : 1;
+      const color: readonly [number, number, number] = [Math.floor(next() * 256), Math.floor(next() * 256), Math.floor(next() * 256)];
+      const scale = n % 5 === 0 ? 0.5 : 1;
+      // 3. The reference paints onto a white canvas; the engine renders a page holding the same op
+      const op: DisplayOp = { t: "image", image: { width: w, height: h, get: () => image }, matrix, color, interpolate, clip: undefined, alpha, blend: "normal", mask: undefined };
+      const got = renderDisplay({ width: 200, height: 200, ops: [op] }, { scale });
+      const ref = new Canvas(Math.ceil(200 * scale), Math.ceil(200 * scale), parseColor("#ffffff"));
+      referenceImagePaint(ref, [scale, 0, 0, scale, 0, 0], image, matrix, color, interpolate, alpha);
+      if (got.rgba.some((v) => v !== 255)) painted++;
+      // Only a mismatch pays for the readable diff
+      if (!sameBytes(got.rgba, ref.rgba)) expect(got.rgba, `case ${n}: ${w}x${h}${stencil ? " stencil" : ""} matrix ${matrix.map((v) => v.toFixed(2)).join(",")}`).toEqual(ref.rgba);
+    }
+    // Almost every case puts ink on the page (the rest are fully transparent or collapsed placements)
+    expect(painted).toBeGreaterThan(300);
+  }, 120_000);
+
+  it("[F-PERF-09] an image under a rectangular clip paints the bytes of the reference clipped to the same box", () => {
+    // The clip is a pixel box for an axis-aligned rectangle: the reference sets the same box on its canvas
+    for (let n = 0; n < 60; n++) {
+      // A small image with some transparent pixels, placed as an axis-aligned rectangle
+      const next = rng(n * 104729 + 501);
+      const w = 2 + Math.floor(next() * 30), h = 2 + Math.floor(next() * 30);
+      const rgba = Uint8Array.from({ length: w * h * 4 }, (_, i) => (i % 4 === 3 ? (next() < 0.2 ? 0 : 255) : Math.floor(next() * 256)));
+      const image: PdfImage = { width: w, height: h, stencil: false, rgba };
+      const matrix: Matrix = [30 + next() * 100, 0, 0, 30 + next() * 100, 10 + next() * 40, 10 + next() * 40];
+      // A clip rectangle in page points: device y is 200 - y at scale 1 only for the page flip; here the display is already in device-like units
+      const rect = { x: 20 + next() * 60, y: 20 + next() * 60, w: 20 + next() * 90, h: 20 + next() * 90 };
+      const path = new PdfPath();
+      path.moveTo(rect.x, rect.y); path.lineTo(rect.x + rect.w, rect.y); path.lineTo(rect.x + rect.w, rect.y + rect.h); path.lineTo(rect.x, rect.y + rect.h); path.close();
+      const op: DisplayOp = { t: "image", image: { width: w, height: h, get: () => image }, matrix, color: [0, 0, 0], interpolate: n % 2 === 0, clip: { path, evenOdd: false, parent: undefined }, alpha: 1, blend: "normal", mask: undefined };
+      const got = renderDisplay({ width: 200, height: 200, ops: [op] }, { scale: 1 });
+      const ref = new Canvas(200, 200, parseColor("#ffffff"));
+      ref.clipBox = { x0: Math.max(0, Math.round(rect.x)), y0: Math.max(0, Math.round(rect.y)), x1: Math.min(200, Math.round(rect.x + rect.w)), y1: Math.min(200, Math.round(rect.y + rect.h)) };
+      referenceImagePaint(ref, [1, 0, 0, 1, 0, 0], image, matrix, [0, 0, 0], n % 2 === 0, 1);
+      if (!sameBytes(got.rgba, ref.rgba)) expect(got.rgba, `case ${n}`).toEqual(ref.rgba);
+    }
   });
 });

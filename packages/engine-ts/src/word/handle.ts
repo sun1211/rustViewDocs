@@ -113,6 +113,8 @@ export function createWordHandle(model: WordModel, deps: { readonly fonts: FontD
       if (disposed) return;
       disposed = true;
       layout = undefined;
+      // The decoded pictures of this document go back to the shared budget at once
+      deps.images.release();
     },
   };
   return handle;

@@ -13,7 +13,7 @@ import { MoreMenu } from "../src/components/more-menu.js";
 import { PageInput } from "../src/components/page-input.js";
 import { OutlineTree, Sidebar, SheetList, flattenOutline } from "../src/components/sidebar.js";
 import { SlideGrid, SlideshowOverlay } from "../src/components/slideshow-parts.js";
-import { EmptyState, ErrorState, Skeleton } from "../src/components/states.js";
+import { EmptyState, EngineStoppedState, ErrorState, Skeleton } from "../src/components/states.js";
 import { TopBar, type TopBarProps } from "../src/components/top-bar.js";
 import { ZoomControl } from "../src/components/zoom-controls.js";
 import { FileChip } from "../src/components/view-only-badge.js";
@@ -63,6 +63,26 @@ describe("states", () => {
     // Without a known file there is nothing to retry
     expect(html(<ErrorState error={{ key: "error.corrupt", params: {} }} onRetry={undefined} onChoose={noop} />)).not.toContain("Try again");
     expect(html(<Skeleton />)).toContain("vd-skeleton");
+  });
+});
+
+describe("engine stopped", () => {
+  it("[F-DESK-194] the stopped screen says the viewer stopped, offers one Restart button, and calls it", async () => {
+    // The text comes from the catalog; the button is the only action
+    const out = html(<EngineStoppedState onRestart={noop} />);
+    expect(out).toContain("The viewer stopped. Restart ViewDocs to continue.");
+    expect(out).toContain("engine-restart");
+    expect(out).toContain('role="alert"');
+    // Clicking Restart asks the app to start again
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const restart = vi.fn();
+    await act(async () => { root.render(<EngineStoppedState onRestart={restart} />); });
+    await act(async () => { (container.querySelector('[data-testid="engine-restart"]') as HTMLElement).click(); });
+    expect(restart).toHaveBeenCalledTimes(1);
+    await act(async () => { root.unmount(); });
+    container.remove();
   });
 });
 

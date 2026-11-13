@@ -1,6 +1,6 @@
 // Embedded audio and video of a slide (architect §7.4, convention §11.4): the engine returns bytes and a rectangle,
 // the UI plays them. Nothing autoplays; the user presses play. Bytes never leave the app (blob URLs, no network).
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import type { MediaItem } from "@viewdocs/core/domain";
 import { ignoreGone, useViewer } from "@viewdocs/react";
 
@@ -42,7 +42,14 @@ export function SlideMedia({ docId, index, cssPerPt }: SlideMediaProps): ReactEl
       });
       setPlayables(made);
     }, ignoreGone);
-    return () => { cancelled = true; for (const u of urls) URL.revokeObjectURL(u); setPlayables([]); };
+    return () => {
+      cancelled = true;
+      // The URLs are given back after this flush of effect clean-ups, not in it: each player aborts its pending load in its own
+      // clean-up, and a URL revoked before that made the browser log "ERR_FILE_NOT_FOUND" for a fetch it was about to start
+      const dead = [...urls];
+      queueMicrotask(() => { for (const u of dead) URL.revokeObjectURL(u); });
+      setPlayables([]);
+    };
   }, [viewer, docId, index]);
   if (playables.length === 0) return undefined;
   return <>{playables.map((p) => <MediaPlayer key={p.item.id} playable={p} cssPerPt={cssPerPt} />)}</>;
@@ -52,7 +59,15 @@ export function SlideMedia({ docId, index, cssPerPt }: SlideMediaProps): ReactEl
 function MediaPlayer({ playable, cssPerPt }: { readonly playable: Playable; readonly cssPerPt: number }): ReactElement {
   // Audio is a control bar; video keeps the item's rectangle
   const { item, url } = playable;
+  // A player that goes away abandons its load, so the browser never fetches a URL that is about to be revoked
+  const element = useRef<HTMLMediaElement | undefined>(undefined);
+  const attach = (el: HTMLMediaElement | null): void => { element.current = el ?? undefined; };
+  useEffect(() => {
+    // The element is taken now: React clears the ref before it runs the clean-up
+    const media = element.current;
+    return () => { media?.removeAttribute("src"); media?.load(); };
+  }, []);
   const style = { position: "absolute" as const, left: item.rect.x * cssPerPt, top: item.rect.y * cssPerPt, width: item.rect.w * cssPerPt, height: Math.max(item.rect.h * cssPerPt, 32) };
-  if (item.kind === "video") return <video src={url} controls preload="metadata" style={style} data-testid="slide-video" />;
-  return <audio src={url} controls preload="metadata" style={style} data-testid="slide-audio" />;
+  if (item.kind === "video") return <video ref={attach} src={url} controls preload="metadata" style={style} data-testid="slide-video" />;
+  return <audio ref={attach} src={url} controls preload="metadata" style={style} data-testid="slide-audio" />;
 }

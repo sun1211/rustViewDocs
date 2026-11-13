@@ -5,7 +5,8 @@
 // render::paint (prepare), render::shadow, render::backdrop, render::boolean; doc::geometry::shape_path.
 
 import { decodeImage, imageSize } from "../image/decode.js";
-import type { BlendMode, Clip, DisplayOp, GroupFilter, ImageRef, PageDisplay, SoftMask } from "../pdf/display.js";
+import type { BlendMode, Clip, DisplayOp, GroupFilter, ImageRef, PageDisplay, PdfImage, SoftMask } from "../pdf/display.js";
+import type { PictureKeeper } from "../image/picture-cache.js";
 import { IDENTITY, PdfPath, meanScale, multiply, type Matrix } from "../pdf/geometry.js";
 import { appendPath } from "../vector/text.js";
 import { base, bytes, pageBox, paintOf, type Box, type Env, type State } from "./context.js";
@@ -83,9 +84,12 @@ function imageRef(env: Env, hash: string): ImageRef | undefined {
   let ref: ImageRef | undefined;
   // Handle the special case first
   if (data && size) {
-    let decoded: ReturnType<typeof decodeImage> | undefined;
+    // The decoded image is made once and the same object is returned every time: caches of reduced copies are keyed by it
+    let image: PdfImage | undefined;
     let tried = false;
-    ref = { width: size.w, height: size.h, get: () => { if (!tried) { tried = true; decoded = decodeImage(data); } return decoded ? { width: decoded.width, height: decoded.height, stencil: false, rgba: decoded.rgba } : undefined; } };
+    const decode = (): PdfImage | undefined => { const decoded = decodeImage(data); return decoded ? { width: decoded.width, height: decoded.height, stencil: false, rgba: decoded.rgba } : undefined; };
+    // With a budget the picture cache keeps it under the image's own bytes (shared by every screen that shows it)
+    ref = { width: size.w, height: size.h, get: () => { if (env.pictures) return env.pictures.keep(data, "design-image", decode); if (!tried) { tried = true; image = decode(); } return image; } };
   } else env.note(data ? "image-undecodable" : "image-missing");
   env.images.set(hash, ref);
   return ref;
@@ -363,8 +367,8 @@ export function screenBox(n: DNode): Box {
 }
 
 /** A fresh lowering environment for one screen. */
-export function newEnv(doc: DDocument, fonts: Env["fonts"], note: (what: string) => void, width: number, height: number): Env {
-  return { doc, fonts, note, ops: 0, images: new Map(), runs: [], width, height };
+export function newEnv(doc: DDocument, fonts: Env["fonts"], note: (what: string) => void, width: number, height: number, pictures?: PictureKeeper): Env {
+  return { doc, fonts, note, ops: 0, images: new Map(), pictures, runs: [], width, height };
 }
 
 /** Lowers a screen: the page's canvas colour, then the node under a matrix that puts its box's corner at the origin. */

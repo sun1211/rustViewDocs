@@ -13,11 +13,20 @@ import type { LoadQueue } from "./load-queue.js";
 export const TILE_ROWS = 64;
 /** Columns per fetched tile. */
 export const TILE_COLS = 32;
+/** Tiles kept at once (about 520,000 cells): scrolling through a huge sheet must not end with the whole sheet in memory. */
+export const MAX_CACHED_TILES = 256;
+
+/** The tiles one fetched window filled: their position and the cell keys they added (to remove them again). */
+interface TileCells { readonly tr: number; readonly tc: number; readonly keys: readonly number[] }
 
 /** Holds everything the painter needs for one sheet of one document revision. */
 export class SheetController {
   private readonly cells = new Map<number, CellView>();
   private readonly loaded = new Set<string>();
+  /** Fetched tiles in least-recently-used order (a Map keeps insertion order; touching a tile re-inserts it). */
+  private readonly tiles = new Map<string, TileCells>();
+  /** The tiles the painter is looking at now: never evicted. */
+  private visibleTiles: { readonly tr0: number; readonly tr1: number; readonly tc0: number; readonly tc1: number } | undefined;
   private readonly inflight = new Map<string, AbortController>();
   private readonly listeners = new Set<() => void>();
   private readonly lifetime = new AbortController();
@@ -65,6 +74,10 @@ export class SheetController {
   get objects(): SheetObjects | undefined { return this.sheetObjects; }
   /** Changes whenever new data arrived (the painter's cue to redraw). */
   getVersion(): number { return this.version; }
+  /** Tiles held now (bounded by `MAX_CACHED_TILES` plus the visible ones). */
+  get tileCount(): number { return this.tiles.size; }
+  /** Cells held now. */
+  get cellCount(): number { return this.cells.size; }
 
   /** The cell at a position, if its tile has been fetched and the cell has content or style. */
   cellAt(row: number, col: number): CellView | undefined { return this.cells.get(row * MAX_COLS + col); }
@@ -82,9 +95,14 @@ export class SheetController {
     // 1. Clip to the used area: the empty rest of the sheet needs no requests
     const lastRow = Math.min(range.lastRow, geo.usedRows - 1);
     const lastCol = Math.min(range.lastCol, geo.usedCols - 1);
-    // 2. Walk the tiles the range touches (a screenful is a handful of tiles)
-    for (let tr = Math.floor(range.firstRow / TILE_ROWS); tr <= Math.floor(lastRow / TILE_ROWS); tr++) {
-      for (let tc = Math.floor(range.firstCol / TILE_COLS); tc <= Math.floor(lastCol / TILE_COLS); tc++) {
+    // 2. Remember which tiles are on screen (they are never evicted) and walk them (a screenful is a handful of tiles)
+    const tr0 = Math.floor(range.firstRow / TILE_ROWS), tr1 = Math.floor(lastRow / TILE_ROWS), tc0 = Math.floor(range.firstCol / TILE_COLS), tc1 = Math.floor(lastCol / TILE_COLS);
+    this.visibleTiles = { tr0, tr1, tc0, tc1 };
+    for (let tr = tr0; tr <= tr1; tr++) {
+      for (let tc = tc0; tc <= tc1; tc++) {
+        // A tile already held is the most recently used now; a missing one is fetched
+        const held = this.tiles.get(`${tr}:${tc}`);
+        if (held) { this.tiles.delete(`${tr}:${tc}`); this.tiles.set(`${tr}:${tc}`, held); }
         this.fetchTile(tr, tc);
       }
     }
@@ -109,10 +127,14 @@ export class SheetController {
     const range: CellRange = { firstRow: tr * TILE_ROWS, lastRow: tr * TILE_ROWS + TILE_ROWS - 1, firstCol: tc * TILE_COLS, lastCol: tc * TILE_COLS + TILE_COLS - 1 };
     this.queue.enqueue(0, controller.signal, () => this.viewer.sheetWindow(this.docId, this.sheet, range)).then(
       (views) => {
-        // Store the cells by position so the painter reads them in O(1)
-        for (const v of views) this.cells.set(v.row * MAX_COLS + v.col, v);
+        // Store the cells by position so the painter reads them in O(1), and remember which ones this tile added
+        const keys: number[] = [];
+        for (const v of views) { const k = v.row * MAX_COLS + v.col; this.cells.set(k, v); keys.push(k); }
         this.loaded.add(key);
+        this.tiles.set(key, { tr, tc, keys });
         this.inflight.delete(key);
+        // Past the cap, the oldest tiles that are not on screen go (they are fetched again if the sheet scrolls back to them)
+        this.evict();
         this.touch();
       },
       (err: unknown) => {
@@ -121,6 +143,21 @@ export class SheetController {
         if (!isCancelled(err)) this.loaded.add(key);
       },
     );
+  }
+
+  /** Drops the least recently used tiles above the cap, never one that is on screen. */
+  private evict(): void {
+    if (this.tiles.size <= MAX_CACHED_TILES) return;
+    const v = this.visibleTiles;
+    // A Map iterator tolerates deleting the entry it is on: the oldest tiles come first
+    for (const [key, tile] of this.tiles) {
+      if (this.tiles.size <= MAX_CACHED_TILES) return;
+      // The visible tiles stay, however old
+      if (v && tile.tr >= v.tr0 && tile.tr <= v.tr1 && tile.tc >= v.tc0 && tile.tc <= v.tc1) continue;
+      for (const k of tile.keys) this.cells.delete(k);
+      this.loaded.delete(key);
+      this.tiles.delete(key);
+    }
   }
 
   /** Marks new data and tells listeners. */

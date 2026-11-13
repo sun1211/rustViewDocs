@@ -1,6 +1,7 @@
 // What lowering shares between its parts: the environment of one artboard, the walk's state, the op fields every op carries, page boxes
 // and the conversion of a paint to the display list's paint. Split from `lower.ts` so that text drawing can use it without a cycle.
 
+import type { PictureKeeper } from "../image/picture-cache.js";
 import type { Rgb } from "../pdf/colorspace.js";
 import type { BlendMode, Clip, DisplayOp, ImageRef, OpBase, Paint, SoftMask } from "../pdf/display.js";
 import { applyMatrix, type Matrix } from "../pdf/geometry.js";
@@ -24,6 +25,8 @@ export interface Env {
   symbolDepth: number;
   readonly boxes: WeakMap<VNode, Box | undefined>;
   readonly images: Map<string, ImageRef | undefined>;
+  /** The engine's picture budget: a decoded image is kept there, once for the whole document, not once per lowered artboard. */
+  readonly pictures?: PictureKeeper | undefined;
   /** Tiling paints already made, by pattern name and placement (one object per pattern so the rasteriser renders its cell once). */
   readonly patterns: Map<string, Paint | undefined>;
   /** The fonts text is drawn from. */

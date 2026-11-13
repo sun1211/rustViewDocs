@@ -110,6 +110,23 @@ describe("IndexingService", () => {
     expect(indexing.coverage()[0]?.done).toBe(40);
   });
 
+  it("[F-PERF-17] a host that makes indexing wait between slices changes the time it takes and nothing else", async () => {
+    // The same document indexed by an idle host and by a host that is busy for a while before each slice may go on
+    const pages = Array.from({ length: 30 }, (_, i) => [`page ${i} says the tenant shall give notice`, `clause ${i} about rent`]);
+    const idle = indexer({ sliceMillis: 8 }, steppingClock(5));
+    let waits = 0;
+    const busy = indexer({ sliceMillis: 8 }, steppingClock(5), async () => { waits += 1; await new Promise((r) => setTimeout(r, 1)); });
+    await idle.indexing.ensure(doc("d1", "lease.docx", scriptedWord(pages)));
+    await busy.indexing.ensure(doc("d1", "lease.docx", scriptedWord(pages)));
+    // The busy host really did make it wait, between many slices
+    expect(waits).toBeGreaterThan(5);
+    // The index is the same: coverage, size and the answer to a query
+    expect(busy.indexing.coverage()).toEqual(idle.indexing.coverage());
+    expect(busy.indexing.index.size).toBe(idle.indexing.index.size);
+    const query = { query: "tenant notice", scope: { kind: "all" } } as const;
+    expect(busy.search.search(query).hits.map((h) => [h.docId, h.location, h.snippet.text])).toEqual(idle.search.search(query).hits.map((h) => [h.docId, h.location, h.snippet.text]));
+  });
+
   it("[F-SEARCH-12] stops reading and keeps nothing when the document is dropped while it waits for its turn", async () => {
     // Drop the document at the second yield: the run must notice before it adds more
     let textRunCalls = 0;

@@ -2,7 +2,7 @@
 // Apps pass in their adapters (engine, file source, key-value store, clipboard, link launcher); everything else is core.
 import type { FontFile, OpenLimits } from "../domain/models.js";
 import type { SearchLimits } from "../domain/search.js";
-import { searchLimitsFor } from "../formats/limits.js";
+import { renderBudgetFor, searchLimitsFor, type LimitsProfile } from "../formats/limits.js";
 import type { PlatformDeclaration } from "../features/capabilities/capabilities.js";
 import type { DocumentEngine } from "../interfaces/document-engine.js";
 import type { Clipboard, Clock, FileSource, FontProvider, KeyValueStore, LinkLauncher } from "../interfaces/platform.js";
@@ -43,9 +43,11 @@ export interface CreateViewerDeps {
   readonly log?: Log;
   readonly scheduler?: Scheduler;
   readonly newId?: () => string;
-  /** Byte budget of the host's bitmap cache (default 256 MiB). */
+  /** The platform profile the budgets default from (default `desktop`). */
+  readonly profile?: LimitsProfile;
+  /** Byte budget of the host's bitmap cache (default: `renderBudgetFor(profile)`: 64 MiB on desktop). */
   readonly renderBudgetBytes?: number;
-  /** Search index and query limits (default: the desktop profile). */
+  /** Search index and query limits (default: `searchLimitsFor(profile)`). */
   readonly searchLimits?: SearchLimits;
   /** Gives other work a turn between indexing slices (default: a zero-delay timer; tests pass a no-op). */
   readonly yieldToHost?: () => Promise<void>;
@@ -62,14 +64,14 @@ export async function createViewer(deps: CreateViewerDeps): Promise<ViewerServic
   // 3. User interaction is data: one dialog queue serves the open pipeline and link confirmation
   const dialogs = new DialogQueue();
   // 4. Per-feature services share the limits and the optional test scheduler
-  const render = new RenderService(deps.limits, deps.renderBudgetBytes);
+  const render = new RenderService(deps.limits, deps.renderBudgetBytes ?? renderBudgetFor(deps.profile ?? "desktop"));
   const sheets = new SheetService(deps.limits, deps.scheduler);
   const documents = new DocumentService({
     files: deps.files, engine: deps.engine, interaction: dialogs, clock: deps.clock, limits: deps.limits,
     ...(deps.log ? { log: deps.log } : {}), ...(deps.scheduler ? { scheduler: deps.scheduler } : {}), ...(deps.newId ? { newId: deps.newId } : {}),
   });
   // 5. Hybrid search: one in-memory index of the open documents, filled lazily, and the queries over it
-  const searchLimits = deps.searchLimits ?? searchLimitsFor("desktop");
+  const searchLimits = deps.searchLimits ?? searchLimitsFor(deps.profile ?? "desktop");
   const indexing = new IndexingService({ limits: searchLimits, openLimits: deps.limits, clock: deps.clock, ...(deps.yieldToHost ? { yieldToHost: deps.yieldToHost } : {}), ...(deps.log ? { log: deps.log } : {}) });
   // 6. The facade ties them together
   return new ViewerService({
@@ -78,5 +80,7 @@ export async function createViewer(deps: CreateViewerDeps): Promise<ViewerServic
     selection: new SelectionService(deps.clipboard, sheets), search: new SearchService(deps.limits, deps.scheduler),
     outline: new OutlineService(), links: new LinkService(deps.launcher, dialogs), show: new SlideShowService(deps.clock, deps.scheduler),
     settings, recents, files: deps.files, dialogs, capabilities: boot.capabilities, limits: deps.limits,
+    // The engine's own caches (decoded pictures) are given back through its optional hook
+    ...(deps.engine.releaseMemory ? { releaseEngineMemory: () => { deps.engine.releaseMemory?.(); } } : {}),
   });
 }

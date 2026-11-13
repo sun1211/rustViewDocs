@@ -4,6 +4,7 @@
 // Engine: $PDFCRAFT hayro-interpret device.rs (the Device trait: draw_path, draw_glyph, draw_image, push_clip_path,
 // push_transparency_group, set_soft_mask, set_blend_mode); here the calls are recorded instead of painted at once.
 
+import type { JpegScale } from "../image/jpeg.js";
 import type { Rgb } from "./colorspace.js";
 import type { PdfPath, Matrix } from "./geometry.js";
 
@@ -24,8 +25,14 @@ export interface PdfImage { readonly width: number; readonly height: number; rea
 export interface ImageRef {
   readonly width: number;
   readonly height: number;
-  /** The decoded pixels, or undefined when the image cannot be decoded (then it is skipped). */
-  get(): PdfImage | undefined;
+  /** Whether `get` can give the picture at a reduced size (a JPEG with no mask): the painter then asks for the reduction it needs. */
+  readonly reducible?: boolean;
+  /**
+   * The decoded pixels, or undefined when the image cannot be decoded (then it is skipped). With `scaleDenom` above 1 and a
+   * reducible image, the picture comes at 1/`scaleDenom` of its size in each direction (so the width and height of the result can be
+   * smaller than `width` and `height`); any other image comes in full.
+   */
+  get(scaleDenom?: JpegScale): PdfImage | undefined;
 }
 
 /** A shading: colour at a point of its own space. Meshes carry triangles instead (see `MeshShading`). */

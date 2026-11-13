@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { assertNever } from "@viewdocs/core/domain";
 import { stepTab } from "@viewdocs/core/features";
 import type { ViewerDocument, ViewerDialog, ViewerSnapshot } from "@viewdocs/core/services";
-import { ViewerProvider, useRuntime, useSnapshot, useViewer } from "@viewdocs/react";
+import { ViewerProvider, useMemoryRelease, useRuntime, useSnapshot, useViewer } from "@viewdocs/react";
 import type { ViewerApi } from "@viewdocs/core/services";
 import { LoadingBar } from "../components/bars.js";
 import { CommandPalette } from "../components/command-palette.js";
@@ -12,7 +12,7 @@ import { DocumentTabs, type DocumentTab } from "../components/document-tabs.js";
 import { NotificationStack } from "../components/notifications.js";
 import { InfoModal, LargeFileModal, LinkConfirmModal, PasswordModal, ShortcutsModal, WarningsModal } from "../components/dialogs.js";
 import { EmptyState, ErrorState, Skeleton, hasFiles } from "../components/states.js";
-import { useBreakpoint, useDevicePixelRatio, useSystemDark, useWindowKeys } from "../dom-hooks.js";
+import { useBreakpoint, useDevicePixelRatio, useDocumentHidden, useSystemDark, useWindowKeys } from "../dom-hooks.js";
 import { t } from "../i18n.js";
 import { commandForKey, type Command } from "../logic/keys.js";
 import { pendingFindFor, type CommandContext, type PaletteAction, type PaletteMode } from "../logic/palette.js";
@@ -56,7 +56,11 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
   const [panel, setPanel] = useState<Panel | undefined>(undefined);
   // The palette (Ctrl/Cmd+K) or the content search (Ctrl/Cmd+Shift+F), while open
   const [palette, setPalette] = useState<PaletteMode | undefined>(undefined);
-  const { ui: documentUi } = useRuntime();
+  const { ui: documentUi, bitmaps } = useRuntime();
+  // Hidden for a while: the UI gives back every bitmap but the pages on screen, and the host gives back what it can rebuild
+  useMemoryRelease(useDocumentHidden(), host.memoryReleaseDelayMs);
+  // End-to-end probes: let the host read the size of the bitmap cache (a no-op for hosts that do not ask)
+  useEffect(() => { host.exposeStats?.(() => ({ bitmapBytes: bitmaps.bytes, bitmapEntries: bitmaps.size })); }, [host, bitmaps]);
   const notifications = useNotifications();
   const { notify } = notifications;
   const [dragOver, setDragOver] = useState(false);
@@ -71,6 +75,23 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
   useEffect(() => { document.documentElement.style.setProperty("--dpr", String(dpr)); }, [dpr]);
   // The window title follows the document
   useEffect(() => { host.setTitle?.(active ? `${active.name} – ${t("ui.app-name")}` : t("ui.app-name")); }, [host, active?.name]);
+
+  // After an engine restart the window reloaded with nothing open: say what happened, once
+  useEffect(() => { if (host.restarted) notify(t("ui.engine.restarted"), { level: "info" }); }, [host, notify]);
+  // A warning that layout found after the open dialog had listed its own (pages cut off) reaches the reader as a notice, once per kind
+  const noticed = useRef(new Set<string>());
+  useEffect(() => {
+    // Every document's late warnings are looked at on each snapshot; the set of keys already shown keeps each to one notice
+    for (const d of snapshot?.documents ?? []) {
+      for (const w of d.lateWarnings ?? []) {
+        // One notice per document and kind of warning, however many snapshots repeat it
+        const key = `${d.id}:${w.code}`;
+        if (noticed.current.has(key)) continue;
+        noticed.current.add(key);
+        notify(t(`warning.${w.code}`, { count: w.count }), { level: "warning", title: d.name });
+      }
+    }
+  }, [snapshot, notify]);
 
   // A failed open while other documents are open is a message, not a screen
   const failure = snapshot?.failure;

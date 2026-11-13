@@ -2,7 +2,7 @@
 
 import { CorruptDocumentError, MAX_COLS, MAX_ROWS, parseA1, type StyleRecord } from "@viewdocs/core";
 import type { OpcPackage } from "../package/opc.js";
-import { attr, kid, kids, numAttr, onOff, path, textOf, type XNode } from "../package/xml.js";
+import { attr, kid, kids, numAttr, onOff, parseXml, path, textOf, type XNode } from "../package/xml.js";
 import { applyTint, hex6 } from "../color.js";
 import { parseFormula, printNode, shiftNode } from "./formula/ast.js";
 import { builtinFormat } from "./numfmt.js";
@@ -116,15 +116,24 @@ export function parseStyles(x: XNode | undefined, theme: string[]): StyleBook {
   return { records, dxfs, formats };
 }
 
+/** The text of one shared string item: plain text, or its rich runs joined (phonetic runs, rPh, are annotations and are not shown). */
+function textOfSi(si: XNode): string {
+  const direct = kid(si, "t");
+  if (direct) return textOf(direct);
+  return kids(si, "r").map((r) => textOf(kid(r, "t"))).join("");
+}
+
+/** Shared strings read from a whole tree (the definition; `streamedStrings` gives the same list without building the tree). */
 function sharedStrings(x: XNode | undefined): string[] {
-  // Phonetic runs (rPh) are annotations, not part of the string.
-  // Rich strings are concatenated runs; phonetic runs (rPh) are annotations and are not shown
-  const textOfSi = (si: XNode): string => {
-    const direct = kid(si, "t");
-    if (direct) return textOf(direct);
-    return kids(si, "r").map((r) => textOf(kid(r, "t"))).join("");
-  };
   return kids(x, "si").map(textOfSi);
+}
+
+/** Shared strings read while the part is parsed: each `si` is turned into its text as soon as it closes and then dropped. */
+function streamedStrings(pkg: OpcPackage, part: string): string[] {
+  // The items are the children of the root: depth 1 under `sst`; the first root element's items only (as `kids(x, "si")` reads)
+  const out: string[] = [];
+  const x = pkg.xmlStreamed(part, { onClose: (node, depth) => { if (depth === 1 && node.name === "si") { out.push(textOfSi(node)); return true; } return false; } });
+  return x ? out : [];
 }
 
 function parseRange(ref: string): Rng | undefined {
@@ -279,16 +288,98 @@ function parseSparklines(x: XNode, theme: string[]): SheetModel["sparks"] {
   return out;
 }
 
-function parseSheet(name: string, x: XNode, strings: string[], book: StyleBook, theme: string[], pkg: OpcPackage, part: string, date1904: boolean): SheetModel {
+/** Shared formulas of a sheet: the master's AST and position per shared index, so children get their own shifted text. */
+type SharedFormulas = Map<string, { ast: ReturnType<typeof parseFormula>; r: number; c: number }>;
+
+/** Where the rows of a sheet stand: the model they fill, the shared formulas seen so far and the row number cursor. */
+interface RowSink { readonly m: SheetModel; readonly shared: SharedFormulas; cursor: number }
+
+/**
+ * Parses a worksheet part and fills the model's rows while the part is read: each `row` of the first `sheetData` is handled as soon
+ * as it closes and then dropped, so a sheet of a million rows never exists as a tree. Everything outside the rows is parsed into the
+ * small tree that is returned, together with the sink the rows went into.
+ */
+function readSheetPart(pkg: OpcPackage, part: string, name: string, strings: string[], date1904: boolean): { readonly x: XNode; readonly sink: RowSink } | undefined {
+  // The model starts empty: its defaults and conditional formats are added once the rest of the part has been read
+  const sink: RowSink = { m: emptySheet(name), shared: new Map(), cursor: -1 };
+  // Only the rows of the first sheetData count (as `kid(x, "sheetData")` reads); once it has closed, later ones are left in the tree
+  let finished = false;
+  const x = pkg.xmlStreamed(part, { onClose: (node, depth, parent) => {
+    if (depth === 1 && node.name === "sheetData") { finished = true; return false; }
+    if (depth === 2 && node.name === "row" && parent?.name === "sheetData" && !finished) { readRow(node, sink, strings, date1904); return true; }
+    return false;
+  } });
+  return x ? { x, sink } : undefined;
+}
+
+/** Reads one `row` element into the sheet model: its height, visibility and outline, and each of its cells (shared formulas included). */
+function readRow(row: XNode, sink: RowSink, strings: string[], date1904: boolean): void {
+  const { m, shared } = sink;
+  // Row numbers are 1-based in the file, 0-based here
+  const rn = numAttr(row, "r");
+  const r = rn !== undefined ? rn - 1 : sink.cursor + 1;
+  sink.cursor = r;
+  // Out-of-grid rows are ignored (hostile or corrupt files)
+  if (r < 0 || r >= MAX_ROWS) return;
+  const ht = numAttr(row, "ht");
+  // Row height in points -> px; only explicit heights are stored
+  if (ht !== undefined && attr(row, "customHeight") !== "0") m.rowHeights.set(r, ptPx(ht));
+  if (attr(row, "hidden") === "1") m.hiddenRows.add(r);
+  // Outline (grouping) level and collapsed state per row
+  const rl = numAttr(row, "outlineLevel") ?? 0;
+  if (rl > 0 || attr(row, "collapsed") === "1") m.rowLevels.set(r, { level: rl, collapsed: attr(row, "collapsed") === "1" });
+  let colCursor = -1;
+  // Each cell: address, type (t), style (s), value (v) and optional formula (f)
+  for (const c of kids(row, "c")) {
+    const ref = attr(c, "r");
+    const pos = ref ? parseA1(ref) : undefined;
+    const col = pos ? pos.col : colCursor + 1;
+    colCursor = col;
+    if (col < 0 || col >= MAX_COLS) continue;
+    // Cell types: s shared string, str formula string, inlineStr, b bool, e error, d ISO date, n number
+    const t = attr(c, "t") ?? "n";
+    const vNode = kid(c, "v");
+    const v = vNode ? textOf(vNode) : undefined;
+    const f = kid(c, "f");
+    let raw: Cell["raw"] = { t: "blank" };
+    // Shared strings are looked up by index; a bad index shows an empty string
+    if (t === "s" && v !== undefined) raw = { t: "s", v: strings[Number(v)] ?? "" };
+    else if (t === "str" && v !== undefined) raw = { t: "s", v };
+    else if (t === "inlineStr") raw = { t: "s", v: textOf(kid(c, "is")) };
+    else if (t === "b" && v !== undefined) raw = { t: "b", v: v === "1" };
+    else if (t === "e" && v !== undefined) raw = { t: "e", v };
+    // ISO dates become Excel serial numbers so they format like other dates
+    else if (t === "d" && v !== undefined) {
+      const ms = Date.parse(v);
+      raw = Number.isNaN(ms) ? { t: "s", v } : { t: "n", v: (ms - Date.UTC(date1904 ? 1904 : 1899, date1904 ? 0 : 11, date1904 ? 1 : 30)) / 86400000 };
+    } else if (v !== undefined && v !== "") {
+      const nv = Number(v);
+      raw = Number.isFinite(nv) ? { t: "n", v: nv } : { t: "s", v };
+    }
+    const style = numAttr(c, "s") ?? 0;
+    let formula = f ? textOf(f) || undefined : undefined;
+    // Shared formulas: the master stores the text; children store only the index and get a shifted copy
+    if (f && attr(f, "t") === "shared") {
+      const si = attr(f, "si") ?? "";
+      if (formula) { try { shared.set(si, { ast: parseFormula(formula), r, c: col }); } catch { /* unparsable masters keep their text only */ } }
+      else { const master = shared.get(si); if (master) formula = printNode(shiftNode(master.ast, r - master.r, col - master.c)); }
+    }
+    // Skip cells that carry no value and no formatting (sparse storage)
+    setCell(m, r, col, formula ? { raw, style, formula } : { raw, style });
+  }
+}
+function parseSheet(name: string, x: XNode, strings: string[], book: StyleBook, theme: string[], pkg: OpcPackage, part: string, date1904: boolean, streamed?: RowSink): SheetModel {
   // Defaults for row height and column width
   const fmt = kid(x, "sheetFormatPr");
   const defaultRowPt = numAttr(fmt, "defaultRowHeight") ?? 15;
   // Excel rounds the base width plus 5 px of padding up to a multiple of 8 px (8 chars -> 64 px).
   const defaultColPx = numAttr(fmt, "defaultColWidth") !== undefined ? colPx(numAttr(fmt, "defaultColWidth")!) : Math.ceil(((numAttr(fmt, "baseColWidth") ?? 8) * PX_PER_CHAR + 5) / 8) * 8;
-  // Sheet model being filled in; geometry is stored sparsely (only non-default rows/columns)
-  const m: SheetModel = { ...emptySheet(name), defaultColW: defaultColPx, defaultRowH: ptPx(defaultRowPt), cf: parseCf(x, book.dxfs, theme) };
-  // Shared formulas: the master's AST and position per shared index, so children get their own shifted text
-  const shared = new Map<string, { ast: ReturnType<typeof parseFormula>; r: number; c: number }>();
+  // Sheet model being filled in; geometry is stored sparsely (only non-default rows/columns). A streamed sheet already holds its rows,
+  // so the defaults and the conditional formats found outside them are added to that model
+  const fresh = { defaultColW: defaultColPx, defaultRowH: ptPx(defaultRowPt), cf: parseCf(x, book.dxfs, theme) };
+  const m: SheetModel = streamed ? Object.assign(streamed.m, fresh) : { ...emptySheet(name), ...fresh };
+  // Shared formulas, for the tree reader below (a streamed sheet's rows have been read already)
+  const shared: SharedFormulas = streamed ? streamed.shared : new Map();
 
   // View settings: gridlines, headings, zoom, right-to-left, frozen panes
   const view = kid(kid(x, "sheetViews"), "sheetView");
@@ -321,61 +412,10 @@ function parseSheet(name: string, x: XNode, strings: string[], book: StyleBook, 
     if (max - min >= 2048 && w !== undefined && min <= 0) m.defaultColW = colPx(w);
   }
 
-  // Rows and cells may omit their r="" address; then they follow the previous one
-  let rowCursor = -1;
-  for (const row of kids(kid(x, "sheetData"), "row")) {
-    // Row numbers are 1-based in the file, 0-based here
-    const rn = numAttr(row, "r");
-    const r = rn !== undefined ? rn - 1 : rowCursor + 1;
-    rowCursor = r;
-    // Out-of-grid rows are ignored (hostile or corrupt files)
-    if (r < 0 || r >= MAX_ROWS) continue;
-    const ht = numAttr(row, "ht");
-    // Row height in points -> px; only explicit heights are stored
-    if (ht !== undefined && attr(row, "customHeight") !== "0") m.rowHeights.set(r, ptPx(ht));
-    if (attr(row, "hidden") === "1") m.hiddenRows.add(r);
-    // Outline (grouping) level and collapsed state per row
-    const rl = numAttr(row, "outlineLevel") ?? 0;
-    if (rl > 0 || attr(row, "collapsed") === "1") m.rowLevels.set(r, { level: rl, collapsed: attr(row, "collapsed") === "1" });
-    let colCursor = -1;
-    // Each cell: address, type (t), style (s), value (v) and optional formula (f)
-    for (const c of kids(row, "c")) {
-      const ref = attr(c, "r");
-      const pos = ref ? parseA1(ref) : undefined;
-      const col = pos ? pos.col : colCursor + 1;
-      colCursor = col;
-      if (col < 0 || col >= MAX_COLS) continue;
-      // Cell types: s shared string, str formula string, inlineStr, b bool, e error, d ISO date, n number
-      const t = attr(c, "t") ?? "n";
-      const vNode = kid(c, "v");
-      const v = vNode ? textOf(vNode) : undefined;
-      const f = kid(c, "f");
-      let raw: Cell["raw"] = { t: "blank" };
-      // Shared strings are looked up by index; a bad index shows an empty string
-      if (t === "s" && v !== undefined) raw = { t: "s", v: strings[Number(v)] ?? "" };
-      else if (t === "str" && v !== undefined) raw = { t: "s", v };
-      else if (t === "inlineStr") raw = { t: "s", v: textOf(kid(c, "is")) };
-      else if (t === "b" && v !== undefined) raw = { t: "b", v: v === "1" };
-      else if (t === "e" && v !== undefined) raw = { t: "e", v };
-      // ISO dates become Excel serial numbers so they format like other dates
-      else if (t === "d" && v !== undefined) {
-        const ms = Date.parse(v);
-        raw = Number.isNaN(ms) ? { t: "s", v } : { t: "n", v: (ms - Date.UTC(date1904 ? 1904 : 1899, date1904 ? 0 : 11, date1904 ? 1 : 30)) / 86400000 };
-      } else if (v !== undefined && v !== "") {
-        const nv = Number(v);
-        raw = Number.isFinite(nv) ? { t: "n", v: nv } : { t: "s", v };
-      }
-      const style = numAttr(c, "s") ?? 0;
-      let formula = f ? textOf(f) || undefined : undefined;
-      // Shared formulas: the master stores the text; children store only the index and get a shifted copy
-      if (f && attr(f, "t") === "shared") {
-        const si = attr(f, "si") ?? "";
-        if (formula) { try { shared.set(si, { ast: parseFormula(formula), r, c: col }); } catch { /* unparsable masters keep their text only */ } }
-        else { const master = shared.get(si); if (master) formula = printNode(shiftNode(master.ast, r - master.r, col - master.c)); }
-      }
-      // Skip cells that carry no value and no formatting (sparse storage)
-      setCell(m, r, col, formula ? { raw, style, formula } : { raw, style });
-    }
+  // Rows and cells may omit their r="" address; then they follow the previous one. A streamed sheet had its rows read while parsing
+  if (!streamed) {
+    const sink: RowSink = { m, shared, cursor: -1 };
+    for (const row of kids(kid(x, "sheetData"), "row")) readRow(row, sink, strings, date1904);
   }
 
   // Merged ranges; a cap stops hostile files with millions of merges
@@ -429,7 +469,38 @@ function parseSheet(name: string, x: XNode, strings: string[], book: StyleBook, 
   return m;
 }
 
-export function readXlsx(pkg: OpcPackage): WorkbookModel {
+/** How a workbook is read. */
+export interface ReadXlsxOptions {
+  /** Read rows and shared strings while parsing (default true). Off, whole trees are built first: the definition, kept for the tests. */
+  readonly streaming?: boolean;
+  /**
+   * Parse each sheet when it is first used instead of at open (default true; the sheet list, names, visibility and tab colours are still
+   * read at open). The first sheet, the one the viewer shows when the file opens, is parsed at open all the same: the work then happens
+   * while the loading bar shows, and a request that arrives just after the open (closing the file, say) does not wait behind it.
+   */
+  readonly lazy?: boolean;
+}
+
+/** Relationship types of sheets that have no grid to show (they are skipped, with a warning, as soon as the workbook is read). */
+const GRIDLESS_SHEET_TYPES: ReadonlySet<string> = new Set(["chartsheet", "dialogsheet", "macrosheet"]);
+
+/** The text a sheet shows in place of its cells when its part cannot be read. */
+export const UNREADABLE_SHEET_TEXT = "This sheet could not be read.";
+
+/** The tab colour of a sheet, read from its first kilobytes (`sheetPr` leads the part) without parsing the rest. */
+function sniffTabColor(pkg: OpcPackage, part: string, theme: string[]): string | undefined {
+  // Only the head of the part is decoded and looked at: a sheet of a million rows is not parsed (or decoded) to find one colour
+  const head = pkg.textHead(part, 8192);
+  if (head === undefined) return undefined;
+  // `sheetPr` as an element with content, or empty (then it has no colour); the fragment is parsed under a dummy root
+  const m = /<(?:[\w.-]+:)?sheetPr\b[^>]*?(?:\/>|>[\s\S]*?<\/(?:[\w.-]+:)?sheetPr>)/.exec(head);
+  if (!m) return undefined;
+  try { return colorOf(path(parseXml(`<w>${m[0]}</w>`), "sheetPr", "tabColor"), theme, undefined); } catch { return undefined; }
+}
+
+export function readXlsx(pkg: OpcPackage, options: ReadXlsxOptions = {}): WorkbookModel {
+  const streaming = options.streaming ?? true;
+  const lazy = options.lazy ?? true;
   const wbPart = "xl/workbook.xml";
   // 1. Workbook part lists the sheets and their relationship ids
   const wb = pkg.xml(wbPart);
@@ -440,7 +511,7 @@ export function readXlsx(pkg: OpcPackage): WorkbookModel {
   const theme = parseThemeColors(themeRel ? pkg.xml(themeRel.target) : pkg.xml("xl/theme/theme1.xml"));
   const ssRel = rels.find((r) => r.type === "sharedStrings");
   // 3. Shared strings, then styles
-  const strings = ssRel ? sharedStrings(pkg.xml(ssRel.target)) : [];
+  const strings = !ssRel ? [] : streaming ? streamedStrings(pkg, ssRel.target) : sharedStrings(pkg.xml(ssRel.target));
   const stRel = rels.find((r) => r.type === "styles");
   const book = parseStyles(stRel ? pkg.xml(stRel.target) : undefined, theme);
   const date1904 = attr(kid(wb, "workbookPr"), "date1904") === "1";
@@ -455,23 +526,58 @@ export function readXlsx(pkg: OpcPackage): WorkbookModel {
     const state = attr(s, "state");
     const visibility = state === "hidden" ? "hidden" : state === "veryHidden" ? "veryHidden" : "visible";
     if (!rel || rel.external) { warn("sheet-skipped"); continue; }
-    const sx = pkg.xml(rel.target);
+    // Lazy: the sheet is listed now and parsed when something first asks for its model; a sheet that has no grid or no part is skipped now
+    if (lazy) {
+      if (GRIDLESS_SHEET_TYPES.has(rel.type) || !pkg.has(rel.target)) { warn("sheet-skipped"); continue; }
+      const part = rel.target;
+      const tabColor = sniffTabColor(pkg, part, theme);
+      let parsed: SheetModel | undefined;
+      // The model is made on first use and kept; a part that cannot be read becomes a sheet saying so, with a warning
+      sheets.push({
+        meta: { name, visibility, ...(tabColor ? { tabColor } : {}) },
+        get model(): SheetModel {
+          // 1. First use: read the part (streamed when asked: the rows go to a sink while the tree is built) and parse it
+          if (!parsed) {
+            try {
+              const read = streaming ? readSheetPart(pkg, part, name, strings, date1904) : undefined;
+              const sx = read ? read.x : pkg.xml(part);
+              if (!sx || sx.name !== "worksheet") throw corrupt("not a worksheet");
+              parsed = parseSheet(name, sx, strings, book, theme, pkg, part, date1904, read?.sink);
+            } catch {
+              // 2. A part that cannot be read becomes a sheet that says so, counted once in the warnings
+              warn("sheet-skipped");
+              parsed = emptySheet(name);
+              setCell(parsed, 0, 0, { raw: { t: "s", v: UNREADABLE_SHEET_TEXT }, style: 0 });
+            }
+          }
+          // 3. Later uses get the same model
+          return parsed;
+        },
+      });
+      continue;
+    }
+    // Streamed: the rows are read while the part is parsed and the tree keeps the rest; otherwise the whole tree is built
+    const read = streaming ? readSheetPart(pkg, rel.target, name, strings, date1904) : undefined;
+    const sx = read ? read.x : pkg.xml(rel.target);
     if (!sx) { warn("sheet-skipped"); continue; }
     // Chart sheets and dialog sheets have no grid to show
     if (sx.name !== "worksheet") { warn("sheet-skipped"); continue; }
-    const model = parseSheet(name, sx, strings, book, theme, pkg, rel.target, date1904);
+    const model = parseSheet(name, sx, strings, book, theme, pkg, rel.target, date1904, read?.sink);
     const tabColor = colorOf(path(sx, "sheetPr", "tabColor"), theme, undefined);
     sheets.push({ meta: { name, visibility, ...(tabColor ? { tabColor } : {}) }, model });
   }
   // A workbook without readable sheets is not usable
   if (sheets.length === 0) throw corrupt("workbook has no readable sheets");
+  // The first sheet is the one shown at once: parse it now, while the file is still "opening" (the others wait until they are used)
+  if (lazy) void sheets[0]!.model;
 
   // Defined names (workbook- or sheet-scoped) feed formulas during recalculation
   const names = new Map<string, string>();
   for (const dn of kids(kid(wb, "definedNames"), "definedName")) {
     const nm = attr(dn, "name"), scope = numAttr(dn, "localSheetId");
     if (!nm) continue;
-    const key = scope !== undefined && sheets[scope] ? `${sheets[scope]!.model.name}!${nm}` : nm;
+    // The scope's sheet is named by its entry in the workbook, so no sheet has to be parsed for it
+    const key = scope !== undefined && sheets[scope] ? `${sheets[scope]!.meta.name}!${nm}` : nm;
     names.set(key.toLowerCase(), textOf(dn));
   }
   const core = pkg.xml("docProps/core.xml");

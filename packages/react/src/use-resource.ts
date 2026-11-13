@@ -29,6 +29,16 @@ export interface PageRequest {
   readonly priority: number;
 }
 
+/** Keeps `key` of a cache while the component that shows it is mounted and wants it: a bitmap on screen is never trimmed away. */
+function usePin<T>(cache: LruCache<T>, key: string, enabled: boolean): void {
+  useEffect(() => {
+    // Only a component that asks for the value pins it; leaving the effect (scrolled away, key changed, unmount) releases it
+    if (!enabled) return undefined;
+    cache.pin(key);
+    return () => { cache.unpin(key); };
+  }, [cache, key, enabled]);
+}
+
 /** Loads one value by `key` through the queue; the cache is consulted first so scrolling back is instant. */
 function useCachedLoad<T>(cache: LruCache<T>, key: string, enabled: boolean, priority: number, load: (signal: AbortSignal) => Promise<T>): Loaded<T> {
   const { queue } = useRuntime();
@@ -85,6 +95,7 @@ export function usePageBitmap(req: PageRequest & { readonly scale: number }): Pa
   const { viewer, bitmaps } = useRuntime();
   const key = `${req.docId}:${req.revision}:${req.index}:${req.scale}`;
   const loaded = useCachedLoad(bitmaps, key, req.enabled, req.priority, (signal) => viewer.renderPage(req.docId, req.index, req.scale, signal));
+  usePin(bitmaps, key, req.enabled);
   // Remember the last sharp bitmap of this page so a zoom change can show it (stretched) instead of a blank page
   const last = useRef<{ readonly page: string; readonly bitmap: Bitmap } | undefined>(undefined);
   const page = `${req.docId}:${req.revision}:${req.index}`;
@@ -99,6 +110,7 @@ export function useTileBitmap(req: PageRequest & { readonly scale: number; reado
   const { viewer, bitmaps } = useRuntime();
   const a = req.area;
   const key = `${req.docId}:${req.revision}:${req.index}:${req.scale}:tile:${a.x},${a.y},${a.w},${a.h}`;
+  usePin(bitmaps, key, req.enabled);
   return useCachedLoad(bitmaps, key, req.enabled, req.priority, (signal) => viewer.renderTile(req.docId, req.index, req.scale, req.area, signal));
 }
 
@@ -106,6 +118,8 @@ export function useTileBitmap(req: PageRequest & { readonly scale: number; reado
 export function useThumbnail(req: PageRequest & { readonly scale?: number | undefined }): Loaded<Bitmap> {
   const { viewer, bitmaps } = useRuntime();
   const key = `${req.docId}:${req.revision}:${req.index}:thumb:${req.scale ?? ""}`;
+  // A thumbnail on screen is pinned like a page, so a hidden window keeps what is showing
+  usePin(bitmaps, key, req.enabled);
   return useCachedLoad(bitmaps, key, req.enabled, req.priority, (signal) => viewer.thumbnail(req.docId, req.index, req.scale, signal));
 }
 

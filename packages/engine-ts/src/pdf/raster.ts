@@ -8,6 +8,8 @@ import type { Bitmap, PaperTheme } from "@viewdocs/core";
 import { Canvas, parseColor, type PaintFn, type Rgba } from "../raster/canvas.js";
 import { alphaPlane, blurPlane, blurRgba, morph } from "../raster/blur.js";
 import type { Polyline } from "../raster/path.js";
+import { reductionOf } from "../image/decode.js";
+import type { PictureKeeper } from "../image/picture-cache.js";
 import { PAPER_COLORS, mapColor } from "../scene/paper.js";
 import type { BlendMode, Clip, DisplayOp, GroupFilter, MeshShading, Paint, PageDisplay, PdfImage, SoftMask, TilingPattern } from "./display.js";
 import { IDENTITY, applyMatrix, invertMatrix, meanScale, multiply, type Matrix } from "./geometry.js";
@@ -20,6 +22,40 @@ export interface PdfRenderOptions {
   readonly area?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
   readonly paper?: PaperTheme;
   readonly signal?: AbortSignal;
+  /**
+   * Reduced copies of large images, shared between renders (the page, its thumbnail and every tile of a scan reduce the same
+   * picture). The caller owns it, so the entries live and die with the decoded images they belong to; without one, the cache
+   * lasts for this render only.
+   */
+  readonly shrunk?: ReducedImages;
+}
+
+/** Reduced copies of images by integer factor: `reduce` returns the kept copy for this image and factor, or makes and keeps it. */
+export interface ReducedImages { reduce(img: PdfImage, factor: number): PdfImage }
+
+/** Reduced copies held as long as their image is (a weak key); unbounded, so for callers without a picture budget. */
+export function weakReductions(): ReducedImages {
+  // One map of factor → copy per image; the image is the weak key, so the copies go with it
+  const byImage = new WeakMap<PdfImage, Map<number, PdfImage>>();
+  return {
+    reduce(img, factor) {
+      // The copy for this image and factor, made on first use
+      // A hit returns the copy kept before, with no work
+      let byFactor = byImage.get(img);
+      if (!byFactor) { byFactor = new Map(); byImage.set(img, byFactor); }
+      const hit = byFactor.get(factor);
+      if (hit) return hit;
+      const made = shrinkImage(img, factor);
+      byFactor.set(factor, made);
+      return made;
+    },
+  };
+}
+
+/** Reduced copies kept inside the engine's picture budget: evicted ones are made again when a page needs them. */
+export function pictureReductions(pictures: PictureKeeper): ReducedImages {
+  // `keep` makes the copy on a miss; a reduction never fails, so the result is always there
+  return { reduce: (img, factor) => pictures.keep(img, `shrink:${factor}`, () => shrinkImage(img, factor)) ?? shrinkImage(img, factor) };
 }
 
 /** A resolved clip in device pixels: a box, and a coverage mask when the clip is not a rectangle. */
@@ -37,7 +73,7 @@ interface Target {
   readonly clips: Map<Clip, ResolvedClip>;
   readonly masks: Map<SoftMask, Uint8Array | undefined>;
   readonly cells: Map<TilingPattern, Cell | undefined>;
-  readonly shrunk: WeakMap<PdfImage, Map<number, PdfImage>>;
+  readonly shrunk: ReducedImages;
   readonly colors: Map<number, string>;
   /** How many group layers enclose this target (layers are full tiles: nesting is capped). */
   readonly depth: number;
@@ -57,14 +93,14 @@ export function renderDisplay(page: PageDisplay, o: PdfRenderOptions): Bitmap {
   const canvas = new Canvas(w, h, parseColor(PAPER_COLORS[paper].paper));
   // 2. Page points → device pixels, shifted by the tile origin
   const d: Matrix = [o.scale, 0, 0, o.scale, -area.x * o.scale, -area.y * o.scale];
-  const t = newTarget(canvas, d, paper, o.signal);
+  const t = newTarget(canvas, d, paper, o.signal, o.shrunk ?? weakReductions());
   drawOps(t, page.ops);
   return { width: w, height: h, rgba: canvas.rgba };
 }
 
-/** A fresh target over a canvas. */
-function newTarget(canvas: Canvas, d: Matrix, paper: PaperTheme, signal: AbortSignal | undefined, depth = 0): Target {
-  return { canvas, d, paper, signal, clips: new Map(), masks: new Map(), cells: new Map(), shrunk: new WeakMap(), colors: new Map(), depth };
+/** A fresh target over a canvas; `shrunk` is the render's cache of reduced images (nested targets share it). */
+function newTarget(canvas: Canvas, d: Matrix, paper: PaperTheme, signal: AbortSignal | undefined, shrunk: ReducedImages, depth = 0): Target {
+  return { canvas, d, paper, signal, clips: new Map(), masks: new Map(), cells: new Map(), shrunk, colors: new Map(), depth };
 }
 
 /** Paints a list of ops onto a target. */
@@ -155,7 +191,7 @@ function softMaskOf(t: Target, sm: SoftMask): Uint8Array | undefined {
   const w = t.canvas.width, h = t.canvas.height;
   // The group renders into its own canvas the size of the target; luminosity masks start from their backdrop colour
   const layer = new Canvas(w, h, sm.luminosity ? { r: sm.backdrop[0], g: sm.backdrop[1], b: sm.backdrop[2], a: 1 } : undefined);
-  const sub = newTarget(layer, t.d, "light", t.signal);
+  const sub = newTarget(layer, t.d, "light", t.signal, t.shrunk);
   drawOps(sub, sm.ops);
   const out = new Uint8Array(w * h);
   // Luminosity: the group composited over its backdrop, as gray; alpha: the group's own alpha
@@ -414,85 +450,91 @@ function strokeOutline(polys: readonly Polyline[], width: number, cap: number, j
 // ---- images ----------------------------------------------------------------------------------------------
 
 function drawImage(t: Target, op: Extract<DisplayOp, { t: "image" }>): void {
-  const img = op.image.get();
-  if (!img) return;
   // Unit square → page → device; image row 0 is the top (v = 1)
   const full = multiply(op.matrix, t.d);
   const inv = invertMatrix(full);
   if (!inv) return;
+  // A JPEG with no mask is decoded at the reduction its device size allows (1/2, 1/4 or 1/8): the pixels the painter would average away
+  // anyway are never made. Any other image comes in full. (The reduction below shrinks both axes by the smaller factor, so both are
+  // judged by it.)
+  const fmin = Math.min(op.image.width / Math.max(1e-6, Math.hypot(full[0], full[1])), op.image.height / Math.max(1e-6, Math.hypot(full[2], full[3])));
+  const want = op.image.reducible ? reductionOf(fmin) : 1;
+  const img = op.image.get(want);
+  if (!img) return;
   const corners = [applyMatrix(full, 0, 0), applyMatrix(full, 1, 0), applyMatrix(full, 1, 1), applyMatrix(full, 0, 1)];
   const quad: Polyline = oriented(corners.flatMap((c) => c));
   // Pixels of the image per device pixel along each axis: above ~1.5 the image is reduced first (box filter) to avoid aliasing
   const sx = img.width / Math.max(1e-6, Math.hypot(full[0], full[1])), sy = img.height / Math.max(1e-6, Math.hypot(full[2], full[3]));
   const factor = Math.floor(Math.min(sx, sy));
-  const src = factor >= 2 ? shrink(t, img, factor) : img;
+  const src = factor >= 2 ? t.shrunk.reduce(img, factor) : img;
   const stencilColor = img.stencil ? solid(t, op.color, 1) : undefined;
   const sw = src.width, sh = src.height;
   // Smooth (bilinear) when /Interpolate asks for it, when shrinking, and for mild upscaling; strong upscaling (more than two
   // device pixels per image pixel) stays blocky so pixel art, barcodes and QR codes keep their edges
   const smooth = op.interpolate || Math.max(sx, sy) > 0.5;
-  const paint: PaintFn = (x, y) => {
+  // The colour of a device pixel centre goes into `out` (r, g, b, alpha 0..1): no object or array per pixel
+  const sd = src.rgba, stencilR = stencilColor?.r ?? 0, stencilG = stencilColor?.g ?? 0, stencilB = stencilColor?.b ?? 0, stencilA = stencilColor?.a ?? 1;
+  const paint = (x: number, y: number, out: Float64Array): void => {
     // Device pixel centre → unit square → image pixel coordinates
     const u = inv[0] * x + inv[2] * y + inv[4], v = inv[1] * x + inv[3] * y + inv[5];
     const ix = u * sw, iy = (1 - v) * sh;
-    const px = bilinearOrNearest(src, ix, iy, smooth);
-    const a = (px[3] / 255) * op.alpha;
-    return stencilColor ? { r: stencilColor.r, g: stencilColor.g, b: stencilColor.b, a: a * stencilColor.a } : { r: px[0], g: px[1], b: px[2], a };
+    // Sample (nearest keeps hard edges, bilinear mixes the four neighbours: the arithmetic of `bilinearOrNearest`)
+    let r: number, g: number, b: number, pa: number;
+    if (!smooth) {
+      const xi = Math.min(sw - 1, Math.max(0, Math.floor(ix))), yi = Math.min(sh - 1, Math.max(0, Math.floor(iy)));
+      const o = (yi * sw + xi) * 4;
+      r = sd[o]!; g = sd[o + 1]!; b = sd[o + 2]!; pa = sd[o + 3]!;
+    } else {
+      const fx = ix - 0.5, fy = iy - 0.5;
+      const x0 = Math.floor(fx), y0 = Math.floor(fy);
+      const tx = fx - x0, ty = fy - y0;
+      const xa = Math.min(sw - 1, Math.max(0, x0)), xb = Math.min(sw - 1, Math.max(0, x0 + 1)), ya = Math.min(sh - 1, Math.max(0, y0)), yb = Math.min(sh - 1, Math.max(0, y0 + 1));
+      const o00 = (ya * sw + xa) * 4, o10 = (ya * sw + xb) * 4, o01 = (yb * sw + xa) * 4, o11 = (yb * sw + xb) * 4;
+      // Mix each of the four channels over the two rows, then between them
+      r = (sd[o00]! * (1 - tx) + sd[o10]! * tx) * (1 - ty) + (sd[o01]! * (1 - tx) + sd[o11]! * tx) * ty;
+      g = (sd[o00 + 1]! * (1 - tx) + sd[o10 + 1]! * tx) * (1 - ty) + (sd[o01 + 1]! * (1 - tx) + sd[o11 + 1]! * tx) * ty;
+      b = (sd[o00 + 2]! * (1 - tx) + sd[o10 + 2]! * tx) * (1 - ty) + (sd[o01 + 2]! * (1 - tx) + sd[o11 + 2]! * tx) * ty;
+      pa = (sd[o00 + 3]! * (1 - tx) + sd[o10 + 3]! * tx) * (1 - ty) + (sd[o01 + 3]! * (1 - tx) + sd[o11 + 3]! * tx) * ty;
+    }
+    const a = (pa / 255) * op.alpha;
+    // A stencil takes the fill colour, with the sampled coverage as alpha; any other image keeps its own colours
+    if (stencilColor) { out[0] = stencilR; out[1] = stencilG; out[2] = stencilB; out[3] = a * stencilA; } else { out[0] = r; out[1] = g; out[2] = b; out[3] = a; }
   };
-  t.canvas.fillPolylines([quad], paint, false);
+  t.canvas.fillPolylinesInto([quad], paint, false);
 }
 
-/** Samples an image at fractional pixel coordinates (clamped at the edges). */
-function bilinearOrNearest(img: PdfImage, x: number, y: number, smooth: boolean): [number, number, number, number] {
-  const w = img.width, h = img.height, d = img.rgba;
-  // Nearest neighbour keeps hard edges when an image is scaled up a lot
-  if (!smooth) {
-    const xi = Math.min(w - 1, Math.max(0, Math.floor(x))), yi = Math.min(h - 1, Math.max(0, Math.floor(y)));
-    const o = (yi * w + xi) * 4;
-    return [d[o]!, d[o + 1]!, d[o + 2]!, d[o + 3]!];
-  }
-  // Bilinear between the four neighbours of the sample point (centres at half-integers)
-  const fx = x - 0.5, fy = y - 0.5;
-  const x0 = Math.floor(fx), y0 = Math.floor(fy);
-  const tx = fx - x0, ty = fy - y0;
-  const cl = (v: number, m: number): number => Math.min(m - 1, Math.max(0, v));
-  const xa = cl(x0, w), xb = cl(x0 + 1, w), ya = cl(y0, h), yb = cl(y0 + 1, h);
-  // Mix each of the four channels over the two rows, then between them
-  const out: [number, number, number, number] = [0, 0, 0, 0];
-  for (let k = 0; k < 4; k++) {
-    const top = d[(ya * w + xa) * 4 + k]! * (1 - tx) + d[(ya * w + xb) * 4 + k]! * tx;
-    const bot = d[(yb * w + xa) * 4 + k]! * (1 - tx) + d[(yb * w + xb) * 4 + k]! * tx;
-    out[k] = top * (1 - ty) + bot * ty;
-  }
-  return out;
-}
-
-/** An image reduced by an integer factor with a box filter (alpha-weighted so transparent pixels do not darken edges); cached. */
-function shrink(t: Target, img: PdfImage, factor: number): PdfImage {
-  // Reduced copies are cached per image and factor
-  let byFactor = t.shrunk.get(img);
-  if (!byFactor) { byFactor = new Map(); t.shrunk.set(img, byFactor); }
-  // Reuse the reduced copy of this size when there is one
-  const hit = byFactor.get(factor);
-  if (hit) return hit;
-  const w = Math.max(1, Math.floor(img.width / factor)), h = Math.max(1, Math.floor(img.height / factor));
+/** An image reduced by an integer factor with a box filter (alpha-weighted so transparent pixels do not darken edges). */
+export function shrinkImage(img: PdfImage, factor: number): PdfImage {
+  const iw = img.width, ih = img.height;
+  const w = Math.max(1, Math.floor(iw / factor)), h = Math.max(1, Math.floor(ih / factor));
   const out = new Uint8Array(w * h * 4);
   const d = img.rgba;
   // Each output pixel averages a factor×factor block
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let r = 0, g = 0, b = 0, a = 0, n = 0;
-    for (let j = 0; j < factor; j++) for (let i = 0; i < factor; i++) {
-      const sx = Math.min(img.width - 1, x * factor + i), sy = Math.min(img.height - 1, y * factor + j);
-      const o = (sy * img.width + sx) * 4, wa = d[o + 3]!;
-      r += d[o]! * wa; g += d[o + 1]! * wa; b += d[o + 2]! * wa; a += wa; n++;
+  for (let y = 0; y < h; y++) {
+    // A block row is inside the image unless the image is smaller than the factor (a picture drawn below one pixel)
+    const rowInside = y * factor + factor <= ih;
+    for (let x = 0; x < w; x++) {
+      let r = 0, g = 0, b = 0, a = 0, n = 0;
+      if (rowInside && x * factor + factor <= iw) {
+        // The whole block is inside: no clamping, the source offset advances by one pixel per step
+        for (let j = 0; j < factor; j++) {
+          let o = ((y * factor + j) * iw + x * factor) * 4;
+          for (let i = 0; i < factor; i++, o += 4) { const wa = d[o + 3]!; r += d[o]! * wa; g += d[o + 1]! * wa; b += d[o + 2]! * wa; a += wa; n++; }
+        }
+      } else {
+        // The block reaches past an edge: coordinates are clamped to the last row and column
+        for (let j = 0; j < factor; j++) for (let i = 0; i < factor; i++) {
+          const sx = Math.min(iw - 1, x * factor + i), sy = Math.min(ih - 1, y * factor + j);
+          const o = (sy * iw + sx) * 4, wa = d[o + 3]!;
+          r += d[o]! * wa; g += d[o + 1]! * wa; b += d[o + 2]! * wa; a += wa; n++;
+        }
+      }
+      const o = (y * w + x) * 4;
+      if (a > 0) { out[o] = Math.round(r / a); out[o + 1] = Math.round(g / a); out[o + 2] = Math.round(b / a); }
+      out[o + 3] = Math.round(a / n);
     }
-    const o = (y * w + x) * 4;
-    if (a > 0) { out[o] = Math.round(r / a); out[o + 1] = Math.round(g / a); out[o + 2] = Math.round(b / a); }
-    out[o + 3] = Math.round(a / n);
   }
-  const res: PdfImage = { width: w, height: h, stencil: img.stencil, rgba: out };
-  byFactor.set(factor, res);
-  return res;
+  return { width: w, height: h, stencil: img.stencil, rgba: out };
 }
 
 // ---- transparency groups ---------------------------------------------------------------------------------
@@ -563,7 +605,7 @@ function drawGroup(t: Target, op: Extract<DisplayOp, { t: "group" }>): void {
   if (w <= 0 || h <= 0) return;
   // 3. The members, drawn with the page matrix shifted so the layer's corner is the origin
   const layerCanvas = new Canvas(w, h);
-  const sub = newTarget(layerCanvas, [t.d[0], t.d[1], t.d[2], t.d[3], t.d[4] - x0, t.d[5] - y0], t.paper, t.signal, t.depth + 1);
+  const sub = newTarget(layerCanvas, [t.d[0], t.d[1], t.d[2], t.d[3], t.d[4] - x0, t.d[5] - y0], t.paper, t.signal, t.shrunk, t.depth + 1);
   drawOps(sub, op.ops);
   // 4. The filters in order: shadows paint under the content at once; blurs and glows change the content layer
   let content = layerCanvas.rgba;
@@ -638,7 +680,7 @@ function drawGroup(t: Target, op: Extract<DisplayOp, { t: "group" }>): void {
 function alphaOf(t: Target, ops: readonly DisplayOp[], x0: number, y0: number, w: number, h: number): { readonly plane: Float32Array; readonly rgba: Uint8Array } {
   const layer = new Canvas(w, h);
   // Prepare sub
-  const sub = newTarget(layer, [t.d[0], t.d[1], t.d[2], t.d[3], t.d[4] - x0, t.d[5] - y0], t.paper, t.signal, t.depth + 1);
+  const sub = newTarget(layer, [t.d[0], t.d[1], t.d[2], t.d[3], t.d[4] - x0, t.d[5] - y0], t.paper, t.signal, t.shrunk, t.depth + 1);
   drawOps(sub, ops);
   return { plane: alphaPlane(layer.rgba, w, h), rgba: layer.rgba };
 }
@@ -731,7 +773,7 @@ function tilingPaint(t: Target, p: TilingPattern, alpha: number): PaintFn | unde
     const canvas = new Canvas(cw, ch);
     const sxk = cw / p.xstep, syk = ch / p.ystep;
     const m: Matrix = [sxk, 0, 0, syk, -p.bbox[0] * sxk, -p.bbox[1] * syk];
-    const sub = newTarget(canvas, m, "light", t.signal);
+    const sub = newTarget(canvas, m, "light", t.signal, t.shrunk);
     try { drawOps(sub, p.ops); cell = { canvas, sxk, syk }; } catch (e) { if (t.signal?.aborted) throw e; cell = undefined; }
     t.cells.set(p, cell);
   }

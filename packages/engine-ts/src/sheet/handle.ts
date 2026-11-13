@@ -132,7 +132,7 @@ class SheetView {
     }
     const sparklines = this.m.sparks.map((sp) => {
       // A sparkline may read from another sheet; non-numbers are gaps (NaN), at most 512 points
-      const src = sp.sheet ? this.wb.sheets.find((s) => s.model.name === sp.sheet)?.model : this.m;
+      const src = sp.sheet ? this.wb.sheets.find((s) => s.meta.name === sp.sheet)?.model : this.m;
       // Collect values row-major across the source range
       const values: number[] = [];
       for (let r = sp.range.r0; r <= sp.range.r1 && values.length < 512; r++) for (let c = sp.range.c0; c <= sp.range.c1 && values.length < 512; c++) {
@@ -192,9 +192,11 @@ class SheetView {
 
 /** Creates the sheet handle. */
 export function createSheetHandle(wb: WorkbookModel, deps: { readonly limits: OpenLimits; readonly encrypted: boolean }): SheetHandle {
-  const views = wb.sheets.map((s) => new SheetView(s.model, wb));
+  // A sheet's view (and so its model, which a lazily read workbook parses on first use) is made when the sheet is first asked for
+  const views: (SheetView | undefined)[] = wb.sheets.map(() => undefined);
+  const viewAt = (i: number): SheetView | undefined => { const s = wb.sheets[i]; return s ? (views[i] ??= new SheetView(s.model, wb)) : undefined; };
   // Validates a sheet index from outside the engine
-  const view = (i: number): SheetView => { const v = views[i]; if (!Number.isInteger(i) || !v) throw new ValidationError("sheet"); return v; };
+  const view = (i: number): SheetView => { const v = Number.isInteger(i) && views.length > 0 ? viewAt(i) : undefined; if (!v) throw new ValidationError("sheet"); return v; };
   const info: DocumentInfo = { kind: "sheet", sourceFormat: wb.sourceFormat, encrypted: deps.encrypted || wb.encrypted === true, ...(wb.title ? { title: wb.title } : {}), ...(wb.author ? { author: wb.author } : {}) };
   let disposed = false;
   return {
@@ -218,9 +220,10 @@ export function createSheetHandle(wb: WorkbookModel, deps: { readonly limits: Op
       // Cap results by both the caller and the engine limit; check cancellation per sheet
       const out: FindHit[] = [];
       const max = Math.min(opts.maxResults ?? Infinity, deps.limits.maxSearchResults);
-      for (let i = 0; i < views.length && out.length < max; i++) {
+      for (let i = 0; i < wb.sheets.length && out.length < max; i++) {
         if (signal?.aborted) throw new CancelledError();
-        views[i]!.find(query, opts, i, out, max);
+        // Searching reaches every sheet, so every sheet is read (once) by the time it is searched
+        viewAt(i)?.find(query, opts, i, out, max);
       }
       // Hits are in sheet order, then row-major within a sheet
       return out;
@@ -231,7 +234,7 @@ export function createSheetHandle(wb: WorkbookModel, deps: { readonly limits: Op
       if (signal?.aborted) throw new CancelledError();
       const only = sheet === undefined ? undefined : view(sheet).m.name;
       try { recalcWorkbook(wb, only, () => Date.now(), () => signal?.aborted === true); } catch (e) { if (signal?.aborted) throw new CancelledError(); throw e; }
-      for (const v of views) v.reset();
+      for (const v of views) v?.reset();
     },
     dispose() {
       // Idempotent: drop the views so the workbook can be collected

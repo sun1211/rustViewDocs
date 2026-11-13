@@ -409,6 +409,8 @@ export class FakeDocumentEngine implements DocumentEngine {
   readonly requests: EngineOpenRequest[] = [];
   readonly fonts: FontFile[] = [];
   disposed = 0;
+  /** How many times the viewer asked the engine to give back memory (a test observable for `releaseMemory`). */
+  released = 0;
   constructor(private readonly make: (req: EngineOpenRequest) => EngineDocument | Promise<EngineDocument> = () => fakeWord()) {}
   async detect(_head: Uint8Array, name: string): Promise<EngineDetection | undefined> {
     return name.endsWith(".docx") ? { kind: "word", format: "docx", encrypted: false } : undefined;
@@ -422,6 +424,8 @@ export class FakeDocumentEngine implements DocumentEngine {
     return Object.assign(h, { dispose: () => { this.disposed++; dispose(); } });
   }
   async registerFonts(fonts: readonly FontFile[]): Promise<void> { this.fonts.push(...fonts); }
+  /** Counts the request; the fake has no caches of its own to drop. */
+  releaseMemory(): void { this.released++; }
 }
 
 /** Engine factory that demands `password` and reports a wrong one otherwise. */

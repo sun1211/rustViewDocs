@@ -11,7 +11,8 @@ import {
 } from "@viewdocs/core";
 import type { FontDb } from "../fonts/font-db.js";
 import type { PageDisplay } from "../pdf/display.js";
-import { renderDisplay } from "../pdf/raster.js";
+import { pictureReductions, renderDisplay, weakReductions, type ReducedImages } from "../pdf/raster.js";
+import type { PictureKeeper } from "../image/picture-cache.js";
 import { lowerArtboard, newEnv } from "./lower.js";
 import { nodeBox } from "./live.js";
 import type { VArtboard, VDocument } from "./model.js";
@@ -22,7 +23,7 @@ import { textRunsOf } from "./text.js";
 const PAGE_CACHE = 8;
 
 /** Dependencies of a handle. */
-export interface VectorHandleDeps { readonly fonts: FontDb; readonly maxPages: number; readonly maxBitmapSide: number }
+export interface VectorHandleDeps { readonly fonts: FontDb; readonly maxPages: number; readonly maxBitmapSide: number; readonly pictures?: PictureKeeper }
 
 /** A lowered artboard. */
 interface Lowered { readonly display: PageDisplay; readonly runs: readonly TextRun[] }
@@ -54,6 +55,8 @@ export function createVectorHandle(doc: VDocument, deps: VectorHandleDeps): Vect
   let view: PdfView = { paper: "light" };
   let disposed = false;
   const cache = new Map<number, Lowered>();
+  // Reduced copies of large images, kept across renders (the key is the decoded image, which goes with its lowered page)
+  const shrunk: ReducedImages = deps.pictures ? pictureReductions(deps.pictures) : weakReductions();
 
   /** The artboard record, validating the index at the boundary. */
   const board = (i: number): VArtboard => {
@@ -68,7 +71,7 @@ export function createVectorHandle(doc: VDocument, deps: VectorHandleDeps): Vect
     const b = board(i);
     let result: Lowered;
     try {
-      const env = newEnv(doc, b, deps.fonts, (what) => notes.add(what));
+      const env = newEnv(doc, b, deps.fonts, (what) => notes.add(what), deps.pictures);
       result = { display: lowerArtboard(env, b), runs: textRunsOf(env, b) };
     } catch (e) {
       // Hostile or damaged content must not take the viewer down: a blank artboard and a warning
@@ -89,7 +92,7 @@ export function createVectorHandle(doc: VDocument, deps: VectorHandleDeps): Vect
     if (!(scale > 0) || !Number.isFinite(side) || side > deps.maxBitmapSide) throw new LimitError("maxBitmapSide", side, deps.maxBitmapSide);
     const d = lowered(i).display;
     try {
-      return renderDisplay(d, { scale, paper: view.paper, ...(area ? { area } : {}), ...(signal ? { signal } : {}) });
+      return renderDisplay(d, { scale, paper: view.paper, shrunk, ...(area ? { area } : {}), ...(signal ? { signal } : {}) });
     } catch (e) {
       // Aborts surface as CancelledError (convention §10)
       if (signal?.aborted) throw new CancelledError();
@@ -152,6 +155,8 @@ export function createVectorHandle(doc: VDocument, deps: VectorHandleDeps): Vect
       if (disposed) return;
       disposed = true;
       cache.clear();
+      // The decoded images of this document go back to the shared budget at once
+      deps.pictures?.release();
     },
   };
 }

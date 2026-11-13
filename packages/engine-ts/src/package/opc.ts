@@ -1,8 +1,8 @@
 // OPC package (ZIP + relationships) with safety limits. Read-only.
 
 import { unzipSync } from "fflate";
-import { CorruptDocumentError, LimitError, NeedsPasswordError, type OpenLimits } from "@viewdocs/core";
-import { parseXml, kids, type XNode } from "./xml.js";
+import { CorruptDocumentError, LimitError, LruCache, NeedsPasswordError, type OpenLimits } from "@viewdocs/core";
+import { parseXml, kids, type XNode, type XmlHooks } from "./xml.js";
 
 const corrupt = (reason: string, cause?: unknown): CorruptDocumentError => new CorruptDocumentError(reason, cause === undefined ? undefined : { cause });
 
@@ -10,6 +10,15 @@ const u16 = (b: Uint8Array, o: number) => (b[o] ?? 0) | ((b[o + 1] ?? 0) << 8);
 const u32 = (b: Uint8Array, o: number) => (u16(b, o) | (u16(b, o + 2) << 16)) >>> 0;
 
 interface Entry { name: string; csize: number; usize: number }
+
+/** Byte budget for the inflated media parts of one package (pictures, audio, video); a part above it is never kept. */
+const MEDIA_BUDGET_BYTES = 64 * 1024 * 1024;
+
+/** True for parts that are pictures or other media: the only parts whose inflated bytes are kept between reads. */
+function isMediaPart(name: string): boolean {
+  // A picture type by extension, a media folder (Office keeps pictures, audio and video there) or an image store (design files)
+  return mimeForPart(name) !== undefined || /(^|\/)(media|images)\//i.test(name);
+}
 
 export interface Relationship { id: string; type: string; target: string; external: boolean }
 
@@ -31,10 +40,14 @@ export class OpcPackage {
   private readonly entries = new Map<string, Entry>();
   private readonly lower = new Map<string, string>();
   private readonly xmlCache = new Map<string, XNode>();
+  /** Inflated media parts. A picture shown by many slides, layouts or drawings is read from the ZIP once, so it is always the same array. */
+  private readonly media: LruCache<Uint8Array>;
   private total = 0;
 
   constructor(private readonly zip: Uint8Array, readonly limits: OpenLimits) {
     this.readDirectory();
+    // The budget never exceeds what the package may hold in total (a small limit set stays small)
+    this.media = new LruCache<Uint8Array>(Math.min(MEDIA_BUDGET_BYTES, limits.maxTotalBytes), (b) => b.byteLength);
   }
 
   private readDirectory(): void {
@@ -81,11 +94,20 @@ export class OpcPackage {
   get names(): string[] { return [...this.entries.keys()]; }
   has(name: string): boolean { return this.lower.has(name.toLowerCase()); }
 
+  /**
+   * The inflated bytes of a part. Media parts are kept, so the same picture is always the same `Uint8Array` (the picture cache is
+   * keyed by that identity: one decode per picture however many slides show it). **Callers must treat the array as read-only**;
+   * nothing in the engine writes into it.
+   */
   bytes(name: string): Uint8Array | undefined {
     // Part names are case-insensitive in practice; resolve to the stored spelling
     const real = this.lower.get(name.toLowerCase());
     if (!real) return undefined;
-    // Inflate only the requested entry (the filter skips every other part)
+    // 1. A media part read before is answered from memory (same array, no inflate)
+    const media = isMediaPart(real);
+    const kept = media ? this.media.get(real) : undefined;
+    if (kept) return kept;
+    // 2. Inflate only the requested entry (the filter skips every other part)
     let out: Uint8Array | undefined;
     try {
       // fflate decodes just the matching part into memory
@@ -96,6 +118,8 @@ export class OpcPackage {
     }
     // Actual size check: the declared size in the header can lie
     if (out && out.length > this.limits.maxPartBytes) throw new LimitError("maxPartBytes", out.length, this.limits.maxPartBytes);
+    // 3. Keep media parts for the next read (XML parts are parsed once and their text dropped, so they stay uncached)
+    if (out && media) this.media.set(real, out);
     return out;
   }
 
@@ -107,6 +131,18 @@ export class OpcPackage {
     if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder("utf-16le").decode(b);
     if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder("utf-16be").decode(b);
     return new TextDecoder("utf-8").decode(b);
+  }
+
+  /**
+   * The first `maxBytes` bytes of a part as text, for a look at the start of a large part. The part is inflated (a ZIP entry cannot
+   * be read from its middle) but only the head is decoded; a UTF-16 part falls back to decoding it whole.
+   */
+  textHead(name: string, maxBytes: number): string | undefined {
+    const b = this.bytes(name);
+    if (!b) return undefined;
+    // UTF-16 (byte-order mark FF FE or FE FF) cannot be cut at an arbitrary byte: decode all of it, as `text` does
+    if ((b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff)) return this.text(name)?.slice(0, maxBytes);
+    return new TextDecoder("utf-8").decode(b.subarray(0, maxBytes));
   }
 
   xml(name: string): XNode | undefined {
@@ -121,6 +157,19 @@ export class OpcPackage {
     const x = parseXml(t, { maxDepth: this.limits.maxXmlDepth, maxNodes: this.limits.maxXmlNodes });
     this.xmlCache.set(real, x);
     return x;
+  }
+
+  /**
+   * The part parsed with streaming hooks, for parts too large to hold as a tree (a sheet with a million rows). The tree is NOT
+   * cached: elements the hook took over are missing from it, so only the one reader that passed the hook may use it.
+   */
+  xmlStreamed(name: string, hooks: XmlHooks): XNode | undefined {
+    const real = this.lower.get(name.toLowerCase());
+    if (!real) return undefined;
+    const t = this.text(real);
+    if (t === undefined) return undefined;
+    // The same limits as `xml`: depth and node count are bounded whatever the hook does
+    return parseXml(t, { maxDepth: this.limits.maxXmlDepth, maxNodes: this.limits.maxXmlNodes }, hooks);
   }
 
   /** Relationships of a part ("" for the package root), targets resolved to part names. */

@@ -221,6 +221,8 @@ describe("ViewerApp over the protocol", () => {
     // The + button asks the host to show the picker (the memory file source records the request)
     const pick = vi.spyOn(app.service, "pickAndOpen");
     await act(async () => { (app.q("tab-add") as HTMLElement).click(); });
+    // The host starts a request one turn of the event loop after it arrives (cancels are read first), so wait for it
+    await until(() => pick.mock.calls.length > 0, "the picker request");
     expect(pick).toHaveBeenCalled();
     // Closing the active tab hands over to the remaining one
     await act(async () => { (container?.querySelectorAll('[data-testid="doc-tab-close"]')[0] as HTMLElement).click(); });
@@ -253,4 +255,32 @@ describe("ViewerApp over the protocol", () => {
     await act(async () => { (app.q("toast-close") as HTMLElement).click(); });
     expect(app.q("toast")).toBeUndefined();
   });
+
+  it("[F-VIEWER-16] a warning that layout finds after the open dialog is shown as one notice, however many snapshots carry it", async () => {
+    // A Word handle that learns it cut the pages off only once the page sizes were asked for (layout happens then)
+    let laidOut = false;
+    const app = await boot(() => { const base = fakeWord(); return { ...base, pageSize: (i: number) => { laidOut = true; return base.pageSize(i); }, get warnings() { return laidOut ? [{ code: "pages-truncated" as const, count: 1 }] : []; } }; });
+    await act(async () => { await app.service.openFiles([app.files.add("w", "Long.docx", docx)]); });
+    await until(() => app.text().includes("Only the first pages are shown."), "the late warning notice");
+    // More snapshots follow (the sheet of pages, the thumbnails, a second ask for the sizes): the notice is not repeated
+    await act(async () => { await app.remote.pageSizes("d1"); await new Promise((r) => setTimeout(r, 100)); });
+    expect(container?.querySelectorAll('[data-testid="toast-card"]').length).toBe(1);
+    expect(app.q("toast-title")?.textContent).toContain("Long.docx");
+    // No dialog interrupted the reading
+    expect(app.q("warnings-modal")).toBeUndefined();
+  });
+
+  it("[F-DESK-194] after an engine restart the window says so once, and a normal start says nothing", async () => {
+    // 1. The page was loaded because the engine restarted: one notice
+    const restarted = await boot(undefined, { restarted: true });
+    await until(() => restarted.text().includes("The viewer restarted."), "the restart notice");
+    expect(container?.querySelectorAll('[data-testid="toast-card"]').length).toBe(1);
+    act(() => { root?.unmount(); }); container?.remove(); viewerService?.dispose();
+    // 2. A normal start has no such notice
+    const normal = await boot();
+    await until(() => normal.q("empty-state") !== undefined, "home screen");
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(normal.text()).not.toContain("The viewer restarted.");
+  });
 });
+

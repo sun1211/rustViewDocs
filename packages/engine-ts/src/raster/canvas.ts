@@ -2,7 +2,7 @@
 // gradients into a straight-alpha RGBA buffer. Device space is pixels; callers clip by drawing into the canvas.
 
 import type { Polyline } from "./path.js";
-import { reduceBox } from "./reduce.js";
+import { reduceBox, type ReducedCopies } from "./reduce.js";
 
 /** RGBA colour with components 0..255 and alpha 0..1. */
 export interface Rgba { readonly r: number; readonly g: number; readonly b: number; readonly a: number }
@@ -85,8 +85,17 @@ export class Canvas {
 
   /** Composites a colour onto one pixel with coverage `cov` (0..1). */
   private blend(i: number, c: Rgba, cov: number): void {
-    // Source alpha scaled by coverage; nothing to do when transparent
-    let sa = c.a * cov;
+    // Source alpha scaled by coverage; the compositing itself is `blendRgba`, the one copy of the arithmetic
+    this.blendRgba(i, c.r, c.g, c.b, c.a * cov);
+  }
+
+  /**
+   * Source-over of one straight-alpha colour (components 0..255, alpha `sa` 0..1 with coverage already applied) onto pixel `i`,
+   * honouring the clip box, clip mask and blend function. Every paint goes through here (colours as numbers: no object per pixel).
+   */
+  private blendRgba(i: number, sr0: number, sg0: number, sb0: number, sa0: number): void {
+    // Nothing to do when transparent
+    let sa = sa0;
     if (sa <= 0) return;
     // A clipped item paints only inside its box and mask (pixel index → column and row)
     const cb = this.clipBox, cm = this.clipMask;
@@ -102,10 +111,17 @@ export class Canvas {
       }
     }
     const d = this.rgba;
-    const da = d[i + 3]! / 255;
-    let sr = c.r, sg = c.g, sb = c.b;
-    // A blend function replaces the source colour by its mix with the backdrop (weighted by the backdrop's alpha)
     const bf = this.blendFn;
+    // A fully opaque source (alpha exactly 1) replaces the backdrop: k = da · (1 − 1) = 0 and oa = 1 + da · 0 = 1, so the general
+    // formula below is Math.round(sr · 1 + d · 0) = Math.round(sr) and an alpha of Math.round(255). Same bytes, a third of the work
+    // (photos, page backgrounds and solid fills hit this for nearly every pixel). A blend function needs the backdrop: general path.
+    if (sa === 1 && !bf) {
+      d[i] = Math.round(sr0); d[i + 1] = Math.round(sg0); d[i + 2] = Math.round(sb0); d[i + 3] = 255;
+      return;
+    }
+    const da = d[i + 3]! / 255;
+    let sr = sr0, sg = sg0, sb = sb0;
+    // A blend function replaces the source colour by its mix with the backdrop (weighted by the backdrop's alpha)
     if (bf && da > 0) {
       sr = (1 - da) * sr + da * 255 * bf(d[i]! / 255, sr / 255);
       sg = (1 - da) * sg + da * 255 * bf(d[i + 1]! / 255, sg / 255);
@@ -212,20 +228,23 @@ export class Canvas {
     }
   }
 
-  /** Fills closed polylines (non-zero-like: overlapping coverage is clamped; `evenOdd` folds it so overlaps cancel). */
-  fillPolylines(polys: readonly Polyline[], paint: PaintFn, evenOdd = false): void {
+  /**
+   * Bounding box of closed polylines clipped to the canvas, and their signed-area accumulation in `this.acc` (every edge added,
+   * polylines closed implicitly). The shared first half of the polygon fills; undefined when nothing can be covered.
+   */
+  private accumulate(polys: readonly Polyline[]): { readonly bx: number; readonly by: number; readonly bw: number; readonly bh: number; readonly stride: number } | undefined {
     // 1. Bounding box clipped to the canvas
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const p of polys) for (let i = 0; i < p.pts.length; i += 2) {
       const x = p.pts[i]!, y = p.pts[i + 1]!;
       if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
     }
-    if (!(maxX > minX && maxY > minY)) return;
+    if (!(maxX > minX && maxY > minY)) return undefined;
     const bx = Math.max(0, Math.floor(minX)), by = Math.max(0, Math.floor(minY));
     const bw = Math.min(this.width, Math.ceil(maxX)) - bx, bh = Math.min(this.height, Math.ceil(maxY)) - by;
-    if (bw <= 0 || bh <= 0) return;
+    if (bw <= 0 || bh <= 0) return undefined;
     const stride = bw + 2;
-    if (stride * bh > MAX_ACC) return;
+    if (stride * bh > MAX_ACC) return undefined;
     // 2. Reuse the accumulation buffer, zeroed for this bounding box
     if (this.acc.length < stride * bh) this.acc = new Float32Array(stride * bh);
     const a = this.acc;
@@ -238,7 +257,17 @@ export class Canvas {
         drawLine(a, stride, bw, bh, p.pts[i * 2]! - bx, p.pts[i * 2 + 1]! - by, p.pts[j * 2]! - bx, p.pts[j * 2 + 1]! - by);
       }
     }
-    // 4. Integrate each row; |sum| clamped to 1 is the pixel coverage
+    return { bx, by, bw, bh, stride };
+  }
+
+  /** Fills closed polylines (non-zero-like: overlapping coverage is clamped; `evenOdd` folds it so overlaps cancel). */
+  fillPolylines(polys: readonly Polyline[], paint: PaintFn, evenOdd = false): void {
+    // 1. Bounding box and signed-area accumulation (shared with `fillPolylinesInto`)
+    const box = this.accumulate(polys);
+    if (!box) return;
+    const { bx, by, bw, bh, stride } = box;
+    const a = this.acc;
+    // 2. Integrate each row; |sum| clamped to 1 is the pixel coverage
     for (let y = 0; y < bh; y++) {
       let s = 0;
       const row = y * stride;
@@ -247,6 +276,33 @@ export class Canvas {
         // Non-zero: clamp the signed area; even-odd: fold it into a triangle wave so a double cover cancels
         const cov = evenOdd ? Math.abs(s - 2 * Math.round(s / 2)) : Math.min(1, Math.abs(s));
         if (cov > 0.002) this.blend(((y + by) * this.width + x + bx) * 4, paint(x + bx + 0.5, y + by + 0.5), cov);
+      }
+    }
+  }
+
+  /**
+   * `fillPolylines` for a paint that writes its colour into a scratch array (`out` = r, g, b, alpha 0..1) instead of returning an
+   * object per pixel: the coverage and the compositing are exactly those of `fillPolylines` (same accumulation, same
+   * `blendRgba`), only the allocation per pixel is gone. Image painting uses it (millions of pixels per page).
+   */
+  fillPolylinesInto(polys: readonly Polyline[], paint: (x: number, y: number, out: Float64Array) => void, evenOdd = false): void {
+    // 1. The same bounding box and accumulation as every polygon fill
+    const box = this.accumulate(polys);
+    if (!box) return;
+    const { bx, by, bw, bh, stride } = box;
+    const a = this.acc, out = new Float64Array(4);
+    // 2. Integrate each row exactly as `fillPolylines` does; covered pixels ask the paint for a colour and composite it
+    for (let y = 0; y < bh; y++) {
+      let s = 0;
+      const row = y * stride;
+      for (let x = 0; x < bw; x++) {
+        s += a[row + x]!;
+        const cov = evenOdd ? Math.abs(s - 2 * Math.round(s / 2)) : Math.min(1, Math.abs(s));
+        if (cov > 0.002) {
+          paint(x + bx + 0.5, y + by + 0.5, out);
+          // Source alpha scaled by coverage, as `blend` does
+          this.blendRgba(((y + by) * this.width + x + bx) * 4, out[0]!, out[1]!, out[2]!, out[3]! * cov);
+        }
       }
     }
   }
@@ -273,45 +329,76 @@ export class Canvas {
     if (quads.length) this.fillPolylines(quads, paint);
   }
 
-  /** Draws an RGBA image into a device rectangle with bilinear sampling, optional source crop and opacity. */
-  drawImage(img: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, dx: number, dy: number, dw: number, dh: number, crop?: { readonly l: number; readonly t: number; readonly r: number; readonly b: number }, opacity = 1, flipH = false, flipV = false): void {
+  /**
+   * Draws an RGBA image into a device rectangle with bilinear sampling, optional source crop and opacity. `reducedCopies` keeps the
+   * box-reduced copy of a picture drawn much smaller than it is (the engine passes its budgeted cache; temporary layers pass none).
+   */
+  drawImage(img: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, dx: number, dy: number, dw: number, dh: number, crop?: { readonly l: number; readonly t: number; readonly r: number; readonly b: number }, opacity = 1, flipH = false, flipV = false, reducedCopies?: ReducedCopies): void {
     if (dw <= 0 || dh <= 0 || img.width <= 0 || img.height <= 0) return;
     const c = crop ?? { l: 0, t: 0, r: 0, b: 0 };
     // Source window in image pixels after cropping
     let sx = c.l * img.width, sy = c.t * img.height, sw = Math.max(1e-6, (1 - c.l - c.r) * img.width), sh = Math.max(1e-6, (1 - c.t - c.b) * img.height);
     // Drawn much smaller than it is, the picture is first averaged down by whole factors (per axis): sampling a large picture at its output pixels only
     // skips most of it and shows as speckle. Bilinear then handles the remaining ratio (under two source pixels per device pixel).
-    const reduced = reduceBox(img, sw / dw, sh / dh);
+    const reduced = reduceBox(img, sw / dw, sh / dh, reducedCopies);
     if (reduced !== img) {
       const kx = reduced.width / img.width, ky = reduced.height / img.height;
       sx *= kx; sw *= kx; sy *= ky; sh *= ky;
       img = reduced;
     }
     const x0 = Math.max(0, Math.floor(dx)), x1 = Math.min(this.width, Math.ceil(dx + dw)), y0 = Math.max(0, Math.floor(dy)), y1 = Math.min(this.height, Math.ceil(dy + dh));
+    // 1. The sample position depends on the column alone (x) or on the row alone (y), so each is worked out once per column and
+    // once per row instead of once per pixel. The expressions are the ones that were evaluated per pixel, operand for operand.
+    const cols = Math.max(0, x1 - x0), rows = Math.max(0, y1 - y0);
+    if (cols === 0 || rows === 0) return;
+    const iw = img.width, ih = img.height;
+    const colA = new Int32Array(cols), colB = new Int32Array(cols), colF = new Float64Array(cols);
+    for (let x = x0; x < x1; x++) {
+      // Map the destination pixel centre back into the source window (mirrored when flipped)
+      const fu = (x + 0.5 - dx) / dw;
+      const u = sx + (flipH ? 1 - fu : fu) * sw - 0.5;
+      // Neighbours from the unclamped cell, then clamped: before the first pixel both neighbours are the first pixel
+      const f = Math.floor(u);
+      colA[x - x0] = Math.min(iw - 1, Math.max(0, f)); colB[x - x0] = Math.min(iw - 1, Math.max(0, f + 1));
+      // A weight that is not a number (a hostile crop) skips the pixel below, as the alpha of NaN always did
+      colF[x - x0] = Math.min(1, Math.max(0, u - f));
+    }
+    const rowA = new Int32Array(rows), rowB = new Int32Array(rows), rowF = new Float64Array(rows);
     for (let y = y0; y < y1; y++) {
+      const fv = (y + 0.5 - dy) / dh;
+      const v = sy + (flipV ? 1 - fv : fv) * sh - 0.5;
+      const f = Math.floor(v);
+      rowA[y - y0] = Math.min(ih - 1, Math.max(0, f)); rowB[y - y0] = Math.min(ih - 1, Math.max(0, f + 1));
+      rowF[y - y0] = Math.min(1, Math.max(0, v - f));
+    }
+    // 2. Bilinear mix of the four neighbours, written out in the same order as the closure version: horizontally on both rows,
+    // then vertically. Colours stay numbers; the compositing is the canvas's own (`blendRgba`), so clips and blend modes still apply.
+    const d = img.rgba, width = this.width, out = this.rgba;
+    // With nothing clipping or blending, a fully opaque sample is stored directly: exactly what `blendRgba` does for alpha 1
+    // (see there), without a call and without the clip checks per pixel
+    const plain = opacity === 1 && !this.clipBox && !this.clipMask && !this.blendFn;
+    for (let y = y0; y < y1; y++) {
+      const fy = rowF[y - y0]!, rowTop = rowA[y - y0]! * iw, rowBot = rowB[y - y0]! * iw, ify = 1 - fy;
+      // A row with no valid weight paints nothing
+      if (fy !== fy) continue;
       for (let x = x0; x < x1; x++) {
-        // Map the destination pixel centre back into the source window (mirrored when flipped)
-        const fu = (x + 0.5 - dx) / dw, fv = (y + 0.5 - dy) / dh;
-        const u = sx + (flipH ? 1 - fu : fu) * sw - 0.5, v = sy + (flipV ? 1 - fv : fv) * sh - 0.5;
-        const px = sampleBilinear(img, u, v);
-        if (px.a > 0) this.blend((y * this.width + x) * 4, { ...px, a: px.a * opacity }, 1);
+        const fx = colF[x - x0]!;
+        if (fx !== fx) continue;
+        const xa = colA[x - x0]!, xb = colB[x - x0]!, ifx = 1 - fx;
+        const o00 = (rowTop + xa) * 4, o10 = (rowTop + xb) * 4, o01 = (rowBot + xa) * 4, o11 = (rowBot + xb) * 4;
+        // Alpha first: a fully transparent sample paints nothing and costs nothing more
+        const a = ((d[o00 + 3]! * ifx + d[o10 + 3]! * fx) * ify + (d[o01 + 3]! * ifx + d[o11 + 3]! * fx) * fy) / 255;
+        if (!(a > 0)) continue;
+        const r = (d[o00]! * ifx + d[o10]! * fx) * ify + (d[o01]! * ifx + d[o11]! * fx) * fy;
+        const g = (d[o00 + 1]! * ifx + d[o10 + 1]! * fx) * ify + (d[o01 + 1]! * ifx + d[o11 + 1]! * fx) * fy;
+        const b = (d[o00 + 2]! * ifx + d[o10 + 2]! * fx) * ify + (d[o01 + 2]! * ifx + d[o11 + 2]! * fx) * fy;
+        const i = (y * width + x) * 4;
+        // Opaque sample on a plain canvas: replace the pixel (alpha exactly 1 means opacity-scaled alpha is exactly 1 too)
+        if (plain && a === 1) { out[i] = Math.round(r); out[i + 1] = Math.round(g); out[i + 2] = Math.round(b); out[i + 3] = 255; continue; }
+        this.blendRgba(i, r, g, b, a * opacity);
       }
     }
   }
-}
-
-/** Bilinear sample with edge clamping; returns straight-alpha RGBA. */
-function sampleBilinear(img: { readonly width: number; readonly height: number; readonly rgba: Uint8Array }, u: number, v: number): Rgba {
-  // Clamp sample coordinates to the image
-  const cl = (n: number, m: number): number => Math.min(m - 1, Math.max(0, n));
-  // Neighbours from the unclamped cell, then clamped: before the first pixel both neighbours are the first pixel
-  const fu = Math.floor(u), fv = Math.floor(v);
-  const x0 = cl(fu, img.width), y0 = cl(fv, img.height), x1 = cl(fu + 1, img.width), y1 = cl(fv + 1, img.height);
-  const fx = Math.min(1, Math.max(0, u - fu)), fy = Math.min(1, Math.max(0, v - fv));
-  const at = (x: number, y: number, k: number): number => img.rgba[(y * img.width + x) * 4 + k]!;
-  // Mix horizontally on both rows, then vertically
-  const mixc = (k: number): number => (at(x0, y0, k) * (1 - fx) + at(x1, y0, k) * fx) * (1 - fy) + (at(x0, y1, k) * (1 - fx) + at(x1, y1, k) * fx) * fy;
-  return { r: mixc(0), g: mixc(1), b: mixc(2), a: mixc(3) / 255 };
 }
 
 /** Splits a polyline into dashes (pattern of on/off lengths in device px). */

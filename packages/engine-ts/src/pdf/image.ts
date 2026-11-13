@@ -4,11 +4,12 @@
 // Engine: hayro-interpret x_object.rs (image decoding, MAX_DECODED_IMAGE_BYTES 64 MiB), hayro-syntax filter/{dct,ccitt}.rs.
 
 import { LimitError } from "@viewdocs/core";
-import { decodeJpeg } from "../image/jpeg.js";
+import { decodeJpeg, type JpegScale } from "../image/jpeg.js";
 import { decodeCcitt } from "./ccitt.js";
 import { parseColorSpace, type ColorSpace } from "./colorspace.js";
 import type { PdfImage } from "./display.js";
 import type { PdfDocument } from "./document.js";
+import { filterChain } from "./filters.js";
 import { PdfName, PdfStream, isArray, numberOf, type PdfDict, type PdfObj } from "./objects.js";
 
 /** Inline-image dictionary keys and their full names. */
@@ -39,8 +40,20 @@ function sampleAt(data: Uint8Array, row: number, i: number, bpc: number): number
 /** The decoded raw samples of an image stream plus how to read them. */
 interface Samples { readonly data: Uint8Array; readonly width: number; readonly height: number; readonly bpc: number; readonly n: number; readonly rowBytes: number }
 
-/** Decodes an image XObject (or an inline image given as a stream with expanded keys) to RGBA, or undefined when it cannot be drawn. */
-export function decodePdfImage(doc: PdfDocument, stream: PdfStream, resources: PdfDict | undefined, depth = 0): PdfImage | undefined {
+/**
+ * Whether an image stream can be decoded at a reduced size: a JPEG with no mask of its own. A soft or explicit mask is resampled
+ * onto the image (or the image onto the mask), so reducing the colour data first would blur the mask's detail.
+ */
+export function isReducibleJpeg(doc: PdfDocument, dict: PdfDict): boolean {
+  // The DCT codec ends a filter chain; masks make the reduction unsafe
+  return filterChain(dict, (o) => doc.resolve(o)).some((f) => f.name === "DCTDecode") && dict.get("SMask") === undefined && dict.get("Mask") === undefined;
+}
+
+/**
+ * Decodes an image XObject (or an inline image given as a stream with expanded keys) to RGBA, or undefined when it cannot be drawn.
+ * A reducible JPEG (`isReducibleJpeg`) is decoded at 1/`scaleDenom` of its size when that is above 1; any other image ignores it.
+ */
+export function decodePdfImage(doc: PdfDocument, stream: PdfStream, resources: PdfDict | undefined, depth = 0, scaleDenom: JpegScale = 1): PdfImage | undefined {
   const d = stream.dict;
   const width = Math.trunc(doc.num(d, "Width") ?? 0), height = Math.trunc(doc.num(d, "Height") ?? 0);
   // Dimensions come from the file: reject nonsense and over-large images before allocating anything
@@ -61,7 +74,7 @@ export function decodePdfImage(doc: PdfDocument, stream: PdfStream, resources: P
     const f = decoded.image.filter;
     // DCT is decoded by the engine's JPEG decoder, which returns finished RGBA pixels
     if (f === "DCTDecode") {
-      const img = decodeJpeg(data, doc.limits.maxImagePixels);
+      const img = decodeJpeg(data, doc.limits.maxImagePixels, isReducibleJpeg(doc, d) ? scaleDenom : 1);
       if (!img) { doc.warn("image-skipped"); return undefined; }
       return applyMasks(doc, d, resources, { width: img.width, height: img.height, stencil: false, rgba: img.rgba }, depth);
     }

@@ -13,8 +13,12 @@ import { createViewer } from "@viewdocs/core/services";
 import { createTsEngine } from "@viewdocs/engine-ts";
 import { NodeFileSource, NodeKeyValueStore, readFontPack } from "@viewdocs/node";
 import { docx, pptx, xlsx } from "../../../packages/engine-ts/test/fixtures/ooxml.js";
+import { photoDeck, photoDocx, scanPdf } from "../../../packages/engine-ts/test/fixtures/photos.js";
 
-const RUNS = Number(process.argv[2] ?? 5);
+// BENCH_REDUCED_JPEG=0 turns the reduced JPEG decode (N-6b) off, for an A/B run of the same script.
+// `--photos` adds the photo documents of performance round 3 (12 MP pictures; slow, so it runs fewer times)
+const PHOTOS = process.argv.includes("--photos");
+const RUNS = Number(process.argv.find((a, i) => i >= 2 && /^\d+$/.test(a)) ?? 5);
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const fontsDir = join(repo, "apps/desktop/dist/fonts");
 const work = mkdtempSync(join(tmpdir(), "viewdocs-bench-"));
@@ -46,7 +50,7 @@ async function boot() {
   const [pack, tPack] = await timed(() => readFontPack(fontsDir));
   // 2. The core services with the real engine; registering the fonts is part of creating the viewer
   const [viewer, tViewer] = await timed(() => createViewer({
-    engine: createTsEngine(), files, store: new NodeKeyValueStore(join(work, "data", "settings.json")), clock: { now: () => Date.now() },
+    engine: createTsEngine({ reducedJpeg: process.env.BENCH_REDUCED_JPEG !== "0" }), files, store: new NodeKeyValueStore(join(work, "data", "settings.json")), clock: { now: () => Date.now() },
     clipboard: { writeText: async () => undefined }, launcher: { open: async () => undefined }, limits: limitsFor("desktop"),
     platform: { fullscreen: true, print: "none", presenter: "none", systemFonts: "none" }, fontPack: pack,
   }));
@@ -82,6 +86,37 @@ async function openOne(host, path, kind) {
   return out;
 }
 
+/** Photo fixtures (review N-1 to N-5): a Word report, a deck with a photo on its master, and a scanned PDF. */
+const photoFiles = PHOTOS ? {
+  "photo docx 3 pages": ["docx", photoDocx({ count: 3, w: 4000, h: 3000 })],
+  "photo deck 8 slides": ["pptx", photoDeck({ count: 8, w: 4000, h: 3000 })],
+  "scan pdf 3 pages": ["pdf", scanPdf({ count: 3, w: 2500, h: 3300 })],
+} : {};
+for (const [name, [ext, bytes]] of Object.entries(photoFiles)) writeFileSync(join(work, `${name.replace(/ /g, "_")}.${ext}`), bytes);
+
+/** Opens one photo document and times what the review measured: first render, a zoom, a thumbnail, and every thumbnail of a deck. */
+async function openPhoto(host, path) {
+  const { files, viewer } = host;
+  const out = {};
+  const file = await files.describe(path);
+  [, out.open] = await timed(() => viewer.openFiles([file]));
+  const snap = await viewer.snapshot();
+  const doc = snap.documents[snap.documents.length - 1];
+  [, out.sizes] = await timed(() => viewer.pageSizes(doc.id));
+  // 1. First render at a retina scale: decodes the picture and draws it
+  [, out["render first"]] = await timed(() => viewer.renderPage(doc.id, 0, 3));
+  // 2. The same page at another scale (a zoom step): the picture is already decoded, only the drawing is repeated
+  [, out["render zoom"]] = await timed(() => viewer.renderPage(doc.id, 0, 2.5));
+  // 3. The thumbnail of that page
+  [, out["thumbnail p0"]] = await timed(() => viewer.thumbnail(doc.id, 0));
+  // 4. Every other thumbnail (a deck repeats its master photo on each slide)
+  const rest = [];
+  for (let i = 1; i < doc.count; i++) { const [, t] = await timed(() => viewer.thumbnail(doc.id, i)); rest.push(t); }
+  if (rest.length) out["thumbnails others (total)"] = rest.reduce((a, b) => a + b, 0);
+  await viewer.close(doc.id);
+  return out;
+}
+
 const kinds = { docx: "word", pptx: "slides", xlsx: "sheet" };
 const samples = {};
 for (let run = 0; run < RUNS; run++) {
@@ -91,6 +126,14 @@ for (let run = 0; run < RUNS; run++) {
   (samples["boot: createViewer (register fonts)"] ??= []).push(host.tViewer);
   for (const name of Object.keys(fixtures)) {
     const r = await openOne(host, join(work, `${name.replace(/ /g, "_")}.${name.split(" ")[0]}`), kinds[name.split(" ")[0]]);
+    for (const [phase, ms] of Object.entries(r)) (samples[`${name}: ${phase}`] ??= []).push(ms);
+  }
+}
+// The photo documents on a fresh host each time (a cold decoder, as at launch), fewer runs because they are slow
+for (let run = 0; run < Math.min(RUNS, 3) && PHOTOS; run++) {
+  const host = await boot();
+  for (const [name, [ext]] of Object.entries(photoFiles)) {
+    const r = await openPhoto(host, join(work, `${name.replace(/ /g, "_")}.${ext}`));
     for (const [phase, ms] of Object.entries(r)) (samples[`${name}: ${phase}`] ??= []).push(ms);
   }
 }

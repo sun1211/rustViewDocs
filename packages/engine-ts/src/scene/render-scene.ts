@@ -4,7 +4,10 @@
 import type { Bitmap, PaperTheme } from "@viewdocs/core";
 import { Canvas, parseColor, type PaintFn, type Rgba } from "../raster/canvas.js";
 import { flattenPath, type Polyline, type Transform } from "../raster/path.js";
-import { decodeImage, type DecodedImage } from "../image/decode.js";
+import { decodeImage, reductionFor, type DecodedImage } from "../image/decode.js";
+import type { JpegScale } from "../image/jpeg.js";
+import { PictureCache, type PictureKeeper, type PictureLike } from "../image/picture-cache.js";
+import type { ReducedCopies } from "../raster/reduce.js";
 import type { FontDb } from "../fonts/font-db.js";
 import type { GlyphOutline } from "../fonts/truetype.js";
 import type { BoxPt, Glow, Paint, Reflection, Scene, SceneItem, ShapeMask, ShapeState, Shadow } from "./scene.js";
@@ -23,18 +26,53 @@ export interface RenderOptions {
   readonly signal?: AbortSignal;
 }
 
-/** Decoded images per renderer, keyed by the byte array identity. */
-export class ImageCache {
-  private readonly map = new WeakMap<Uint8Array, DecodedImage>();
-  private readonly failed = new WeakSet<Uint8Array>();
-  /** Decodes once per byte array; undefined when not decodable. */
-  get(bytes: Uint8Array): DecodedImage | undefined {
-    // Failures are remembered too, so broken images are not re-decoded on every render
-    if (this.failed.has(bytes)) return undefined;
-    let img = this.map.get(bytes);
-    if (!img) { img = decodeImage(bytes); if (img) this.map.set(bytes, img); else this.failed.add(bytes); }
-    return img;
+/** Decodes picture bytes, at 1/`scaleDenom` of their size when that is above 1 (JPEG only); the default is the engine's decoder, tests pass a counting one. */
+export type ImageDecoder = (bytes: Uint8Array, scaleDenom?: JpegScale) => DecodedImage | undefined;
+
+/** Byte budget of the picture cache when the host gives none (the desktop profile's `maxDecodedImageBytes`). */
+export const DEFAULT_PICTURE_BYTES = 256 * 1024 * 1024;
+
+/**
+ * One document's view of the engine's picture cache: decoded images keyed by the byte array identity, inside the shared byte budget
+ * (see `PictureCache`). It remembers what it kept, so closing the document gives those pictures back at once.
+ */
+export class ImageCache implements PictureKeeper {
+  /** Decoded pictures, their reduced copies and PDF images of every document share this budget. */
+  readonly pictures: PictureCache;
+  /** The keys this document stored. */
+  private readonly scope = new Set<string>();
+  /**
+   * @param decode the decoder to use (a test hook; the engine always uses the default)
+   * @param pictures the shared cache (a new one with the default budget when a test gives none)
+   * @param reducedDecode whether JPEGs drawn small are decoded at reduced size (the engine option; off gives the full decode every time)
+   */
+  constructor(private readonly decode: ImageDecoder = (bytes, d) => decodeImage(bytes, undefined, d), pictures: PictureCache = new PictureCache(DEFAULT_PICTURE_BYTES), readonly reducedDecode = true) {
+    this.pictures = pictures;
   }
+  /**
+   * Decodes once per byte array (and reduction) while it is kept; undefined when not decodable (that is remembered, so it is not
+   * retried). A reduction above 1 is a JPEG decoded at that fraction of its size; the cache key carries it, so a picture drawn at two
+   * sizes keeps the copy of each.
+   */
+  get(bytes: Uint8Array, scaleDenom: JpegScale = 1): DecodedImage | undefined {
+    // The full picture, when it has been decoded already, serves every size (that is what the painter reduces from without reduced decoding)
+    if (scaleDenom > 1) { const full = this.peek<DecodedImage>(bytes, "decode"); if (full) return full; }
+    return this.keep(bytes, scaleDenom === 1 ? "decode" : `decode/${scaleDenom}`, () => this.decode(bytes, scaleDenom));
+  }
+  /** The reduction to decode a picture at when it is drawn into a box of `w` × `h` device pixels (1 when reduced decoding is off). */
+  reductionFor(bytes: Uint8Array, w: number, h: number, crop?: { readonly l: number; readonly t: number; readonly r: number; readonly b: number }): JpegScale {
+    return this.reducedDecode ? reductionFor(bytes, w, h, crop) : 1;
+  }
+  /** The picture kept from `owner` under `tag`, if any. */
+  peek<V extends PictureLike>(owner: object, tag: string): V | undefined { return this.pictures.peek<V>(owner, tag); }
+  /** Keeps a picture made from `owner` in the shared cache, under this document's scope. */
+  keep<V extends PictureLike>(owner: object, tag: string, make: () => V | undefined): V | undefined {
+    return this.pictures.keep(owner, tag, make, this.scope);
+  }
+  /** Drops what this document kept (it closed); the rest of the shared cache stays. */
+  release(): void { this.pictures.forget(this.scope); }
+  /** The reduced copies of decoded pictures, kept inside the same budget. */
+  readonly reduced: ReducedCopies = (img, bx, by, make) => this.keep(img.rgba, `reduce:${bx},${by}`, make) ?? make();
 }
 
 /** Rasterises a scene. Throws the signal's reason (CancelledError mapping is done by the caller) when aborted. */
@@ -469,16 +507,16 @@ function drawItem(c: Canvas, it: SceneItem, t: Transform, paper: PaperTheme, opa
     case "image": {
       // Picture shadows follow the picture's box
       if (it.shadow) drawShadow(c, flattenPath(rectPath(it.x, it.y, it.w, it.h), t), it.shadow, t, paper, opacity);
-      // Images: decoded once per byte array; undecodable ones show a grey placeholder
-      const img = it.pixels ?? images.get(it.bytes);
       // Images stay axis-aligned: placed at their transformed centre with the transformed size
       const w = it.w * xScale(t), h = it.h * yScale(t);
+      // Images: decoded once per byte array (a JPEG drawn small is decoded at reduced size); undecodable ones show a grey placeholder
+      const img = it.pixels ?? images.get(it.bytes, images.reductionFor(it.bytes, w, h, it.crop));
       const cx = t.a * (it.x + it.w / 2) + t.c * (it.y + it.h / 2) + t.e, cy = t.b * (it.x + it.w / 2) + t.d * (it.y + it.h / 2) + t.f;
       const x = cx - w / 2, y = cy - h / 2;
       // Undecodable images draw a neutral placeholder box so the layout stays visible
       if (!img) { c.fillRectFast(x, y, x + w, y + h, () => parseColor("#e0e0e0", opacity)); return; }
       // A picture's own opacity (washout) multiplies the shape's animation opacity
-      c.drawImage(img, x, y, w, h, it.crop, opacity * Math.min(1, Math.max(0, it.alpha ?? 1)), it.flipH === true, it.flipV === true);
+      c.drawImage(img, x, y, w, h, it.crop, opacity * Math.min(1, Math.max(0, it.alpha ?? 1)), it.flipH === true, it.flipV === true, images.reduced);
       return;
     }
     case "text": {

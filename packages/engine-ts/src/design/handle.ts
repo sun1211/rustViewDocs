@@ -10,7 +10,8 @@ import {
 } from "@viewdocs/core";
 import type { FontDb } from "../fonts/font-db.js";
 import type { PageDisplay } from "../pdf/display.js";
-import { renderDisplay } from "../pdf/raster.js";
+import { pictureReductions, renderDisplay, weakReductions, type ReducedImages } from "../pdf/raster.js";
+import type { PictureKeeper } from "../image/picture-cache.js";
 import { lowerScreen, newEnv, screenBox, screensOf } from "./lower.js";
 import type { DDocument, DNode } from "./model.js";
 
@@ -18,7 +19,7 @@ import type { DDocument, DNode } from "./model.js";
 const PAGE_CACHE = 8;
 
 /** Dependencies of a handle. */
-export interface DesignHandleDeps { readonly fonts: FontDb; readonly maxPages: number; readonly maxBitmapSide: number }
+export interface DesignHandleDeps { readonly fonts: FontDb; readonly maxPages: number; readonly maxBitmapSide: number; readonly pictures?: PictureKeeper }
 
 /** A lowered screen. */
 interface Lowered { readonly display: PageDisplay; readonly runs: readonly TextRun[] }
@@ -41,6 +42,8 @@ export function createDesignHandle(doc: DDocument, deps: DesignHandleDeps): Desi
   let view: PdfView = { paper: "light" };
   let disposed = false;
   const cache = new Map<number, Lowered>();
+  // Reduced copies of large images, kept across renders (the key is the decoded image, which goes with its lowered page)
+  const shrunk: ReducedImages = deps.pictures ? pictureReductions(deps.pictures) : weakReductions();
   const blank: { readonly page: DNode; readonly node: DNode } | undefined = undefined;
 
   /** The screen record, validating the index at the boundary. */
@@ -60,7 +63,7 @@ export function createDesignHandle(doc: DDocument, deps: DesignHandleDeps): Desi
     const size = sizeOf(i);
     let result: Lowered;
     try {
-      const env = newEnv(doc, deps.fonts, (what) => notes.add(what), size.w, size.h);
+      const env = newEnv(doc, deps.fonts, (what) => notes.add(what), size.w, size.h, deps.pictures);
       const display = lowerScreen(env, sc.page, sc.node);
       result = { display, runs: env.runs };
     } catch (e) {
@@ -84,7 +87,7 @@ export function createDesignHandle(doc: DDocument, deps: DesignHandleDeps): Desi
     if (!(scale > 0) || !Number.isFinite(side) || side > deps.maxBitmapSide) throw new LimitError("maxBitmapSide", side, deps.maxBitmapSide);
     const d = lowered(i).display;
     try {
-      return renderDisplay(d, { scale, paper: view.paper, ...(area ? { area } : {}), ...(signal ? { signal } : {}) });
+      return renderDisplay(d, { scale, paper: view.paper, shrunk, ...(area ? { area } : {}), ...(signal ? { signal } : {}) });
     } catch (e) {
       // Aborts surface as CancelledError (convention §10)
       if (signal?.aborted) throw new CancelledError();
@@ -155,6 +158,8 @@ export function createDesignHandle(doc: DDocument, deps: DesignHandleDeps): Desi
       if (disposed) return;
       disposed = true;
       cache.clear();
+      // The decoded images of this document go back to the shared budget at once
+      deps.pictures?.release();
     },
   };
 }

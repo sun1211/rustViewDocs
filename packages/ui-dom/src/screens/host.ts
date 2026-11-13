@@ -13,4 +13,21 @@ export interface HostBridge {
   resolveDroppedFiles(files: readonly File[]): Promise<readonly OpenedFile[]>;
   /** Sets the window title (document name); optional. */
   setTitle?(title: string): void;
+  /** True when this page was loaded because the engine restarted after a crash: the app says so once. */
+  readonly restarted?: boolean;
+  /** How long the window stays hidden before memory is given back; the default is 30 seconds (tests shorten it). */
+  readonly memoryReleaseDelayMs?: number;
+  /**
+   * End-to-end probes only: the UI hands the host a function that reads the sizes of its caches. The desktop shell exposes it to the
+   * test runner when started with `--e2e`; any other host leaves it out.
+   */
+  exposeStats?(read: () => UiStats): void;
+}
+
+/** Sizes of the renderer's caches, for the probes that check what is held when the app is hidden. */
+export interface UiStats {
+  /** Bytes of bitmaps held by the UI cache. */
+  readonly bitmapBytes: number;
+  /** Bitmaps held by the UI cache. */
+  readonly bitmapEntries: number;
 }

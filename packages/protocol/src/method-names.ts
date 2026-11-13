@@ -10,7 +10,7 @@ export const METHOD_NAMES = [
   "search", "searchStep", "clearSearch", "prepareSearch", "searchAll", "suggest", "outline", "activateLink",
   "sheetStyles", "sheetGeometry", "sheetWindow", "sheetObjects", "cellInfo", "recalc",
   "startShow", "showNext", "showPrevious", "showGoto", "showFrame", "showPresenter", "stopShow",
-  "setWordView", "updateView", "clearRecents",
+  "setWordView", "updateView", "clearRecents", "releaseMemory",
 ] as const satisfies readonly Exclude<keyof ViewerApi, "onChange">[];
 
 /** Name of a remote method. */

@@ -1,6 +1,6 @@
 // ThumbnailList (design "ThumbnailList"): page or slide thumbnails with the number under each. Virtualised: only the
 // thumbnails near the viewport are mounted, and each loads at low priority so the page being read renders first.
-import { memo, useEffect, useMemo, useState, type CSSProperties, type ReactElement } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type UIEvent } from "react";
 import type { SizePt } from "@viewdocs/core/domain";
 import { planBitmap } from "@viewdocs/core/features";
 import { useThumbnail } from "@viewdocs/react";
@@ -49,6 +49,17 @@ export function ThumbnailList(props: ThumbnailListProps): ReactElement {
   const [scroller, ref] = useElement<HTMLDivElement>();
   const size = useElementSize(scroller);
   const [scrollTop, setScrollTop] = useState(0);
+  // Scroll events arrive faster than frames: the position is kept in a ref and the state moves once per animation frame
+  const latestTop = useRef(0);
+  const frame = useRef<number | undefined>(undefined);
+  const handleScroll = useCallback((e: UIEvent<HTMLDivElement>) => {
+    // Remember where the list is now; one frame request at a time reads it
+    latestTop.current = e.currentTarget.scrollTop;
+    if (frame.current !== undefined) return;
+    frame.current = requestAnimationFrame(() => { frame.current = undefined; setScrollTop(latestTop.current); });
+  }, []);
+  // A pending frame does not outlive the list
+  useEffect(() => () => { if (frame.current !== undefined) cancelAnimationFrame(frame.current); }, []);
   const width = THUMB_WIDTH[kind];
   // Item heights follow each page's own aspect ratio; offsets let us find the visible items by binary search
   const heights = useMemo(() => sizes.map((s) => (width * s.h) / Math.max(1, s.w) + ITEM_CHROME), [sizes, width]);
@@ -68,7 +79,7 @@ export function ThumbnailList(props: ThumbnailListProps): ReactElement {
   const indices: number[] = [];
   for (let i = range.first; i <= range.last; i++) indices.push(i);
   return (
-    <div ref={ref} className="vd-thumbscroll" style={{ height: "100%", overflow: "auto", padding: 8 }} onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); }} data-testid="thumbnail-list">
+    <div ref={ref} className="vd-thumbscroll" style={{ height: "100%", overflow: "auto", padding: 8 }} onScroll={handleScroll} data-testid="thumbnail-list">
       <div className="vd-thumbs--virtual" style={{ height: totalHeight(offsets, sizes.length) }}>
         {indices.map((i) => (
           <ThumbnailItem key={i} docId={docId} revision={revision} kind={kind} index={i} size={sizes[i]} top={offsetOf(offsets, i)} width={width} active={i === current} hidden={isHiddenSlide(hidden, i)} onSelect={onSelect} />

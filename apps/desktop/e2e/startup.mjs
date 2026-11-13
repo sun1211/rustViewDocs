@@ -1,6 +1,8 @@
 // Startup and first-open probe (architect §11 budgets): launches the built app cold several times and prints how long it takes
 // to reach the window, the first paint, the home screen, and then the first page of a small Word, Slides and Sheet file.
-// Not part of the pass/fail suite; run it after changes to startup or the open path:  node e2e/startup.mjs [runs]
+// Not part of the pass/fail suite; run it after changes to startup or the open path:  node e2e/startup.mjs [runs] [--cold]
+// `--cold` runs `sudo -n purge` before each launch, so the OS file cache is empty like after a boot (review §3.3); it needs
+// passwordless sudo for `purge` and is manual only. Without that permission it says so and stops instead of printing warm numbers.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,7 +10,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright-core";
 
-const RUNS = Number(process.argv[2] ?? 5);
+const RUNS = Number(process.argv.find((a, i) => i >= 2 && /^\d+$/.test(a)) ?? 5);
+const COLD = process.argv.includes("--cold");
+/** Empties the OS file cache; false when the machine does not allow it without a password. */
+function purge() {
+  // `-n` makes sudo fail at once instead of asking for a password
+  try { execFileSync("sudo", ["-n", "purge"], { stdio: "ignore" }); return true; } catch { return false; }
+}
+// A cold probe that cannot purge would print warm numbers under a cold label, so it stops here
+if (COLD && !purge()) { console.log("cold mode is unavailable: `sudo -n purge` is not allowed here (add a sudoers rule for purge, or run warm)"); process.exit(0); }
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
 const work = mkdtempSync(join(tmpdir(), "viewdocs-startup-"));
@@ -26,6 +36,8 @@ const add = (name, ms) => { (samples[name] ??= []).push(ms); };
 for (let run = 0; run < RUNS; run++) {
   // 2. A cold launch with its own settings folder (nothing remembered, no recents)
   const data = mkdtempSync(join(work, "data-"));
+  // A cold run starts with an empty OS file cache (the launch then reads Electron, the bundle and the font pack from disk)
+  if (COLD) purge();
   const t0 = Date.now();
   const app = await electron.launch({ args: [join(root, "dist/main/main.cjs"), "--e2e"], env: { ...process.env, VIEWDOCS_DATA_DIR: data, VIEWDOCS_E2E_PICK: "" } });
   add("launch (process up, debugger attached)", Date.now() - t0);

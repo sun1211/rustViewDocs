@@ -6,6 +6,7 @@ import { MAX_COLS, drawingToSvg, parseSheetLocation, type GridMetrics } from "@v
 import type { SheetController } from "@viewdocs/react";
 import { useDevicePixelRatio, useElement, useElementSize } from "../dom-hooks.js";
 import { extendSelection, focusCell, moveCell, scrollToReveal, selectCell, type CellAddress, type MoveKey, type SheetSelection } from "../logic/sheet-selection.js";
+import { loadObjectImage } from "./object-images.js";
 import { paintSheet, readPalette, type ObjectImages, type SheetPalette } from "./sheet-painter.js";
 
 /** A request to bring a cell into view and select it (go-to, search hit). */
@@ -218,30 +219,23 @@ function renderNote(note: { readonly text: string; readonly x: number; readonly 
 /** Loads chart drawings (SVG) and pictures into image elements; repaints when each one is ready. */
 function useObjectImages(objects: SheetObjects | undefined): ObjectImages {
   // Objects are loaded once per sheet
-  // URLs are revoked on cleanup
   const [images, setImages] = useState<ObjectImages>(new Map());
   const urls = useMemo(() => objects, [objects]);
   useEffect(() => {
-    // A late load after cleanup is ignored
-    // Each image repaints the sheet when it is ready
     if (!urls) { setImages(new Map()); return undefined; }
-    const created: string[] = [];
     let cancelled = false;
     const loaded = new Map<string, CanvasImageSource>();
-    const load = (key: string, url: string): void => {
-      const img = new Image();
-      // Add each image as it finishes so charts appear without waiting for the slowest picture
-      img.onload = () => { if (!cancelled) { loaded.set(key, img); setImages(new Map(loaded)); } };
-      img.src = url;
+    // Each image repaints the sheet when it is ready; a late load after cleanup is ignored
+    const load = (key: string, url: string, owned: boolean): void => {
+      loadObjectImage(url, owned, (img) => { if (!cancelled) { loaded.set(key, img); setImages(new Map(loaded)); } });
     };
     // Charts are vector drawings rendered through SVG; pictures come as bytes with a MIME type
-    urls.charts.forEach((chart, i) => { load(`chart:${i}`, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawingToSvg(chart.drawing))}`); });
+    urls.charts.forEach((chart, i) => { load(`chart:${i}`, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawingToSvg(chart.drawing))}`, false); });
     urls.images.forEach((image, i) => {
-      const url = URL.createObjectURL(new Blob([image.bytes as BlobPart], { type: image.mime }));
-      created.push(url);
-      load(`image:${i}`, url);
+      // The blob URLs are given back by `loadObjectImage` once each load has finished, not when the effect is cleaned up
+      load(`image:${i}`, URL.createObjectURL(new Blob([image.bytes as BlobPart], { type: image.mime })), true);
     });
-    return () => { cancelled = true; for (const u of created) URL.revokeObjectURL(u); };
+    return () => { cancelled = true; };
   }, [urls]);
   return images;
 }

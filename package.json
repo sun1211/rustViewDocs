@@ -33,7 +33,12 @@
     "bench:calls:retina": "pnpm bench:build && node apps/desktop/e2e/calls.mjs --dpr=2",
     "bench:perf": "pnpm bench:build && node apps/desktop/e2e/perf.mjs",
     "bench:engine": "pnpm bench:build && vite-node apps/desktop/e2e/bench-engine.mjs",
-    "bench:digest": "pnpm bench:build && vite-node apps/desktop/e2e/digest-engine.mjs"
+    "bench:digest": "pnpm bench:build && vite-node apps/desktop/e2e/digest-engine.mjs",
+    "bench:photos": "pnpm bench:build && vite-node apps/desktop/e2e/bench-engine.mjs 3 --photos",
+    "bench:images": "vite-node apps/desktop/e2e/bench-images.mjs",
+    "bench:soak": "pnpm bench:build && node apps/desktop/e2e/soak.mjs",
+    "bench:interact": "pnpm bench:build && node apps/desktop/e2e/interact.mjs",
+    "bench:show": "pnpm bench:build && node apps/desktop/e2e/show-fps.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

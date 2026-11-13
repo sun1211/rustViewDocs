@@ -141,6 +141,9 @@
   "ui.error.title": "This file can't be opened.",
   "ui.error.retry": "Try again",
   "ui.error.choose": "Choose another file",
+  "ui.engine.stopped": "The viewer stopped. Restart ViewDocs to continue.",
+  "ui.engine.restart": "Restart",
+  "ui.engine.restarted": "The viewer restarted.",
 
   "ui.password.text": "This file is protected. Enter the password to open it.",
   "ui.password.label": "Password",

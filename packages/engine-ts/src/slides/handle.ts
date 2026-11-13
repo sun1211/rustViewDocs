@@ -63,6 +63,18 @@ export function createSlidesHandle(deck: Deck, deps: SlidesDeps): SlidesHandle {
 
   // ---- show controller (navigation over the play order, frames over the timeline) ----
   let seq: number[] = [], pos = 0, click = 0, current: ShowStep | undefined, loop = false, prevSlide: number | undefined;
+  // The two bitmaps of the transition in progress. They do not change with time (only the composite does), so a one-second fade
+  // draws the two slides once instead of on every animation frame; any step change or other scale makes a new pair
+  let pair: { readonly prev: number; readonly slide: number; readonly scale: number; readonly from: Bitmap; readonly to: Bitmap } | undefined;
+  const transitionPair = (prev: number, slide: number, scale: number, signal?: AbortSignal): { readonly from: Bitmap; readonly to: Bitmap } => {
+    // 1. The cached pair answers while the same two slides are drawn at the same size
+    if (pair && pair.prev === prev && pair.slide === slide && pair.scale === scale) return pair;
+    // 2. Otherwise draw both: the previous slide fully built, the new one at its first step; a cancelled draw keeps the old pair
+    const from = raster(prev, scale, undefined, 0, signal);
+    const to = raster(slide, scale, 0, 0, signal);
+    pair = { prev, slide, scale, from, to };
+    return pair;
+  };
   const stepOf = (): ShowStep => {
     // Map the show position to a slide (hidden ones are already skipped) and its click step
     const slide = seq[pos] ?? 0, def = deck.slides[slide]!;
@@ -82,12 +94,14 @@ export function createSlidesHandle(deck: Deck, deps: SlidesDeps): SlidesHandle {
       seq = (custom ?? deck.slides.map((_, i) => i)).filter((i) => o.showHidden || custom || !deck.slides[i]!.hidden);
       if (seq.length === 0) throw new ValidationError("slide");
       const from = seq.findIndex((s) => s >= (o.fromSlide ?? 0));
-      pos = from >= 0 ? from : 0; click = 0; loop = o.loop ?? false; prevSlide = undefined;
+      pos = from >= 0 ? from : 0; click = 0; loop = o.loop ?? false; prevSlide = undefined; pair = undefined;
       return (current = stepOf());
     },
     get current() { return current; },
     next(): ShowStep | undefined {
       if (!current) return undefined;
+      // Any step change ends the transition in progress: its bitmaps are not wanted again
+      pair = undefined;
       // Remaining clicks on this slide first, then the next slide (or loop / end)
       if (click < clickSteps(seq[pos] ?? 0)) { click++; return (current = stepOf()); }
       if (pos + 1 >= seq.length) { if (!loop) return (current = undefined); prevSlide = seq[pos]; pos = 0; click = 0; return (current = stepOf()); }
@@ -96,6 +110,7 @@ export function createSlidesHandle(deck: Deck, deps: SlidesDeps): SlidesHandle {
     },
     previous(): ShowStep | undefined {
       if (!current) return undefined;
+      pair = undefined;
       // Going back undoes clicks first; arriving on the previous slide shows it fully built
       if (click > 0) { click--; prevSlide = undefined; return (current = stepOf()); }
       if (pos === 0) return current;
@@ -106,6 +121,7 @@ export function createSlidesHandle(deck: Deck, deps: SlidesDeps): SlidesHandle {
       const p = seq.indexOf(slide);
       // Jumps to slides outside the play order (hidden, not in the custom show) are refused
       if (p < 0) throw new ValidationError("slide");
+      pair = undefined;
       prevSlide = seq[pos]; pos = p; click = 0;
       return (current = stepOf());
     },
@@ -120,11 +136,12 @@ export function createSlidesHandle(deck: Deck, deps: SlidesDeps): SlidesHandle {
           const m = morphScene(render(prevSlide), render(st.slide), timeMs / Math.max(1, tr.durationMs));
           return renderScene(m.scene, { scale, state: m.state, ...(signal ? { signal } : {}) }, fonts, deps.images);
         }
-        const from = raster(prevSlide, scale, undefined, 0, signal);
-        const to = raster(st.slide, scale, 0, 0, signal);
+        // Both bitmaps come from the one-entry cache; compositeTransition only reads them (it writes a new bitmap)
+        const { from, to } = transitionPair(prevSlide, st.slide, scale, signal);
         return compositeTransition(tr.type, from, to, timeMs / Math.max(1, tr.durationMs), tr.option);
       }
-      // 2. Animations of this step's group, timed after the transition
+      // 2. Animations of this step's group, timed after the transition (the transition is over, so its two bitmaps can go)
+      pair = undefined;
       return raster(st.slide, scale, st.click, timeMs - (tr && prevSlide !== undefined ? tr.durationMs : 0), signal);
     },
     customShows: () => [...deck.customShows.keys()],
@@ -184,6 +201,9 @@ export function createSlidesHandle(deck: Deck, deps: SlidesDeps): SlidesHandle {
       if (disposed) return;
       disposed = true;
       cache.clear();
+      pair = undefined;
+      // The decoded pictures of this deck go back to the shared budget at once
+      deps.images.release();
     },
   };
 }

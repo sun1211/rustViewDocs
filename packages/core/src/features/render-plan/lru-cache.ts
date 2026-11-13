@@ -3,6 +3,8 @@
 /** LRU cache with a byte budget; values larger than the whole budget are never stored. */
 export class LruCache<V> {
   private readonly map = new Map<string, { readonly v: V; readonly bytes: number }>();
+  /** Keys that must stay while they are pinned (a bitmap on screen), with how many holders pinned each. */
+  private readonly pins = new Map<string, number>();
   private used = 0;
 
   constructor(private readonly maxBytes: number, private readonly sizeOf: (v: V) => number) {}
@@ -29,12 +31,34 @@ export class LruCache<V> {
     if (bytes > this.maxBytes) return;
     this.map.set(key, { v, bytes });
     this.used += bytes;
-    // Oldest keys are first in the Map: evict from the front
-    while (this.used > this.maxBytes) {
-      const oldest = this.map.keys().next();
-      if (oldest.done) break;
-      this.used -= this.map.get(oldest.value)?.bytes ?? 0;
-      this.map.delete(oldest.value);
+    // Oldest unpinned keys are first in the Map: evict from the front until within budget
+    this.evictWhile(() => this.used > this.maxBytes);
+  }
+  /** Removes one key (a no-op for an absent key), pinned or not. */
+  delete(key: string): void {
+    // An absent key has nothing to release
+    const e = this.map.get(key);
+    if (!e) return;
+    this.used -= e.bytes;
+    this.map.delete(key);
+  }
+  /** Keeps `key` while pinned: eviction and `trimTo` skip it. Pins count, so two holders of one key both have to unpin it. */
+  pin(key: string): void { this.pins.set(key, (this.pins.get(key) ?? 0) + 1); }
+  /** Releases one pin of `key`; the entry is then evictable again. */
+  unpin(key: string): void {
+    const n = this.pins.get(key) ?? 0;
+    if (n <= 1) this.pins.delete(key); else this.pins.set(key, n - 1);
+  }
+  /** Evicts oldest-first, skipping pinned keys, for as long as `more()` says so (it stops when only pinned entries are left). */
+  private evictWhile(more: () => boolean): void {
+    if (!more()) return;
+    // A Map iterator tolerates deleting the key it is on, so the oldest entries go without copying the key list
+    for (const k of this.map.keys()) {
+      // A pinned entry stays, however old
+      if (this.pins.has(k)) continue;
+      this.used -= this.map.get(k)?.bytes ?? 0;
+      this.map.delete(k);
+      if (!more()) return;
     }
   }
   /** Drops every key starting with a prefix (e.g. one document). */
@@ -46,17 +70,11 @@ export class LruCache<V> {
       this.map.delete(k);
     }
   }
-  /** Shrinks to a fraction of the budget (memory-pressure response). */
+  /** Shrinks to a fraction of the budget (memory-pressure response); pinned entries are kept, so it may stay above the target. */
   trimTo(fraction: number): void {
-    // Evict oldest-first (Map order is insertion order) until under the target
+    // Evict oldest-first (Map order is insertion order) until under the reduced target
     const target = this.maxBytes * Math.min(1, Math.max(0, fraction));
-    // Evict oldest first until under the reduced target
-    while (this.used > target) {
-      const oldest = this.map.keys().next();
-      if (oldest.done) break;
-      this.used -= this.map.get(oldest.value)?.bytes ?? 0;
-      this.map.delete(oldest.value);
-    }
+    this.evictWhile(() => this.used > target);
   }
   /** Bytes currently held. */
   get bytes(): number { return this.used; }

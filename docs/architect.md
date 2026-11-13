@@ -645,6 +645,7 @@ flowchart LR
 
 ### 6.3 Mobile (`apps/mobile`)
 
+
 - UI in React Native with `@viewdocs/ui-native`; page list/pager with pinch zoom; Skia grid painter for sheets.
 - Engine: `engine-ts` on a **background JavaScript runtime** so layout never blocks the UI thread (for example a
   second Hermes runtime through a worklet/worker library). **Open risk (spike T1):** which library gives a
@@ -978,6 +979,8 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 | 0021 | **PDF is the fourth document kind:** a paged raster like Word (`ENGINE_API_VERSION` 1 → 2), drawn by the engine's own interpreter and rasteriser; view-only, hostile input |
 | 0024 | **Figma `.fig` files open as designs:** a second input of the `design` kind (kiwi message, zstd and deflate chunks, stored outlines and glyph layouts, instances expanded from their mains); one new engine dependency, `fzstd`; no `ENGINE_API_VERSION` change |
 | 0025 | **Hybrid search across open documents:** exact, lexical (BM25) and approximate (typo, prefix) signals fused by weighted RRF in `core`; in-memory index per open document, no persisted text, no semantic signal in v1; `ViewerApi` gains `prepareSearch`, `searchAll`, `suggest`, the find an anchor; `PROTOCOL_VERSION` 2 |
+| 0026 | **No bitmap transport codec and no rasteriser pool (measured):** a run-length code costs about 75 % of the wire time it would save on text pages, and a worker pool draws a three-page burst 2.4 times faster in isolation but not faster in the app, where the transfer to the renderer is the critical path; the engine keeps drawing on its own thread, bitmaps stay a plain structured clone |
+| 0027 | **Memory release, ordered requests and `PROTOCOL_VERSION` 3:** `ViewerApi.releaseMemory("background" \| "suspend")`, a FIFO request server that applies cancels on arrival, `ServeOptions` (`onLoad`, `defer`), cache budgets per platform profile, `lateWarnings` in snapshots |
 | 0023 | **Interface designs (FigCraft) are the sixth document kind:** one page per screen (`ENGINE_API_VERSION` 3 → 4); the file stores the editor's results, so the engine draws the stored scene through the shared display list (plus backdrop blur and boolean ops); view-only, hostile input |
 | 0022 | **Vector art (VectorCraft) is the fifth document kind:** one page per artboard (`ENGINE_API_VERSION` 2 → 3), lowered to the PDF display list (plus shader paints and transparency groups); view-only, hostile input |
 
@@ -988,7 +991,7 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 | Product name and scope `@viewdocs/*` (working names) | Owner |
 | Project licence | Owner (ADR 0001) |
 | Complex-script shaping through `harfbuzzjs` (WASM) and Noto fonts | Owner (ADR 0019, **Proposed**) |
-| How the engine gets a background runtime on React Native (bare workflow) and how fast Hermes runs it | Spike T1 |
+| How the engine gets a background runtime on React Native (bare workflow) and how fast Hermes runs it | Spike T1 (`plan/mobile-app-plan.md` MOB-01, then ADR 0011) |
 | Memory and first-layout time limits per platform; file size caps | Spike T2 |
 | Draw lists painted by the platform instead of engine bitmaps (`engineApiVersion` 2) | Spike T3 |
 | Complex-script shaping library (`harfbuzzjs` or other) | ADR after the first right-to-left or Indic corpus file |
@@ -1037,7 +1040,7 @@ Feature-level status (ids `F-WORD-*`, `F-SLIDES-*`, `F-SHEET-*`, `F-CORE-*`) is 
 | 4b | **Vector art** as a fifth kind (ADR 0022): engine (`engine-ts/src/vector`), core plumbing, `VectorScreen`, unit and end-to-end tests (**done**; known gaps in `plan/vector-view-plan.md`) | desktop first, all through the shared paged path |
 | 4c | **Interface design** as a sixth kind (ADR 0023): engine (`engine-ts/src/design`), core plumbing, `DesignScreen`, unit and end-to-end tests (**done**; known gaps in `plan/design-view-plan.md`) | desktop first, all through the shared paged path |
 | 5 | Web (PWA) | web |
-| 6 | Mobile | iOS, Android |
+| 6 | Mobile: bare React Native app, `@viewdocs/ui-native`, engine on a background runtime, Detox end-to-end ([`plan/mobile-app-plan.md`](plan/mobile-app-plan.md), **planned**) | iOS, Android |
 | 7 | Print/export view, CLI, optional recalc UI, packaging polish → **v1.0** | all |
 
 ---

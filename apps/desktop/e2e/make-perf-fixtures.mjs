@@ -1,8 +1,11 @@
 // Run through vite-node: writes a long Word document and a 200,000-row sheet into the folder given as argument 2.
+// With `--photos` as argument 3 it also writes the photo documents of performance round 3 (12 MP pictures, built in code):
+// a Word report, a Word report with PNG pictures, a deck whose master carries a photo, and a scanned PDF.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { strToU8, zipSync } from "fflate";
 import { docx } from "../../../packages/engine-ts/test/fixtures/ooxml.js";
+import { photoDeck, photoDocx, scanPdf } from "../../../packages/engine-ts/test/fixtures/photos.js";
 
 const dir = process.argv[2];
 // A sheet with 200,000 rows of three numbers and a label (inline strings keep the file small to build)
@@ -18,4 +21,15 @@ const xlsx = zipSync({
 });
 writeFileSync(join(dir, "tall.xlsx"), xlsx);
 writeFileSync(join(dir, "long.docx"), docx({ paragraphs: 3000 }));
-process.stdout.write(JSON.stringify({ tall: join(dir, "tall.xlsx"), long: join(dir, "long.docx") }));
+const out = { tall: join(dir, "tall.xlsx"), long: join(dir, "long.docx") };
+if (process.argv[3] === "--photos") {
+  // 1. Six distinct 12 MP JPEG pictures, one per page; two 12 MP PNG pictures (the slow decoder's lossless cousin)
+  writeFileSync(join(dir, "photo-report.docx"), photoDocx({ count: 6, w: 4000, h: 3000 }));
+  writeFileSync(join(dir, "photo-png.docx"), photoDocx({ count: 2, w: 4000, h: 3000, format: "png" }));
+  // 2. Seventy slides that all show one 12 MP photo from the slide master, each fading in over one second
+  writeFileSync(join(dir, "photo-deck.pptx"), photoDeck({ count: 70, w: 4000, h: 3000, fadeMs: 1000 }));
+  // 3. Twelve scanned pages of 2500 x 3300 pixels
+  writeFileSync(join(dir, "scan.pdf"), scanPdf({ count: 12, w: 2500, h: 3300 }));
+  Object.assign(out, { photoReport: join(dir, "photo-report.docx"), photoPng: join(dir, "photo-png.docx"), photoDeck: join(dir, "photo-deck.pptx"), scan: join(dir, "scan.pdf") });
+}
+process.stdout.write(JSON.stringify(out));
