@@ -38,6 +38,8 @@ export class TsDocumentEngine implements DocumentEngine {
   private readonly pictures: PictureCache;
   /** Whether JPEGs drawn small are decoded at reduced size (N-6b). */
   private readonly reducedJpeg: boolean;
+  /** The packages of the open Word, sheet and slide documents: their kept media bytes are dropped with the pictures. */
+  private readonly packages = new Set<OpcPackage>();
 
   /** @param options the picture budget (bytes of decoded and reduced pictures kept; default 256 MiB, the desktop profile) */
   constructor(options: TsEngineOptions = {}) {
@@ -45,11 +47,27 @@ export class TsDocumentEngine implements DocumentEngine {
     this.reducedJpeg = options.reducedJpeg !== false;
   }
 
+  /** Bytes of inflated media parts the open packages keep now: a probe for tests and the soak run. */
+  get mediaBytes(): number {
+    // The sum over the packages of the documents still open
+    let sum = 0;
+    for (const pkg of this.packages) sum += pkg.mediaBytes;
+    return sum;
+  }
+
   /** Bytes of pictures the engine holds now (decoded pictures, reduced copies, PDF images): a probe for tests and the soak run. */
   get pictureBytes(): number { return this.pictures.bytes; }
 
-  /** Drops the decoded pictures (the host calls this when the app is hidden, idle or suspended); open documents decode them again when drawn. */
-  releaseMemory(): void { this.pictures.clear(); }
+  /**
+   * Drops the decoded pictures and the media bytes the open packages kept (the host calls this when the app is hidden, idle or
+   * suspended); open documents read and decode them again when drawn.
+   */
+  releaseMemory(): void {
+    // 1. Decoded pictures and reduced copies, in the shared budget
+    this.pictures.clear();
+    // 2. The inflated media parts of each open package (read from the ZIP again on the next use)
+    for (const pkg of this.packages) pkg.releaseMedia();
+  }
 
   /** Content sniff; encrypted packages report the kind from the extension. */
   async detect(head: Uint8Array, name: string): Promise<EngineDetection | undefined> {
@@ -110,17 +128,28 @@ export class TsDocumentEngine implements DocumentEngine {
     }
     // 4. ZIP packages: OOXML and ODF
     if (d.container !== "zip" || !d.kind || !d.format) throw new UnsupportedFormatError(d.container === "zip" ? "zip" : d.format ?? "unknown");
+    // A design archive is read whole at open; the other packages stay with their document and are tracked for `releaseMemory`
+    if (d.kind === "design") return openDesign(bytes, { fonts: this.fonts, limits: req.limits, pictures: images });
     const pkg = new OpcPackage(bytes, req.limits);
     switch (d.kind) {
-      case "design": return openDesign(bytes, { fonts: this.fonts, limits: req.limits, pictures: images });
-      case "word": return openWordFormat(d.format, bytes, deps, undefined, pkg);
-      case "sheet": return openSheetFormat(d.format, bytes, deps, undefined, pkg);
+      case "word": return this.tracked(openWordFormat(d.format, bytes, deps, undefined, pkg), pkg);
+      case "sheet": return this.tracked(openSheetFormat(d.format, bytes, deps, undefined, pkg), pkg);
       case "slides":
         if (d.format !== "pptx") throw new UnsupportedFormatError(d.format);
-        return createSlidesHandle(readPptx(pkg), deps);
+        return this.tracked(createSlidesHandle(readPptx(pkg), deps), pkg);
       // PDF and vector documents never reach the ZIP branch: their containers were handled above
       case "pdf": case "vector": throw new UnsupportedFormatError(d.format);
     }
+  }
+
+  /** Tracks an opened document's package until the document is disposed (a failed open never gets here, so nothing is left behind). */
+  private tracked<D extends EngineDocument>(doc: D, pkg: OpcPackage): D {
+    // 1. While the document is open, `releaseMemory` reaches its package
+    this.packages.add(pkg);
+    // 2. Disposing the document forgets the package, then closes the document as before
+    const dispose = doc.dispose.bind(doc);
+    doc.dispose = (): void => { this.packages.delete(pkg); dispose(); };
+    return doc;
   }
 }
 

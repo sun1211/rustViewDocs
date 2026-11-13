@@ -15,7 +15,7 @@ request at once), and search indexing took the engine's thread from the page bei
 ## Decision
 
 1. **`ViewerApi.releaseMemory(level)`**, `level` is `"background"` or `"suspend"`. `background` (window hidden or minimised for
-   30 s, or the system idle for 5 min) drops the host's bitmap cache and the engine's decoded pictures; `suspend` (system
+   30 s, or the system idle for 5 min) drops the host's bitmap cache, the engine's decoded pictures and the media bytes its open packages kept; `suspend` (system
    sleep, screen lock) also drops the sheet cell bands. Open documents and the search index are kept. Nothing visible changes:
    what is needed again is made again. The UI keeps the pages on screen (pinned) and drops the rest of its bitmaps.
 2. **The protocol gains the method `releaseMemory`** (one argument, validated against the two fixed words: anything else is a

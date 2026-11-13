@@ -134,6 +134,19 @@ export class OpcPackage {
   }
 
   /**
+   * Drops the kept media parts (the host is hidden, idle or suspended). The next read inflates the part again, as a new array: the
+   * pictures decoded from the old one were dropped at the same time, so the next draw decodes once from the new array. Bytes that a
+   * document model or a cached slide scene still refers to stay alive through that reference, so this frees only what nothing else holds.
+   */
+  releaseMedia(): void {
+    // Evicting down to zero gives every byte back; nothing is pinned in this cache
+    this.media.trimTo(0);
+  }
+
+  /** Bytes of inflated media parts kept now (a probe for tests and diagnostics). */
+  get mediaBytes(): number { return this.media.bytes; }
+
+  /**
    * The first `maxBytes` bytes of a part as text, for a look at the start of a large part. The part is inflated (a ZIP entry cannot
    * be read from its middle) but only the head is decoded; a UTF-16 part falls back to decoding it whole.
    */

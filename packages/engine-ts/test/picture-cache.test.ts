@@ -2,7 +2,7 @@
 // picture that was evicted and is needed again is made again with the very same pixels. Before the budget, a decoded 12 MP photo
 // lived as long as its document and every zoom step left a reduced copy beside it.
 import { describe, expect, it } from "vitest";
-import type { PdfHandle, WordHandle } from "@viewdocs/core";
+import type { PdfHandle, SlidesHandle, WordHandle } from "@viewdocs/core";
 import { createTsEngine } from "../src/index.js";
 import { FontDb } from "../src/fonts/font-db.js";
 import { decodeImage } from "../src/image/decode.js";
@@ -10,7 +10,7 @@ import { PictureCache } from "../src/image/picture-cache.js";
 import { OpcPackage } from "../src/package/opc.js";
 import { ImageCache } from "../src/scene/render-scene.js";
 import { openWordFormat } from "../src/word/open.js";
-import { photoDocx, scanPdf } from "./fixtures/photos.js";
+import { photoDeck, photoDocx, scanPdf } from "./fixtures/photos.js";
 import { LIMITS, PACK } from "./helpers.js";
 
 const MIB = 1024 * 1024;
@@ -176,4 +176,27 @@ describe("pictures in a document", () => {
     a.dispose();
     expect(engine.pictureBytes).toBe(0);
   });
+
+  it("[F-PERF-14] releaseMemory also drops the media bytes the open packages kept, and a closed document's package is forgotten", async () => {
+    // A deck reads its master photo from the ZIP once and keeps the bytes (one decode per picture); the release gives those back too
+    const engine = createTsEngine();
+    await engine.registerFonts(PACK);
+    const open = async (name: string, w: number): Promise<SlidesHandle> => (await engine.open({ name, bytes: photoDeck({ count: 3, w, h: 240 }), limits: LIMITS })) as SlidesHandle;
+    const deck = await open("d.pptx", 320), other = await open("e.pptx", 200);
+    const before: Uint8Array[] = [];
+    for (let i = 0; i < 3; i++) before.push((await deck.render({ slide: i, scale: 0.5 })).rgba);
+    const deckOnly = engine.mediaBytes;
+    await other.render({ slide: 0, scale: 0.5 });
+    expect(deckOnly).toBeGreaterThan(0);
+    expect(engine.mediaBytes).toBeGreaterThan(deckOnly);
+    // 1. Closing a document forgets its package: only the other deck's bytes are counted
+    other.dispose();
+    expect(engine.mediaBytes).toBe(deckOnly);
+    // 2. Release: no media bytes and no pictures are held; every slide is drawn again with the same bytes
+    engine.releaseMemory();
+    expect(engine.mediaBytes).toBe(0);
+    expect(engine.pictureBytes).toBe(0);
+    for (let i = 0; i < 3; i++) expect(sameBytes((await deck.render({ slide: i, scale: 0.5 })).rgba, before[i]!), `slide ${i}`).toBe(true);
+    deck.dispose();
+  }, 60_000);
 });
