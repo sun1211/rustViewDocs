@@ -174,7 +174,7 @@ describe("warnings found after layout", () => {
     expect(quiet.seen.length).toBe(before);
   });
 
-  it("[F-VIEWER-16] only Word documents have late warnings: a deck that learns of its substituted fonts as it is drawn gets no notice", async () => {
+  it("[F-VIEWER-16] decks have no late warnings: a deck that learns of its substituted fonts as it is drawn gets no notice", async () => {
     // 1. A deck whose handle starts without warnings and reports substituted fonts after its first slide is drawn (as the real one does)
     let drawn = false;
     const slides = await open(() => ({ ...fakeSlides(), get warnings() { return drawn ? [{ code: "fonts-substituted" as const, count: 2 }] : []; } }));
@@ -189,6 +189,42 @@ describe("warnings found after layout", () => {
     expect(snap.warnings).toEqual([]);
     expect(snap.lateWarnings).toBeUndefined();
     expect(slides.seen.length).toBe(before);
+  });
+
+  it("[F-VIEWER-16] a sheet that cannot be read when it is first shown reaches the snapshot as a late warning, once per sheet", async () => {
+    // 1. A workbook whose dialog listed one skipped sheet (a chart sheet) and whose handle skips one more each time a damaged sheet is shown
+    let skipped = 1;
+    const base = fakeSheet();
+    const files = new MemoryFileSource();
+    const sheets = [...base.sheets, { name: "Old", visibility: "visible" as const }];
+    const engine = new FakeDocumentEngine(() => ({ ...base, sheets, geometry: (i: number) => { if (i > 0) skipped = 1 + i; return base.geometry(i); }, get warnings() { return [{ code: "sheet-skipped" as const, count: skipped }]; } }));
+    let n = 0;
+    const viewer = await createViewer({ engine, files, store: new MemoryKeyValueStore(), clock: new FakeClock(), clipboard: new FakeClipboard(), launcher: new FakeLinkLauncher(), limits: limitsFor("desktop"), platform: { "open.sheet": "full" }, fontPack: [], newId: () => `d${++n}` });
+    const seen: number[] = [];
+    viewer.onChange((s) => { seen.push(s.documents[0]?.lateWarnings?.[0]?.count ?? 0); });
+    await viewer.openFiles([files.add("s", "b.xlsx", xlsx)]);
+    await Promise.resolve();
+    // 2. The first sheet reads fine: nothing is late and nothing extra is published
+    const before = seen.length;
+    await viewer.sheetGeometry("d1", 0);
+    await Promise.resolve();
+    expect(seen.length).toBe(before);
+    expect((await viewer.snapshot()).documents[0]?.lateWarnings).toBeUndefined();
+    // 3. The second sheet cannot be read: the live list counts it, the late warning names it, and one snapshot says so
+    await viewer.sheetGeometry("d1", 1);
+    await Promise.resolve();
+    const doc = (await viewer.snapshot()).documents[0]!;
+    expect(doc.warnings).toEqual([{ code: "sheet-skipped", count: 2 }]);
+    expect(doc.lateWarnings).toEqual([{ code: "sheet-skipped", count: 1 }]);
+    expect(seen.length).toBe(before + 1);
+    // 4. Showing it again changes nothing; a third damaged sheet is news again
+    await viewer.sheetGeometry("d1", 1);
+    await Promise.resolve();
+    expect(seen.length).toBe(before + 1);
+    await viewer.sheetGeometry("d1", 2);
+    await Promise.resolve();
+    expect((await viewer.snapshot()).documents[0]?.lateWarnings).toEqual([{ code: "sheet-skipped", count: 2 }]);
+    expect(seen.length).toBe(before + 2);
   });
 });
 

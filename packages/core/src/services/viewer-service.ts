@@ -128,12 +128,13 @@ export class ViewerService implements ViewerApi {
   private describe(d: OpenDocument): ViewerDocument {
     // Word documents report the view that the engine was last given
     const h = d.handle;
-    // Word warnings are read from the handle as they stand now: layout can add one (pages-truncated) after the open dialog listed its
-    // own. What the dialog could not have listed is `lateWarnings`, which the UI turns into a notice. Every other kind keeps the list
-    // of the open dialog: a deck learns its substituted fonts and a PDF its skipped images as pages are drawn, and that never was a notice
+    // Word and sheet warnings are read from the handle as they stand now: layout can add one (pages-truncated) after the open dialog
+    // listed its own, and a workbook reads its other sheets when they are first shown (one that cannot be read adds sheet-skipped).
+    // What the dialog could not have listed is `lateWarnings`, which the UI turns into a notice. Every other kind keeps the list of the
+    // open dialog: a deck learns its substituted fonts and a PDF its skipped images as pages are drawn, and that never was a notice
     const late = this.lateOf(d);
-    const live = h.kind === "word" ? h.warnings : d.warnings;
-    this.lateCodes.set(d.id, late.map((w) => w.code).join(","));
+    const live = h.kind === "word" || h.kind === "sheet" ? h.warnings : d.warnings;
+    this.lateCodes.set(d.id, lateKey(late));
     const base = { id: d.id, name: d.file.name, sizeBytes: d.file.size, kind: d.kind, info: d.info, warnings: live, ...(late.length ? { lateWarnings: late } : {}), missingFonts: d.missingFonts, changedOnDisk: this.changedOnDisk.has(d.id), revision: this.revisions.get(d.id) ?? 0 };
     // Counts and kind-specific fields depend on the handle type
     switch (h.kind) {
@@ -239,6 +240,7 @@ export class ViewerService implements ViewerApi {
     // 2. Local bookkeeping
     this.revisions.delete(id);
     this.sizes.delete(id);
+    this.lateCodes.delete(id);
     this.changedOnDisk.delete(id);
     // 3. When the active document closed, activate the tab that slid into its place (else the last remaining one)
     const next = this.closeNext.get(id);
@@ -528,7 +530,11 @@ export class ViewerService implements ViewerApi {
 
   /** Geometry of a sheet. */
   async sheetGeometry(docId: string, sheet: number): Promise<SheetGeometry> {
-    return this.deps.sheets.metrics(docId, this.sheet(docId), sheet).geo;
+    // 1. The geometry is the first thing asked of a sheet being shown, so this is where a workbook reads that sheet
+    const geo = this.deps.sheets.metrics(docId, this.sheet(docId), sheet).geo;
+    // 2. A sheet that could not be read adds a warning: publish once so the UI can tell the reader
+    this.publishIfLateWarningsChanged(docId);
+    return geo;
   }
 
   /** Cells in a range. */
@@ -644,19 +650,31 @@ export class ViewerService implements ViewerApi {
     return doc;
   }
 
-  /** The warnings a Word handle reports now that the open dialog did not list (layout found them); none for any other kind. */
+  /**
+   * The warnings the reader learns of after the open dialog: for Word, the kinds layout added (pages-truncated); for a workbook, the
+   * sheets that could not be read when they were first shown (sheet-skipped above the count the dialog listed). None for any other kind.
+   */
   private lateOf(d: OpenDocument): readonly Warning[] {
-    // 1. Only layout adds warnings that matter after open, and only Word documents are laid out as a whole
-    if (d.handle.kind !== "word") return [];
-    // 2. Whatever the dialog did not list is late
-    const shown = new Set(d.warnings.map((w) => w.code));
-    return d.handle.warnings.filter((w) => !shown.has(w.code));
+    const h = d.handle;
+    // 1. Word: whatever kind the dialog did not list is late (only Word documents are laid out as a whole)
+    if (h.kind === "word") {
+      const shown = new Set(d.warnings.map((w) => w.code));
+      return h.warnings.filter((w) => !shown.has(w.code));
+    }
+    // 2. Sheets are read on first use: the sheets skipped since the dialog are late (other codes join the live list without a notice)
+    if (h.kind === "sheet") {
+      const skipped = (ws: readonly Warning[]): number => ws.find((w) => w.code === "sheet-skipped")?.count ?? 0;
+      const extra = skipped(h.warnings) - skipped(d.warnings);
+      return extra > 0 ? [{ code: "sheet-skipped", count: extra }] : [];
+    }
+    // 3. Decks, PDFs, vector and design files keep the dialog's list
+    return [];
   }
 
   /** Publishes a snapshot when the document's late warnings differ from the ones the last snapshot carried (layout found something new). */
   private publishIfLateWarningsChanged(docId: string): void {
-    // 1. What the handle says now, compared with the codes the dialog listed at open
-    const now = this.lateOf(this.open(docId)).map((w) => w.code).join(",");
+    // 1. What the handle says now, compared with what the last snapshot carried
+    const now = lateKey(this.lateOf(this.open(docId)));
     // 2. A change is published (and `describe` records it, so the next call finds no change)
     if (now !== (this.lateCodes.get(docId) ?? "")) this.publish();
   }
@@ -693,6 +711,11 @@ export class ViewerService implements ViewerApi {
   private checkIndex(index: number, count: number): void {
     if (!Number.isInteger(index) || index < 0 || index >= count) throw new ValidationError("index");
   }
+}
+
+/** Late warnings as a comparable key: code and count, so a second sheet that cannot be read is a change too. */
+function lateKey(late: readonly Warning[]): string {
+  return late.map((w) => `${w.code}:${w.count}`).join(",");
 }
 
 /** Removes one occurrence of a name from the list of files being opened. */

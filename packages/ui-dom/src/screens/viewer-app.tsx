@@ -78,14 +78,15 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
 
   // After an engine restart the window reloaded with nothing open: say what happened, once
   useEffect(() => { if (host.restarted) notify(t("ui.engine.restarted"), { level: "info" }); }, [host, notify]);
-  // A warning that layout found after the open dialog had listed its own (pages cut off) reaches the reader as a notice, once per kind
+  // A warning found after the open dialog had listed its own (pages cut off by layout, a sheet that could not be read when it was
+  // first shown) reaches the reader as a notice, once per kind and count
   const noticed = useRef(new Set<string>());
   useEffect(() => {
     // Every document's late warnings are looked at on each snapshot; the set of keys already shown keeps each to one notice
     for (const d of snapshot?.documents ?? []) {
       for (const w of d.lateWarnings ?? []) {
-        // One notice per document and kind of warning, however many snapshots repeat it
-        const key = `${d.id}:${w.code}`;
+        // One notice per document, kind and count, however many snapshots repeat it (a second unreadable sheet is news again)
+        const key = `${d.id}:${w.code}:${w.count}`;
         if (noticed.current.has(key)) continue;
         noticed.current.add(key);
         notify(t(`warning.${w.code}`, { count: w.count }), { level: "warning", title: d.name });

@@ -270,6 +270,27 @@ describe("ViewerApp over the protocol", () => {
     expect(app.q("warnings-modal")).toBeUndefined();
   });
 
+  it("[F-VIEWER-16] a sheet that cannot be read when it is first shown is a notice, and a second such sheet is a new one", async () => {
+    // A workbook of three sheets whose second and third cannot be read: the handle counts them as they are first shown
+    let skipped = 0;
+    const app = await boot(() => {
+      const base = fakeSheet();
+      const sheets = [...base.sheets, { name: "Old", visibility: "visible" as const }];
+      return { ...base, sheets, geometry: (i: number) => { if (i > 0) skipped = Math.max(skipped, i); return base.geometry(i); }, get warnings() { return skipped ? [{ code: "sheet-skipped" as const, count: skipped }] : []; } };
+    });
+    await act(async () => { await app.service.openFiles([app.files.add("s", "Book.xlsx", xlsx)]); });
+    // 1. Showing the second sheet: one notice naming the workbook
+    await act(async () => { await app.remote.sheetGeometry("d1", 1); });
+    await until(() => app.text().includes("1 sheet couldn't be shown."), "the first late sheet notice");
+    expect(app.q("toast-title")?.textContent).toContain("Book.xlsx");
+    // 2. Showing it again says nothing new; the third sheet is news again
+    await act(async () => { await app.remote.sheetGeometry("d1", 1); await new Promise((r) => setTimeout(r, 50)); });
+    expect(container?.querySelectorAll('[data-testid="toast-card"]').length).toBe(1);
+    await act(async () => { await app.remote.sheetGeometry("d1", 2); });
+    await until(() => app.text().includes("2 sheets couldn't be shown."), "the second late sheet notice");
+    expect(app.q("warnings-modal")).toBeUndefined();
+  });
+
   it("[F-DESK-194] after an engine restart the window says so once, and a normal start says nothing", async () => {
     // 1. The page was loaded because the engine restarted: one notice
     const restarted = await boot(undefined, { restarted: true });
