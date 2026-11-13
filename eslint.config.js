@@ -4,7 +4,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   // Build output, dependencies and the read-only engine references are never linted
-  { ignores: ["**/dist/**", "**/.tsbuild/**", "**/node_modules/**", "docs/**", "engine/**", "**/*.d.ts", "packages/fonts/**", "packages/i18n/**", "apps/**/e2e/screenshots/**", "apps/*/release/**"] },
+  { ignores: ["**/dist/**", "**/.tsbuild/**", "**/node_modules/**", "docs/**", "engine/**", "**/*.d.ts", "packages/fonts/**", "packages/i18n/**", "apps/mobile/ios/**", "apps/mobile/android/**", "apps/mobile/e2e/.artifacts/**", "apps/**/e2e/screenshots/**", "apps/*/release/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -32,6 +32,22 @@ export default tseslint.config(
     },
   },
   {
+    // React Native tooling (Metro, Babel, Detox, Jest) loads its configuration with `require`: those files are CommonJS by necessity
+    files: ["apps/mobile/*.config.js", "apps/mobile/.detoxrc.js", "apps/mobile/e2e/*.config.js", "packages/ui-native/*.config.cjs"],
+    languageOptions: { sourceType: "commonjs", globals: { module: "writable", require: "readonly", __dirname: "readonly", process: "readonly" } },
+    rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
+  {
+    // ui-native component tests run under Jest, whose globals are not Vitest's
+    files: ["packages/ui-native/test/**/*.{ts,tsx}"],
+    languageOptions: { globals: { jest: "readonly", describe: "readonly", it: "readonly", expect: "readonly", beforeEach: "readonly", afterEach: "readonly" } },
+  },
+  {
+    // ADR 0011 §9: the platform log adapter is the one place in the mobile app that may call `console`
+    files: ["apps/mobile/src/adapters/native-log-sink.ts"],
+    rules: { "no-console": "off" },
+  },
+  {
     // §5.1: core must not import platform modules (Node built-ins, React, DOM-bound libraries, engine adapters)
     files: ["packages/core/src/**/*.ts"],
     rules: {
@@ -40,7 +56,7 @@ export default tseslint.config(
   },
   {
     // Developer tools and tests may print and use Node freely
-    files: ["tools/**/*.{ts,mjs,js}", "**/test/**/*.{ts,tsx}", "apps/**/{e2e,scripts}/**/*.mjs"],
+    files: ["tools/**/*.{ts,mjs,js}", "**/test/**/*.{ts,tsx}", "apps/**/{e2e,scripts}/**/*.{mjs,ts}"],
     languageOptions: { globals: { process: "readonly", console: "readonly", TextEncoder: "readonly", TextDecoder: "readonly", Buffer: "readonly", document: "readonly", window: "readonly", performance: "readonly", requestAnimationFrame: "readonly" } },
     rules: { "no-console": "off" },
   },
