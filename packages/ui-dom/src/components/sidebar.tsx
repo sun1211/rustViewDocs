@@ -1,6 +1,5 @@
 // Sidebar, SidebarTabs, OutlineTree and SheetList (design "Sidebar"): 240 px panel with a right border.
 import type { ReactElement, ReactNode } from "react";
-import type { OutlineItem } from "@viewdocs/core/domain";
 import type { SheetSummary } from "@viewdocs/core/domain";
 import type { SidebarTab } from "@viewdocs/react";
 import { Icon, type IconName } from "../icons/icon.js";
@@ -90,30 +89,9 @@ export function OutlineFilter({ value, onChange }: { readonly value: string; rea
   );
 }
 
-/** A visible row of the flattened outline. */
-export interface OutlineRow {
-  readonly key: string;
-  readonly title: string;
-  readonly level: number;
-  readonly target: OutlineItem["target"];
-  readonly expandable: boolean;
-  readonly expanded: boolean;
-}
-
-/** Flattens the outline to the rows that are visible given the collapsed set (levels are capped at 3 like the design). */
-export function flattenOutline(items: readonly OutlineItem[], collapsed: ReadonlySet<string>, prefix = "", depth = 0): readonly OutlineRow[] {
-  const rows: OutlineRow[] = [];
-  items.forEach((item, i) => {
-    // The key is the path of positions: stable while the outline does not change
-    const key = `${prefix}${i}`;
-    const expandable = item.children.length > 0;
-    const expanded = !collapsed.has(key);
-    rows.push({ key, title: item.title, level: Math.min(3, depth + 1), target: item.target, expandable, expanded });
-    // Children of a collapsed heading are not listed; recursion depth follows the outline's own bounded depth
-    if (expandable && expanded && depth < 8) rows.push(...flattenOutline(item.children, collapsed, `${key}.`, depth + 1));
-  });
-  return rows;
-}
+/** Row model and flattening live in core (viewer-ui) so ui-native shares them. */
+export { flattenOutlineRows as flattenOutline, type OutlineRow } from "@viewdocs/core/features";
+import type { OutlineRow } from "@viewdocs/core/features";
 
 /** Props of the outline tree. */
 export interface OutlineTreeProps {

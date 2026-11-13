@@ -4,8 +4,9 @@ import { MAX_ZOOM, MIN_ZOOM, clampZoom, nextZoomStep, previousZoomStep } from "@
 import type { ChunkLocation, DocumentKind, PageLayoutMode } from "@viewdocs/core/domain";
 import { createStore, type StoreApi } from "zustand/vanilla";
 
-/** How the zoom is chosen: a fixed value, or recomputed from the viewport. */
-export type FitMode = "none" | "width" | "page";
+/** How the zoom is chosen: a fixed value, or recomputed from the viewport (defined in core so the pure fit maths shares it). */
+export type { FitMode } from "@viewdocs/core/features";
+import type { FitMode } from "@viewdocs/core/features";
 
 /** The sidebar tab shown for Word documents. */
 export type SidebarTab = "thumbs" | "outline";

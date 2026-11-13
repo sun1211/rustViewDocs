@@ -2,7 +2,7 @@
 // The same screen shows PDF pages (`PdfScreen` in pdf-screen.tsx): a page is a page, whatever made it (ADR 0021).
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
 import type { LinkTarget, OutlineItem } from "@viewdocs/core/domain";
-import { filterOutline } from "@viewdocs/core/features";
+import { activeOutlineKey, filterOutline } from "@viewdocs/core/features";
 import type { ViewerDocument } from "@viewdocs/core/services";
 import { ignoreGone, isFeatureAvailable, useCapabilities, useDocumentUi, useOutline, useSearch, useViewSettings, useViewer, type SidebarTab } from "@viewdocs/react";
 import { GoToPopover, PageIndicator } from "../components/bars.js";
@@ -242,12 +242,5 @@ function renderOutlineBody(s: SidebarInput, toggle: (row: OutlineRow) => void): 
   return <OutlineTree rows={s.rows} activeKey={activeOutlineKey(s.rows, s.current)} onSelect={(row) => { s.goTo(row.target.index, { smooth: true }); }} onToggle={toggle} />;
 }
 
-/** The outline row holding the current page: the last heading at or before it. */
-export function activeOutlineKey(rows: readonly OutlineRow[], current: number): string | undefined {
-  let key: string | undefined;
-  for (const row of rows) {
-    // Rows are in document order, so the last one not past the current page is the section being read
-    if (row.target.index <= current) key = row.key;
-  }
-  return key;
-}
+/** The outline row holding the current page: defined in core (viewer-ui). */
+export { activeOutlineKey } from "@viewdocs/core/features";
