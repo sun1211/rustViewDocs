@@ -21,7 +21,7 @@ Platform-specific rules live in per-platform conventions:
 |---|---|---|
 | Desktop (`apps/desktop`, Electron: Windows, macOS, Linux) | [`desktop/convention.md`](desktop/convention.md) | **Active** |
 | Web (`apps/web`) | `web/README.md`, convention written when Phase 5 starts | Future |
-| Mobile (`apps/mobile`, bare React Native, no Expo) | `mobile/README.md`, convention written when Phase 6 starts | Future |
+| Mobile (`apps/mobile`, bare React Native, no Expo) | [`mobile/convention.md`](mobile/convention.md) | **Active** (iOS simulator verified; Android scaffolded) |
 | CLI (`apps/cli`) | `cli/README.md`, written when Phase 7 starts | Future |
 | Engine (`packages/engine-ts`, TypeScript) | §11.6 of this file; may get `packages/engine-ts/CONVENTION.md` when it outgrows it | **Active** |
 
@@ -80,7 +80,7 @@ name changes (architect §14.2), rename it once, everywhere.
 |---|---|---|
 | **Desktop** (Windows, macOS, Linux) | `apps/desktop` | **Active** (Phase 3 done; Phase 4 hardening open) |
 | Web | `apps/web` | Future (Phase 5) |
-| Mobile (iOS, Android) | `apps/mobile` | Future (Phase 6) |
+| Mobile (iOS, Android) | `apps/mobile` | **Active** (Phase 6 started; see `plan/mobile-app-plan.md`) |
 | CLI | `apps/cli` | Future (Phase 7) |
 
 Until an app's phase starts, **its folder is not created** and no code is written for it. Shared packages are still
@@ -98,9 +98,9 @@ one (§15).
 | Language (TS) | TypeScript `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`, via `tsconfig.base.json` | |
 | Language (engine) | **TypeScript**, same `tsconfig.base.json`; `packages/engine-ts` compiles with core's guard (`lib: ["ES2022"]`, `types: []`, one `ambient.d.ts`) | One language for the whole product (ADR 0018) |
 | Module format | ES modules everywhere (`"type": "module"`) | Core must load in Node, browsers/Workers, Hermes |
-| Unit tests | **Vitest** (Node; browser mode for core's and the engine's browser run and DOM packages; a Hermes compat job) | |
+| Unit tests | **Vitest** (Node; browser mode for core's and the engine's browser run and DOM packages; a Hermes compat job); **Jest** with the React Native preset for `ui-native` components (ADR 0011) | |
 | Image tests | `compareImages` from `@viewdocs/core/testing` (pixel diff with tolerance), golden PNGs under `fixtures/golden/` | Renders are verified by pixels |
-| E2E | Playwright for Electron (desktop), Playwright (web), Maestro (mobile) | |
+| E2E | Playwright for Electron (desktop), Playwright (web), **Detox** (mobile, ADR 0028; replaces Maestro) | |
 | Boundaries | **dependency-cruiser** in CI, including the engine's internal layering (§11.6) | Enforces §6 mechanically |
 | Lint / format | ESLint flat config at root (**includes the §8 rendering rule**) + Prettier | |
 | Runtime validation | `zod` at trust boundaries (IPC, settings, engine results that cross a process boundary) | |
@@ -126,14 +126,14 @@ viewDocs/
 │   ├── adr/                         [now]    architecture decision records
 │   ├── plan/  flow/  testing/       [now]    phases and cards · behaviour specs · test strategy
 │   ├── design/  review/  issue/     [now]    design system and screens · reviews · tracked issues
-│   ├── desktop/                     [Phase 3] desktop convention
-│   └── web/  mobile/  cli/          [future] README with intent only
+│   ├── desktop/  mobile/            [now]    platform conventions
+│   └── web/  cli/                   [future] README with intent only
 ├── packages/
 │   ├── core/                        [now]    @viewdocs/core
 │   ├── protocol/                    [now]    @viewdocs/protocol
 │   ├── react/                       [now]    @viewdocs/react
 │   ├── ui-dom/                      [now]    @viewdocs/ui-dom
-│   ├── ui-native/                   [Phase 6] @viewdocs/ui-native
+│   ├── ui-native/                   [now]    @viewdocs/ui-native
 │   ├── engine-ts/                   [now]    @viewdocs/engine-ts: the document engine (ADR 0018)
 │   ├── node/                        [now]    @viewdocs/node: Node adapters (desktop main + CLI)
 │   ├── fonts/  tokens/  i18n/       [now]    data packages
@@ -141,7 +141,7 @@ viewDocs/
 └── apps/
     ├── desktop/                     [Phase 3] Electron
     ├── web/                         [future] Phase 5
-    ├── mobile/                      [future] Phase 6
+    ├── mobile/                      [now]    bare React Native (Phase 6)
     └── cli/                         [future] Phase 7
 ```
 
@@ -768,7 +768,8 @@ These rules carry the reference engines' own `AGENTS.md` rules over to TypeScrip
 | Painters | Vitest browser mode + pixel compare | `packages/ui-dom/test/painters/` | Grid painter output vs goldens for a fixed window |
 | Desktop E2E | Playwright `_electron` against the **built** app | `apps/desktop/e2e/` | Open each kind, scroll, zoom, search, outline, slide show, password flow, corrupt file, link confirm |
 | Web E2E | Playwright | `apps/web/e2e/` | Same, within web limits |
-| Mobile | Jest + Maestro smoke | `apps/mobile/` | Open each kind; memory-pressure test |
+| `ui-native` | Jest (React Native preset) + Testing Library | `packages/ui-native/test/` | Components render every state |
+| Mobile E2E | **Detox** (iOS simulator and Android emulator; ADR 0028) | `apps/mobile/e2e/` | Open each kind, scroll, zoom, search, dialogs, restart, memory warning, engine crash |
 | Visual | pixelmatch baselines | `apps/*/e2e/visual/` | Every screen in light and dark |
 
 - Test names are behaviour sentences (`"keeps showing the document when the reader skipped a part"`).
@@ -859,7 +860,7 @@ Every commit follows the [Conventional Commits](https://www.conventionalcommits.
 - **Do not** put render planning, caching, link policy or safety rules in an app, adapter or component.
 - **Do not** branch shared code on the platform. Use capability data.
 - **Do not** import platform APIs in `core`, or Electron/Node/WASM in `react`/`ui-*`.
-- **Do not** create `apps/web`, `apps/mobile`, `apps/cli` before their phase.
+- **Do not** create `apps/web`, `apps/cli` before their phase (`apps/mobile` started with Phase 6).
 - **Do not** add Expo or any `expo-*` package to `apps/mobile` or `ui-native`: mobile is bare React Native
   (native projects are committed; native setup is done in Xcode/Gradle files, not config plugins).
 - **Do not** add a dependency to `core` without a row in `packages/core/DEPENDENCIES.md` (reason + Node/browser/Hermes

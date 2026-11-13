@@ -11,3 +11,5 @@ export * from "./use-workspace-search.js";
 export * from "./use-slide-show.js";
 export * from "./use-memory-release.js";
 export * from "./is-gone.js";
+export * from "./use-notifications.js";
+export * from "./use-search-handoff.js";

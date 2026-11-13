@@ -97,3 +97,4 @@ export const CANVAS_PADDING = 24;
 export type ThemeName = keyof typeof COLORS;
 /** A paper name. */
 export type PaperName = keyof typeof PAPER;
+export * from "./icons.js";

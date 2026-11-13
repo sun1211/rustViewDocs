@@ -4,5 +4,10 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   esbuild: { jsx: "automatic" },
-  test: { include: ["packages/*/test/**/*.test.{ts,tsx}", "apps/*/test/**/*.test.{ts,tsx}"], testTimeout: 20_000 },
+  test: {
+    include: ["packages/*/test/**/*.test.{ts,tsx}", "apps/*/test/**/*.test.{ts,tsx}"],
+    // ui-native components run under Jest with the React Native preset (ADR 0011); Detox specs run only under Detox
+    exclude: ["**/node_modules/**", "packages/ui-native/**", "apps/*/e2e/**"],
+    testTimeout: 20_000,
+  },
 });

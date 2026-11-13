@@ -1,0 +1,38 @@
+import type { ReactElement, ReactNode } from "react";
+import { Text, type StyleProp, type TextStyle } from "react-native";
+import type { TYPE } from "@viewdocs/tokens";
+import { useTheme } from "../theme/theme-context.js";
+
+/** Props of themed text. */
+export interface AppTextProps {
+  readonly variant?: keyof typeof TYPE | undefined;
+  /** Muted text colour (secondary information). */
+  readonly muted?: boolean | undefined;
+  /** A theme colour name overriding the default text colour. */
+  readonly tone?: "danger" | "accent" | "on-accent" | "success" | undefined;
+  readonly numberOfLines?: number | undefined;
+  readonly style?: StyleProp<TextStyle> | undefined;
+  readonly testID?: string | undefined;
+  readonly children?: ReactNode;
+}
+
+/** Text in a type style of the design system, in a theme colour; scales with the system text size (Dynamic Type). */
+export function AppText({ variant = "ui-body", muted = false, tone, numberOfLines, style, testID, children }: AppTextProps): ReactElement {
+  const theme = useTheme();
+  const token = theme.text[variant];
+  // The colour: an explicit tone wins, then muted, then the normal text colour
+  const color = getTextColor(theme.colors, muted, tone);
+  const base: TextStyle = { fontSize: token.size, lineHeight: token.line, fontWeight: token.weight, color };
+  return <Text numberOfLines={numberOfLines} style={[base, style]} testID={testID}>{children}</Text>;
+}
+
+/** Colour of a text: tone, muted or normal. */
+function getTextColor(colors: ReturnType<typeof useTheme>["colors"], muted: boolean, tone: AppTextProps["tone"]): string {
+  // An explicit tone wins over everything; muted text is the secondary colour; otherwise the primary text colour
+  if (tone === "danger") return colors.danger;
+  if (tone === "accent") return colors.accent;
+  if (tone === "on-accent") return colors["on-accent"];
+  if (tone === "success") return colors.success;
+  if (muted) return colors["text-muted"];
+  return colors.text;
+}
