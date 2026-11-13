@@ -24,6 +24,19 @@ async function connect() {
   return { viewer, remote, file, host, ui, stop };
 }
 
+/**
+ * Waits until `ready()` holds. The server starts one request per turn of the event loop (F-PERF-18), so a burst of requests takes as
+ * many turns, and a fixed sleep is too short when the machine is busy (the whole suite running in parallel). Fails after `ms`.
+ */
+async function until(ready: () => boolean, ms = 3000): Promise<void> {
+  // Poll every few milliseconds; give up loudly instead of letting an assertion see a half-finished burst
+  const end = Date.now() + ms;
+  while (!ready()) {
+    if (Date.now() > end) throw new Error("timed out waiting for the server");
+    await new Promise((r) => setTimeout(r, 2));
+  }
+}
+
 /** A stub viewer: only the members a test uses exist (the table is looked up by name, so this is enough). */
 function stub(members: Record<string, unknown>): ViewerApi {
   // Test-only cast: the server calls methods by name and `onChange` once
@@ -62,6 +75,7 @@ describe("protocol", () => {
     ui.send("hello");
     ui.send({ t: "req", id: "x", method: "snapshot", args: [] });
     ui.send({ t: "req", id: 6, method: "snapshot", args: new Array(100).fill(0) });
+    await until(() => replies.length >= 5);
     await new Promise((r) => setTimeout(r, 10));
     expect(calls).toEqual([]);
     expect(replies.map((r) => (r as { id: number; ok: boolean }).id).sort()).toEqual([1, 2, 3, 4, 5]);
@@ -155,7 +169,8 @@ describe("protocol", () => {
     const remote = createRemoteViewer(ui);
     const outcomes: unknown[] = [];
     for (let i = 0; i < MAX_IN_FLIGHT + 20; i++) void remote.renderPage("d1", 0, 1).then(() => 0, (e: unknown) => outcomes.push(e));
-    await new Promise((r) => setTimeout(r, 30));
+    await until(() => outcomes.length >= 20);
+    await new Promise((r) => setTimeout(r, 10));
     // The 20 requests over the limit were refused with a typed error
     expect(outcomes).toHaveLength(20);
     expect(describeAny(outcomes[0]).key).toBe("error.validation");
@@ -208,14 +223,14 @@ describe("protocol", () => {
     bad.forEach((args, i) => ui.send({ t: "req", id: i + 1, method: "searchAll", args }));
     ui.send({ t: "req", id: 100, method: "suggest", args: ["", "x"] });
     ui.send({ t: "req", id: 101, method: "suggest", args: ["d1", "y".repeat(5000)] });
-    await new Promise((r) => setTimeout(r, 10));
+    await until(() => replies.length >= bad.length + 2);
     // Every one is answered with an error and none reached the viewer
     expect(calls).toEqual([]);
     expect(replies.every((r) => r.ok === false)).toBe(true);
     expect(replies).toHaveLength(bad.length + 2);
     // A well-formed request does reach it
     ui.send({ t: "req", id: 200, method: "searchAll", args: [{ query: "x", scope: { kind: "all" } }] });
-    await new Promise((r) => setTimeout(r, 10));
+    await until(() => calls.length >= 1);
     expect(calls).toEqual(["searchAll"]);
     // The method table grew, so the version moved (search made it 2; releaseMemory made it 3)
     expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(2);
@@ -236,7 +251,7 @@ describe("protocol", () => {
     const replies: { id: number; ok: boolean }[] = [];
     ui.onMessage((f) => { if (typeof f === "object" && f && "id" in f && "ok" in f) replies.push(f as { id: number; ok: boolean }); });
     for (const [i, args] of [["everything"], [], ["background", "extra"], [7], [undefined]].entries()) ui.send({ t: "req", id: 900 + i, method: "releaseMemory", args });
-    await new Promise((r) => setTimeout(r, 10));
+    await until(() => replies.filter((r) => r.id >= 900).length >= 5);
     expect(levels).toEqual(["background", "suspend"]);
     expect(replies.filter((r) => r.id >= 900).every((r) => r.ok === false)).toBe(true);
     expect(replies.filter((r) => r.id >= 900)).toHaveLength(5);
@@ -262,7 +277,7 @@ describe("protocol", () => {
     for (let id = 1; id <= 5; id++) ui.send({ t: "req", id, method: "renderPage", args: ["d1", id - 1, 1] });
     ui.send({ t: "cancel", id: 2 });
     ui.send({ t: "cancel", id: 4 });
-    await new Promise((r) => setTimeout(r, 60));
+    await until(() => replies.length >= 5);
     // 1. The cancelled ones never called the viewer; the others ran in order
     expect(calls).toEqual([0, 2, 4]);
     // 2. Every request has exactly one answer; the cancelled ones say so, the others succeeded, in arrival order
@@ -281,51 +296,53 @@ describe("protocol", () => {
     ui.send({ t: "req", id: 1, method: "renderPage", args: ["d1", 0, 1] });
     await new Promise((r) => setTimeout(r, 10));
     ui.send({ t: "cancel", id: 1 });
-    await new Promise((r) => setTimeout(r, 10));
+    await until(() => aborted && replies.some((r) => r.id === 1));
     expect(aborted).toBe(true);
     expect(replies.filter((r) => r.id === 1)).toHaveLength(1);
     // 2. A burst larger than the limit: requests waiting for their turn count, so the extra ones are answered "busy" at once
     for (let id = 100; id < 100 + MAX_IN_FLIGHT + 6; id++) ui.send({ t: "req", id, method: "renderPage", args: ["d1", 0, 1] });
-    await new Promise((r) => setTimeout(r, 30));
+    await until(() => replies.filter((r) => r.id >= 100 && !r.ok).length >= 6);
     const busy = replies.filter((r) => r.id >= 100 && !r.ok && r.error?.kind === "validation");
     expect(busy.length).toBeGreaterThanOrEqual(6);
   });
 
-  it("[F-PERF-17] the host is told how many foreground requests are pending: search calls do not count, and it returns to zero after answers, errors, cancels and teardown", async () => {
+  it("[F-PERF-17] the host is told how many foreground requests are pending: search and opening calls do not count, and it returns to zero after answers, errors, cancels and teardown", async () => {
     // Held requests let the test see the count while they are pending
     const release: (() => void)[] = [];
     const held = (): Promise<unknown> => new Promise((resolve) => { release.push(() => { resolve({ width: 1, height: 1, rgba: new Uint8Array(4) }); }); });
     const loads: number[] = [];
     const [host, ui] = createInProcessPair();
-    const stop = serveViewer(stub({ renderPage: held, thumbnail: held, searchAll: held, suggest: held, prepareSearch: held }), host, { onLoad: (n) => loads.push(n) });
-    ui.onMessage(() => undefined);
+    const replies: number[] = [];
+    const stop = serveViewer(stub({ renderPage: held, thumbnail: held, searchAll: held, suggest: held, prepareSearch: held, pickAndOpen: held, openFiles: held }), host, { onLoad: (n) => loads.push(n) });
+    ui.onMessage((f) => { if (typeof f === "object" && f && "id" in f && "ok" in f) replies.push((f as { id: number }).id); });
     const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 10));
-    // 1. Two renders count; searchAll, suggest and prepareSearch do not
+    // 1. Two renders count; searchAll, suggest and prepareSearch do not, nor do the opening calls that wait on the file picker or a dialog
     ui.send({ t: "req", id: 1, method: "renderPage", args: ["d1", 0, 1] });
     ui.send({ t: "req", id: 2, method: "searchAll", args: [{ query: "x", scope: { kind: "all" } }] });
     ui.send({ t: "req", id: 3, method: "suggest", args: ["d1", "x"] });
     ui.send({ t: "req", id: 4, method: "prepareSearch", args: [] });
+    ui.send({ t: "req", id: 9, method: "pickAndOpen", args: [] });
+    ui.send({ t: "req", id: 10, method: "openFiles", args: [[{ id: "f", name: "a.docx", size: 1 }]] });
     ui.send({ t: "req", id: 5, method: "thumbnail", args: ["d1", 0] });
-    await tick();
+    await until(() => release.length >= 7);
     expect(loads).toEqual([1, 2]);
     // 2. An answered request lowers the count; a request refused by validation counts only while it waits
     release[0]?.();
-    await tick();
+    await until(() => replies.includes(1));
     ui.send({ t: "req", id: 6, method: "renderPage", args: ["d1", "bad", 1] });
-    await tick();
+    await until(() => replies.includes(6));
     expect(loads.at(-1)).toBe(1);
     // 3. A request cancelled before it starts never raises the count for long: it goes back down
     ui.send({ t: "req", id: 7, method: "renderPage", args: ["d1", 1, 1] });
     ui.send({ t: "cancel", id: 7 });
-    await tick();
+    await until(() => replies.includes(7));
     expect(loads.at(-1)).toBe(1);
     // 4. The last foreground request ends: zero. Teardown with work still pending also reports zero
     release.forEach((r) => { r(); });
-    await tick();
-    expect(loads.at(-1)).toBe(0);
+    await until(() => loads.at(-1) === 0);
     ui.send({ t: "req", id: 8, method: "renderPage", args: ["d1", 2, 1] });
+    await until(() => loads.at(-1) === 1);
     await tick();
-    expect(loads.at(-1)).toBe(1);
     stop();
     expect(loads.at(-1)).toBe(0);
   });

@@ -8,13 +8,17 @@ import { MAX_IN_FLIGHT, requestFrameSchema, type ResponseFrame } from "./frames.
 import { METHODS, isMethodName } from "./methods.js";
 import type { Transport } from "./transport.js";
 
-/** Methods that are background work: a request for one of them is not "foreground" load (search and indexing may wait for reading). */
-const BACKGROUND_METHODS: ReadonlySet<string> = new Set(["searchAll", "suggest", "prepareSearch"]);
+/**
+ * Methods that are not "foreground" load, so search indexing does not give way to them: search and indexing themselves (they may wait
+ * for reading), and the opening calls, which stay pending for as long as the file picker or an open dialog (password, large file)
+ * waits for the user. Counting those would hold indexing to one short slice every quarter of a second while a dialog is up.
+ */
+const UNCOUNTED_METHODS: ReadonlySet<string> = new Set(["searchAll", "suggest", "prepareSearch", "pickAndOpen", "openFiles", "openRecent", "reload"]);
 
 /** What a host may ask of the server beyond the transport. */
 export interface ServeOptions {
   /**
-   * Called with the number of foreground requests (accepted and not answered yet; search and indexing calls do not count) whenever
+   * Called with the number of foreground requests (accepted and not answered yet; search, indexing and opening calls do not count) whenever
    * it changes. The host uses it to let indexing give way while a page is being read.
    */
   readonly onLoad?: (foreground: number) => void;
@@ -37,8 +41,8 @@ export function serveViewer(viewer: ViewerApi, transport: Transport, options: Se
   const reply = (frame: ResponseFrame): void => transport.send(frame);
   /** Adds or removes a request from the foreground count and tells the host when the count moved. */
   const track = (id: number, method: string, active: boolean): void => {
-    // Search and indexing calls are background work: they never count
-    if (BACKGROUND_METHODS.has(method)) return;
+    // Search, indexing and the opening calls never count (see `UNCOUNTED_METHODS`)
+    if (UNCOUNTED_METHODS.has(method)) return;
     const before = foregroundIds.size;
     if (active) foregroundIds.add(id); else foregroundIds.delete(id);
     if (foregroundIds.size !== before) options.onLoad?.(foregroundIds.size);
