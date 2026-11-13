@@ -33,6 +33,16 @@ const local = (n: string) => { const i = n.indexOf(":"); return i < 0 ? n : n.sl
 export interface XmlLimits { maxDepth: number; maxNodes: number }
 
 /**
+ * Optional streaming hooks of `parseXml`. With `onClose` the parser reports each element when it ends, complete with its children.
+ * The hook may take the element over by returning true: it is then not added to its parent (a huge `sheetData` never holds all its
+ * rows at once). Node counting, depth limits and every error are the same as without the hook.
+ */
+export interface XmlHooks {
+  /** `depth` is the number of ancestors of the element; `parent` is undefined for the root (whose result is ignored: the root is kept). */
+  readonly onClose?: (node: XNode, depth: number, parent: XNode | undefined) => boolean;
+}
+
+/**
  * Stores one attribute the way every reader expects it. Namespace declarations are dropped (elements are matched by local
  * name instead); the local name is set unless an earlier attribute already took it; the qualified name stays addressable too
  * ("r:id" next to a plain "id" on the same element).
@@ -100,7 +110,7 @@ function scanStartTag(src: string, start: number, n: number): QuickTag | undefin
  * Parses an XML part into a tree. Well-formed start and end tags take a fast path over character codes; anything else is read
  * by the general reader, so damaged input is judged the same way whichever path it takes (`test/xml-differential.test.ts`).
  */
-export function parseXml(src: string, limits: XmlLimits = { maxDepth: 256, maxNodes: 5_000_000 }): XNode {
+export function parseXml(src: string, limits: XmlLimits = { maxDepth: 256, maxNodes: 5_000_000 }, hooks?: XmlHooks): XNode {
   // Skip a UTF-8 byte-order mark
   let i = src.charCodeAt(0) === 0xfeff ? 1 : 0;
   const n = src.length;
@@ -117,6 +127,14 @@ export function parseXml(src: string, limits: XmlLimits = { maxDepth: 256, maxNo
   };
   let root: XNode | undefined;
   let nodes = 0;
+  // With a hook, a child joins its parent when it closes (and only if the hook does not take it); without one it joins when it opens
+  const onClose = hooks?.onClose;
+  /** An element has ended: let the hook take it, otherwise it belongs to its parent. */
+  const closed = (node: XNode): void => {
+    // `stack` no longer holds the element: its top is the parent, and the stack's length is the element's depth
+    const parent = stack[stack.length - 1];
+    if (!onClose?.(node, stack.length, parent) && parent) parent.children.push(node);
+  };
 
   while (i < n) {
     // Everything up to the next "<" is character data
@@ -162,8 +180,9 @@ export function parseXml(src: string, limits: XmlLimits = { maxDepth: 256, maxNo
       // Fast path: the end tag is exactly the name the innermost element was opened with, followed by ">"
       const topRaw = rawStack[rawStack.length - 1];
       if (topRaw !== undefined && src.startsWith(topRaw, lt + 2) && src.charCodeAt(lt + 2 + topRaw.length) === 62 /* > */) {
-        stack.pop();
+        const done = stack.pop()!;
         rawStack.pop();
+        if (onClose) closed(done);
         i = lt + 3 + topRaw.length;
         continue;
       }
@@ -174,6 +193,7 @@ export function parseXml(src: string, limits: XmlLimits = { maxDepth: 256, maxNo
       const top = stack.pop();
       rawStack.pop();
       if (!top || top.name !== name) throw corrupt("mismatched XML tags");
+      if (onClose) closed(top);
       i = e + 1;
     } else {
       // Start tag. Well-formed tags are read in one pass over the characters; anything unusual (odd whitespace, attributes
@@ -212,7 +232,8 @@ export function parseXml(src: string, limits: XmlLimits = { maxDepth: 256, maxNo
       }
       // Node budget: a hostile file with millions of tiny elements cannot exhaust memory
       if (++nodes > limits.maxNodes) throw limitExceeded("maxXmlNodes");
-      if (stack.length) stack[stack.length - 1]!.children.push(node);
+      // Without a hook the child joins its parent at once; with one it joins when it closes (same order: siblings never interleave)
+      if (stack.length) { if (!onClose) stack[stack.length - 1]!.children.push(node); }
       // The first top-level element is the root; a second one is invalid
       else if (!root) root = node;
       else throw corrupt("multiple XML roots");
@@ -221,7 +242,7 @@ export function parseXml(src: string, limits: XmlLimits = { maxDepth: 256, maxNo
         if (stack.length >= limits.maxDepth) throw limitExceeded("maxXmlDepth");
         stack.push(node);
         rawStack.push(raw);
-      }
+      } else if (onClose) closed(node);
       i = end + 1;
     }
   }

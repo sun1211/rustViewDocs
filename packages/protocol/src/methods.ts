@@ -122,6 +122,8 @@ export const METHODS = {
   setWordView: method(z.tuple([docId, wordViewPatch]), (v, [d, p]) => v.setWordView(d, defined(p) as Partial<WordView>)),
   updateView: method(z.tuple([viewPatch]), (v, [p]) => v.updateView(defined(p) as Partial<ViewSettings>)),
   clearRecents: method(z.tuple([]), (v) => v.clearRecents()),
+  // The only argument is one of two fixed words: anything else is a validation error and never reaches core
+  releaseMemory: method(z.tuple([z.enum(["background", "suspend"])]), (v, [level]) => v.releaseMemory(level)),
 } satisfies Record<Exclude<keyof ViewerApi, "onChange">, MethodEntry>;
 
 // Compile-time proof that the name list and the table agree in both directions (a missing or extra name fails the build)

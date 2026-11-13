@@ -96,6 +96,12 @@ export class SheetService {
     this.drop(docId);
   }
 
+  /** Forgets the cached cell bands of every document (they are fetched again from the engine when a sheet scrolls into view). */
+  releaseBands(): void {
+    // Metrics and objects are small and are kept; the bands are the cells themselves
+    this.bands.clear();
+  }
+
   /** Forgets every cache entry of a document. */
   drop(docId: string): void {
     for (const m of [this.metricsCache, this.bands, this.objectsCache]) for (const k of [...m.keys()]) if (k.startsWith(`${docId}:`)) m.delete(k);

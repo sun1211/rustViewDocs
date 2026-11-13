@@ -6,7 +6,12 @@ import type { DecodedImage } from "./types.js";
 /** Zig-zag order of the 64 DCT coefficients. */
 const ZIGZAG = new Int32Array([0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63]);
 
-interface Huff { readonly lookup: Map<number, number> }
+interface Huff {
+  /** (length << 16 | code) → symbol: the definition of the code, used bit by bit for long codes and near the end of the data. */
+  readonly lookup: Map<number, number>;
+  /** For the next 9 bits of the stream: (length << 8 | symbol) of the code they start with, or 0 when it is longer than 9 bits. */
+  readonly fast: Int16Array;
+}
 interface Component {
   readonly id: number; readonly h: number; readonly v: number; readonly tq: number;
   bw: number; bh: number; blocks: Int16Array; pred: number; dc?: Huff; ac?: Huff; eobrun: number;
@@ -22,15 +27,33 @@ function buildHuff(counts: Uint8Array, symbols: Uint8Array): Huff {
     // Moving to the next length doubles the code space
     code <<= 1;
   }
-  return { lookup };
+  // The 9-bit table is read off the map itself, shortest code first, so it can only ever say what the map says
+  const fast = new Int16Array(512);
+  for (let len = 1; len <= 9; len++) {
+    for (let c = 0; c < 1 << len; c++) {
+      const sym = lookup.get((len << 16) | c);
+      if (sym === undefined) continue;
+      // Every 9-bit window that starts with this code decodes to it, unless a shorter code already claimed the window
+      for (let w = c << (9 - len), end = (c + 1) << (9 - len); w < end; w++) if (fast[w] === 0) fast[w] = (len << 8) | sym;
+    }
+  }
+  return { lookup, fast };
 }
 
-/** Decodes a JPEG to RGBA, or undefined when invalid, unsupported (arithmetic coding) or too large. */
-export function decodeJpeg(data: Uint8Array, maxPixels: number): DecodedImage | undefined {
-  try { return decode(data, maxPixels); } catch { return undefined; }
+/** Sizes a JPEG can be decoded at: 1 is the full picture, 2, 4 and 8 are halves, quarters and eighths of it in each direction. */
+export type JpegScale = 1 | 2 | 4 | 8;
+
+/**
+ * Decodes a JPEG to RGBA, or undefined when invalid, unsupported (arithmetic coding) or too large. With `scaleDenom` above 1 the picture
+ * is decoded at 1/2, 1/4 or 1/8 of its size in each direction, straight from the DCT coefficients (only the low frequencies are
+ * transformed, as libjpeg's scaled decoding does): the result is `ceil(width / scaleDenom)` × `ceil(height / scaleDenom)` pixels. At 1
+ * it is the exact full-size decode. The pixel budget is checked against the full size either way.
+ */
+export function decodeJpeg(data: Uint8Array, maxPixels: number, scaleDenom: JpegScale = 1): DecodedImage | undefined {
+  try { return decode(data, maxPixels, scaleDenom); } catch { return undefined; }
 }
 
-function decode(d: Uint8Array, maxPixels: number): DecodedImage | undefined {
+function decode(d: Uint8Array, maxPixels: number, scaleDenom: JpegScale): DecodedImage | undefined {
   // SOI marker required
   if (d[0] !== 0xff || d[1] !== 0xd8) return undefined;
   const qt: Int32Array[] = [];
@@ -105,30 +128,53 @@ function decode(d: Uint8Array, maxPixels: number): DecodedImage | undefined {
     p = end;
   }
   if (!width || comps.length === 0) return undefined;
-  return toRgba(comps, qt, width, height, hmax, vmax, adobe);
+  return toRgba(comps, qt, width, height, hmax, vmax, adobe, scaleDenom);
 }
 
 /** Decodes the entropy-coded data of one scan; returns the offset after it. */
 function decodeScan(d: Uint8Array, start: number, sc: Component[], mcusX: number, mcusY: number, restart: number, progressive: boolean, ss: number, se: number, ah: number, al: number, frame: { width: number; height: number; hmax: number; vmax: number }): number {
   let p = start, bitBuf = 0, bitCnt = 0;
-  // Bit reader with 0xFF00 unstuffing; a marker ends the data (reads return zeros)
-  const bit = (): number => {
-    if (bitCnt === 0) {
-      if (p >= d.length) return 0;
+  // Bit reader with 0xFF00 unstuffing; a marker (or the end of the data) ends the bits: reads then return zeros. It buffers up to
+  // 24 bits so a Huffman code can be looked up at once; the bits it hands out, and the zeros after a marker, are exactly those of
+  // a reader that takes one byte at a time (it never reads past a marker, so a restart or the end of the scan is found as before).
+  const fill = (): void => {
+    // Append whole bytes while there is room; 0xFF00 is a stuffed 0xFF, any other marker stops the refill without moving on
+    while (bitCnt <= 16 && p < d.length) {
       const b = d[p]!;
-      // 0xFF00 is a stuffed 0xFF; any other marker ends the entropy data (reads return zeros)
-      if (b === 0xff) { if (d[p + 1] === 0) p++; else return 0; }
-      p++; bitBuf = b; bitCnt = 8;
+      if (b === 0xff) { if (d[p + 1] === 0) p++; else return; }
+      p++;
+      // Keep only the live bits before shifting a byte in (consumed bits stay behind in the word)
+      bitBuf = ((bitBuf & ((1 << bitCnt) - 1)) << 8) | b; bitCnt += 8;
     }
+  };
+  const bit = (): number => {
+    // Out of bits: refill; at a marker or the end there is nothing more, and the stream reads as zeros
+    if (bitCnt === 0) { fill(); if (bitCnt === 0) return 0; }
     // Take the next most significant bit
     bitCnt--;
     return (bitBuf >> bitCnt) & 1;
   };
-  const receive = (n: number): number => { let v = 0; for (let i = 0; i < n; i++) v = (v << 1) | bit(); return v; };
+  const receive = (n: number): number => {
+    // Up to 16 bits at once when they are there; longer counts (a damaged table) and the tail before a marker go bit by bit
+    if (n <= 16) {
+      if (bitCnt < n) fill();
+      if (bitCnt >= n) { bitCnt -= n; return (bitBuf >> bitCnt) & ((1 << n) - 1); }
+    }
+    // Bit by bit: the fallback is the definition (zeros once a marker or the end is reached)
+    let v = 0;
+    for (let i = 0; i < n; i++) v = (v << 1) | bit();
+    return v;
+  };
   const extend = (v: number, n: number): number => (n === 0 ? 0 : v < 1 << (n - 1) ? v - (1 << n) + 1 : v);
   const huff = (t: Huff | undefined): number => {
-    // Read bit by bit until a (length, code) pair is in the table; a bad code decodes as 0
     if (!t) return 0;
+    // Fast path: the next 9 bits index the table; it needs 9 real bits (fewer remain only before a marker or the end)
+    if (bitCnt < 9) fill();
+    if (bitCnt >= 9) {
+      const e = t.fast[(bitBuf >> (bitCnt - 9)) & 511]!;
+      if (e !== 0) { bitCnt -= e >> 8; return e & 255; }
+    }
+    // Slow path (codes of 10 to 16 bits, and the end of the data): bit by bit until a (length, code) pair is in the table; a bad code decodes as 0
     let code = 0;
     for (let len = 1; len <= 16; len++) { code = (code << 1) | bit(); const s = t.lookup.get((len << 16) | code); if (s !== undefined) return s; }
     return 0;
@@ -219,50 +265,187 @@ function decodeScan(d: Uint8Array, start: number, sc: Component[], mcusX: number
 }
 
 /** Dequantises, inverse-DCTs, upsamples and converts colour. */
-function toRgba(comps: Component[], qt: Int32Array[], w: number, h: number, hmax: number, vmax: number, adobe: number): DecodedImage {
+function toRgba(comps: Component[], qt: Int32Array[], fullW: number, fullH: number, hmax: number, vmax: number, adobe: number, scaleDenom: JpegScale): DecodedImage {
+  // A reduced decode makes N × N samples of every block (N = 8 / scaleDenom) and a picture of that many pixels
+  const N = 8 / scaleDenom;
+  const w = Math.ceil(fullW / scaleDenom), h = Math.ceil(fullH / scaleDenom);
+  // Scratch for the inverse DCT, shared by every block (the transform writes what it reads, so nothing carries over)
+  const tmp = new Float32Array(64), pass = new Float32Array(64), rows = new Int32Array(8), lasts = new Int32Array(8);
   const planes = comps.map((c) => {
     // Missing quantisation table: identity
     const q = qt[c.tq] ?? new Int32Array(64).fill(1);
-    const pw = c.bw * 8, plane = new Uint8Array(pw * c.bh * 8);
-    const tmp = new Float32Array(64);
+    // A subsampled component gets proportionally more samples per block, so that one of its samples covers the same picture area as
+    // one reduced pixel (a half-width chroma plane at 1/4 size has 4 samples per block, not 2); where that is not a power of two up
+    // to 8 it keeps N per block and is read at its own ratio
+    const sx = c.h / hmax, sy = c.v / vmax;
+    const per = (ratio: number): number => { const r = N / ratio; return r === 1 || r === 2 || r === 4 || r === 8 ? r : N; };
+    const nx = N < 8 ? per(sx) : 8, ny = N < 8 ? per(sy) : 8;
+    const pw = c.bw * nx, plane = new Uint8Array(pw * c.bh * ny);
     // Dequantise and inverse-DCT each 8x8 block into the plane, level-shifted by 128
     for (let by = 0; by < c.bh; by++) for (let bx = 0; bx < c.bw; bx++) {
       const off = (by * c.bw + bx) * 64;
+      // Reduced: the block's coefficients go through the reduction matrices to nx × ny samples
+      if (N < 8) { reducedBlock(c.blocks, off, q, nx, ny, tmp, pass, plane, pw, bx * nx, by * ny); continue; }
       for (let i = 0; i < 64; i++) tmp[i] = c.blocks[off + i]! * q[i]!;
-      idct8x8(tmp);
+      // A flat block (DC only, or empty) is one value: it is written as eight rows of eight equal bytes
+      if (idct8x8(tmp, pass, rows, lasts)) {
+        const v = Math.min(255, Math.max(0, Math.round(tmp[0]! + 128)));
+        for (let y = 0; y < 8; y++) { const at = (by * 8 + y) * pw + bx * 8; plane.fill(v, at, at + 8); }
+        continue;
+      }
       for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) plane[(by * 8 + y) * pw + bx * 8 + x] = Math.min(255, Math.max(0, Math.round(tmp[y * 8 + x]! + 128)));
     }
-    return { plane, pw, sx: c.h / hmax, sy: c.v / vmax };
+    // Where a reduced output pixel finds its sample: the plane's samples per reduced pixel (1 when it was made to match)
+    return { plane, pw, sx: (sx * nx) / N, sy: (sy * ny) / N };
   });
   const out = new Uint8Array(w * h * 4);
   // Colour transform: 3 components are YCbCr unless Adobe says RGB; 4 are CMYK or YCCK (Adobe transform 2)
-  const ycc = comps.length === 3 ? adobe !== 0 : comps.length === 4 && adobe === 2;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    // Sample each plane at its subsampling ratio (nearest neighbour)
-    const s = planes.map((pl) => pl.plane[Math.floor(y * pl.sy) * pl.pw + Math.floor(x * pl.sx)] ?? 0);
-    const o = (y * w + x) * 4;
-    let r = s[0]!, g = s[0]!, b = s[0]!;
-    if (comps.length >= 3) {
-      if (ycc) { const Y = s[0]!, cb = s[1]! - 128, cr = s[2]! - 128; r = Y + 1.402 * cr; g = Y - 0.344136 * cb - 0.714136 * cr; b = Y + 1.772 * cb; }
-      else { r = s[0]!; g = s[1]!; b = s[2]!; }
-      if (comps.length === 4) {
-        // Adobe stores CMYK inverted; K darkens every channel
-        const k = s[3]! / 255;
-        r = (adobe >= 0 ? r : 255 - r) * k; g = (adobe >= 0 ? g : 255 - g) * k; b = (adobe >= 0 ? b : 255 - b) * k;
+  const n = comps.length;
+  const ycc = n === 3 ? adobe !== 0 : n === 4 && adobe === 2;
+  // Each plane is read at its subsampling ratio (nearest neighbour): the source column of a pixel depends on x alone and the
+  // source row on y alone, so both are worked out once per column and once per row, not once per pixel
+  const cols = planes.map((pl) => { const a = new Int32Array(w); for (let x = 0; x < w; x++) a[x] = Math.floor(x * pl.sx); return a; });
+  const rowAt = (pl: { readonly sy: number; readonly pw: number }, y: number): number => Math.floor(y * pl.sy) * pl.pw;
+  const p0 = planes[0]!, p1 = planes[1], p2 = planes[2], p3 = planes[3];
+  const c0 = cols[0]!, c1 = cols[1], c2 = cols[2], c3 = cols[3];
+  const clamp = (v: number): number => Math.min(255, Math.max(0, Math.round(v)));
+  // The common case first: three components, no per-pixel decisions (YCbCr or RGB is fixed for the whole picture)
+  if (n === 3) {
+    const pl0 = p0.plane, pl1 = p1!.plane, pl2 = p2!.plane, col1 = c1!, col2 = c2!;
+    for (let y = 0; y < h; y++) {
+      const r0 = rowAt(p0, y), r1 = rowAt(p1!, y), r2 = rowAt(p2!, y);
+      let o = y * w * 4;
+      for (let x = 0; x < w; x++, o += 4) {
+        // A sample outside its plane (a damaged header) reads as 0, as it always did
+        const s0 = pl0[r0 + c0[x]!] ?? 0, s1 = pl1[r1 + col1[x]!] ?? 0, s2 = pl2[r2 + col2[x]!] ?? 0;
+        if (ycc) {
+          const cb = s1 - 128, cr = s2 - 128;
+          out[o] = clamp(s0 + 1.402 * cr); out[o + 1] = clamp(s0 - 0.344136 * cb - 0.714136 * cr); out[o + 2] = clamp(s0 + 1.772 * cb);
+        } else { out[o] = clamp(s0); out[o + 1] = clamp(s1); out[o + 2] = clamp(s2); }
+        out[o + 3] = 255;
       }
     }
-    out[o] = Math.min(255, Math.max(0, Math.round(r))); out[o + 1] = Math.min(255, Math.max(0, Math.round(g))); out[o + 2] = Math.min(255, Math.max(0, Math.round(b))); out[o + 3] = 255;
+    return { width: w, height: h, rgba: out };
+  }
+  for (let y = 0; y < h; y++) {
+    const r0 = rowAt(p0, y), r1 = p1 ? rowAt(p1, y) : 0, r2 = p2 ? rowAt(p2, y) : 0, r3 = p3 ? rowAt(p3, y) : 0;
+    let o = y * w * 4;
+    for (let x = 0; x < w; x++, o += 4) {
+      // A sample outside its plane (a damaged header) reads as 0, as it always did
+      const s0 = p0.plane[r0 + c0[x]!] ?? 0;
+      let r = s0, g = s0, b = s0;
+      if (n >= 3) {
+        const s1 = p1!.plane[r1 + c1![x]!] ?? 0, s2 = p2!.plane[r2 + c2![x]!] ?? 0;
+        if (ycc) { const Y = s0, cb = s1 - 128, cr = s2 - 128; r = Y + 1.402 * cr; g = Y - 0.344136 * cb - 0.714136 * cr; b = Y + 1.772 * cb; }
+        else { r = s0; g = s1; b = s2; }
+        if (n === 4) {
+          // Adobe stores CMYK inverted; K darkens every channel
+          const k = (p3!.plane[r3 + c3![x]!] ?? 0) / 255;
+          r = (adobe >= 0 ? r : 255 - r) * k; g = (adobe >= 0 ? g : 255 - g) * k; b = (adobe >= 0 ? b : 255 - b) * k;
+        }
+      }
+      out[o] = clamp(r); out[o + 1] = clamp(g); out[o + 2] = clamp(b); out[o + 3] = 255;
+    }
   }
   return { width: w, height: h, rgba: out };
 }
 
-/** Separable floating-point 8×8 inverse DCT in place. */
-function idct8x8(b: Float32Array): void {
-  const c = (u: number): number => (u === 0 ? Math.SQRT1_2 : 1);
-  const cos = new Float32Array(64);
-  for (let x = 0; x < 8; x++) for (let u = 0; u < 8; u++) cos[x * 8 + u] = c(u) * Math.cos(((2 * x + 1) * u * Math.PI) / 16);
+/**
+ * The 1-D reduction matrices: row k of `REDUCE[n]` (n samples per 8, n = 1, 2, 4, 8) holds the weights that turn the block's 8
+ * dequantised coefficients of one axis into the average of the 8 / n samples the full inverse DCT would make there, i.e. the
+ * inverse DCT and the box filter folded into one step: M[k][u] = c(u) / 2 · mean over x of cos((2x + 1) · u · π / 16). The
+ * transform of a block at 1/2, 1/4 or 1/8 size is therefore the box reduction of the full decode, without making the full-size pixels.
+ */
+const REDUCE: Readonly<Record<number, Float32Array>> = (() => {
+  // The matrix for n output samples per axis, as 32-bit floats (the arithmetic of the block transform)
+  const make = (n: number): Float32Array => {
+    // 1. Each output sample covers `per` of the 8 full-size samples
+    const per = 8 / n, m = new Float32Array(n * 8);
+    for (let k = 0; k < n; k++) for (let u = 0; u < 8; u++) {
+      // 2. The mean of the basis function over those samples, scaled as the inverse DCT scales it
+      let sum = 0;
+      for (let x = k * per; x < (k + 1) * per; x++) sum += Math.cos(((2 * x + 1) * u * Math.PI) / 16);
+      m[k * 8 + u] = ((u === 0 ? Math.SQRT1_2 : 1) / 2) * (sum / per);
+    }
+    return m;
+  };
+  // One matrix per number of samples a reduced block makes (8 is the full-size transform's own basis)
+  return { 1: make(1), 2: make(2), 4: make(4), 8: make(8) };
+})();
+
+/**
+ * One block at a reduced size: its dequantised coefficients go through the reduction matrix of each axis (horizontal first, then
+ * vertical), giving `nx` × `ny` samples that are level-shifted by 128, rounded and clamped into the plane at (px, py). A block with
+ * only a DC coefficient is one value and is written without any arithmetic.
+ */
+function reducedBlock(blocks: Int16Array, off: number, q: Int32Array, nx: number, ny: number, coef: Float32Array, pass: Float32Array, plane: Uint8Array, pw: number, px: number, py: number): void {
+  // 1. Dequantise, and note the last row with any coefficient (the rows below contribute nothing)
+  let last = -1, ac = false;
+  for (let v = 0; v < 8; v++) {
+    let any = false;
+    for (let u = 0; u < 8; u++) { const c = blocks[off + v * 8 + u]! * q[v * 8 + u]!; coef[v * 8 + u] = c; if (c !== 0) { any = true; if (v > 0 || u > 0) ac = true; } }
+    if (any) last = v;
+  }
+  // 2. Flat block: every sample is the block mean (the DC coefficient over 8)
+  if (!ac) {
+    const flat = Math.min(255, Math.max(0, Math.round(Math.fround(coef[0]! / 8) + 128)));
+    for (let y = 0; y < ny; y++) plane.fill(flat, (py + y) * pw + px, (py + y) * pw + px + nx);
+    return;
+  }
+  const mx = REDUCE[nx]!, my = REDUCE[ny]!;
+  // 3. Horizontal pass: each coefficient row becomes nx samples
+  for (let v = 0; v <= last; v++) for (let k = 0; k < nx; k++) {
+    let s = 0;
+    for (let u = 0; u < 8; u++) s += mx[k * 8 + u]! * coef[v * 8 + u]!;
+    pass[v * nx + k] = s;
+  }
+  // 4. Vertical pass over the rows that exist, then the level shift, rounding and clamping into the plane
+  for (let x = 0; x < nx; x++) for (let y = 0; y < ny; y++) {
+    let s = 0;
+    for (let v = 0; v <= last; v++) s += my[y * 8 + v]! * pass[v * nx + x]!;
+    plane[(py + y) * pw + px + x] = Math.min(255, Math.max(0, Math.round(Math.fround(s) + 128)));
+  }
+}
+
+/** The 1-D basis of the inverse DCT: c(u) · cos((2x + 1) · u · π / 16), rounded to 32-bit floats once (it never changes). */
+const COS = (() => {
   const t = new Float32Array(64);
-  // Rows, then columns
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { let s = 0; for (let u = 0; u < 8; u++) s += cos[x * 8 + u]! * b[y * 8 + u]!; t[y * 8 + x] = s / 2; }
-  for (let x = 0; x < 8; x++) for (let y = 0; y < 8; y++) { let s = 0; for (let v = 0; v < 8; v++) s += cos[y * 8 + v]! * t[v * 8 + x]!; b[y * 8 + x] = s / 2; }
+  for (let x = 0; x < 8; x++) for (let u = 0; u < 8; u++) t[x * 8 + u] = (u === 0 ? Math.SQRT1_2 : 1) * Math.cos(((2 * x + 1) * u * Math.PI) / 16);
+  return t;
+})();
+
+/**
+ * Separable floating-point 8×8 inverse DCT in place; `t` is scratch for the row pass, `rows` and `lasts` for the live rows and the
+ * last live coefficient of each. Adding a zero product changes no sum, so a row of zeros transforms to zeros and the trailing
+ * zeros of a row add nothing: they are skipped. The same bytes, a fraction of the work (a photograph's blocks have few live
+ * coefficients). Returns true for a flat block (only the DC coefficient, or none): every sample then equals `b[0]`.
+ */
+function idct8x8(b: Float32Array, t: Float32Array, rows: Int32Array, lasts: Int32Array): boolean {
+  // 1. Which rows hold a non-zero coefficient, and where the last one of each sits
+  let nz = 0;
+  for (let y = 0; y < 8; y++) {
+    const o = y * 8;
+    const last = b[o + 7] !== 0 ? 7 : b[o + 6] !== 0 ? 6 : b[o + 5] !== 0 ? 5 : b[o + 4] !== 0 ? 4 : b[o + 3] !== 0 ? 3 : b[o + 2] !== 0 ? 2 : b[o + 1] !== 0 ? 1 : b[o] !== 0 ? 0 : -1;
+    if (last >= 0) { rows[nz] = y; lasts[nz] = last; nz++; }
+  }
+  // 2. Empty block: every output is zero (b is all zeros already)
+  if (nz === 0) return true;
+  // 3. DC only: both passes reduce to one product each, rounded to 32 bits where the full transform stores to a Float32Array
+  if (nz === 1 && rows[0] === 0 && lasts[0] === 0) {
+    const row = Math.fround((COS[0]! * b[0]!) / 2);
+    b[0] = Math.fround((COS[0]! * row) / 2);
+    return true;
+  }
+  // 4. Rows pass, only for live rows and up to their last live coefficient
+  for (let k = 0; k < nz; k++) {
+    const y = rows[k]!, last = lasts[k]!;
+    for (let x = 0; x < 8; x++) { let s = 0; for (let u = 0; u <= last; u++) s += COS[x * 8 + u]! * b[y * 8 + u]!; t[y * 8 + x] = s / 2; }
+  }
+  // 5. Columns pass: the sum runs over the live rows only, in the same ascending order as the full sum
+  for (let x = 0; x < 8; x++) for (let y = 0; y < 8; y++) {
+    let s = 0;
+    for (let k = 0; k < nz; k++) { const v = rows[k]!; s += COS[y * 8 + v]! * t[v * 8 + x]!; }
+    b[y * 8 + x] = s / 2;
+  }
+  return false;
 }

@@ -14,7 +14,7 @@ const MAX_ROW = 1_048_575, MAX_COL = 16_383;
 /** The sheet model by name (case-insensitive). */
 function sheetOf(wb: WorkbookModel, name: string): WorkbookModel["sheets"][number]["model"] | undefined {
   const lower = name.toLowerCase();
-  return wb.sheets.find((s) => s.model.name.toLowerCase() === lower)?.model;
+  return wb.sheets.find((s) => s.meta.name.toLowerCase() === lower)?.model;
 }
 
 /** Scalar → stored raw value. */

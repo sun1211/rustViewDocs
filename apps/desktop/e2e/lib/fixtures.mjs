@@ -5,6 +5,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { docx, docxFeatures, pptx, xlsx, xlsxFeatures } from "../../../../packages/engine-ts/test/fixtures/ooxml.js";
+import { photoDeck, photoDocx, scanPdf } from "../../../../packages/engine-ts/test/fixtures/photos.js";
 import { encryptAgile } from "../../../../packages/engine-ts/test/fixtures/binary.js";
 import { buildPdf, simplePdf } from "../../../../packages/engine-ts/test/fixtures/pdf.js";
 import { at as figAt, box as figBox, dropShadow, figBytes, figDoc, fig, frame as figFrame, gradient as figGradient, rect as figRect, rgba as figRgba, solid as figSolid, strokeOf, textNode } from "../../../../packages/engine-ts/test/fixtures/design.js";
@@ -342,6 +343,15 @@ export function writeFixtures(dir) {
   const put = (key, name, bytes) => { out[key] = join(dir, name); writeFileSync(out[key], bytes); };
   put("report", "Quarterly report.docx", docx({ paragraphs: 120 }));
   put("features", "Review draft.docx", docxFeatures());
+  // Photo documents (performance round 3): pictures drawn reduced (thumbnails), resampled (page scale) and enlarged, so the digest
+  // pins the pixels of every image path; small pictures keep the run short (the 12 MP versions are the probes' job)
+  put("photoReport", "Photo report.docx", photoDocx({ count: 3, w: 1200, h: 800 }));
+  // Eight pages, so that pages far from the first are not mounted (the viewer mounts the pages near the one in view)
+  put("photoLong", "Photo long.docx", photoDocx({ count: 8, w: 800, h: 600 }));
+  put("photoPng", "Photo png.docx", photoDocx({ count: 2, w: 300, h: 200, format: "png" }));
+  put("photoDeck", "Photo deck.pptx", photoDeck({ count: 4, w: 1600, h: 1200, fadeMs: 1000 }));
+  put("scanPdf", "Scan.pdf", scanPdf({ count: 2, w: 500, h: 650 }));
+  put("scanFlate", "Scan flate.pdf", scanPdf({ count: 2, w: 400, h: 520, filter: "flate" }));
   // About ninety pages: proves that only the pages near the viewport exist as elements
   put("long", "Long report.docx", docx({ paragraphs: 1500 }));
   put("tall", "Tall sheet.xlsx", tall());

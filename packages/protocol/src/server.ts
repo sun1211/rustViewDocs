@@ -8,11 +8,41 @@ import { MAX_IN_FLIGHT, requestFrameSchema, type ResponseFrame } from "./frames.
 import { METHODS, isMethodName } from "./methods.js";
 import type { Transport } from "./transport.js";
 
+/** Methods that are background work: a request for one of them is not "foreground" load (search and indexing may wait for reading). */
+const BACKGROUND_METHODS: ReadonlySet<string> = new Set(["searchAll", "suggest", "prepareSearch"]);
+
+/** What a host may ask of the server beyond the transport. */
+export interface ServeOptions {
+  /**
+   * Called with the number of foreground requests (accepted and not answered yet; search and indexing calls do not count) whenever
+   * it changes. The host uses it to let indexing give way while a page is being read.
+   */
+  readonly onLoad?: (foreground: number) => void;
+  /** Runs a function in a later turn of the event loop (default: `setImmediate`, else `setTimeout(0)`); tests inject their own. */
+  readonly defer?: (run: () => void) => void;
+}
+
+/** A request frame that was accepted and is waiting for its turn. */
+interface Queued { readonly id: number; readonly method: string; readonly args: readonly unknown[] }
+
 /** Serves `viewer` on `transport` until the returned function is called. */
-export function serveViewer(viewer: ViewerApi, transport: Transport): Unsubscribe {
-  // Requests still running, by id, so a `cancel` frame can abort them
+export function serveViewer(viewer: ViewerApi, transport: Transport, options: ServeOptions = {}): Unsubscribe {
+  // Requests still running, by id, so a `cancel` frame can abort them; and the ones accepted but not started yet, in arrival order
   const running = new Map<number, AbortController>();
+  const queue: Queued[] = [];
+  // Which requests count as foreground load (by id), reported to the host when the count changes
+  const foregroundIds = new Set<number>();
+  const defer = options.defer ?? ((run: () => void): void => { if (typeof setImmediate === "function") setImmediate(run); else setTimeout(run, 0); });
+  let scheduled = false;
   const reply = (frame: ResponseFrame): void => transport.send(frame);
+  /** Adds or removes a request from the foreground count and tells the host when the count moved. */
+  const track = (id: number, method: string, active: boolean): void => {
+    // Search and indexing calls are background work: they never count
+    if (BACKGROUND_METHODS.has(method)) return;
+    const before = foregroundIds.size;
+    if (active) foregroundIds.add(id); else foregroundIds.delete(id);
+    if (foregroundIds.size !== before) options.onLoad?.(foregroundIds.size);
+  };
 
   // 1. Push every state change to the UI side
   const stopEvents = viewer.onChange((data) => reply({ t: "evt", name: "snapshot", data }));
@@ -23,21 +53,47 @@ export function serveViewer(viewer: ViewerApi, transport: Transport): Unsubscrib
     const parsed = requestFrameSchema.safeParse(raw);
     if (!parsed.success) return;
     const frame = parsed.data;
-    // A cancel aborts the matching request, if it is still running
+    // A cancel is applied the moment it arrives: it removes a request that has not started (that request still gets its one answer)
+    // or aborts one that is running
     if (frame.t === "cancel") {
+      const at = queue.findIndex((q) => q.id === frame.id);
+      if (at >= 0) {
+        const [dropped] = queue.splice(at, 1);
+        track(frame.id, dropped!.method, false);
+        reply({ t: "res", id: frame.id, ok: false, error: toWireError(new CancelledError()) });
+        return;
+      }
       running.get(frame.id)?.abort();
       return;
     }
-    // Bound the work a peer can queue; the request that crosses the limit is refused
-    if (running.size >= MAX_IN_FLIGHT) {
+    // Bound the work a peer can queue (waiting and running together); the request that crosses the limit is refused
+    if (running.size + queue.length >= MAX_IN_FLIGHT) {
       reply({ t: "res", id: frame.id, ok: false, error: toWireError(new ValidationError("busy")) });
       return;
     }
-    void handle(frame.id, frame.method, frame.args);
+    // Accepted requests wait in arrival order; one starts per turn of the event loop
+    queue.push({ id: frame.id, method: frame.method, args: frame.args });
+    track(frame.id, frame.method, true);
+    schedule();
   });
+
+  /** Arranges for the next waiting request to start in a later turn, so frames that arrive in between are read before it. */
+  function schedule(): void {
+    // One pending turn at a time, and none when nothing waits
+    if (scheduled || queue.length === 0) return;
+    scheduled = true;
+    defer(() => {
+      scheduled = false;
+      // One request per turn: a render runs to the end inside `handle`, and the cancels that arrive meanwhile are read before the next
+      const next = queue.shift();
+      if (next) void handle(next.id, next.method, next.args);
+      schedule();
+    });
+  }
 
   /** Validates and runs one request, always ending in exactly one response frame. */
   async function handle(id: number, name: string, args: readonly unknown[]): Promise<void> {
+    // The controller lets a later cancel frame abort this call
     const controller = new AbortController();
     running.set(id, controller);
     try {
@@ -54,6 +110,7 @@ export function serveViewer(viewer: ViewerApi, transport: Transport): Unsubscrib
       reply({ t: "res", id, ok: false, error: toWireError(err) });
     } finally {
       running.delete(id);
+      track(id, name, false);
     }
   }
 
@@ -64,5 +121,10 @@ export function serveViewer(viewer: ViewerApi, transport: Transport): Unsubscrib
     stopMessages();
     for (const c of running.values()) c.abort();
     running.clear();
+    // Requests that never started are dropped with the connection (their caller is gone too), and the host is told the load is gone
+    queue.length = 0;
+    const hadLoad = foregroundIds.size > 0;
+    foregroundIds.clear();
+    if (hadLoad) options.onLoad?.(0);
   };
 }

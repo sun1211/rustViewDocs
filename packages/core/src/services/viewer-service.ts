@@ -2,7 +2,7 @@
 // slide-show services, so a UI never touches an engine handle (architect §4.6, convention §0.1).
 // Engine: $WORDCRAFT engine/io.rs (open), $GRIDCRAFT engine/io.rs (open), $DECKCRAFT engine/cmd/file.rs (open).
 import { assertNever } from "../domain/assert-never.js";
-import { DOCUMENT_KINDS, type Bitmap, type FindHit, type LinkTarget, type OpenLimits, type OutlineItem, type Pos, type ViewSettings } from "../domain/models.js";
+import { DOCUMENT_KINDS, type Bitmap, type FindHit, type LinkTarget, type OpenLimits, type OutlineItem, type Pos, type ViewSettings, type Warning } from "../domain/models.js";
 import type { CellInfo, CellRange, CellView, SheetGeometry, SheetObjects, StyleRecord } from "../domain/sheet.js";
 import type { SearchRequest, SearchResponse, ViewerFindOptions } from "../domain/search.js";
 import type { MediaItem, ShowStartOptions, ShowStep, SlideInfo } from "../domain/slides.js";
@@ -29,7 +29,7 @@ import type { SheetService } from "./sheet-service.js";
 import type { PresenterData, SlideShowService } from "./slide-show-service.js";
 import type { ViewService } from "./view-service.js";
 import type { DialogQueue } from "./viewer-dialogs.js";
-import type { LinkResult, PageContent, SearchDirection, SearchOutcome, SearchStep, SelectionRect, ViewerApi, ViewerDocument, ViewerFailure, ViewerShow, ViewerSnapshot } from "./viewer-api.js";
+import type { LinkResult, MemoryReleaseLevel, PageContent, SearchDirection, SearchOutcome, SearchStep, SelectionRect, ViewerApi, ViewerDocument, ViewerFailure, ViewerShow, ViewerSnapshot } from "./viewer-api.js";
 
 /** Collaborators of the facade; `createViewer` builds them once for every app. */
 export interface ViewerDeps {
@@ -51,6 +51,14 @@ export interface ViewerDeps {
   readonly dialogs: DialogQueue;
   readonly capabilities: PlatformCapabilities;
   readonly limits: OpenLimits;
+  /** Asks the engine to drop what it can rebuild (its decoded pictures); absent for an engine without such caches. */
+  readonly releaseEngineMemory?: () => void;
+}
+
+/** What a host can read about the caches of the services, for diagnostics and the end-to-end probes (not part of the viewer API). */
+export interface ViewerCacheStats {
+  /** Bytes of rendered pages, thumbnails and tiles held by the host. */
+  readonly renderBytes: number;
 }
 
 /** Documents are addressed by id; this is the one place that turns an id into an engine handle. */
@@ -59,6 +67,8 @@ export class ViewerService implements ViewerApi {
   private readonly revisions = new Map<string, number>();
   private readonly sizes = new Map<string, readonly SizePt[]>();
   private activeId: string | undefined;
+  /** The late warning codes of each document as of the last snapshot (comma-joined), to see when layout adds one. */
+  private readonly lateCodes = new Map<string, string>();
   /** Which tab takes over when a document closes, decided before the list changes (closed id → next id). */
   private readonly closeNext = new Map<string, string | undefined>();
   private failure: ViewerFailure | undefined;
@@ -117,8 +127,14 @@ export class ViewerService implements ViewerApi {
   /** Metadata of one open document; counts come from the handle, content never does. */
   private describe(d: OpenDocument): ViewerDocument {
     // Word documents report the view that the engine was last given
-    const base = { id: d.id, name: d.file.name, sizeBytes: d.file.size, kind: d.kind, info: d.info, warnings: d.warnings, missingFonts: d.missingFonts, changedOnDisk: this.changedOnDisk.has(d.id), revision: this.revisions.get(d.id) ?? 0 };
     const h = d.handle;
+    // Word warnings are read from the handle as they stand now: layout can add one (pages-truncated) after the open dialog listed its
+    // own. What the dialog could not have listed is `lateWarnings`, which the UI turns into a notice. Every other kind keeps the list
+    // of the open dialog: a deck learns its substituted fonts and a PDF its skipped images as pages are drawn, and that never was a notice
+    const late = this.lateOf(d);
+    const live = h.kind === "word" ? h.warnings : d.warnings;
+    this.lateCodes.set(d.id, late.map((w) => w.code).join(","));
+    const base = { id: d.id, name: d.file.name, sizeBytes: d.file.size, kind: d.kind, info: d.info, warnings: live, ...(late.length ? { lateWarnings: late } : {}), missingFonts: d.missingFonts, changedOnDisk: this.changedOnDisk.has(d.id), revision: this.revisions.get(d.id) ?? 0 };
     // Counts and kind-specific fields depend on the handle type
     switch (h.kind) {
       case "word": return { ...base, count: h.pageCount, word: this.deps.views.get(d.id)?.word ?? { mode: "print", markup: true, fieldCodes: false, paper: "light" } };
@@ -341,6 +357,8 @@ export class ViewerService implements ViewerApi {
       sizes = Array.from({ length: pageCountOf(h) }, (_, i) => pageSizeOf(h, i));
       this.sizes.set(docId, sizes);
     }
+    // Laying out every page may have added a warning (pages-truncated): publish once so the UI can tell the reader, not on every call
+    this.publishIfLateWarningsChanged(docId);
     return sizes;
   }
 
@@ -601,6 +619,22 @@ export class ViewerService implements ViewerApi {
     this.publish();
   }
 
+  // ---- memory ------------------------------------------------------------------------------------
+
+  /** Gives back what can be rebuilt; open documents, their sizes and the search index stay (rebuilding the index costs more than it holds). */
+  async releaseMemory(level: MemoryReleaseLevel): Promise<void> {
+    const { render, sheets, releaseEngineMemory } = this.deps;
+    // 1. The host's bitmap cache: the UI keeps the pages it is showing, so this copy only served what the UI had evicted
+    render.trim(0);
+    // 2. The engine's decoded pictures and reduced copies (it makes them again when a page is drawn)
+    releaseEngineMemory?.();
+    // 3. A suspended system also gives back the sheet cell bands (fetched again when a sheet scrolls into view)
+    if (level === "suspend") sheets.releaseBands();
+  }
+
+  /** Sizes of the host's caches (diagnostics; the end-to-end probes read them, the viewer API does not carry them). */
+  cacheStats(): ViewerCacheStats { return { renderBytes: this.deps.render.cachedBytes }; }
+
   // ---- lookups -----------------------------------------------------------------------------------
 
   /** The open document or a typed not-found error (an id from outside is never trusted). */
@@ -608,6 +642,23 @@ export class ViewerService implements ViewerApi {
     const doc = this.deps.documents.get(docId);
     if (!doc) throw new NotFoundError("document");
     return doc;
+  }
+
+  /** The warnings a Word handle reports now that the open dialog did not list (layout found them); none for any other kind. */
+  private lateOf(d: OpenDocument): readonly Warning[] {
+    // 1. Only layout adds warnings that matter after open, and only Word documents are laid out as a whole
+    if (d.handle.kind !== "word") return [];
+    // 2. Whatever the dialog did not list is late
+    const shown = new Set(d.warnings.map((w) => w.code));
+    return d.handle.warnings.filter((w) => !shown.has(w.code));
+  }
+
+  /** Publishes a snapshot when the document's late warnings differ from the ones the last snapshot carried (layout found something new). */
+  private publishIfLateWarningsChanged(docId: string): void {
+    // 1. What the handle says now, compared with the codes the dialog listed at open
+    const now = this.lateOf(this.open(docId)).map((w) => w.code).join(",");
+    // 2. A change is published (and `describe` records it, so the next call finds no change)
+    if (now !== (this.lateCodes.get(docId) ?? "")) this.publish();
   }
 
   /** A page-based handle (Word, PDF or Slides). */

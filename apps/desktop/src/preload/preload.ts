@@ -1,7 +1,7 @@
 // The only bridge between the sandboxed page and Electron (architect §6.1). It exposes three small functions and relays the
 // engine's message port to the page. It reads dropped file paths (the page cannot) and hands them to main on request.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import { CHANNELS, type ViewdocsBridge } from "../shared/messages.js";
+import { CHANNELS, type EngineStatus, type ViewdocsBridge } from "../shared/messages.js";
 import type { OpenedFile } from "@viewdocs/core/interfaces";
 
 /** Paths of the files in the most recent drop, read in the capture phase before the page's own handler runs. */
@@ -23,5 +23,12 @@ const bridge: ViewdocsBridge = {
   setFullscreen: (on) => { ipcRenderer.send(CHANNELS.fullscreen, on); },
   toggleFullscreen: () => { ipcRenderer.send(CHANNELS.toggleFullscreen); },
   describeDropped: () => ipcRenderer.invoke(CHANNELS.describeDropped, lastDropPaths) as Promise<readonly OpenedFile[]>,
+  onEngineStatus: (listener) => {
+    // Only the known status values reach the page; the listener is removed by the function this returns
+    const handler = (_event: unknown, status: unknown): void => { if (status === "stopped") listener(status satisfies EngineStatus); };
+    ipcRenderer.on(CHANNELS.engineStatus, handler);
+    return () => { ipcRenderer.off(CHANNELS.engineStatus, handler); };
+  },
+  relaunch: () => { ipcRenderer.send(CHANNELS.relaunch); },
 };
 contextBridge.exposeInMainWorld("viewdocsBridge", bridge);

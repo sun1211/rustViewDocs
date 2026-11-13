@@ -1,4 +1,4 @@
-// [F-PERF-04] The XML parser's fast paths read every document exactly as the general reader does: a differential test against
+// [F-PERF-04] [F-PERF-20] The XML parser's fast paths read every document exactly as the general reader does: a differential test against
 // a verbatim copy of the parser as it was before they existed, on well-formed documents and on damaged ones.
 import { describe, expect, it } from "vitest";
 import { CorruptDocumentError, LimitError } from "@viewdocs/core";
@@ -240,3 +240,84 @@ describe("parseXml fast paths", () => {
     expect(outcome(parseXml, sheet, { maxDepth: 256, maxNodes: 40 })).toEqual(outcome(parseXmlReference, sheet, { maxDepth: 256, maxNodes: 40 }));
   });
 });
+
+// ---- streaming hooks (F-PERF-20) ----
+
+/** Elements taken over by the hook in these tests: some names at some depths, nested ones included. */
+// (the root is never taken: it is what the parse returns)
+const takes = (name: string, depth: number): boolean => depth >= 1 && (name === "row" || (name === "c" && depth === 2) || name === "t");
+
+/**
+ * What the hooked parse must give, worked out from the reference tree: the tree without the elements the hook takes, and the elements
+ * the hook sees, in the order they close (children before parents), each without the elements taken from inside it earlier.
+ */
+function expectedWithHook(root: XNode): { readonly tree: XNode; readonly handed: XNode[] } {
+  // The elements the hook takes, collected in the order they close
+  const handed: XNode[] = [];
+  // Post-order: a taken element is complete (minus what was taken inside it) when it is handed over
+  const prune = (node: XNode, depth: number): XNode => {
+    // Text stays where it is; element children are pruned first, then kept or handed over
+    const children: (XNode | string)[] = [];
+    for (const c of node.children) {
+      if (typeof c === "string") { children.push(c); continue; }
+      const kept = prune(c, depth + 1);
+      // A taken element goes to the hook list instead of its parent, in closing order
+      if (takes(c.name, depth + 1)) handed.push(kept); else children.push(kept);
+    }
+    return { name: node.name, attrs: node.attrs, children };
+  };
+  return { tree: prune(root, 0), handed };
+}
+
+describe("parseXml streaming hooks", () => {
+  /** Parses with a hook that takes `takes` elements; returns the tree and what the hook was given, or the error. */
+  function hooked(src: string, limits?: XmlLimits): unknown {
+    // The hook takes the elements `takes` names and notes them; an error is returned as data, like the reference's
+    const handed: XNode[] = [];
+    try {
+      const tree = parseXml(src, limits, { onClose: (node, depth) => { if (takes(node.name, depth)) { handed.push(node); return true; } return false; } });
+      return { tree, handed };
+    } catch (e) { return { error: (e as Error).constructor.name, message: (e as Error).message }; }
+  }
+  /** The same through the reference: its error, or the expected tree and hand-overs. */
+  function reference(src: string, limits?: XmlLimits): unknown {
+    const r = outcome(parseXmlReference, src, limits) as XNode | { error: string };
+    return "error" in r ? r : expectedWithHook(r as XNode);
+  }
+
+  it("[F-PERF-20] a hook that takes elements gives the reference tree without them and sees them complete, on 8,000 damaged documents", () => {
+    // The hook is invisible except for what it takes: same errors, same tree, same order of closing
+    const next = rng(5150);
+    for (let n = 0; n < 8000; n++) {
+      const doc = randomDocument(next, true);
+      expect(hooked(doc), `case ${n}: ${doc}`).toEqual(reference(doc));
+    }
+  });
+
+  it("[F-PERF-20] the same on 8,000 well-formed documents, of which most are read to the end", () => {
+    // Complete documents, so the whole tree and every hand-over is compared (not only a prefix before an error)
+    const next = rng(4242);
+    let handedSome = 0;
+    for (let n = 0; n < 8000; n++) {
+      const doc = randomDocument(next, false);
+      const got = hooked(doc), want = reference(doc);
+      expect(got, `case ${n}: ${doc}`).toEqual(want);
+      if ((got as { handed?: unknown[] }).handed?.length) handedSome++;
+    }
+    // The generator makes documents with elements the hook takes (otherwise the comparison proves little)
+    expect(handedSome).toBeGreaterThan(2000);
+  });
+
+  it("[F-PERF-20] a hook that takes nothing changes nothing, and limits and node counts behave as without a hook", () => {
+    const rows = Array.from({ length: 50 }, (_v, r) => `<row r="${r + 1}"><c r="A${r + 1}"><v>${r}</v></c></row>`);
+    const sheet = `<worksheet><sheetData>${rows.join("")}</sheetData></worksheet>`;
+    // A hook that returns false keeps every element: the tree is the plain one
+    expect(parseXml(sheet, undefined, { onClose: () => false })).toEqual(parseXml(sheet));
+    // Elements taken over still count toward the node budget, and depth is still bounded
+    const taker = { onClose: () => true };
+    expect(outcome((s, l) => parseXml(s, l, taker), sheet, { maxDepth: 256, maxNodes: 40 })).toEqual(outcome(parseXmlReference, sheet, { maxDepth: 256, maxNodes: 40 }));
+    const deep = "<a>".repeat(300) + "</a>".repeat(300);
+    expect(outcome((s, l) => parseXml(s, l, taker), deep, { maxDepth: 256, maxNodes: 1000 })).toEqual(outcome(parseXmlReference, deep, { maxDepth: 256, maxNodes: 1000 }));
+  });
+});
+

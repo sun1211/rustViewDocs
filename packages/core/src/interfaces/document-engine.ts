@@ -43,6 +43,12 @@ export interface DocumentEngine {
   open(req: EngineOpenRequest, signal?: AbortSignal): Promise<EngineDocument>;
   /** Registers fonts the engine may use; idempotent per font id. */
   registerFonts(fonts: readonly FontFile[]): Promise<void>;
+  /**
+   * Drops what the engine can rebuild (decoded pictures and their reduced copies) so a hidden or idle app holds less memory.
+   * Open documents are unaffected: whatever is needed again is made again, with the same result. Optional: an engine with no
+   * such caches does not have it.
+   */
+  releaseMemory?(): void;
 }
 
 /** Common to every open document. */

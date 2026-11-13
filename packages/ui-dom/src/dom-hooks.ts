@@ -93,6 +93,19 @@ export function useSystemDark(): boolean {
   return dark;
 }
 
+/** True while the page is hidden (the window is minimised or hidden, or another tab is in front). */
+export function useDocumentHidden(): boolean {
+  // The visibility state is read once, then follows the browser's `visibilitychange` event
+  const [hidden, setHidden] = useState(() => document.visibilityState === "hidden");
+  useEffect(() => {
+    // The state is read again on every change event, so a quick hide and show leaves it visible
+    const onChange = (): void => { setHidden(document.visibilityState === "hidden"); };
+    document.addEventListener("visibilitychange", onChange);
+    return () => { document.removeEventListener("visibilitychange", onChange); };
+  }, []);
+  return hidden;
+}
+
 /** Calls `handler` for key presses on the window until unmounted (the handler decides what to do). */
 export function useWindowKeys(handler: (event: KeyboardEvent) => void): void {
   // The listener is replaced when the handler changes

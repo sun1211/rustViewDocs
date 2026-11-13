@@ -9,7 +9,8 @@ import { decryptOoxml } from "./crypto/ooxml-decrypt.js";
 import { FontDb } from "./fonts/font-db.js";
 import { parseCfb } from "./package/cfb.js";
 import { OpcPackage } from "./package/opc.js";
-import { ImageCache } from "./scene/render-scene.js";
+import { PictureCache } from "./image/picture-cache.js";
+import { DEFAULT_PICTURE_BYTES, ImageCache } from "./scene/render-scene.js";
 import { openPdf } from "./pdf/open.js";
 import { openVector } from "./vector/open.js";
 import { openDesign } from "./design/open.js";
@@ -33,7 +34,22 @@ export class TsDocumentEngine implements DocumentEngine {
   readonly engineApiVersion = ENGINE_API_VERSION;
   readonly capabilities = TS_CAPABILITIES;
   private readonly fonts = new FontDb();
-  private readonly images = new ImageCache();
+  /** The pictures of every open document, in one byte budget. Each document gets its own view of it (`ImageCache`) so closing frees its share. */
+  private readonly pictures: PictureCache;
+  /** Whether JPEGs drawn small are decoded at reduced size (N-6b). */
+  private readonly reducedJpeg: boolean;
+
+  /** @param options the picture budget (bytes of decoded and reduced pictures kept; default 256 MiB, the desktop profile) */
+  constructor(options: TsEngineOptions = {}) {
+    this.pictures = new PictureCache(options.decodedImageBytes ?? DEFAULT_PICTURE_BYTES);
+    this.reducedJpeg = options.reducedJpeg !== false;
+  }
+
+  /** Bytes of pictures the engine holds now (decoded pictures, reduced copies, PDF images): a probe for tests and the soak run. */
+  get pictureBytes(): number { return this.pictures.bytes; }
+
+  /** Drops the decoded pictures (the host calls this when the app is hidden, idle or suspended); open documents decode them again when drawn. */
+  releaseMemory(): void { this.pictures.clear(); }
 
   /** Content sniff; encrypted packages report the kind from the extension. */
   async detect(head: Uint8Array, name: string): Promise<EngineDetection | undefined> {
@@ -67,7 +83,9 @@ export class TsDocumentEngine implements DocumentEngine {
   private dispatch(bytes: Uint8Array, req: EngineOpenRequest, encrypted: boolean): EngineDocument {
     // Detect from content; deps are shared by every reader
     const d = detectKind(bytes, req.name);
-    const deps = { fonts: this.fonts, images: this.images, limits: req.limits, encrypted, password: req.password };
+    // This document's view of the shared picture cache: its pictures are given back when it closes
+    const images = new ImageCache(undefined, this.pictures, this.reducedJpeg);
+    const deps = { fonts: this.fonts, images, limits: req.limits, encrypted, password: req.password };
     // 2. OLE: an encrypted OOXML package (decrypt, then route the inner ZIP) or a legacy binary
     if (d.container === "ole") {
       const cf = parseCfb(bytes, req.limits.maxPartBytes);
@@ -81,9 +99,9 @@ export class TsDocumentEngine implements DocumentEngine {
       throw new UnsupportedFormatError(d.format ?? "ole", true);
     }
     // 3a. PDF: its own container, read by the PDF engine (it decrypts with the password itself)
-    if (d.container === "pdf") return openPdf(bytes, { fonts: this.fonts, limits: req.limits, password: req.password });
+    if (d.container === "pdf") return openPdf(bytes, { fonts: this.fonts, limits: req.limits, password: req.password, pictures: images, reducedJpeg: this.reducedJpeg });
     // 3b. VectorCraft: JSON (or gzip of it), its own reader
-    if (d.container === "json" || d.container === "gzip" || d.container === "fig") return d.kind === "design" ? openDesign(bytes, { fonts: this.fonts, limits: req.limits }) : openVector(bytes, { fonts: this.fonts, limits: req.limits });
+    if (d.container === "json" || d.container === "gzip" || d.container === "fig") return d.kind === "design" ? openDesign(bytes, { fonts: this.fonts, limits: req.limits, pictures: images }) : openVector(bytes, { fonts: this.fonts, limits: req.limits, pictures: images });
     // 3. Text formats need no container
     if (d.container === "rtf" || d.container === "html") return openWordFormat(d.container, bytes, deps);
     if (d.container === "text") {
@@ -94,7 +112,7 @@ export class TsDocumentEngine implements DocumentEngine {
     if (d.container !== "zip" || !d.kind || !d.format) throw new UnsupportedFormatError(d.container === "zip" ? "zip" : d.format ?? "unknown");
     const pkg = new OpcPackage(bytes, req.limits);
     switch (d.kind) {
-      case "design": return openDesign(bytes, { fonts: this.fonts, limits: req.limits });
+      case "design": return openDesign(bytes, { fonts: this.fonts, limits: req.limits, pictures: images });
       case "word": return openWordFormat(d.format, bytes, deps, undefined, pkg);
       case "sheet": return openSheetFormat(d.format, bytes, deps, undefined, pkg);
       case "slides":
@@ -106,7 +124,18 @@ export class TsDocumentEngine implements DocumentEngine {
   }
 }
 
+/** Options of the engine. */
+export interface TsEngineOptions {
+  /** Byte budget of decoded and reduced pictures kept while drawing (`OpenLimits.maxDecodedImageBytes` of the host's profile). */
+  readonly decodedImageBytes?: number;
+  /**
+   * Whether JPEGs drawn at half size or less are decoded at 1/2, 1/4 or 1/8 of their size (default yes; performance round 3, N-6b).
+   * Off, every JPEG is decoded in full and reduced after, which is what the tests compare against.
+   */
+  readonly reducedJpeg?: boolean;
+}
+
 /** Creates a fresh engine. */
-export function createTsEngine(): TsDocumentEngine {
-  return new TsDocumentEngine();
+export function createTsEngine(options: TsEngineOptions = {}): TsDocumentEngine {
+  return new TsDocumentEngine(options);
 }

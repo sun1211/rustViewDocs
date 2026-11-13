@@ -1,9 +1,9 @@
 // Electron main process (architect §6.1): windows, menu, file dialogs, OS integration, and the engine process.
 // It holds no document logic. Documents are opened and rendered in the engine utility process; the renderer shows them.
 import { join } from "node:path";
-import { BrowserWindow, MessageChannelMain, app, clipboard, ipcMain, nativeTheme, session, shell } from "electron";
+import { BrowserWindow, MessageChannelMain, app, clipboard, ipcMain, nativeTheme, powerMonitor, session, shell } from "electron";
 import { classifyLink } from "@viewdocs/core/formats";
-import { CHANNELS, type FromEngine } from "../shared/messages.js";
+import { CHANNELS, type EngineStats, type FromEngine } from "../shared/messages.js";
 import { startEngine, type EngineProcess } from "./engine-process.js";
 import { filterOpenablePaths, pickFiles } from "./file-gateway.js";
 import { installMenu } from "./menu.js";
@@ -22,9 +22,20 @@ let window: BrowserWindow | undefined;
 /** Paths received before the engine was ready (launch arguments, macOS open-file). */
 const queuedPaths: string[] = [];
 let engineReady = false;
+/** True once the engine was given up on (it kept dying): a renderer that connects after that is told at once. */
+let engineStopped = false;
 /** Requests for describing dropped files, answered when the engine replies. */
 const describeWaiters = new Map<number, (files: unknown) => void>();
 let nextRequest = 1;
+/** End-to-end runs only: requests for the engine's cache statistics, answered when the engine replies. */
+const statsWaiters = new Map<number, (stats: EngineStats) => void>();
+
+/** Engine restarts so far (end-to-end runs read it to see that a crash loop stopped). */
+let restarts = 0;
+
+/** Idle time (seconds) after which the app gives back memory (decision D-6: five minutes), and how often it checks. */
+const IDLE_RELEASE_SECONDS = 300;
+const IDLE_POLL_MS = 60_000;
 
 /** Messages from the engine process. */
 function onEngineMessage(message: FromEngine): void {
@@ -51,7 +62,39 @@ function onEngineMessage(message: FromEngine): void {
     case "clipboard":
       clipboard.writeText(message.text);
       return;
+    case "stats-result":
+      // End-to-end runs asked for the engine's cache sizes; answer the waiting call
+      statsWaiters.get(message.requestId)?.(message.stats);
+      statsWaiters.delete(message.requestId);
+      return;
   }
+}
+
+/** Asks the engine to give back memory (the engine may be restarting: then there is nothing to give back). */
+function releaseMemory(level: "background" | "suspend"): void {
+  if (engineReady) engine?.post({ type: "release-memory", level });
+}
+
+/**
+ * Releases memory when the machine suspends, the screen locks, or the user has been idle for five minutes (a hidden window is
+ * handled by the renderer, which knows which pages it is still showing). The idle check is one timer and fires once per idle period.
+ */
+function watchPower(): void {
+  // 1. The system is going to sleep or the screen is locked: release at once, including the sheet bands
+  powerMonitor.on("suspend", () => { releaseMemory("suspend"); });
+  powerMonitor.on("lock-screen", () => { releaseMemory("suspend"); });
+  // 2. Idle for five minutes with the window visible: release once, and again only after the user has been active
+  let released = false;
+  const timer = setInterval(() => {
+    const idle = powerMonitor.getSystemIdleTime();
+    // Activity (idle time went back down) arms the next release
+    if (idle < 60) { released = false; return; }
+    // A hidden window is the renderer's business; nothing to do twice in one idle period
+    if (released || idle < IDLE_RELEASE_SECONDS || !window?.isVisible()) return;
+    released = true;
+    releaseMemory("background");
+  }, IDLE_POLL_MS);
+  timer.unref();
 }
 
 /** Answers a file-picker request from the engine. */
@@ -71,6 +114,18 @@ function openPaths(paths: readonly unknown[]): void {
   else queuedPaths.push(...safe);
 }
 
+/**
+ * The query the renderer page is loaded with. It is empty in a normal run; `restarted` says the page is loading because the engine
+ * restarted (the window then says so), and end-to-end runs add the hooks that expose cache statistics and shorten the release delay.
+ */
+function windowQuery(restarted: boolean): Record<string, string> {
+  // Both groups are empty in a normal start: the query only exists for a restart and for end-to-end runs
+  return {
+    ...(restarted ? { restarted: "1" } : {}),
+    ...(e2e ? { e2e: "1", ...(process.env.VIEWDOCS_E2E_RELEASE_MS ? { release: process.env.VIEWDOCS_E2E_RELEASE_MS } : {}) } : {}),
+  };
+}
+
 /** Creates the window with the hardened web preferences (architect §10.1: sandbox, isolation, no Node). */
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -83,7 +138,7 @@ function createWindow(): BrowserWindow {
   // The page may never navigate away or open windows: documents' links go through core's policy and the OS browser
   win.webContents.on("will-navigate", (event) => { event.preventDefault(); });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  void win.loadFile(join(__dirname, "..", "renderer", "index.html"));
+  void win.loadFile(join(__dirname, "..", "renderer", "index.html"), { query: windowQuery(false) });
   return win;
 }
 
@@ -102,20 +157,55 @@ async function start(): Promise<void> {
   app.on("web-contents-created", (_event, contents) => { contents.on("will-attach-webview", (e) => { e.preventDefault(); }); });
 
   // Test hooks reach the engine process only in --e2e runs (it cannot see the argument itself)
-  const engineEnv: Record<string, string> = { VIEWDOCS_DATA_DIR: dataDir, ...(e2e ? { VIEWDOCS_E2E: "1" } : {}) };
+  const engineEnv: Record<string, string> = {
+    VIEWDOCS_DATA_DIR: dataDir,
+    ...(e2e ? { VIEWDOCS_E2E: "1" } : {}),
+    // End-to-end only: make the engine exit as it boots, to prove the app gives up instead of spinning
+    ...(e2e && process.env.VIEWDOCS_E2E_ENGINE_CRASH ? { VIEWDOCS_E2E_ENGINE_CRASH: process.env.VIEWDOCS_E2E_ENGINE_CRASH } : {}),
+  };
   engine = startEngine(join(__dirname, "..", "engine", "boot.cjs"), engineEnv, {
     onMessage: onEngineMessage,
-    // The engine restarted after a crash: documents it held are gone; reload the window so the UI reconnects to the new one
-    onRestart: () => { engineReady = false; window?.webContents.reload(); },
+    // 1. The engine died: it is not ready any more, and whoever was waiting for it (a drop being described) must not wait for ever
+    onExit: () => {
+      engineReady = false;
+      for (const resolve of describeWaiters.values()) resolve([]);
+      describeWaiters.clear();
+    },
+    // 2. A new engine is up: documents the old one held are gone, so the window reloads and reconnects, and says that it did
+    onRestart: () => {
+      restarts++;
+      if (window) void window.loadFile(join(__dirname, "..", "renderer", "index.html"), { query: windowQuery(true) });
+    },
+    // 3. The engine keeps dying: stop trying, and tell the window so it shows a stopped screen instead of reloading in a loop
+    onGiveUp: () => {
+      engineStopped = true;
+      window?.webContents.send(CHANNELS.engineStatus, "stopped");
+    },
   });
   installMenu(isMac, isDev, { open: () => { engine?.post({ type: "command", command: "open" }); } });
 
   // IPC from the renderer, through the preload: a port, full screen, and the files of a drop
-  ipcMain.on(CHANNELS.connect, (event) => { connectRenderer(event.sender); });
+  ipcMain.on(CHANNELS.connect, (event) => {
+    // A renderer that connects after the engine was given up on is told so at once (there is no port to give it)
+    if (engineStopped) { event.sender.send(CHANNELS.engineStatus, "stopped"); return; }
+    connectRenderer(event.sender);
+  });
+  // The stopped screen's button: start the whole app again
+  ipcMain.on(CHANNELS.relaunch, () => { app.relaunch(); app.exit(0); });
   ipcMain.on(CHANNELS.fullscreen, (_event, on: unknown) => { window?.setFullScreen(on === true); });
   ipcMain.on(CHANNELS.toggleFullscreen, () => { window?.setFullScreen(!window.isFullScreen()); });
   ipcMain.handle(CHANNELS.describeDropped, (_event, paths: unknown) => describeDropped(paths));
 
+  watchPower();
+  // End-to-end runs read the engine's cache sizes from here (`app.evaluate` in the test runner); the hook does not exist otherwise
+  if (e2e) {
+    (globalThis as { __viewdocsEngineStats?: () => Promise<EngineStats> }).__viewdocsEngineStats = () => new Promise((resolve) => {
+      const requestId = nextRequest++;
+      statsWaiters.set(requestId, resolve);
+      engine?.post({ type: "stats", requestId });
+    });
+    (globalThis as { __viewdocsEngineRestarts?: () => number }).__viewdocsEngineRestarts = () => restarts;
+  }
   window = createWindow();
   window.on("closed", () => { window = undefined; });
   // Launch arguments: documents passed on the command line (the packaged app is started with file paths)

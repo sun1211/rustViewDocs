@@ -158,6 +158,27 @@ export function ErrorState({ error, onRetry, onChoose }: ErrorStateProps): React
   );
 }
 
+/** Props of the stopped screen. */
+export interface EngineStoppedProps {
+  /** Starts the whole app again. */
+  readonly onRestart: () => void;
+}
+
+/** Shown when the engine process kept dying and was given up on: the app cannot show documents until it is restarted. */
+export function EngineStoppedState({ onRestart }: EngineStoppedProps): ReactElement {
+  // The same quiet card as a failed open, with the one thing the reader can do
+  // It is an alert: a screen reader announces it as soon as it appears
+  return (
+    <div className="vd-state" role="alert" data-testid="engine-stopped">
+      <div className="vd-state__icon is-error"><Icon name="alert" /></div>
+      <p className="vd-state__title">{t("ui.engine.stopped")}</p>
+      <div className="vd-state__actions">
+        <Button primary onClick={onRestart} testId="engine-restart">{t("ui.engine.restart")}</Button>
+      </div>
+    </div>
+  );
+}
+
 /** "Try again", when the file is known. */
 function renderRetry(onRetry: (() => void) | undefined): ReactElement | undefined {
   if (!onRetry) return undefined;

@@ -5,6 +5,18 @@ import { app, byId, canvasColour, check, clearClipboard, clipboardText, count, c
 /** Zoom factor of the paged viewer (the `data-zoom` attribute holds it with three decimals). */
 const zoom = async () => Number(await byId("paged-viewport").getAttribute("data-zoom"));
 /** Waits until the zoom differs from a previous value. */
+/** The zoom once it has stopped changing: a fit mode follows a change of the viewport's width a frame or two after the width changed. */
+async function settledZoom() {
+  // 1. Read it again every 100 ms until two readings agree
+  let last = await zoom();
+  for (;;) {
+    await page().waitForTimeout(100);
+    // 2. Two equal readings in a row: it has settled
+    const now = await zoom();
+    if (now === last) return now;
+    last = now;
+  }
+}
 const zoomChanged = (from) => page().waitForFunction((z) => Number(document.querySelector('[data-testid="paged-viewport"]').dataset.zoom) !== z, from, { timeout: 5000 });
 /** Number of dark pixels in a canvas (a page with text has plenty, a blank page none). */
 const inkOf = (selector) => page().evaluate((sel) => {
@@ -457,8 +469,8 @@ await suite("Word", {}, async () => {
     await byId("sidebar-toggle").click();
     await byId("sidebar").waitFor();
     // The canvas gets the width back when the sidebar is closed (fit width recomputes)
-    // 2. Closing the sidebar gives its width to the canvas, so fit width zooms in
-    const open = await zoom();
+    // 2. Closing the sidebar gives its width to the canvas, so fit width zooms in (the zoom with the sidebar open is read once it has settled)
+    const open = await settledZoom();
     await press("F4");
     await byId("sidebar").waitFor({ state: "detached" });
     await page().waitForFunction((z) => Number(document.querySelector('[data-testid="paged-viewport"]').dataset.zoom) > z, open, { timeout: 5000 });

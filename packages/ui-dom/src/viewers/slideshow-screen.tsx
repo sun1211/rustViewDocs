@@ -40,6 +40,8 @@ export function SlideshowScreen(props: SlideshowScreenProps): ReactElement {
   const [canvas, canvasRef] = useElement<HTMLCanvasElement>();
   const size = useElementSize(stage);
   const [idle, setIdle] = useState(false);
+  // Whether the controls are hidden right now, readable without a render: a pointer move re-renders the show only when it wakes it
+  const idleNow = useRef(false);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // Fit the slide inside the stage in whole device pixels: the frame is requested at exactly that size and shown on exactly those pixels (a frame that is
@@ -82,9 +84,10 @@ export function SlideshowScreen(props: SlideshowScreenProps): ReactElement {
 
   // Hide the controls and cursor after a pause; any movement shows them again
   const wake = useCallback(() => {
-    setIdle(false);
+    // Only a show that is idle is woken (a state change); moving the pointer over a visible show just restarts the timer
+    if (idleNow.current) { idleNow.current = false; setIdle(false); }
     clearTimeout(idleTimer.current);
-    idleTimer.current = setTimeout(() => { setIdle(true); }, IDLE_MS);
+    idleTimer.current = setTimeout(() => { idleNow.current = true; setIdle(true); }, IDLE_MS);
   }, []);
   useEffect(() => { wake(); return () => { clearTimeout(idleTimer.current); }; }, [wake]);
 

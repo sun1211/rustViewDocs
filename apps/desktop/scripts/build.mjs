@@ -1,7 +1,7 @@
 // Builds the desktop app into dist/: type-checks and compiles the workspace packages, bundles main, engine and preload
 // with esbuild (Node CJS, Electron external, minified), bundles the renderer with Vite, copies the OFL font pack and makes the
 // engine's V8 code cache. Development, tests and the packaged app all run this same output (scripts/package.mjs ships it).
-import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -86,3 +86,17 @@ for (const item of ["manifest.json", "files", "licenses", "ATTRIBUTION.md"]) cpS
 
 // 6. The engine's V8 code cache, made by this Electron's V8 after a boot of the bundle (needs the fonts of step 5)
 execFileSync(electronBinary, [join(root, "scripts/make-code-cache.mjs"), join(dist, "engine/host.cjs")], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, stdio: "inherit" });
+
+// 7. Size budgets (performance round 3, N-14): every byte of the engine bundle is read and compiled before the engine is ready, and the
+// renderer's bundle before the window can paint. Exceeding a budget is a warning in the build log, never a failure, so that a feature is
+// not blocked by it; the reviewer sees the number when it moves.
+const BUDGETS = [
+  ["engine bundle (host.cjs)", () => statSync(join(dist, "engine/host.cjs")).size, 2.2 * 1024 * 1024],
+  ["renderer scripts (renderer/assets/*.js)", () => readdirSync(join(dist, "renderer/assets")).filter((f) => f.endsWith(".js")).reduce((sum, f) => sum + statSync(join(dist, "renderer/assets", f)).size, 0), 450 * 1024],
+];
+for (const [label, size, budget] of BUDGETS) {
+  const bytes = size();
+  const line = `  ${label.padEnd(42)} ${(bytes / 1024).toFixed(0).padStart(6)} KB  (budget ${(budget / 1024).toFixed(0)} KB)`;
+  console.log(bytes > budget ? `WARNING over budget:${line}` : `size ok:${line}`);
+}
+

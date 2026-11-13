@@ -109,6 +109,8 @@ export interface OpenLimits {
   readonly maxCompressionRatio: number;
   readonly maxXmlDepth: number;
   readonly maxXmlNodes: number;
+  /** Bytes of decoded pictures and their reduced copies the engine keeps while drawing (one budget for all documents). */
+  readonly maxDecodedImageBytes: number;
 }
 
 /** Persisted view preferences (no document content). */

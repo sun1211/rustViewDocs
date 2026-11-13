@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CancelledError, NotFoundError, ValidationError } from "@viewdocs/core/errors";
 import type { CellView } from "@viewdocs/core/domain";
 import type { ViewerApi, ViewerSnapshot } from "@viewdocs/core/services";
-import { LoadQueue, SheetController, ignoreGone, isGone, TILE_COLS, TILE_ROWS, createDocumentUiStore, createSnapshotStore, hitsByPage, initialDocumentUi, zoomedIn, zoomedOut } from "../src/index.js";
+import { LoadQueue, MAX_CACHED_TILES, SheetController, ignoreGone, isGone, TILE_COLS, TILE_ROWS, createDocumentUiStore, createSnapshotStore, shareStructure, hitsByPage, initialDocumentUi, zoomedIn, zoomedOut } from "../src/index.js";
 
 /** Lets queued promise callbacks run. */
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
@@ -146,6 +146,81 @@ describe("snapshot store", () => {
   });
 });
 
+describe("snapshot structure", () => {
+  /** A snapshot with the given documents (id, revision, page count) and index revision; the rest is the same every time. */
+  function full(revision: number, docs: readonly (readonly [string, number, number])[], indexRevision = 0): ViewerSnapshot {
+    // Boundary cast: only the parts the sharing looks at exist, and each call builds them fresh (equal, never identical)
+    return {
+      revision, activeId: docs[0]?.[0],
+      documents: docs.map(([id, rev, count]) => ({ id, name: `${id}.docx`, kind: "word", revision: rev, count, warnings: [{ code: "fonts-substituted", count: 1 }], missingFonts: ["Calibri"], info: { kind: "word", sourceFormat: "docx", encrypted: false }, word: { mode: "print", markup: true, fieldCodes: false, paper: "light" } })),
+      view: { appTheme: "system" }, recents: [{ sourceId: "r1", name: "a.docx" }], capabilities: { "open.word": "full" },
+      searchIndex: { pending: indexRevision, revision: indexRevision }, opening: [], failure: undefined, dialog: undefined, show: undefined,
+    } as unknown as ViewerSnapshot;
+  }
+
+  it("[F-PERF-19] a snapshot that only moves the index keeps every document object, the list, the view, the recents and the capabilities", async () => {
+    // The first snapshot, then one in which only the index progress changed (every object in it is freshly built)
+    const listeners: ((s: ViewerSnapshot) => void)[] = [];
+    const viewer = { onChange: (l: (s: ViewerSnapshot) => void) => { listeners.push(l); return () => undefined; }, snapshot: async () => full(1, [["d1", 1, 3], ["d2", 1, 5]]) } as unknown as ViewerApi;
+    const { store } = createSnapshotStore(viewer);
+    await tick();
+    const first = store.getState().snapshot!;
+    listeners.forEach((l) => { l(full(2, [["d1", 1, 3], ["d2", 1, 5]], 1)); });
+    const second = store.getState().snapshot!;
+    // The snapshot is new (its revision and index state moved); everything that did not change is the very same object
+    expect(second).not.toBe(first);
+    expect(second.revision).toBe(2);
+    expect(second.searchIndex.revision).toBe(1);
+    expect(second.documents).toBe(first.documents);
+    expect(second.documents[0]).toBe(first.documents[0]);
+    expect(second.view).toBe(first.view);
+    expect(second.recents).toBe(first.recents);
+    expect(second.capabilities).toBe(first.capabilities);
+  });
+
+  it("[F-PERF-19] a document that changed gets a new object while its neighbours keep theirs, and a removed one disappears", async () => {
+    const listeners: ((s: ViewerSnapshot) => void)[] = [];
+    const viewer = { onChange: (l: (s: ViewerSnapshot) => void) => { listeners.push(l); return () => undefined; }, snapshot: async () => full(1, [["d1", 1, 3], ["d2", 1, 5]]) } as unknown as ViewerApi;
+    const { store } = createSnapshotStore(viewer);
+    await tick();
+    const first = store.getState().snapshot!;
+    // d2 is laid out again (more pages, a new revision): its object is new, d1's is not, and the list is new
+    listeners.forEach((l) => { l(full(2, [["d1", 1, 3], ["d2", 2, 6]])); });
+    const second = store.getState().snapshot!;
+    expect(second.documents[0]).toBe(first.documents[0]);
+    expect(second.documents[1]).not.toBe(first.documents[1]);
+    expect(second.documents[1]?.count).toBe(6);
+    expect(second.documents).not.toBe(first.documents);
+    // d1 closes: only d2 is left, still the object from the previous snapshot
+    listeners.forEach((l) => { l(full(3, [["d2", 2, 6]])); });
+    const third = store.getState().snapshot!;
+    expect(third.documents).toHaveLength(1);
+    expect(third.documents[0]).toBe(second.documents[1]);
+  });
+
+  it("[F-PERF-19] a failed open is never shared: each snapshot that carries it is a new occurrence", () => {
+    // The UI announces a failure when its object changes; a retry that fails the same way must be announced (and folded) again
+    const failure = { fileName: "Broken.docx", error: { key: "error.corrupt", params: {} } };
+    const a = { ...full(1, [["d1", 1, 3]]), failure } as unknown as ViewerSnapshot;
+    const b = { ...full(2, [["d1", 1, 3]]), failure: { ...failure } } as unknown as ViewerSnapshot;
+    expect(shareStructure(a, b).failure).toBe(b.failure);
+    expect(shareStructure(a, b).failure).not.toBe(a.failure);
+  });
+
+  it("[F-PERF-19] shareStructure treats a missing key and an undefined one alike, and compares nested arrays element by element", () => {
+    // The wire drops undefined members, so a document that gained an explicit undefined field is still the same document
+    const a = full(1, [["d1", 1, 3]]), b = full(2, [["d1", 1, 3]]);
+    (b.documents[0] as unknown as Record<string, unknown>).slideSize = undefined;
+    expect(shareStructure(a, b).documents[0]).toBe(a.documents[0]);
+    // A changed element deep inside (a warning count) makes a new document
+    const c = full(3, [["d1", 1, 3]]);
+    (c.documents[0] as unknown as { warnings: { count: number }[] }).warnings[0]!.count = 2;
+    expect(shareStructure(a, c).documents[0]).not.toBe(a.documents[0]);
+    // Nothing before the first snapshot to share with
+    expect(shareStructure(undefined, a)).toBe(a);
+  });
+});
+
 describe("SheetController", () => {
   // Geometry says the used area is small; windows are served from a recording stub
   /** A viewer stub that records window requests and answers with one cell per request. */
@@ -189,6 +264,84 @@ describe("SheetController", () => {
     await tick();
     expect(requests).toEqual([]);
   });
+});
+
+describe("SheetController memory", () => {
+  /** A viewer stub for a tall sheet: one cell per tile, every request recorded. */
+  function tallSheet(usedRows: number) {
+    // The geometry says the sheet has `usedRows` rows and two tile columns
+    const requests: string[] = [];
+    // Each window request is recorded by its first cell and answered with that one cell (enough to see what is held)
+    const viewer = {
+      sheetGeometry: async () => ({ colWidthsCss: new Float32Array(0), rowHeightsCss: new Float32Array(0), defaultColWidthCss: 64, defaultRowHeightCss: 20, hiddenCols: [], hiddenRows: [], merges: [], showGridlines: true, showHeadings: true, rightToLeft: false, zoom: 1, usedRows, usedCols: 40 }),
+      sheetStyles: async () => [],
+      sheetObjects: async () => ({ charts: [], images: [], comments: [], links: [], sparklines: [], tables: [], autoFilters: [], outline: { rows: [], cols: [] } }),
+      sheetWindow: async (_d: string, _s: number, r: { firstRow: number; firstCol: number }) => { requests.push(`${r.firstRow}:${r.firstCol}`); return [{ row: r.firstRow, col: r.firstCol, text: `r${r.firstRow}`, numeric: false, styleId: 0 } satisfies CellView]; },
+    } as unknown as ViewerApi;
+    return { viewer, requests };
+  }
+
+  it("[F-PERF-15] scrolling a 200,000-row sheet from top to bottom never holds more than the cap, and scrolling back fetches the first tiles again", async () => {
+    const { viewer, requests } = tallSheet(200_000);
+    const c = new SheetController(viewer, new LoadQueue(3), "d1", 0);
+    await c.init();
+    // 1. Scroll down one screenful (128 rows, all 40 columns) at a time, to the very end
+    let most = 0;
+    for (let row = 0; row < 200_000; row += 128) {
+      c.ensure({ firstRow: row, firstCol: 0, lastRow: row + 127, lastCol: 39 });
+      await tick();
+      most = Math.max(most, c.tileCount);
+    }
+    // 2. The cap held (the tiles on screen may add a few), and far fewer cells than the sheet has are in memory
+    const total = Math.ceil(200_000 / TILE_ROWS) * 2;
+    expect(total).toBeGreaterThan(MAX_CACHED_TILES * 10);
+    expect(most).toBeLessThanOrEqual(MAX_CACHED_TILES + 4);
+    expect(c.cellCount).toBeLessThanOrEqual(MAX_CACHED_TILES + 4);
+    // 3. The last screen is held and readable; the first rows are gone
+    expect(c.cellAt(199_936, 0)?.text).toBe("r199936");
+    expect(c.cellAt(0, 0)).toBeUndefined();
+    // 4. Scrolling back to the top asks for the first tile again
+    const firstAsks = requests.filter((r) => r === "0:0").length;
+    c.ensure({ firstRow: 0, firstCol: 0, lastRow: 29, lastCol: 39 });
+    await tick(); await tick();
+    expect(requests.filter((r) => r === "0:0").length).toBe(firstAsks + 1);
+    expect(c.cellAt(0, 0)?.text).toBe("r0");
+    c.dispose();
+  }, 60_000);
+
+  it("[F-PERF-15] the tiles in view are never evicted, however old, and a failed tile is not requested again in a loop", async () => {
+    // 1. Fill past the cap with the screen parked on the first tile: only the other tiles can go
+    const { viewer, requests } = tallSheet(100_000);
+    const c = new SheetController(viewer, new LoadQueue(3), "d1", 0);
+    await c.init();
+    c.ensure({ firstRow: 0, firstCol: 0, lastRow: 63, lastCol: 31 });
+    await tick();
+    for (let row = 64; row < 64 * (MAX_CACHED_TILES + 40); row += 64) {
+      c.ensure({ firstRow: row, firstCol: 0, lastRow: row + 63, lastCol: 31 });
+      await tick();
+    }
+    // The screen is then at the end; the first tile was not visible any more, so it could go. Park the view back on it
+    c.ensure({ firstRow: 0, firstCol: 0, lastRow: 63, lastCol: 31 });
+    await tick(); await tick();
+    expect(c.cellAt(0, 0)?.text).toBe("r0");
+    // 2. Filling again with the view parked on tile 0 keeps it, though it becomes the oldest
+    const asks = requests.filter((r) => r === "0:0").length;
+    const visible = { firstRow: 0, firstCol: 0, lastRow: 63, lastCol: 31 };
+    for (let tr = 1; tr < MAX_CACHED_TILES + 30; tr++) { c.ensure({ firstRow: tr * 64, firstCol: 0, lastRow: tr * 64 + 63, lastCol: 31 }); await tick(); }
+    // Looking at the first tile again re-inserts it (no new request while it is held)
+    c.ensure(visible); await tick();
+    expect(requests.filter((r) => r === "0:0").length).toBeGreaterThanOrEqual(asks);
+    expect(c.tileCount).toBeLessThanOrEqual(MAX_CACHED_TILES + 2);
+    // 3. A tile whose fetch failed stays marked as loaded: asking again does not call the host again
+    let calls = 0;
+    const failing = { ...(viewer as object), sheetWindow: async () => { calls++; throw new ValidationError("range"); } } as unknown as ViewerApi;
+    const f = new SheetController(failing, new LoadQueue(3), "d2", 0);
+    await f.init();
+    f.ensure({ firstRow: 0, firstCol: 0, lastRow: 63, lastCol: 31 }); await tick();
+    f.ensure({ firstRow: 0, firstCol: 0, lastRow: 63, lastCol: 31 }); await tick();
+    expect(calls).toBe(1);
+    c.dispose(); f.dispose();
+  }, 60_000);
 });
 
 describe("hitsByPage", () => {

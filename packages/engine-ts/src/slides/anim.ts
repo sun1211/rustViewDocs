@@ -234,6 +234,17 @@ function vec(option: string | undefined, fallback: string): [number, number] {
   return [o.includes("l") ? -1 : o.includes("r") ? 1 : 0, o.includes("u") ? -1 : o.includes("d") ? 1 : 0];
 }
 
+/** Opaque black and white as one pixel word (four bytes written, then read back as a word: no byte-order assumption). */
+const BLACK_WORD = new Uint32Array(Uint8Array.of(0, 0, 0, 255).buffer)[0]!, WHITE_WORD = new Uint32Array(Uint8Array.of(255, 255, 255, 255).buffer)[0]!;
+
+/** The kinds `compositeTransition` draws by position or colour; every other kind is a plain cross-fade. */
+const POSITIONAL = new Set(["cut", "fade", "flash", "push", "pan", "cover", "pull", "uncover", "reveal", "wipe", "split", "circle", "diamond", "plus", "zoom", "newsflash", "wheel", "clock", "wedge", "blinds", "checker", "comb", "strips", "randomBar", "dissolve", "glitter", "shred"]);
+
+/** True when the frame is a plain mix of the two slides: a fade that does not go through black, or a kind with no drawing of its own. */
+function isMixOnly(type: string, option: string): boolean {
+  return type === "fade" ? !option.includes("throughBlack") : !POSITIONAL.has(type);
+}
+
 /**
  * Transition frame at progress p (0..1) from `from` to `to` (same size). `option` is the transition's direction,
  * orientation or spokes as read from the file (`dir`, `orient`+`dir`, `spokes`, `thruBlk`). Unknown kinds fade.
@@ -247,14 +258,34 @@ export function compositeTransition(type: string, from: Bitmap, to: Bitmap, p: n
   const out = new Uint8Array(w * h * 4);
   const k = Math.min(1, Math.max(0, p));
   const opt = option ?? "";
+  // A plain cross-fade (the default, and every kind that is not drawn by position) mixes each byte of the two frames at one weight:
+  // one flat loop over the bytes, the arithmetic the per-pixel mix did for each channel, without a closure per pixel
+  if (isMixOnly(type, opt) && from.width === w && from.height === h && from.rgba.length >= out.length && to.rgba.length >= out.length) {
+    const fa = from.rgba, ta = to.rgba;
+    for (let i = 0; i < out.length; i++) out[i] = Math.round(fa[i]! * (1 - k) + ta[i]! * k);
+    return { width: w, height: h, rgba: out };
+  }
+  // Pixels move as 32-bit words (a pixel is four bytes copied as they are, whatever the byte order); a bitmap whose bytes are not
+  // word-aligned, or are fewer than its size says, is copied into a zero-padded aligned buffer first (missing bytes read as 0)
+  const out32 = new Uint32Array(out.buffer);
+  const words = (b: Bitmap): Uint32Array => {
+    // 1. The common case: the bitmap's own bytes viewed as words, no copy
+    const n = b.width * b.height;
+    if (b.rgba.byteOffset % 4 === 0 && b.rgba.length >= n * 4) return new Uint32Array(b.rgba.buffer, b.rgba.byteOffset, n);
+    // 2. Otherwise an aligned, zero-padded copy: bytes the bitmap does not have read as 0, as an out-of-range read always did
+    const copy = new Uint8Array(n * 4);
+    copy.set(b.rgba.subarray(0, n * 4));
+    return new Uint32Array(copy.buffer);
+  };
+  const fromW = words(from), toW = from === to ? undefined : words(to);
   // Copy one pixel of a source bitmap (or black/white for fades through a colour); outside the bitmap is black
   const put = (b: Bitmap | "black" | "white", x: number, y: number, o: number): void => {
     // Fades through black or white use a constant colour instead of a bitmap
-    if (b === "black" || b === "white") { const v = b === "black" ? 0 : 255; out[o] = v; out[o + 1] = v; out[o + 2] = v; out[o + 3] = 255; return; }
+    if (b === "black") { out32[o >> 2] = BLACK_WORD; return; }
+    if (b === "white") { out32[o >> 2] = WHITE_WORD; return; }
     // Outside the source bitmap (sliding transitions) shows black
-    if (x < 0 || y < 0 || x >= b.width || y >= b.height) { out[o] = 0; out[o + 1] = 0; out[o + 2] = 0; out[o + 3] = 255; return; }
-    const i = (y * b.width + x) * 4;
-    out[o] = b.rgba[i]!; out[o + 1] = b.rgba[i + 1]!; out[o + 2] = b.rgba[i + 2]!; out[o + 3] = b.rgba[i + 3]!;
+    if (x < 0 || y < 0 || x >= b.width || y >= b.height) { out32[o >> 2] = BLACK_WORD; return; }
+    out32[o >> 2] = (b === from ? fromW : toW ?? fromW)[y * b.width + x]!;
   };
   // Mix two sources pixel-wise at weight f
   const mixAt = (a: Bitmap | "black" | "white", b: Bitmap | "black" | "white", f: number, x: number, y: number, o: number): void => {
@@ -268,6 +299,9 @@ export function compositeTransition(type: string, from: Bitmap, to: Bitmap, p: n
   const [vx, vy] = vec(opt, "l");
   const cx = w / 2, cy = h / 2;
   const black = opt.includes("throughBlack");
+  // Offsets that depend on the progress and the size alone: worked out once, not once per pixel (the same expressions)
+  const moveX = Math.round(vx * k * w), moveY = Math.round(vy * k * h);
+  const coverX = Math.round(vx * (k - 1) * w), coverY = Math.round(vy * (k - 1) * h);
   // Per pixel: pick (or mix) a source by the transition's geometry
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const o = (y * w + x) * 4;
@@ -278,26 +312,27 @@ export function compositeTransition(type: string, from: Bitmap, to: Bitmap, p: n
       case "flash": if (k < 0.5) mixAt(from, "white", k * 2, x, y, o); else mixAt("white", to, k * 2 - 1, x, y, o); break;
       // Push and pan: both slides travel together in the movement direction
       case "push": case "pan": {
-        const ox = Math.round(vx * k * w), oy = Math.round(vy * k * h);
+        const ox = moveX, oy = moveY;
         const fx = x - ox, fy = y - oy;
         if (fx >= 0 && fx < w && fy >= 0 && fy < h) put(from, fx, fy, o); else put(to, x - ox + vx * w, y - oy + vy * h, o);
         break;
       }
       // Cover: the new slide travels in over the old one
       case "cover": {
-        const tx = x - Math.round(vx * (k - 1) * w), ty = y - Math.round(vy * (k - 1) * h);
+        const tx = x - coverX, ty = y - coverY;
         if (tx >= 0 && tx < w && ty >= 0 && ty < h) put(to, tx, ty, o); else put(from, x, y, o);
         break;
       }
       // Uncover/pull and reveal: the old slide travels away, uncovering the new one
       case "pull": case "uncover": case "reveal": {
-        const fx = x - Math.round(vx * k * w), fy = y - Math.round(vy * k * h);
+        const fx = x - moveX, fy = y - moveY;
         if (fx >= 0 && fx < w && fy >= 0 && fy < h) put(from, fx, fy, o); else put(to, x, y, o);
         break;
       }
       // Wipe: an edge sweeps in the movement direction (diagonals sweep along both axes)
       case "wipe": {
-        const [wx, wy] = vec(opt, "l");
+        // The sweep direction is the movement vector worked out above (it was the same call, made again for every pixel)
+        const wx = vx, wy = vy;
         const along = (wx ? (wx > 0 ? u : 1 - u) : 0) + (wy ? (wy > 0 ? v : 1 - v) : 0);
         put(along / (Math.abs(wx) + Math.abs(wy) || 1) <= k ? to : from, x, y, o);
         break;

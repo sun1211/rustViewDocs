@@ -9,4 +9,5 @@ export * from "./use-sheet.js";
 export * from "./use-search.js";
 export * from "./use-workspace-search.js";
 export * from "./use-slide-show.js";
+export * from "./use-memory-release.js";
 export * from "./is-gone.js";

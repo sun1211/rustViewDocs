@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import type { Bitmap, SlidesHandle } from "@viewdocs/core";
 import { compositeTransition } from "../src/slides/anim.js";
 import { motionAt, parseMotionPath } from "../src/slides/motion.js";
-import { openBytes, pixel } from "./helpers.js";
+import { createHash } from "node:crypto";
+import { openBytes, pixel, countingSlides } from "./helpers.js";
 import { P_NS, clickTiming, effect, pptxOf, rectShape } from "./fixtures/slides.js";
+import { PNG } from "./fixtures/ooxml.js";
+import { compositeTransitionReference } from "./fixtures/composite-reference.js";
 
 const EMU = 12700;
 /** Opens a deck and returns its slides handle. */
@@ -296,4 +299,98 @@ describe("slide effects", () => {
     expect(h.hitTest(0, { x: 170, y: 125 })?.shapeId).toBe(4);
     expect(h.warnings.find((w) => w.code === "object-not-drawn")).toBeUndefined();
   });
+});
+
+describe("slide-show transitions draw each slide once", () => {
+  /** Two slides that each draw a picture (so a draw is observable through the picture cache); slide 2 fades, pushes or wipes in. */
+  const transitionDeck = (inner: string): Uint8Array => {
+    // Both slides carry the same small PNG, so every slide draw goes through the picture cache once
+    const pic = (id: number): string => `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="Pic"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/></p:blipFill><p:spPr><a:xfrm><a:off x="${100 * EMU}" y="${100 * EMU}"/><a:ext cx="${200 * EMU}" cy="${200 * EMU}"/></a:xfrm></p:spPr></p:pic>`;
+    const shared = { rels: [["rId2", "image", "../media/p.png"]] as const, parts: { "ppt/media/p.png": PNG } };
+    return pptxOf([
+      { tree: rectShape(5, 0, 0, 300 * EMU, 300 * EMU, "2255CC") + pic(6), ...shared },
+      { tree: rectShape(5, 200 * EMU, 100 * EMU, 400 * EMU, 300 * EMU, "CC5522") + pic(6), transition: `<p:transition dur="800">${inner}</p:transition>`, ...shared },
+    ]);
+  };
+  /** SHA-256 of bytes (short). */
+  const sha = (b: Uint8Array): string => createHash("sha256").update(b).digest("hex").slice(0, 16);
+  const KINDS: readonly (readonly [string, string])[] = [["fade", "<p:fade/>"], ["push", '<p:push dir="l"/>'], ["wipe", '<p:wipe dir="r"/>'], ["circle", "<p:circle/>"]];
+
+  it("[F-PERF-06] every frame of a fade, push, wipe and circle equals the frame an uncached controller draws, and the two slides are drawn once", async () => {
+    for (const [name, inner] of KINDS) {
+      const bytes = transitionDeck(inner);
+      const cached = countingSlides(bytes);
+      cached.handle.show.start();
+      const step = cached.handle.show.next()!;
+      const duration = step.transition!.durationMs;
+      expect(step.transition?.type, name).toBe(name);
+      // Frames over the transition, on one controller: the cache fills on the first and serves the rest
+      const fractions = [0, 0.25, 0.5, 0.75, 0.99];
+      const frames: Bitmap[] = [];
+      for (const f of fractions) frames.push(await cached.handle.show.frame(f * duration, 1));
+      // Two slides, one picture each, drawn once for the whole transition (before the change: twice per frame)
+      expect(cached.images.draws, `${name}: slide draws`).toBe(2);
+      // A fresh controller per frame has nothing cached: its pixels are the reference
+      for (const [i, f] of fractions.entries()) {
+        const fresh = countingSlides(bytes);
+        fresh.handle.show.start(); fresh.handle.show.next();
+        const reference = await fresh.handle.show.frame(f * duration, 1);
+        expect(sha(frames[i]!.rgba), `${name} at ${f}`).toBe(sha(reference.rgba));
+      }
+    }
+  });
+
+  it("[F-PERF-06] a step change, another scale and the end of the transition all drop the cached pair", async () => {
+    const h = countingSlides(transitionDeck("<p:fade/>"));
+    h.handle.show.start(); h.handle.show.next();
+    const first = await h.handle.show.frame(200, 1);
+    expect(h.images.draws).toBe(2);
+    // A different scale is a different pair: both slides are drawn again at that size
+    const small = await h.handle.show.frame(200, 0.5);
+    expect(h.images.draws).toBe(4);
+    expect(small.width).toBeLessThan(first.width);
+    // Going back and entering again rebuilds the pair (the step changed in between) and gives the same pixels
+    h.handle.show.previous(); h.handle.show.next();
+    const again = await h.handle.show.frame(200, 1);
+    expect(h.images.draws).toBe(6);
+    expect(sha(again.rgba)).toBe(sha(first.rgba));
+    // The settled frame after the transition is not a composite, and it releases the pair
+    const settled = await h.handle.show.frame(900, 1);
+    expect(settled.width).toBe(first.width);
+  });
+
+  it("[F-PERF-06] compositing never writes into the two bitmaps it is given", () => {
+    // The cache hands the same two bitmaps to every frame, so a writer would corrupt the next frame
+    const a = solid(40, 30, [200, 20, 20]), b = solid(40, 30, [20, 20, 200]);
+    for (const type of ["fade", "push", "wipe", "circle", "flash", "split", "checker", "zoom", "cube", "flip"]) {
+      const before = [sha(a.rgba), sha(b.rgba)];
+      compositeTransition(type, a, b, 0.4, "");
+      expect([sha(a.rgba), sha(b.rgba)], type).toEqual(before);
+    }
+  });
+
+  it("[F-PERF-06] every kind of transition composites the bytes of the per-pixel compositor, for every option and progress", () => {
+    // Positional kinds, kinds drawn from layers (3-D), kinds the compositor does not know (they fade), and the options that steer them
+    const types = ["cut", "fade", "flash", "push", "pan", "cover", "pull", "uncover", "reveal", "wipe", "split", "circle", "diamond", "plus", "zoom", "newsflash", "wheel", "clock", "wedge", "blinds", "checker", "comb", "strips", "randomBar", "dissolve", "glitter", "shred", "cube", "flip", "ripple", "vortex", "honeycomb", "doors", "window", "ferris", "gallery", "conveyor", "rotate", "orbit", "flythrough", "unknownKind", ""];
+    const options = ["", "l", "r", "u", "d", "lu", "rd", "ru", "ld", "horz", "vert", "in", "out", "horzin", "vertout", "throughBlack", "2", "8", "counterClockwise", "wedge"];
+    const progress = [0, 0.04, 0.25, 0.5, 0.77, 0.99, 1, -0.5, 1.5, Number.NaN];
+    let n = 0;
+    for (const type of types) for (const option of options) {
+      // A different small bitmap for each combination, so a mix-up between the two frames or two pixels shows
+      const next = ((): (() => number) => { let r = (++n * 2654435761) >>> 0 || 1; return () => { r ^= r << 13; r >>>= 0; r ^= r >>> 17; r ^= r << 5; r >>>= 0; return r / 4294967296; }; })();
+      const w = 1 + Math.floor(next() * 23), h = 1 + Math.floor(next() * 23);
+      const frame = (fw: number, fh: number): Bitmap => ({ width: fw, height: fh, rgba: Uint8Array.from({ length: fw * fh * 4 }, (_, i) => (i % 4 === 3 ? (next() < 0.9 ? 255 : Math.floor(next() * 256)) : Math.floor(next() * 256))) });
+      const to = frame(w, h);
+      // One combination in eight has a `from` of another size, and one in eleven a misaligned or short buffer (hostile inputs)
+      const from = n % 8 === 0 ? frame(1 + Math.floor(next() * 23), 1 + Math.floor(next() * 23)) : frame(w, h);
+      const odd = n % 11 === 0 ? { width: w, height: h, rgba: new Uint8Array(from.rgba.length + 1).subarray(1) } : n % 13 === 0 ? { width: from.width, height: from.height, rgba: from.rgba.subarray(0, Math.floor(from.rgba.length / 2)) } : from;
+      if (odd !== from && odd.rgba.length === from.rgba.length) odd.rgba.set(from.rgba);
+      for (const p of progress) {
+        const got = compositeTransition(type, odd, to, p, option), want = compositeTransitionReference(type, odd, to, p, option);
+        expect([got.width, got.height], `${type} ${option} ${p}`).toEqual([want.width, want.height]);
+        // Native comparison; only a mismatch pays for the readable diff
+        if (Buffer.compare(Buffer.from(got.rgba), Buffer.from(want.rgba)) !== 0) expect(got.rgba, `${type} "${option}" at ${p} (${w}x${h}, case ${n})`).toEqual(want.rgba);
+      }
+    }
+  }, 120_000);
 });

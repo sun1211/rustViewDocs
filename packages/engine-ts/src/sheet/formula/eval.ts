@@ -32,7 +32,7 @@ export function rawToScalar(raw: Raw): Scalar {
 /** The sheet model by name (case-insensitive). */
 function sheetOf(wb: WorkbookModel, name: string): WorkbookModel["sheets"][number]["model"] | undefined {
   const lower = name.toLowerCase();
-  return wb.sheets.find((s) => s.model.name.toLowerCase() === lower)?.model;
+  return wb.sheets.find((s) => s.meta.name.toLowerCase() === lower)?.model;
 }
 
 /** Clamps whole-column/row ranges to the sheet's used area so iteration stays bounded. */

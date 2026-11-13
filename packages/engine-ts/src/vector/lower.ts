@@ -6,7 +6,8 @@
 // render::group (Composite), render::paint (set_paint); a node's compositing rules are those of `draw_layer_node_now`.
 
 import type { FontDb } from "../fonts/font-db.js";
-import type { BlendMode, DisplayOp, GroupFilter, PageDisplay, Paint, SoftMask } from "../pdf/display.js";
+import type { BlendMode, DisplayOp, GroupFilter, PageDisplay, Paint, PdfImage, SoftMask } from "../pdf/display.js";
+import type { PictureKeeper } from "../image/picture-cache.js";
 import { PdfPath, applyMatrix, meanScale, multiply, type Matrix } from "../pdf/geometry.js";
 import { decodeImage, imageSize } from "../image/decode.js";
 import { effectFilters } from "./effects.js";
@@ -190,10 +191,13 @@ function imageOps(env: Env, n: VNode, s: State): void {
     const blob = env.doc.images.get(k.key);
     const size = blob?.bytes ? imageSize(blob.bytes) : undefined;
     if (blob?.bytes && size) {
-      let decoded: ReturnType<typeof decodeImage> | undefined;
+      // The decoded image is made once and the same object is returned every time: caches of reduced copies are keyed by it
+      let image: PdfImage | undefined;
       let tried = false;
       const data = blob.bytes;
-      ref = { width: size.w, height: size.h, get: () => { if (!tried) { tried = true; decoded = decodeImage(data); } return decoded ? { width: decoded.width, height: decoded.height, stencil: false, rgba: decoded.rgba } : undefined; } };
+      const decode = (): PdfImage | undefined => { const decoded = decodeImage(data); return decoded ? { width: decoded.width, height: decoded.height, stencil: false, rgba: decoded.rgba } : undefined; };
+      // With a budget the picture cache keeps it under the image's own bytes (shared by every artboard that shows it)
+      ref = { width: size.w, height: size.h, get: () => { if (env.pictures) return env.pictures.keep(data, "vector-image", decode); if (!tried) { tried = true; image = decode(); } return image; } };
     }
     env.images.set(k.key, ref);
   }
@@ -338,7 +342,7 @@ export function lowerArtboard(env: Env, board: VArtboard): PageDisplay {
 }
 
 /** A fresh lowering environment for one artboard. */
-export function newEnv(doc: VDocument, board: VArtboard, fonts: FontDb, note: (what: string) => void): Env {
-  return { doc, note, fonts, ops: 0, repeats: 0, symbolDepth: 0, boxes: new WeakMap(), images: new Map(), patterns: new Map(), width: board.x1 - board.x0, height: board.y1 - board.y0 };
+export function newEnv(doc: VDocument, board: VArtboard, fonts: FontDb, note: (what: string) => void, pictures?: PictureKeeper): Env {
+  return { doc, note, fonts, ops: 0, repeats: 0, symbolDepth: 0, boxes: new WeakMap(), images: new Map(), pictures, patterns: new Map(), width: board.x1 - board.x0, height: board.y1 - board.y0 };
 }
 

@@ -239,6 +239,11 @@ Found and measured with the probes of `desktop/convention.md`; the findings, num
 | F-PERF-03 | The page background fills the canvas with the bytes that compositing it pixel by pixel would give | `engine-ts/test/perf-equivalence.test.ts` | done |
 | F-PERF-04 | The XML parser's fast paths read documents (well-formed and damaged) exactly like the general reader | `engine-ts/test/xml-differential.test.ts` | done |
 
+Round 3 (2026-11-12 to 13: images, memory, long sessions, start-up) continues the numbering with `F-PERF-05` to `F-PERF-26`, `F-PROTO-09`,
+`F-UI-18`, `F-DESK-192` to `F-DESK-194` and `F-VIEWER-16`; their table, with what each guards, what was measured and what was
+measured to be not worth building, is [`performance-round-3-plan.md`](performance-round-3-plan.md) §8 and §9, and the decisions are in
+[ADR 0026](../adr/0026-no-bitmap-codec-no-rasteriser-pool.md) and [ADR 0027](../adr/0027-memory-release-and-protocol-v3.md).
+
 ## 3. Performance
 
 Measured with `apps/desktop/e2e/perf.mjs` on the development machine (Apple silicon, built app, real engine in the

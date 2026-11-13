@@ -21,7 +21,10 @@ export interface ViewerDocument {
   readonly sizeBytes: number;
   readonly kind: DocumentKind;
   readonly info: DocumentInfo;
+  /** What the reader skipped or approximated, as it stands now: a Word document learns it truncated its pages only once it is laid out. */
   readonly warnings: readonly Warning[];
+  /** The warnings that were not yet known when the open dialog showed its list (kinds that appeared after the first layout). */
+  readonly lateWarnings?: readonly Warning[];
   readonly missingFonts: readonly string[];
   readonly changedOnDisk: boolean;
   /** Pages (word), slides (slides) or sheet tabs (sheet). */
@@ -107,6 +110,13 @@ export type LinkResult =
 
 /** Direction of a search step. */
 export type SearchDirection = "next" | "previous";
+
+/**
+ * How much memory the host may give back: `background` (the window has been hidden or the user idle for a while) drops the
+ * host's bitmap cache and the engine's decoded pictures; `suspend` (the system is going to sleep or the screen is locked) also
+ * drops the sheet cell bands. Open documents and the search index are kept in both cases.
+ */
+export type MemoryReleaseLevel = "background" | "suspend";
 
 /** The viewer API. Every async method accepts an `AbortSignal` last where it can take long (convention §7). */
 export interface ViewerApi {
@@ -218,4 +228,8 @@ export interface ViewerApi {
   updateView(patch: Partial<ViewSettings>): Promise<void>;
   /** Clears the recent list. */
   clearRecents(): Promise<void>;
+
+  // ---- memory ----------------------------------------------------------------------------------
+  /** Gives back what can be rebuilt (see `MemoryReleaseLevel`); nothing the user can see changes, and what is needed again is made again. */
+  releaseMemory(level: MemoryReleaseLevel): Promise<void>;
 }

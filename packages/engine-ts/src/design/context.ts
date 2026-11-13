@@ -1,6 +1,7 @@
 // What lowering shares between its parts: the environment of one screen, the walk's state, the op fields every op carries, page boxes and the
 // conversion of a paint to the display list's paint.
 
+import type { PictureKeeper } from "../image/picture-cache.js";
 import type { TextRun } from "@viewdocs/core";
 import type { FontDb } from "../fonts/font-db.js";
 import type { BlendMode, Clip, DisplayOp, ImageRef, OpBase, Paint, SoftMask } from "../pdf/display.js";
@@ -20,6 +21,8 @@ export interface Env {
   /** Ops produced so far. */
   ops: number;
   readonly images: Map<string, ImageRef | undefined>;
+  /** The engine's picture budget: a decoded image is kept there, once for the whole document, not once per lowered screen. */
+  readonly pictures?: PictureKeeper | undefined;
   /** Text lines collected while lowering (for search and copy). */
   readonly runs: TextRun[];
   /** Screen size in points, for culling. */

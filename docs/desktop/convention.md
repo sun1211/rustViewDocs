@@ -72,11 +72,20 @@ script name is passed on to the probe:
 pnpm bench                  # startup + calls + perf + engine in one go, one build
 pnpm bench:startup [runs]   # cold launches: window, first paint, home screen; click to first pixels of Word, Slides, Sheet
 pnpm bench:calls            # every viewer call with its wait and bytes, and the main thread's paint cost
-pnpm bench:calls:retina     # the same at a device scale factor of 2 (19 MiB pages)
+pnpm bench:calls:retina     # the same at a device scale factor of 2 (19 MiB pages); waits 1.5 s before opening (CALLS_SETTLE_MS=0 for the first moments of the app)
 pnpm bench:perf             # 177-page Word document and the 200,000-row sheet: first page, scrolling, jump to the end
 pnpm bench:engine [runs]    # engine phases in plain Node: fonts, open, layout, render, thumbnail
 pnpm bench:digest a.json    # SHA-256 of every fixture's pages, text runs and sheet windows: an optimisation must not change it
+pnpm bench:images [runs]    # image micro-benchmarks on the sources: drawImage, reduceBox, JPEG and PNG decoding, a scanned PDF page
+pnpm bench:photos           # bench:engine plus 12 MP photo documents: a Word report, a deck with a photo on its master, a scanned PDF (BENCH_REDUCED_JPEG=0 turns reduced-size decoding off, for an A/B run)
+pnpm bench:soak [--hide=N]  # a long session in the built app: opens the photo documents, scrolls, closes, hides; memory per process and the app's own cache sizes
+pnpm bench:show [runs]      # frames drawn during a one-second fade of the slide show at a retina scale (cold and warm)
+pnpm bench:interact         # fast scroll (renders run or cancelled) and a zoom while search indexing runs; --app=<folder> measures another build
+node apps/desktop/e2e/startup.mjs 5 --cold   # cold launches after `sudo -n purge` (only where that is allowed without a password)
 ```
+
+Budgets (a warning in the build log, never a failure): the engine bundle `host.cjs` 2.2 MB and the renderer scripts 450 KB. The build prints
+both sizes, so growth is seen when it happens.
 
 The CPU profiles are run by hand (`NODE_OPTIONS="--cpu-prof --cpu-prof-dir=prof" npx vite-node apps/desktop/e2e/profile-open.mjs`;
 `profile-sheet.mjs <file.xlsx>` for a big sheet) and read in the Chrome DevTools performance panel.

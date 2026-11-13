@@ -72,6 +72,9 @@ await page.addInitScript(instrument);
 await page.reload();
 await page.waitForSelector('[data-testid="empty-state"]');
 
+// A person opens a file seconds after the app starts, not within 100 ms: let the engine's background work (its rasteriser threads
+// start 200 ms after it is ready) settle first, so the probe sees the app as it is used (CALLS_SETTLE_MS=0 for the very first moments)
+await page.waitForTimeout(Number(process.env.CALLS_SETTLE_MS ?? 1500));
 for (const [label, key, selector] of [["word 4 pages", "report", "page-canvas"], ["pitch deck", "deck", "page-canvas"], ["budget sheet", "budget", "sheet-canvas"]]) {
   // 1. Open the file through the scripted dialog and wait for its first pixels
   await page.evaluate(() => { window.__calls.length = 0; });
