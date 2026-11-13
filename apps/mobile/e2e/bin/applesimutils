@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+/**
+ * Minimal stand-in for Wix's `applesimutils`, backed only by `xcrun simctl`.
+ *
+ * Detox's iOS simulator driver shells out to `applesimutils` to find a device
+ * (`--list`) and for a few extras. The extras the ViewDocs suite uses (microphone
+ * permission) already go through `simctl privacy`, so the only calls that reach this
+ * script are `--version` and `--list`. Anything else fails loudly instead of being
+ * silently ignored. Install the real tool instead if a spec ever needs biometrics,
+ * keychain reset or notification permissions. See docs/mobile/convention.md (End-to-end suite).
+ */
+const { execFileSync } = require('node:child_process');
+
+const VERSION = '0.9.12';
+const args = process.argv.slice(2);
+
+if (args.includes('--version')) {
+  console.log(VERSION);
+  process.exit(0);
+}
+if (!args.includes('--list')) {
+  console.error(`applesimutils shim: unsupported arguments: ${args.join(' ')}`);
+  process.exit(1);
+}
+
+const flag = (name) => {
+  const i = args.indexOf(`--${name}`);
+  return i === -1 ? undefined : args[i + 1];
+};
+const simctl = (...a) => JSON.parse(execFileSync('xcrun', ['simctl', ...a, '-j'], { maxBuffer: 64 * 1024 * 1024 }).toString());
+
+const runtimes = new Map(simctl('list', 'runtimes').runtimes.map((r) => [r.identifier, r]));
+const deviceTypes = new Map(simctl('list', 'devicetypes').devicetypes.map((t) => [t.identifier, t]));
+
+const all = [];
+for (const [runtimeId, devices] of Object.entries(simctl('list', 'devices', 'available').devices)) {
+  const runtime = runtimes.get(runtimeId);
+  if (runtime === undefined) continue;
+  for (const d of devices) {
+    const type = deviceTypes.get(d.deviceTypeIdentifier);
+    all.push({
+      udid: d.udid,
+      name: d.name,
+      state: d.state,
+      version: runtime.version,
+      identifier: d.udid,
+      deviceType: { identifier: d.deviceTypeIdentifier, name: type?.name ?? d.name, productFamily: type?.productFamily },
+      os: { identifier: runtime.identifier, name: runtime.name, version: runtime.version, buildversion: runtime.buildversion },
+    });
+  }
+}
+
+const byId = flag('byId');
+const byName = flag('byName');
+const byType = flag('byType');
+const byOS = flag('byOS');
+const max = Number(flag('maxResults') ?? Infinity);
+
+const result = all
+  .filter((d) => byId === undefined || d.udid === byId)
+  .filter((d) => byName === undefined || d.name === byName)
+  .filter((d) => byType === undefined || d.deviceType.name === byType)
+  .filter((d) => byOS === undefined || d.os.name === byOS || d.os.version === byOS || d.os.name === `iOS ${byOS}`)
+  .slice(0, max);
+
+console.log(JSON.stringify(result, null, 2));
