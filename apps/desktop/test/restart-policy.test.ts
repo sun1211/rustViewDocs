@@ -1,4 +1,4 @@
-// [F-DESK-193] The engine process is restarted with back-off, and given up on after three exits within a minute, so a document that
+// [F-DESK-193] The engine process is restarted with back-off, and given up on at a fourth exit within a minute (after three restarts), so a document that
 // crashes it cannot make the window reload for ever.
 import { describe, expect, it } from "vitest";
 import { RESTART_DELAYS_MS, RESTART_WINDOW_MS, nextRestart } from "../src/main/restart-policy.js";

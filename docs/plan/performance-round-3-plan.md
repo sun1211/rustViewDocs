@@ -8,7 +8,11 @@ Scope: every **new** finding (N-1 to N-14 and the low items of review §4.4), an
 (O-1 to O-4, O-6 to O-8). Items that need an owner decision are planned too, but they are marked and wait for the decision
 in §2.
 
-Status: **plan, for review.** No code has been changed.
+Status: **implemented** (2026-11-13). Every step is built or was ruled out by its own measurement; each section ends with
+the result where it differs from the plan, and the review's §1 table has the measured numbers. The round landed as one commit
+(`941829f`, also merged as `51787cd` through the mobile branch), not one commit per step as rule 3 asks; the ids were switched on
+together in §9. A follow-up review against this plan fixed the gaps it found (late sheet warnings, the indexing yield during dialogs,
+the media bytes kept by open packages, a timing-sensitive protocol test) and brought this document in line with the code.
 
 ## 0. Rules for this round
 
@@ -71,6 +75,9 @@ These are the owner's to make. Each has a recommendation. The steps that depend 
 | D-7 | N-9: engine bitmap cache budget on desktop | 256 MiB today | **64 MiB** (web 32, mobile 16) |
 | D-8 | N-4: budget for decoded pictures and their reduced copies | none today | **256 MiB desktop**, 128 web, 64 mobile, as a new `OpenLimits.maxDecodedImageBytes` |
 
+**As built:** D-1 (b), D-2 (b), D-3 (b: spike, no-go), D-4 (a), D-5 (b: spike, no-go), and D-6, D-7 and D-8 with the recommended
+values.
+
 ## 3. Phase 0: measurement and fixtures
 
 Nothing in phases 1 to 5 can be judged without these. None of them changes the product.
@@ -103,7 +110,9 @@ next to them.
 | `e2e/show-fps.mjs` | new | built app at DPR 2: start a show on the photo deck with a 1 s fade, count frames drawn and the median frame time |
 | `e2e/startup.mjs --cold` | extended | runs `sudo -n purge` before each launch when allowed, otherwise prints that the cold mode is unavailable; manual only (review §3.3) |
 
-Scripts: `pnpm bench:images`, `pnpm bench:soak`, `pnpm bench:show` next to the existing `bench:*` scripts. They print medians,
+Scripts: `pnpm bench:images`, `pnpm bench:soak`, `pnpm bench:show` next to the existing `bench:*` scripts. Built in addition:
+`pnpm bench:photos` (the photo cases of `bench-engine.mjs`, used for the N-6b A/B) and `pnpm bench:interact` (fast zoom and fast
+scroll while indexing runs, the measurement of §6.2 and §6.3). They print medians,
 like the others, and are not part of the pass/fail suite.
 
 ### 3.3 Baselines
@@ -193,6 +202,8 @@ byte-equal to the same renders from fresh handles; the second render does not ca
 px, transparent and opaque sources, crops, flips, opacities, destinations that are fractional, partly off-canvas, smaller
 (with box reduction) and larger, with and without `clipBox`, `clipMask` and `blendFn`. Output bytes must be equal.
 *Measure:* `bench:images` (target: the 504 ms case under 90 ms) and `bench:engine` photo docx.
+*Result:* built as planned, byte-identical. The retina case went from 562 to 134 ms, so the 90 ms target was **not met**; the rest
+is the bilinear arithmetic itself, kept operand for operand so the pixels do not change. At scale 1.5: 291 to 56 ms.
 
 ### 4.5 PDF image paint without objects per pixel: `F-PERF-09`
 
@@ -212,6 +223,11 @@ px, transparent and opaque sources, crops, flips, opacities, destinations that a
 *Guard:* `[F-PERF-09]` in `pdf-render.test.ts`: a differential test against the old `drawImage` with random matrices
 (upright, flipped, fractional edges, rotated), stencils, `/Interpolate` on and off, soft masks and clip paths, byte-equal.
 *Measure:* `bench:engine` scan PDF.
+*Result (built differently, same guard):* there is no separate loop for the inside of upright images. Every image, rotated or not,
+still gets its coverage from the same polygon accumulation, now through `Canvas.fillPolylinesInto`, which asks the paint for a colour
+in a scratch array and composites it with `blendRgba`. The work per pixel that was removed is the allocation: the array of
+`bilinearOrNearest` and the colour object. This is byte-identical by construction (the same accumulation, the same sampling
+arithmetic, the same compositing), keeps one path for every matrix, and was enough: scan PDF zoom step 255 to 174 ms with §4.3.
 
 ### 4.6 N-6a JPEG decoder speed-up: `F-PERF-10`
 
@@ -235,6 +251,8 @@ looks up a `Map` after each bit; colour conversion builds a new array with `plan
 Every JPEG in `fixtures/images/`, 500 encoder-made JPEGs (random sizes 1 to 64 px, 4:4:4 and 4:2:0, restart intervals),
 and 5,000 mutations of them (flipped bytes, truncations, marker damage) give equal output, or both give `undefined`.
 *Measure:* `bench:images` (target: 12 MP under 300 ms).
+*Result:* built as planned, byte-identical on valid and damaged files. A 12 MP JPEG went from 1,418 to 561 ms, so the 300 ms target
+was **not met**: the Huffman decode is now the floor. N-6b (§8.5) reduces the work for thumbnails and overviews instead.
 
 ## 5. Phase 2: memory lifecycle (pixels identical)
 
@@ -304,6 +322,10 @@ caches; a revision bump removes the old revision's entries and keeps the other d
 
 *Pixels:* identical. Behaviour: when the user returns, pages on screen are drawn at once; pages scrolled to after that are
 rendered again (and their pictures decoded again).
+*Added by the follow-up review:* the engine's release also drops the media parts each open package keeps (§4.1: up to 64 MiB per
+Word, sheet or slide package, outside the picture budget). The engine tracks the packages of the open documents and forgets one when
+its document is disposed; `TsDocumentEngine.mediaBytes` is the probe. Bytes that a document model or a cached slide scene still
+refers to stay alive through that reference, so the release frees what nothing else holds.
 *Guards:*
 - `[F-PERF-14]` in `core/test`: `releaseMemory` empties the render cache and calls the engine hook; open documents still
   render the same bytes afterwards.
@@ -345,6 +367,11 @@ read through the display path.
 2. `apps/desktop/src/engine/host.ts` keeps that count and passes `createViewer` a `yieldToHost` that waits a 0 ms timer,
    then, while the count is above 0, waits in 4 ms steps, **at most 250 ms per slice**, so indexing always finishes.
 3. `searchLimitsFor("desktop").sliceMillis` goes from 12 to 8.
+
+*Result:* built as planned, with one change from the follow-up review: the opening calls (`pickAndOpen`, `openFiles`,
+`openRecent`, `reload`) do not count either. They stay pending while the file picker or an open dialog (password, large file) waits
+for the user, and counting them held indexing to one 8 ms slice every quarter of a second for as long as the dialog was up. The
+measurement used `bench:interact` instead of a new `bench:calls` case.
 
 *Guard:* `[F-PERF-17]` in `core/test` (indexing with a fake busy host: no slice starts while busy until the 250 ms cap, then
 it goes on; the results equal those of an idle run) and in `protocol/test` (the count excludes search methods and returns to
@@ -401,6 +428,9 @@ not idle do not re-render the show.
 4. After a successful restart, the reloaded window shows a notification "The viewer restarted" (desktop follow-ups §7).
    Main passes a `?restarted=1` query to `loadFile`, and `ViewerRoot` reads it through `HostBridge`.
 
+*As built:* the first three exits within 60 s restart the engine (after 0, 500 and 2000 ms); a fourth within that minute is given up
+on. Main reloads the window with `?restarted=1` and the UI shows "The viewer restarted"; give-up sends `"stopped"` and the renderer
+replaces the app with `EngineStoppedState` and its Restart button.
 *Guards:* `[F-DESK-193]` in `apps/desktop/test/restart-policy.test.ts`: the delays, the window and the give-up.
 `[F-DESK-194]` in `e2e/specs/16-memory.spec.mjs` (or `01-shell`): kill the engine process (its pid from
 `app.getAppMetrics()`, type `Utility`); the window reloads and shows the notification; with
@@ -419,6 +449,15 @@ after three tries and does not spin.
 
 *Guard:* `[F-VIEWER-16]` in `core/test`: with `maxPages: 5`, the snapshot after `pageSizes` lists `pages-truncated` and
 the notification is queued once (not again on the next `pageSizes`).
+*Result (built differently):*
+- Core does not push the notification. `ViewerDocument` gained `lateWarnings` (the warnings the open dialog could not list), and
+  `ViewerApp` turns each one into a "warning" notice, once per document, kind and count.
+- Live warnings are read only for **Word and sheets**. Decks learn their substituted fonts and PDFs their skipped images as pages
+  are drawn; surfacing that as a late notice broke six E2E specs (the slide-show and palette baselines, and F-DESK-172 "cancelling is
+  silent"), so those kinds keep the open dialog's list.
+- Sheets were added by the follow-up review, for §8.2: a sheet that cannot be read when it is first shown adds `sheet-skipped`.
+  The count above the dialog's count is late, and `sheetGeometry` publishes when it changes. Before, that warning never reached the
+  user: only the placeholder cell showed.
 
 ## 8. Phase 5: larger items
 
@@ -451,9 +490,10 @@ warning is added to `handle.warnings` (which reaches the user through 7.2). Reca
 other sheets parse those sheets on demand.
 *Guard:* `[F-PERF-21]` in `sheet.test.ts`: open reads one sheet; switching sheets parses the next; models equal to the
 eager ones; a damaged second sheet opens the workbook and warns when shown.
-*Result (built, D-2 a):* guard tests are in `sheet-lazy.test.ts` (six). Opening a workbook of five sheets of 40,000 rows each
+*Result (built, D-2 b):* guard tests are in `sheet-lazy.test.ts` (six). Opening a workbook of five sheets of 40,000 rows each
 went from 637 ms to 185 ms (Node), because only the first sheet is read at open; a sheet that cannot be read becomes a one-cell
-placeholder, `sheet-skipped` is counted once when it is first shown, and recalculation reads the sheets a formula refers to.
+placeholder, `sheet-skipped` is counted once when it is first shown and reaches the reader as a late warning (§7.2), and
+recalculation reads the sheets a formula refers to.
 *A trade-off found by the final E2E run:* the first version parsed nothing at open (71 ms for that workbook). For a one-sheet
 workbook the whole parse then moved in front of the first `sheetGeometry` call (580 ms for the 200,000-row fixture) and a
 request sent just after the file appeared, such as closing it, waited 400 to 500 ms behind it (it made F-DESK-88 fail three times
@@ -572,18 +612,18 @@ The ids are written in backticks until their step lands (rule 4). The step's com
 | F-PERF-11 | Decoded pictures and their reduced copies stay within one byte budget, with equal pixels when decoded again | `engine-ts/test/picture-cache.test.ts` | 2 | **done** |
 | F-PERF-12 | The host's bitmap cache budget follows the platform profile | `core/test` | 2 | **done** |
 | F-PERF-13 | The UI caches forget a closed document and a document's older layouts | `react/test/react.test.ts` | 2 | **done** |
-| F-PERF-14 | Releasing memory empties the host caches and keeps the pages on screen | `core/test`, `react/test` | 2 | **done** |
+| F-PERF-14 | Releasing memory empties the host caches (and the media bytes the open packages kept) and keeps the pages on screen | `core/test`, `react/test`, `engine-ts/test/picture-cache.test.ts` | 2 | **done** |
 | F-PROTO-09 | `releaseMemory` crosses the transport; bad levels never reach core | `protocol/test` | 2 | **done** |
 | F-DESK-192 | Hidden for a while, the app releases its caches; shown again, the page on screen is intact and is not rendered again | E2E `16-memory` | 2 | **done** |
 | F-PERF-15 | The UI cell map of a sheet stays bounded while scrolling and never drops the visible tiles | `react/test` | 2 | **done** |
 | F-PERF-16 | Reading a PDF's text for search does not push the pages being viewed out of the page cache | `engine-ts/test/pdf-text.test.ts` | 3 | **done** |
-| F-PERF-17 | Search indexing waits while the page being read is requested, at most a bounded time per slice | `core/test`, `protocol/test` | 3 | **done** |
+| F-PERF-17 | Search indexing waits while the page being read is requested, at most a bounded time per slice; opening calls that wait on the user do not hold it back | `core/test`, `protocol/test` | 3 | **done** |
 | F-PERF-18 | A request cancelled before it starts never reaches the viewer and still gets exactly one answer | `protocol/test` | 3 | **done** |
 | F-PERF-19 | Snapshots keep the objects of unchanged documents, so nothing re-renders for them | `react/test` | 3 | **done** |
 | F-UI-18 | Thumbnail scrolling renders once per frame; the slide show does not re-render on every pointer move | `ui-dom/test` | 3 | **done** |
-| F-DESK-193 | The engine is restarted with back-off and given up after three exits in a minute | `apps/desktop/test/restart-policy.test.ts` | 4 | **done** |
+| F-DESK-193 | The engine is restarted with back-off three times and given up on at a fourth exit within a minute | `apps/desktop/test/restart-policy.test.ts` | 4 | **done** |
 | F-DESK-194 | After an engine restart the user is told; after giving up the app shows a stopped state instead of looping | E2E `16-memory` | 4 | **done** |
-| F-VIEWER-16 | Warnings that appear after the first layout (pages truncated) reach the snapshot and a notification, once | `core/test` | 4 | **done** |
+| F-VIEWER-16 | Warnings that appear after the open dialog (pages truncated by layout, a sheet that cannot be read when first shown) reach the snapshot and a notification, once | `core/test` | 4 | **done** |
 | F-PERF-20 | Sheet rows and shared strings are read as they are parsed, with models equal to the tree-based reader | `engine-ts/test/xml-differential.test.ts`, `sheet.test.ts` | 5 | **done** |
 | F-UI-20 | A slide's audio and video players abandon their load before their blob URLs are revoked, so changing slides quickly never makes the browser fetch a revoked URL (the other source of the same console error) | `ui-dom/test/slide-media.test.tsx` | 5 | **done** |
 | F-UI-19 | A sheet picture's blob URL is revoked only after its load has finished, so switching sheets quickly no longer logs "ERR_FILE_NOT_FOUND" (found by the final E2E run) | `ui-dom/test/object-images.test.ts` | 5 | **done** |

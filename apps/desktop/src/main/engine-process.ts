@@ -11,7 +11,7 @@ export interface EngineEvents {
   readonly onExit: () => void;
   /** A new process has been started after an unexpected exit. */
   readonly onRestart: () => void;
-  /** The process keeps dying (three exits within a minute): it will not be started again. */
+  /** The process keeps dying (a fourth exit within a minute, after three restarts): it will not be started again. */
   readonly onGiveUp: () => void;
 }
 

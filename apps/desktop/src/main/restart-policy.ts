@@ -1,6 +1,6 @@
 // When the engine process may be started again after it died (performance round 3, O-7). A document can crash the engine; if the engine
 // is simply restarted every time, the window reloads, the document is reopened, the engine dies again, and the app spins. So restarts
-// are spaced out and counted, and the app gives up after three exits in a minute.
+// are spaced out and counted: the first three exits within a minute are restarted, and a fourth within that minute is given up on.
 
 /** Exits further apart than this are not part of one crash loop (ms). */
 export const RESTART_WINDOW_MS = 60_000;
