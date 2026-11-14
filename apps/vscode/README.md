@@ -6,6 +6,29 @@ Open **Word, Excel, PowerPoint, PDF, VectorCraft and design files** (FigCraft, F
 
 Today VS Code says *"The file is not displayed in the text editor because it is either binary or uses an unsupported text encoding"* for a `.docx`, `.xlsx`, `.pptx` or `.fig`. With Doc View those files simply open.
 
+![A Word document in Doc View, dark theme: page thumbnails on the left, tabs for an Excel workbook, a PowerPoint deck and a PDF above](https://raw.githubusercontent.com/sun1211/images/refs/heads/main/viewdocs/word-dark.png)
+
+## What you get
+
+- **Word and PDF**: a paged view with thumbnails and outline, zoom, fit width or page, go to page (`Ctrl+G`) and find (`Ctrl/⌘ F`).
+- **Excel**: a spreadsheet grid with sheet tabs, frozen rows, a cell details bar and charts.
+- **PowerPoint**: slides, speaker notes, a slide grid and a full-screen slide show (`F5`).
+- **VectorCraft and design files**: canvases with their artboards and screens.
+- **Search Open Documents** across every open tab (`Ctrl/⌘ Shift+F` inside a Doc View editor); choosing a hit opens that tab at the match.
+- **Password-protected** Word, Excel and PDF files: the password is asked in the editor and never stored.
+- **Stays current and clear.** A reload banner appears when the file changes on disk, and damaged or too-large files get a clear message with **Reopen with Text Editor**.
+- **Open it your way.** Click a file, use **Open With… → Doc View**, run **Doc View: Open File…**, or open a preview beside your text with **Doc View: Open Preview to the Side**.
+
+![An Excel workbook in Doc View: sheet grid with a header row, a read-only formula bar and sheet tabs](https://raw.githubusercontent.com/sun1211/images/refs/heads/main/viewdocs/sheet-dark.png)
+
+Press `F1` and type *Doc View* for every command. In a Doc View editor, `Ctrl/⌘ K` opens the document palette, `F4` toggles the sidebar, and *Keyboard Shortcuts* lists the rest.
+
+### Light and dark themes
+
+Doc View follows your VS Code theme (light, dark or high contrast), or you can pin it to light or dark with `docViewer.theme`.
+
+![A Word document in Doc View, light theme](https://raw.githubusercontent.com/sun1211/images/refs/heads/main/viewdocs/word-light.png)
+
 ## What you can open
 
 | | Formats |
@@ -18,24 +41,17 @@ Today VS Code says *"The file is not displayed in the text editor because it is 
 
 Binary formats open in Doc View by default. Text-like formats (`txt`, `md`, `html`, `csv`, `tsv`, `rtf`, VectorCraft and FigCraft files) stay in VS Code's text editor; choose **Open With… → Doc View**, or **Doc View: Open Preview to the Side**, to see them as documents.
 
-## What the viewer does
-
-- Paged Word and PDF view with thumbnails, outline, zoom, fit width or page, go to page and find
-- Spreadsheet grid with sheet tabs, frozen rows, cell details and charts
-- Slides, speaker notes, a slide grid and a full-screen slide show
-- Vector and design canvases with their artboards and screens
-- **Search Open Documents** across every open tab (`Ctrl/⌘ Shift+F` inside a Doc View editor)
-- Password-protected Word, Excel and PDF files (the password is asked in the editor and never stored)
-- A reload banner when the file changes on disk, and clear messages for damaged or too-large files, with **Reopen with Text Editor**
-- Light, dark and high-contrast themes, following VS Code (or pinned with `docViewer.theme`)
-
-Press `F1` and type *Doc View* for every command. In a Doc View editor, `Ctrl/⌘ K` opens the document palette and *Keyboard Shortcuts* lists the keys.
-
 ## Safe by design
 
 A document is untrusted input. It is parsed in a separate worker thread, never on the thread that runs your other extensions: a damaged or hostile file costs that worker, which restarts by itself. Limits apply to size, pages and memory; links are checked (only `http`, `https` and `mailto`, after a confirmation); nothing a document references is fetched or run. The editor page has a strict content security policy and never sees a file path.
 
-Reads files through VS Code's file system, so a file of a **virtual file system** opens like a local one. The extension declares support for **restricted (untrusted) workspaces** and **remote windows** (SSH, WSL, Dev Containers), where it runs on the local side; both are pre-release and have not been checked on real remote and restricted setups yet.
+It reads files through VS Code's file system, so a file on a **virtual file system** opens like a local one. The extension declares support for **restricted (untrusted) workspaces** and **remote windows** (SSH, WSL, Dev Containers), where it runs on the local side.
+
+## Requirements
+
+VS Code 1.101 or newer. Nothing else: no Office, no Node, no Python, no network.
+
+Doc View has been tested on macOS. Windows, Linux, remote windows and Restricted Mode are supported by design (one universal package, pure JavaScript) but have not been checked on real setups yet; please report what you find.
 
 ## Settings
 
