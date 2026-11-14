@@ -23,6 +23,7 @@ Platform-specific rules live in per-platform conventions:
 | Web (`apps/web`) | `web/README.md`, convention written when Phase 5 starts | Future |
 | Mobile (`apps/mobile`, bare React Native, no Expo) | [`mobile/convention.md`](mobile/convention.md) | **Active** (iOS simulator verified; Android scaffolded) |
 | CLI (`apps/cli`) | `cli/README.md`, written when Phase 7 starts | Future |
+| VS Code (`apps/vscode`, the "Doc View" extension) | [`vscode/convention.md`](vscode/convention.md) (ADR 0029) | **Active** |
 | Engine (`packages/engine-ts`, TypeScript) | §11.6 of this file; may get `packages/engine-ts/CONVENTION.md` when it outgrows it | **Active** |
 
 **Precedence:** this file → platform convention (which may add rules but may not relax these) → code.
@@ -347,22 +348,24 @@ A header JSDoc says what a symbol is for. That alone is not enough to follow, tr
 This applies to every `.ts`/`.tsx` file in packages and apps and to every tool script (`.mjs`).
 
 **Enforcement (not optional).** The rule applies to every implementation, code change, PR and new file, including
-tests, `.tsx` components, `apps/*` and `tools/*.mjs`. It is machine-checked by `pnpm check:comments` (`tools/check-comments.mjs`) at four points:
+tests, `.tsx` components, `apps/*` and `tools/*.mjs`.
 
-1. **Claude Code:** a PostToolUse hook (`.claude/settings.json`) checks each edited file and feeds violations back.
-2. **Commit:** `.githooks/pre-commit` (installed by `pnpm i` via `prepare`) checks the staged files.
-3. **`pnpm check`:** includes `check:comments` across the whole repo.
-4. **CI / PR:** the CI workflow runs `pnpm check`; the PR template has a comments checkbox.
+- **Checker:** `tools/check-comments.mjs` (`pnpm check:comments`, part of `pnpm check`) parses every `.ts`/`.tsx` file
+  under `packages/*/{src,test}`, `apps/*/{src,scripts,e2e,test}` and every `tools/**/*.mjs` with the TypeScript
+  compiler.
+- **Threshold (the checker's rule):** every function whose body spans **6 or more lines** has at least
+  `floor(lines / 10) + 1` inline comment lines inside it. Tests count; a header JSDoc does not.
+- **No baseline:** the whole code base passes, so every violation is new and must be fixed, not allowed.
+- **Where it runs:**
+  1. **Claude Code:** a PostToolUse hook (`.claude/settings.json` → `tools/comment-hook.mjs --hook`) checks each
+     edited file and feeds violations back.
+  2. **Commit:** `.githooks/pre-commit` (`tools/comment-hook.mjs --staged`, installed by `pnpm i` via `prepare`)
+     checks the staged files.
+  3. **`pnpm check`:** includes `check:comments` across the whole repo.
+  4. **CI / PR:** not set up yet — there is no CI workflow or PR template.
 
-**Implemented today:** `tools/check-comments.mjs` (run with `pnpm check:comments`, included in `pnpm check`) parses every
-`.ts` and `.tsx` file under `packages/*/src`, `packages/*/test`, `apps/*/{src,scripts,e2e,test}` and `tools` with the TypeScript compiler. **Rule: every function whose body spans
-6 or more lines needs at least `floor(lines / 10) + 1` inline comment lines inside it** (tests included). A header JSDoc does not
-count. The Claude Code hook, pre-commit hook and CI step listed above are still to be wired (`.claude/settings.json`,
-`.githooks/pre-commit`, workflow); until then run `pnpm check:comments` before every commit. There is no baseline: the whole
-current code base passes.
-
-Legacy files with too few comment lines are listed in `tools/comment-baseline.json`. That file may only shrink: new
-files and new code have no allowance.
+The checker is a floor. Guards, argv choices, formulas and workarounds still need their comment by the table below,
+even in a function short enough to pass.
 
 **Comment these, every time:**
 
