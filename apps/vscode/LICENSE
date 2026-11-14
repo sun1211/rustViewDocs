@@ -1,0 +1,7 @@
+All rights reserved.
+
+Copyright (c) ViewDocs contributors.
+
+This extension is a pre-release. The licence of the ViewDocs project is still to be decided (ADR 0001); until it is, no
+right to copy, modify or distribute this software is granted. The bundled font files keep their own open licences:
+see dist/fonts/licenses and dist/fonts/ATTRIBUTION.md in the extension package.

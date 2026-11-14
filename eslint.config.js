@@ -4,7 +4,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   // Build output, dependencies and the read-only engine references are never linted
-  { ignores: ["**/dist/**", "**/.tsbuild/**", "**/node_modules/**", "docs/**", "engine/**", "**/*.d.ts", "packages/fonts/**", "packages/i18n/**", "apps/mobile/ios/**", "apps/mobile/android/**", "apps/mobile/e2e/.artifacts/**", "apps/**/e2e/screenshots/**", "apps/*/release/**"] },
+  { ignores: ["**/dist/**", "**/.tsbuild/**", "**/node_modules/**", "docs/**", "engine/**", "**/*.d.ts", "packages/fonts/**", "packages/i18n/**", "apps/mobile/ios/**", "apps/mobile/android/**", "apps/mobile/e2e/.artifacts/**", "apps/**/e2e/screenshots/**", "apps/*/release/**", "apps/vscode/.vscode-test/**", "apps/vscode/test/e2e/.runs/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
@@ -33,7 +33,7 @@ export default tseslint.config(
   },
   {
     // React Native tooling (Metro, Babel, Detox, Jest) loads its configuration with `require`: those files are CommonJS by necessity
-    files: ["apps/mobile/*.config.js", "apps/mobile/.detoxrc.js", "apps/mobile/e2e/*.config.js", "packages/ui-native/*.config.cjs"],
+    files: ["apps/mobile/*.config.js", "apps/mobile/.detoxrc.js", "apps/mobile/e2e/*.config.js", "packages/ui-native/*.config.cjs", "apps/vscode/test/support/memfs-extension/*.js"],
     languageOptions: { sourceType: "commonjs", globals: { module: "writable", require: "readonly", __dirname: "readonly", process: "readonly" } },
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },
@@ -59,6 +59,21 @@ export default tseslint.config(
     files: ["tools/**/*.{ts,mjs,js}", "**/test/**/*.{ts,tsx}", "apps/**/{e2e,scripts}/**/*.{mjs,ts}"],
     languageOptions: { globals: { process: "readonly", console: "readonly", TextEncoder: "readonly", TextDecoder: "readonly", Buffer: "readonly", document: "readonly", window: "readonly", performance: "readonly", requestAnimationFrame: "readonly" } },
     rules: { "no-console": "off" },
+  },
+  {
+    // The VS Code extension's scripts and tests (Node ESM): Node globals, plus Mocha's in the integration suite that runs inside VS Code
+    files: ["apps/vscode/{scripts,test}/**/*.mjs", "apps/vscode/.vscode-test.mjs"],
+    languageOptions: { globals: { process: "readonly", console: "readonly", Buffer: "readonly", setTimeout: "readonly", clearTimeout: "readonly", setInterval: "readonly", clearInterval: "readonly", URL: "readonly", performance: "readonly", fetch: "readonly", AbortController: "readonly", TextDecoder: "readonly", TextEncoder: "readonly" } },
+    rules: { "no-console": "off" },
+  },
+  {
+    files: ["apps/vscode/test/integration/**/*.mjs"],
+    languageOptions: { globals: { describe: "readonly", it: "readonly", before: "readonly", after: "readonly", beforeEach: "readonly", afterEach: "readonly" } },
+  },
+  {
+    // E2E callbacks run inside the webview page (`frame.evaluate`), where the browser's globals exist
+    files: ["apps/vscode/test/e2e/**/*.mjs", "apps/vscode/scripts/perf.mjs"],
+    languageOptions: { globals: { document: "readonly", window: "readonly", HTMLCanvasElement: "readonly", getComputedStyle: "readonly", getSelection: "readonly", MessagePort: "readonly", DataTransfer: "readonly", File: "readonly", DragEvent: "readonly", KeyboardEvent: "readonly", MutationObserver: "readonly", PerformanceObserver: "readonly", CanvasRenderingContext2D: "readonly", requestAnimationFrame: "readonly" } },
   },
   {
     // End-to-end scripts also hold callbacks that run inside the page (`page.evaluate`), where the browser's globals exist

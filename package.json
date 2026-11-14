@@ -14,7 +14,7 @@
     "dist:mac": "pnpm --filter @viewdocs/desktop dist --mac",
     "dist:win": "pnpm --filter @viewdocs/desktop dist --win",
     "dist:linux": "pnpm --filter @viewdocs/desktop dist --linux",
-    "typecheck": "tsc -b packages/core packages/engine-ts packages/node packages/tokens packages/protocol packages/react packages/ui-dom packages/ui-native apps/desktop && pnpm --filter @viewdocs/mobile typecheck",
+    "typecheck": "tsc -b packages/core packages/engine-ts packages/node packages/tokens packages/protocol packages/react packages/ui-dom packages/ui-native apps/desktop apps/vscode && pnpm --filter @viewdocs/mobile typecheck",
     "test": "pnpm typecheck && vitest run && pnpm --filter @viewdocs/ui-native test",
     "lint": "eslint packages tools apps",
     "lint:render": "eslint \"packages/**/*.tsx\" \"apps/**/*.tsx\"",
@@ -46,7 +46,13 @@
     "bench:soak": "pnpm bench:build && node apps/desktop/e2e/soak.mjs",
     "bench:interact": "pnpm bench:build && node apps/desktop/e2e/interact.mjs",
     "bench:show": "pnpm bench:build && node apps/desktop/e2e/show-fps.mjs",
-    "check:mobile": "node apps/mobile/scripts/check-no-expo.mjs"
+    "check:mobile": "node apps/mobile/scripts/check-no-expo.mjs",
+    "vscode:build": "pnpm --filter DocViewer build",
+    "vscode:watch": "pnpm --filter DocViewer watch",
+    "vscode:test:integration": "pnpm --filter DocViewer test:integration",
+    "vscode:e2e": "pnpm --filter DocViewer e2e",
+    "vscode:package": "pnpm --filter DocViewer package",
+    "vscode:perf": "pnpm --filter DocViewer perf"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

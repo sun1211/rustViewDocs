@@ -1,0 +1,30 @@
+{
+  // Open apps/vscode as the folder in VS Code and press F5: the extension is built, then an Extension Development Host starts
+  // with only Doc Viewer enabled. Run "Doc Viewer: About" from the palette to see it is loaded.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Doc Viewer",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "${workspaceFolder}/test/fixtures/workspace",
+        "--extensionDevelopmentPath=${workspaceFolder}",
+        "--disable-extensions"
+      ],
+      "outFiles": ["${workspaceFolder}/dist/**/*.cjs"],
+      "preLaunchTask": "doc-viewer: build"
+    },
+    {
+      "name": "Run Doc Viewer (empty window)",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": [
+        "--extensionDevelopmentPath=${workspaceFolder}",
+        "--disable-extensions"
+      ],
+      "outFiles": ["${workspaceFolder}/dist/**/*.cjs"],
+      "preLaunchTask": "doc-viewer: build"
+    }
+  ]
+}

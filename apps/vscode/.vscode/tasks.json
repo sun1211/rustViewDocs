@@ -1,0 +1,23 @@
+{
+  // "doc-viewer: build" runs before every F5 (tsc -b of the packages, then the host, worker and webview bundles and the font pack).
+  // "doc-viewer: watch" rebuilds on change; reload the development host (Ctrl/Cmd+R) to pick the new bundles up.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "doc-viewer: build",
+      "type": "shell",
+      "command": "pnpm build",
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": "$tsc"
+    },
+    {
+      "label": "doc-viewer: watch",
+      "type": "shell",
+      "command": "pnpm watch",
+      "options": { "cwd": "${workspaceFolder}" },
+      "isBackground": true,
+      "problemMatcher": []
+    }
+  ]
+}

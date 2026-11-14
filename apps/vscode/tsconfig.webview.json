@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": ".tsbuild/webview", "rootDir": ".", "lib": ["ES2022", "DOM", "DOM.Iterable"], "types": [], "jsx": "react-jsx", "emitDeclarationOnly": true, "noEmit": false
+  },
+  "include": ["src/webview", "src/shared", "test/webview"],
+  "references": [{ "path": "../../packages/core" }, { "path": "../../packages/protocol" }, { "path": "../../packages/react" }, { "path": "../../packages/ui-dom" }, { "path": "../../packages/tokens" }]
+}
