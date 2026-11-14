@@ -1,6 +1,6 @@
 // Packages the extension (plan VS5-06): a production build (minified webview, no source maps), then `vsce package` into one universal VSIX.
 // Everything is bundled, so no dependencies are installed or checked (`--no-dependencies`), and `.vscodeignore` ships only dist/, media/ and the docs.
-// Usage: node scripts/package.mjs [--no-build]   -> apps/vscode/DocViewer-<version>.vsix
+// Usage: node scripts/package.mjs [--no-build]   -> apps/vscode/DocView-<version>.vsix
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

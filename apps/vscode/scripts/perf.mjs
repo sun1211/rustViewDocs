@@ -1,5 +1,5 @@
 // Performance probe (plan VS5-03): measures the extension in the real VS Code and prints the numbers the budgets are about.
-// Not part of the pass/fail suite; run it after changes to the extension or the viewer:   pnpm --filter DocViewer perf
+// Not part of the pass/fail suite; run it after changes to the extension or the viewer:   pnpm --filter DocView perf
 //
 // It builds the same two documents as the desktop probe (`apps/desktop/e2e/make-perf-fixtures.mjs`: a 3000-paragraph Word file of 177 pages and a
 // 200,000-row sheet), opens them in VS Code and measures: activation, worker boot, the first page (cold: the first document of the window, which
@@ -83,7 +83,7 @@ if (!process.argv.includes("--no-build")) {
 const work = prepare();
 execFileSync("npx", ["vite-node", join(repo, "apps/desktop/e2e/make-perf-fixtures.mjs"), workspace()], { cwd: repo, stdio: "ignore" });
 
-// 2. The real VS Code with the extension from source; launching runs "Doc Viewer: About", which is the first activation of the window
+// 2. The real VS Code with the extension from source; launching runs "Doc View: About", which is the first activation of the window
 await launch({ size: [WIDTH, HEIGHT] });
 await wideLayout(WIDTH, HEIGHT);
 const idle = await extensionState();

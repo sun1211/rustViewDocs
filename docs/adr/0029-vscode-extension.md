@@ -1,4 +1,4 @@
-# 0029: VS Code extension (Doc Viewer)
+# 0029: VS Code extension (Doc View)
 
 - Status: accepted (2026-11-14), with the open items listed under "Not proven"
 - Date: 2026-11-14
@@ -23,7 +23,7 @@ Three constraints shape it:
 
 ## Decision
 
-The extension is **Doc Viewer**, id **`DocViewer`**, publisher `viewdocs`, in `apps/vscode`. D1 to D12 are the plan's decisions (§5.2); the third
+The extension is **Doc View**, id **`DocView`**, publisher `DocViewer` (the Marketplace publisher; full id `DocViewer.DocView`), in `apps/vscode`. D1 to D12 are the plan's decisions (§5.2); the third
 column says what showed them to hold.
 
 | # | Decision | Shown by |

@@ -11,6 +11,6 @@ Read `docs/convention.md` (rules) and `docs/architect.md` (design) before changi
 - Before finishing: `pnpm check` (typecheck, lint, boundaries, comments, trace) and `pnpm test`.
 - Mobile (`apps/mobile`, `packages/ui-native`): bare React Native, **no Expo**; read `docs/mobile/convention.md`. Metro consumes built `dist/`, so run
   `pnpm typecheck` after editing a package. iOS end-to-end: `pnpm --filter @viewdocs/mobile start:e2e`, then `e2e:ios:debug` (Detox, ADR 0028).
-- VS Code (`apps/vscode`, the "Doc Viewer" extension, id `DocViewer`): read `docs/vscode/convention.md`. The engine runs only in the worker, never on the
+- VS Code (`apps/vscode`, the "Doc View" extension, id `DocView`): read `docs/vscode/convention.md`. The engine runs only in the worker, never on the
   extension host thread. Suites run the built `dist/`, so run `pnpm vscode:build` first; then `pnpm vscode:test:integration` and `pnpm vscode:e2e` (ADR 0029).
 - Commits: Conventional Commits, **no co-author or AI trailers** (§17.1).

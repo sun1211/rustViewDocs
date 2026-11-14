@@ -139,10 +139,12 @@ describe("manifest: settings, identity and packaging", () => {
     expect(manifest.extensionKind).toEqual(["ui", "workspace"]);
   });
 
-  it("the extension is named Doc Viewer with the id DocViewer, uses the icon of the design folder, and loads the host bundle", () => {
+  it("the extension is named Doc View with the id DocView under the publisher DocViewer, uses the icon of the design folder, and loads the host bundle", () => {
     // Scenario: identity fields, the PNG icon, and the files the manifest points at
-    expect(manifest.name).toBe("DocViewer");
-    expect(nls["extension.displayName"]).toBe("Doc Viewer");
+    expect(manifest.name).toBe("DocView");
+    // The Marketplace refuses a VSIX whose publisher is not the publisher id it is published under; ours is DocViewer
+    expect(manifest.publisher).toBe("DocViewer");
+    expect(nls["extension.displayName"]).toBe("Doc View");
     expect(manifest.displayName).toBe("%extension.displayName%");
     expect(manifest.main).toBe("./dist/host/extension.cjs");
     expect(manifest.engines.vscode).toBe("^1.101.0");

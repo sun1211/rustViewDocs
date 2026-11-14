@@ -47,12 +47,12 @@
     "bench:interact": "pnpm bench:build && node apps/desktop/e2e/interact.mjs",
     "bench:show": "pnpm bench:build && node apps/desktop/e2e/show-fps.mjs",
     "check:mobile": "node apps/mobile/scripts/check-no-expo.mjs",
-    "vscode:build": "pnpm --filter DocViewer build",
-    "vscode:watch": "pnpm --filter DocViewer watch",
-    "vscode:test:integration": "pnpm --filter DocViewer test:integration",
-    "vscode:e2e": "pnpm --filter DocViewer e2e",
-    "vscode:package": "pnpm --filter DocViewer package",
-    "vscode:perf": "pnpm --filter DocViewer perf"
+    "vscode:build": "pnpm --filter DocView build",
+    "vscode:watch": "pnpm --filter DocView watch",
+    "vscode:test:integration": "pnpm --filter DocView test:integration",
+    "vscode:e2e": "pnpm --filter DocView e2e",
+    "vscode:package": "pnpm --filter DocView package",
+    "vscode:perf": "pnpm --filter DocView perf"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -1,4 +1,4 @@
-# VS Code extension release checklist (Doc Viewer, `apps/vscode`)
+# VS Code extension release checklist (Doc View, `apps/vscode`)
 
 Plan: [`../plan/vscode-extension-plan.md`](../plan/vscode-extension-plan.md) (VS5-07, §12). Rules: [`../vscode/convention.md`](../vscode/convention.md).
 
@@ -22,9 +22,9 @@ Columns: **mac** = macOS by a person · **win** = Windows · **lin** = Linux · 
 | A6 | High Contrast Dark and High Contrast Light: every screen is readable, no text on a same-colour background (compare with `test/e2e/visual/<platform>/*-hc.png`; the baselines exist for macOS only). | ☐ | ☐ | ☐ | ☐ |
 | A7 | **Clean profile, VSIX:** install the VSIX, open one file of every kind, close VS Code, reopen it: the tabs restore with their page. | ☐ | ☐ | ☐ | ☐ |
 | A8 | A document's file is unchanged after viewing (checksum before and after, plus the modification time). Automated on macOS by `[F-VSC-07]`. | ☐ | ☐ | ☐ | ☐ |
-| A9 | Native menus: "Open with Doc Viewer" in the Explorer context menu (single file, several files, a folder-less selection); "Reopen Editor With…" lists Doc Viewer. | ☐ | ☐ | ☐ | ☐ |
+| A9 | Native menus: "Open with Doc View" in the Explorer context menu (single file, several files, a folder-less selection); "Reopen Editor With…" lists Doc View. | ☐ | ☐ | ☐ | ☐ |
 | A10 | Paths with spaces, accents, CJK characters and a very long path (Windows: over 260 characters) open and name the tab correctly. | ☐ | ☐ | ☐ | ☐ |
-| A11 | The packaged VSIX is the only thing installed: no other extension is needed, and the Output channel "Doc Viewer" shows no path, file name or content while a document is opened and a wrong password is tried. | ☐ | ☐ | ☐ | ☐ |
+| A11 | The packaged VSIX is the only thing installed: no other extension is needed, and the Output channel "Doc View" shows no path, file name or content while a document is opened and a wrong password is tried. | ☐ | ☐ | ☐ | ☐ |
 | A12 | Window scaling: 100 %, 150 % and 200 % (Windows and Linux), a Retina and a non-Retina display on macOS: pages are sharp (no resampling blur) and the same size as the text editor's zoom level implies. | ☐ | ☐ | ☐ | — |
 | A13 | The ten-minute soak: open the 177-page and the 200,000-row documents, switch tabs and windows for ten minutes; VS Code stays responsive and `Developer: Show Running Extensions` shows no runaway time. | ☐ | ☐ | ☐ | ☐ |
 | A14 | Marketplace and Open VSX: publisher account, token, the extension published as a **pre-release**, the listing page (README, icon, categories) checked. Owner task (plan Q2). | ☐ | — | — | — |
@@ -35,7 +35,7 @@ Each row is the desktop feature, the VS Code surface, and the evidence. **Automa
 
 | Desktop feature | In VS Code | Automated | mac | win | lin | rem |
 |---|---|---|---|---|---|---|
-| Home, drop zone, open button | Explorer, Open With…, drag onto the editor area, `Doc Viewer: Open File…` | `integration/02-editors`, `e2e/01-open`, `e2e/08-workbench` | ☐ | ☐ | ☐ | ☐ |
+| Home, drop zone, open button | Explorer, Open With…, drag onto the editor area, `Doc View: Open File…` | `integration/02-editors`, `e2e/01-open`, `e2e/08-workbench` | ☐ | ☐ | ☐ | ☐ |
 | Routing by content | The editor is chosen by extension; the viewer by content (renamed files open as what they are) | `e2e/01-open` | ☐ | ☐ | ☐ | ☐ |
 | Window title | Tab title is the file name (VS Code's own); the viewer's top bar shows it too | — for the tab title; the top bar is checked by `e2e/01-open` | ☐ | ☐ | ☐ | ☐ |
 | Several documents, tabs | VS Code editor tabs, one session each | `unit/sessions`, `e2e/07-lifecycle` | ☐ | ☐ | ☐ | ☐ |

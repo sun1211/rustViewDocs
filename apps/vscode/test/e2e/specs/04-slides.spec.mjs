@@ -25,11 +25,11 @@ await suite("slides", {}, async () => {
   });
 
   await test("[F-VSC-21] the slide show starts from the palette, steps with the keys, and Escape restores the layout", async () => {
-    // Scenario: Doc Viewer: Start Slide Show enters VS Code's zen mode; Escape ends the show and leaves it
+    // Scenario: Doc View: Start Slide Show enters VS Code's zen mode; Escape ends the show and leaves it
     check(!(await inZenMode()), "zen mode is on before the show");
     // The commands appear in the palette once the webview told the host what it shows
     await expectKind("deck.pptx", "slides");
-    await paletteCommand("Doc Viewer: Start Slide Show");
+    await paletteCommand("Doc View: Start Slide Show");
     await byId(frame, "show-root").waitFor({ timeout: 15000 });
     await until(inZenMode, "VS Code to enter zen mode for the show");
     // The first slide has click animations, so a key press may start one instead of changing the slide: press until the slide changes
@@ -60,7 +60,7 @@ await suite("slides", {}, async () => {
     // Scenario: start the show and close the tab; the window must not stay in zen mode
     // (the commands are offered while the tab has the focus)
     await click(frame.locator('[data-testid="viewer-shell"]'));
-    await paletteCommand("Doc Viewer: Start Slide Show");
+    await paletteCommand("Doc View: Start Slide Show");
     await until(inZenMode, "zen mode");
     await closeAllEditors();
     await until(async () => !(await inZenMode()), "the layout restored after the tab closed");

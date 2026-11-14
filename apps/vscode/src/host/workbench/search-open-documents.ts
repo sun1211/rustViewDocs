@@ -49,7 +49,7 @@ export function createSearchOpenDocuments(deps: { readonly supervisor: EngineSup
   return async () => {
     // 1. Nothing to search without an open tab
     if (deps.registry.all().length === 0) {
-      await vscode.window.showInformationMessage("No Doc Viewer documents are open.");
+      await vscode.window.showInformationMessage("No Doc View documents are open.");
       return;
     }
     // 2. The pick: items are `alwaysShow` so VS Code does not filter the worker's ranking away, and a newer query makes older answers stale

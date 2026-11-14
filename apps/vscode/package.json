@@ -1,11 +1,11 @@
 {
-  "name": "DocViewer",
+  "name": "DocView",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "publisher": "viewdocs",
+  "publisher": "DocViewer",
   "license": "SEE LICENSE IN LICENSE",
   "homepage": "https://github.com/sun1211/viewdocs",
   "repository": {

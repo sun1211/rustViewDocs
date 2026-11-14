@@ -1,10 +1,10 @@
-# Doc Viewer
+# Doc View
 
 Open **Word, Excel, PowerPoint, PDF, VectorCraft and design files** (FigCraft, Figma `.fig`) in a VS Code tab, with the same viewer as the ViewDocs desktop app.
 
-**View only.** Doc Viewer never edits, saves or exports a document, never writes next to it, and sends nothing anywhere: no telemetry, no network, no account.
+**View only.** Doc View never edits, saves or exports a document, never writes next to it, and sends nothing anywhere: no telemetry, no network, no account.
 
-Today VS Code says *"The file is not displayed in the text editor because it is either binary or uses an unsupported text encoding"* for a `.docx`, `.xlsx`, `.pptx` or `.fig`. With Doc Viewer those files simply open.
+Today VS Code says *"The file is not displayed in the text editor because it is either binary or uses an unsupported text encoding"* for a `.docx`, `.xlsx`, `.pptx` or `.fig`. With Doc View those files simply open.
 
 ## What you can open
 
@@ -16,7 +16,7 @@ Today VS Code says *"The file is not displayed in the text editor because it is 
 | PDF | `pdf` |
 | Vector and design | `vectorcraft` `drawcraft` `figcraft` `fig` |
 
-Binary formats open in Doc Viewer by default. Text-like formats (`txt`, `md`, `html`, `csv`, `tsv`, `rtf`, VectorCraft and FigCraft files) stay in VS Code's text editor; choose **Open With… → Doc Viewer**, or **Doc Viewer: Open Preview to the Side**, to see them as documents.
+Binary formats open in Doc View by default. Text-like formats (`txt`, `md`, `html`, `csv`, `tsv`, `rtf`, VectorCraft and FigCraft files) stay in VS Code's text editor; choose **Open With… → Doc View**, or **Doc View: Open Preview to the Side**, to see them as documents.
 
 ## What the viewer does
 
@@ -24,12 +24,12 @@ Binary formats open in Doc Viewer by default. Text-like formats (`txt`, `md`, `h
 - Spreadsheet grid with sheet tabs, frozen rows, cell details and charts
 - Slides, speaker notes, a slide grid and a full-screen slide show
 - Vector and design canvases with their artboards and screens
-- **Search Open Documents** across every open tab (`Ctrl/⌘ Shift+F` inside a Doc Viewer editor)
+- **Search Open Documents** across every open tab (`Ctrl/⌘ Shift+F` inside a Doc View editor)
 - Password-protected Word, Excel and PDF files (the password is asked in the editor and never stored)
 - A reload banner when the file changes on disk, and clear messages for damaged or too-large files, with **Reopen with Text Editor**
 - Light, dark and high-contrast themes, following VS Code (or pinned with `docViewer.theme`)
 
-Press `F1` and type *Doc Viewer* for every command. In a Doc Viewer editor, `Ctrl/⌘ K` opens the document palette and *Keyboard Shortcuts* lists the keys.
+Press `F1` and type *Doc View* for every command. In a Doc View editor, `Ctrl/⌘ K` opens the document palette and *Keyboard Shortcuts* lists the keys.
 
 ## Safe by design
 

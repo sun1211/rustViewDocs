@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Doc Viewer are listed here. The extension follows [Semantic Versioning](https://semver.org/); the first releases are pre-releases.
+All notable changes to Doc View are listed here. The extension follows [Semantic Versioning](https://semver.org/); the first releases are pre-releases.
 
 ## 0.1.0 (pre-release)
 

@@ -6,7 +6,7 @@ const viewerTheme = (frame) => frame.evaluate(() => document.documentElement.dat
 
 await suite("workbench", {}, async () => {
   let frame;
-  await test("[F-VSC-15] every Doc Viewer command acts on the active editor: zoom, fit, find, go to, sidebar, outline, properties, shortcuts, palette, reload", async () => {
+  await test("[F-VSC-15] every Doc View command acts on the active editor: zoom, fit, find, go to, sidebar, outline, properties, shortcuts, palette, reload", async () => {
     // Scenario: the palette runs each command; the viewer's own state shows the effect
     frame = await openReady("sample.docx");
     await expectKind("sample.docx", "word");
@@ -20,20 +20,20 @@ await suite("workbench", {}, async () => {
       await click(frame.locator('[data-testid="paged-viewport"]'));
     };
     const before = await zoom();
-    await run("Doc Viewer: Zoom In", async () => (await zoom()) !== before);
-    await run("Doc Viewer: Zoom Out", async () => /\d+%/.test(await zoom()));
-    await run("Doc Viewer: Actual Size", async () => (await zoom()).includes("100%"));
-    await run("Doc Viewer: Fit Page", async () => (await zoom()).toLowerCase().includes("page"));
-    await run("Doc Viewer: Fit Width", async () => (await zoom()).toLowerCase().includes("width"));
-    await run("Doc Viewer: Find", async () => (await byId(frame, "search-bar").count()) > 0, () => page().keyboard.press("Escape"));
-    await run("Doc Viewer: Go to Page", async () => (await byId(frame, "goto-popover").count()) > 0, () => page().keyboard.press("Escape"));
-    await run("Doc Viewer: Toggle Sidebar", async () => (await byId(frame, "sidebar").count()) > 0, () => paletteCommand("Doc Viewer: Toggle Sidebar"));
-    await run("Doc Viewer: Show Outline", async () => (await byId(frame, "sidebar-tab-outline").getAttribute("aria-selected").catch(() => "")) === "true", () => paletteCommand("Doc Viewer: Toggle Sidebar"));
-    await run("Doc Viewer: Document Properties", async () => (await byId(frame, "info-modal").count()) > 0, () => page().keyboard.press("Escape"));
-    await run("Doc Viewer: Keyboard Shortcuts", async () => (await byId(frame, "shortcuts-modal").count()) > 0, () => page().keyboard.press("Escape"));
-    await run("Doc Viewer: Open Document Palette", async () => (await byId(frame, "palette").count()) > 0, () => page().keyboard.press("Escape"));
+    await run("Doc View: Zoom In", async () => (await zoom()) !== before);
+    await run("Doc View: Zoom Out", async () => /\d+%/.test(await zoom()));
+    await run("Doc View: Actual Size", async () => (await zoom()).includes("100%"));
+    await run("Doc View: Fit Page", async () => (await zoom()).toLowerCase().includes("page"));
+    await run("Doc View: Fit Width", async () => (await zoom()).toLowerCase().includes("width"));
+    await run("Doc View: Find", async () => (await byId(frame, "search-bar").count()) > 0, () => page().keyboard.press("Escape"));
+    await run("Doc View: Go to Page", async () => (await byId(frame, "goto-popover").count()) > 0, () => page().keyboard.press("Escape"));
+    await run("Doc View: Toggle Sidebar", async () => (await byId(frame, "sidebar").count()) > 0, () => paletteCommand("Doc View: Toggle Sidebar"));
+    await run("Doc View: Show Outline", async () => (await byId(frame, "sidebar-tab-outline").getAttribute("aria-selected").catch(() => "")) === "true", () => paletteCommand("Doc View: Toggle Sidebar"));
+    await run("Doc View: Document Properties", async () => (await byId(frame, "info-modal").count()) > 0, () => page().keyboard.press("Escape"));
+    await run("Doc View: Keyboard Shortcuts", async () => (await byId(frame, "shortcuts-modal").count()) > 0, () => page().keyboard.press("Escape"));
+    await run("Doc View: Open Document Palette", async () => (await byId(frame, "palette").count()) > 0, () => page().keyboard.press("Escape"));
     // Reload re-reads the file: the document is still there afterwards, and nothing failed
-    await paletteCommand("Doc Viewer: Reload from Disk");
+    await paletteCommand("Doc View: Reload from Disk");
     await page().waitForTimeout(800);
     check((await byId(frame, "paged-viewport").count()) > 0, "the document went away after Reload");
     check((await byId(frame, "toast-card").count()) === 0, "Reload raised an error");
@@ -44,27 +44,27 @@ await suite("workbench", {}, async () => {
     await closeAllEditors();
     await quickOpen("notes.md");
     await until(async () => (await page().locator(".editor-instance .monaco-editor").count()) > 0, "the text editor");
-    check(!(await paletteHas("Doc Viewer: Zoom In")), "Zoom In is offered in a text editor");
-    check(!(await paletteHas("Doc Viewer: Find")), "Find is offered in a text editor");
+    check(!(await paletteHas("Doc View: Zoom In")), "Zoom In is offered in a text editor");
+    check(!(await paletteHas("Doc View: Find")), "Find is offered in a text editor");
     // The host commands are always there
-    check(await paletteHas("Doc Viewer: Open File"), "Open File is missing");
-    check(await paletteHas("Doc Viewer: Show Logs"), "Show Logs is missing");
-    check(await paletteHas("Doc Viewer: Search Open Documents") === false, "Search Open Documents is offered with no ViewDocs editor open");
+    check(await paletteHas("Doc View: Open File"), "Open File is missing");
+    check(await paletteHas("Doc View: Show Logs"), "Show Logs is missing");
+    check(await paletteHas("Doc View: Search Open Documents") === false, "Search Open Documents is offered with no ViewDocs editor open");
     await closeAllEditors();
     // A Word document: the viewer commands appear and the slide show does not
     await openReady("sample.docx");
     await expectKind("sample.docx", "word");
-    check(await paletteHas("Doc Viewer: Zoom In"), "Zoom In is missing in a ViewDocs editor");
-    check(!(await paletteHas("Doc Viewer: Start Slide Show")), "Start Slide Show is offered for a Word document");
+    check(await paletteHas("Doc View: Zoom In"), "Zoom In is missing in a ViewDocs editor");
+    check(!(await paletteHas("Doc View: Start Slide Show")), "Start Slide Show is offered for a Word document");
     await closeAllEditors();
     const deck = await openReady("deck.pptx");
     await expectKind("deck.pptx", "slides");
-    check(await paletteHas("Doc Viewer: Start Slide Show"), "Start Slide Show is missing for slides");
+    check(await paletteHas("Doc View: Start Slide Show"), "Start Slide Show is missing for slides");
     check(deck !== undefined, "no frame");
     await closeAllEditors();
   });
 
-  await test("[F-VSC-17] the explorer menu command opens a selection with Doc Viewer, and the editor title actions drive the viewer", async () => {
+  await test("[F-VSC-17] the explorer menu command opens a selection with Doc View, and the editor title actions drive the viewer", async () => {
     // Scenario: the explorer's menu command opens a selection in ViewDocs (the context menu itself is native on macOS and cannot be clicked, so the
     // menu's command is run with the arguments the menu passes; the menu entry and its `when` clause are checked by the manifest test)
     await control("explorerOpen", { paths: [fixturePath("budget.xlsx"), fixturePath("deck.pptx")] });
@@ -85,7 +85,7 @@ await suite("workbench", {}, async () => {
     await openReady("sample.docx");
     await openReady("manual.pdf");
     await expectKind("manual.pdf", "pdf");
-    await paletteCommand("Doc Viewer: Search Open Documents");
+    await paletteCommand("Doc View: Search Open Documents");
     // The quick pick takes the palette's place; typing goes into it once it is there
     await page().waitForTimeout(600);
     await page().keyboard.type("torque");

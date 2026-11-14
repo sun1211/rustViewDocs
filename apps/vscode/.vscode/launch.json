@@ -1,10 +1,10 @@
 {
   // Open apps/vscode as the folder in VS Code and press F5: the extension is built, then an Extension Development Host starts
-  // with only Doc Viewer enabled. Run "Doc Viewer: About" from the palette to see it is loaded.
+  // with only Doc View enabled. Run "Doc View: About" from the palette to see it is loaded.
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run Doc Viewer",
+      "name": "Run Doc View",
       "type": "extensionHost",
       "request": "launch",
       "args": [
@@ -16,7 +16,7 @@
       "preLaunchTask": "doc-viewer: build"
     },
     {
-      "name": "Run Doc Viewer (empty window)",
+      "name": "Run Doc View (empty window)",
       "type": "extensionHost",
       "request": "launch",
       "args": [

@@ -62,7 +62,7 @@ export class ExtensionHost implements vscode.Disposable {
 
   constructor(private readonly context: vscode.ExtensionContext) {
     // 1. Logs first: everything after can report
-    this.logging = createHostLogging(vscode.window.createOutputChannel("Doc Viewer", { log: true }));
+    this.logging = createHostLogging(vscode.window.createOutputChannel("Doc View", { log: true }));
     const config = () => vscode.workspace.getConfiguration(PREFIX);
     const e2e = isE2E();
 

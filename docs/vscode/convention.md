@@ -3,7 +3,7 @@
 Status: **Active.** Adds to [`../convention.md`](../convention.md); it may not relax it. Decision: [ADR 0029](../adr/0029-vscode-extension.md).
 Plan: [`../plan/vscode-extension-plan.md`](../plan/vscode-extension-plan.md). Release checks: [`../review/vscode-checklist.md`](../review/vscode-checklist.md).
 
-The extension is **Doc Viewer** (extension id `DocViewer`, publisher `viewdocs`; commands, settings and context keys use the prefix `docViewer`).
+The extension is **Doc View** (extension id `DocView`, publisher `DocViewer`, full id `DocViewer.DocView`; commands, settings, view types and context keys keep the prefix `docViewer` from the first name, because renaming them would silently break saved settings and keybindings).
 It shows Word, Excel, PowerPoint, PDF, VectorCraft and design files in an editor tab. **It never writes a document file.**
 
 ## Processes and folders
@@ -36,7 +36,7 @@ plus the repo's `apps-are-independent`). `pnpm check:boundaries` fails the build
    `default-src 'none'; script-src 'nonce-…'; style-src ${cspSource}; img-src ${cspSource} data: blob:; media-src blob:; font-src ${cspSource};
    connect-src 'none'; base-uri 'none'; form-action 'none'`. A link in a document goes through core's policy and the user's confirmation,
    then `env.openExternal`.
-6. **No document content, path, file name or password in logs.** Logs go through core's `Log` (redacting) to the "Doc Viewer" output
+6. **No document content, path, file name or password in logs.** Logs go through core's `Log` (redacting) to the "Doc View" output
    channel; nothing in `src` calls `console` (ESLint `no-console`).
 7. **Limits are core's.** `limitsFor("desktop")` and the large-file, password and warning dialogs come from core and ui-dom unchanged.
    The host checks the hard limit **before** it reads the whole file.
@@ -65,13 +65,13 @@ plus the repo's `apps-are-independent`). `pnpm check:boundaries` fails the build
 ```text
 pnpm install
 pnpm vscode:build                 # tsc -b of the packages, then the host, worker and webview bundles and the font pack (apps/vscode/dist)
-pnpm vscode:watch                 # rebuild on change; then F5 in apps/vscode ("Run Doc Viewer") opens the fixture workspace
+pnpm vscode:watch                 # rebuild on change; then F5 in apps/vscode ("Run Doc View") opens the fixture workspace
 pnpm test                         # unit and webview tests (root vitest; `vscode` is aliased to test/support/vscode-fake.ts)
 pnpm vscode:test:integration      # the real VS Code (the installed one, or downloaded once), extension loaded from source
 pnpm vscode:e2e                   # Playwright (_electron) over the real VS Code; --spec=<n>, --grep=<text>, --update-baselines
 pnpm vscode:perf                  # scripts/perf.mjs: activation, worker boot, first page, scroll, sheet, memory after hiding
-pnpm vscode:package               # apps/vscode/DocViewer-<version>.vsix (production build, installs into a clean profile)
-code --install-extension apps/vscode/DocViewer-<version>.vsix
+pnpm vscode:package               # apps/vscode/DocView-<version>.vsix (production build, installs into a clean profile)
+code --install-extension apps/vscode/DocView-<version>.vsix
 ```
 
 - **Build before you test.** The integration and E2E suites run the built `dist/`; a stale `dist/` tests the old code. `pnpm vscode:e2e` and
@@ -79,7 +79,7 @@ code --install-extension apps/vscode/DocViewer-<version>.vsix
 - **Package build artefacts** (`dist/`, the VSIX) are git-ignored. A VSIX under 20 MB ships only `dist/**`, `media/`, the manifest, the
   README, the CHANGELOG and the LICENSE (`.vscodeignore`); `package.mjs` checks the list and the size.
 - **VS Code found:** `DOCVIEWER_VSCODE_PATH` (the executable) wins, then a VS Code installed in the usual place, then a download to `.vscode-test/`.
-- `apps/vscode/.vscode/launch.json` has "Run Doc Viewer" (the fixture workspace with only this extension) and "Run Doc Viewer (empty window)".
+- `apps/vscode/.vscode/launch.json` has "Run Doc View" (the fixture workspace with only this extension) and "Run Doc View (empty window)".
 
 ### Test layers
 

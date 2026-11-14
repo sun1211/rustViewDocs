@@ -125,7 +125,7 @@ export async function launch({ env = {}, folder = state.workspace, args = [], se
   await state.app.evaluate(({ BrowserWindow }, [w, h]) => { BrowserWindow.getAllWindows()[0].setContentSize(w, h); }, size).catch(() => undefined);
   await state.page.waitForTimeout(500);
   // 5. The extension activates when a command or an editor of its own is used; "About" does that, and the control channel starts with it
-  await paletteCommand("Doc Viewer: About");
+  await paletteCommand("Doc View: About");
   await extensionState();
   await state.page.keyboard.press("Escape");
   // 6. A quiet window: no chat side bar, no notification toasts over the editor

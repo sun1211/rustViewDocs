@@ -9,7 +9,7 @@ import { prepare, report } from "./lib/harness.mjs";
 const specsDir = join(dirname(fileURLToPath(import.meta.url)), "specs");
 const only = process.argv.find((a) => a.startsWith("--spec="))?.slice(7);
 
-console.log("Doc Viewer VS Code end-to-end");
+console.log("Doc View VS Code end-to-end");
 prepare();
 // Specs register and run their tests when imported, in file-name order
 for (const file of readdirSync(specsDir).filter((f) => f.endsWith(".spec.mjs")).sort()) {

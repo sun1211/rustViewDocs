@@ -75,7 +75,7 @@ export function registerCommands(deps: CommandsDeps): vscode.Disposable[] {
     register(name, () => { deps.registry.active()?.notify({ control: "command", command: SESSION_COMMAND_MAP[name] }); });
   }
 
-  // 2. "Open File…" asks for files with a dialog filtered to the formats core opens; "Open with Doc Viewer" (the explorer menu) is given the file
+  // 2. "Open File…" asks for files with a dialog filtered to the formats core opens; "Open with Doc View" (the explorer menu) is given the file
   const openInViewer = async (uris: readonly vscode.Uri[]): Promise<void> => {
     for (const uri of uris) await vscode.commands.executeCommand("vscode.openWith", uri, VIEW_TYPES.document);
   };
@@ -105,7 +105,7 @@ export function registerCommands(deps: CommandsDeps): vscode.Disposable[] {
   register("showLogs", () => { deps.logging.show(); });
   register("about", () => {
     // The message waits for the user to dismiss it; the command itself must not (a test or a keybinding would hang)
-    void vscode.window.showInformationMessage(`Doc Viewer ${deps.version} · view only: documents are read, never changed or sent anywhere. Engine: ${deps.supervisor.status}.`);
+    void vscode.window.showInformationMessage(`Doc View ${deps.version} · view only: documents are read, never changed or sent anywhere. Engine: ${deps.supervisor.status}.`);
   });
   register("searchOpenDocuments", () => deps.searchOpenDocuments());
   return disposables;

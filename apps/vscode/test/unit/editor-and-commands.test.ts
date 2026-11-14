@@ -205,7 +205,7 @@ describe("commands", () => {
     expect(fake.executed.at(-1)?.args[0]).toEqual(Uri.file("/w/data.csv"));
   });
 
-  it("[F-VSC-17] Open File… asks for documents filtered by core's formats, and 'Open with Doc Viewer' opens what the explorer passes, all of the selection", async () => {
+  it("[F-VSC-17] Open File… asks for documents filtered by core's formats, and 'Open with Doc View' opens what the explorer passes, all of the selection", async () => {
     // Scenario: the dialog returns two files; the explorer passes a file and a selection
     commandsSetup();
     fake.openDialogResult = [Uri.file("/w/a.docx"), Uri.file("/w/b.pdf")];
@@ -248,7 +248,7 @@ describe("commands", () => {
     // Expect: Restart Engine
     expect(t.restarted).toHaveLength(1);
     expect(t.searches()).toBe(1);
-    expect(fake.messages[0]).toContain("Doc Viewer 9.9.9");
+    expect(fake.messages[0]).toContain("Doc View 9.9.9");
     expect(fake.messages[0]).toContain("view only");
   });
 
@@ -318,7 +318,7 @@ describe("search open documents", () => {
     // Scenario: nothing open; then the pure labels
     await createSearchOpenDocuments({ supervisor: {} as EngineSupervisor, registry: new SessionRegistry() })();
     // Expect: says so when no document is open
-    expect(fake.messages[0]).toBe("No Doc Viewer documents are open.");
+    expect(fake.messages[0]).toBe("No Doc View documents are open.");
     expect(fake.quickPicks).toHaveLength(0);
     expect(locationLabel({ kind: "page", index: 2 })).toBe("Page 3");
     expect(locationLabel({ kind: "slide", index: 0 })).toBe("Slide 1");

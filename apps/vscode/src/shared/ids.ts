@@ -1,5 +1,5 @@
 // Identifiers the extension contributes: view types, command ids, setting keys and context keys. One place, so the manifest
-// test can compare them with package.json and no string is typed twice (the prefix follows the extension name, "Doc Viewer").
+// test can compare them with package.json and no string is typed twice (the prefix follows the extension name, "Doc View").
 
 /** Prefix of every command, setting and context key the extension contributes. */
 export const PREFIX = "docViewer";

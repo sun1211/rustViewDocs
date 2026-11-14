@@ -33,7 +33,7 @@ await suite("open", {}, async () => {
     await quickOpen("notes.md");
     await until(async () => (await page().locator(".editor-instance .monaco-editor").count()) > 0, "the text editor on notes.md");
     check(!(await extensionState()).sessions.some((s) => s.name === "notes.md"), "notes.md opened in ViewDocs by default");
-    await paletteCommand("Doc Viewer: Open Preview to the Side");
+    await paletteCommand("Doc View: Open Preview to the Side");
     await expectKind("notes.md", "word");
     // Both editors are open: the text editor and the preview beside it
     check((await page().locator(".editor-instance .monaco-editor").count()) > 0, "the text editor closed");

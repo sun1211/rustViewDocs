@@ -4,10 +4,12 @@ Status: **Implemented in `apps/vscode` on 2026-11-14 (phases VS0 to VS5); VS6 no
 2026-11-13). Card ids are `VS<phase>-<nn>`; feature ids are `F-VSC-<nn>`. What is built, what was measured and what is not: §11.2, §12 and
 [ADR 0029](../adr/0029-vscode-extension.md); the human checks are in [`../review/vscode-checklist.md`](../review/vscode-checklist.md).
 
-> **Names as built.** The owner named the extension **Doc Viewer** with id **`DocViewer`** (publisher `viewdocs`), not "ViewDocs" / `viewdocs.viewdocs`
+> **Names as built.** The owner named the extension **Doc View**, with id **`DocView`** and publisher **`DocViewer`** (full id `DocViewer.DocView`), not "ViewDocs" / `viewdocs.viewdocs`
 > (Q2). Wherever the cards below say `viewdocs.*` read `docViewer.*`: view types `docViewer.document` and `docViewer.preview`, commands, settings
-> (`docViewer.theme`, `docViewer.engine.*`) and context keys. Palette titles read `Doc Viewer: …`, the Output channel is "Doc Viewer", the VSIX is
-> `DocViewer-<version>.vsix`, the root scripts are `pnpm vscode:*`. The icon is `docs/design/icon.svg`. The cards are left as written.
+> (`docViewer.theme`, `docViewer.engine.*`) and context keys. Palette titles read `Doc View: …`, the Output channel is "Doc View", the VSIX is
+> `DocView-<version>.vsix`, the root scripts are `pnpm vscode:*`. The icon is `docs/design/icon.svg`. The cards are left as written. History of the names, all on 2026-11-14: the display name was first "Doc Viewer" and the id `DocViewer`; the Marketplace
+> required the manifest publisher to equal the publisher id it is published under (`DocViewer`), and refused the display name "Doc Viewer" as too similar to the existing "Docx Viewer", so the
+> display name became "Doc View" and the extension id `DocView`.
 
 Inputs: the GitExt VS Code extension (`gitextension/apps/vscode`, its plan `gitextension/docs/plan/03-vscode/` and
 GitExt ADR 0018), cited as `$GITEXT`; [`architect.md`](../architect.md) §1, §4.4, §4.5, §6.1, §6.5, §7, §10, §11;
@@ -733,11 +735,11 @@ Status on 2026-11-14 (macOS, VS Code 1.146.0). `[x]` means done and checked by t
 ```bash
 pnpm install
 pnpm vscode:build                 # tsc -b of the packages, then host, worker and webview bundles and the font pack
-pnpm vscode:watch                 # rebuild on change; then F5 in apps/vscode ("Run Doc Viewer") opens the fixture workspace
+pnpm vscode:watch                 # rebuild on change; then F5 in apps/vscode ("Run Doc View") opens the fixture workspace
 pnpm test                         # unit and webview tests (root vitest, `vscode` aliased to the fake)
 pnpm vscode:test:integration      # real VS Code (the installed one, or downloaded once), fixture workspace
 pnpm vscode:e2e                   # Playwright over VS Code; --spec=<n> --grep=<text> --update-baselines
 pnpm vscode:perf                  # activation, worker boot, first page, scroll, sheet, memory after hiding (see ADR 0029)
-pnpm vscode:package               # apps/vscode/DocViewer-<version>.vsix
-code --install-extension apps/vscode/DocViewer-<version>.vsix
+pnpm vscode:package               # apps/vscode/DocView-<version>.vsix
+code --install-extension apps/vscode/DocView-<version>.vsix
 ```

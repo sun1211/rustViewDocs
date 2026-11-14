@@ -1,4 +1,4 @@
-// Logs of the extension (plan VS1-05, convention §13): the output channel "Doc Viewer", fed by the worker's already-redacted entries and
+// Logs of the extension (plan VS1-05, convention §13): the output channel "Doc View", fed by the worker's already-redacted entries and
 // by the host's own warnings. The host never logs a path, URI, file name or document text; a context that carries one is rejected.
 import type { LogEntry, LogSink } from "@viewdocs/core/interfaces";
 import { createLog, redact, type Log, type LogContext } from "@viewdocs/core/log";

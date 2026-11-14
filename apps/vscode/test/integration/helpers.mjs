@@ -9,7 +9,7 @@ export const vscode = createRequire(import.meta.url)("vscode");
 export const extensionRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /** The extension's full id: publisher and name (VS Code compares ids without regard to case). */
-export const EXTENSION_ID = "viewdocs.DocViewer";
+export const EXTENSION_ID = "DocViewer.DocView";
 
 /** The temporary copy of the fixture workspace this run opened. */
 export const workspacePath = () => process.env.DOCVIEWER_TEST_WORKSPACE;

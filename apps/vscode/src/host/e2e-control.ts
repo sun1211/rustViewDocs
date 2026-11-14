@@ -35,7 +35,7 @@ async function run(api: DocViewerTestApi, request: Request): Promise<unknown> {
       await vscode.commands.executeCommand("vscode.openWith", target, String(args.viewType));
       return true;
     }
-    // The call the explorer's "Open with Doc Viewer" menu makes: the clicked file first, then every selected file (the context menu is native on macOS,
+    // The call the explorer's "Open with Doc View" menu makes: the clicked file first, then every selected file (the context menu is native on macOS,
     // which a driver cannot click, so the menu's command is run with the arguments the menu passes)
     case "explorerOpen": {
       const uris = (Array.isArray(args.paths) ? args.paths : []).map((p) => vscode.Uri.file(String(p)));

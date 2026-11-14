@@ -1,7 +1,7 @@
 {
   "name": "docviewer-test-memfs",
-  "displayName": "Doc Viewer test file system",
-  "description": "A read-only virtual file system for the Doc Viewer tests: files of a folder served under the docviewer-memfs scheme, as a remote or virtual workspace would serve them.",
+  "displayName": "Doc View test file system",
+  "description": "A read-only virtual file system for the Doc View tests: files of a folder served under the docviewer-memfs scheme, as a remote or virtual workspace would serve them.",
   "version": "0.0.1",
   "publisher": "viewdocs-test",
   "private": true,

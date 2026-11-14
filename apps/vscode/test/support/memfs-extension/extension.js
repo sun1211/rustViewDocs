@@ -1,4 +1,4 @@
-// A read-only virtual file system for the Doc Viewer tests (plan VS4-01, VS4-02): the files of the folder named by DOCVIEWER_MEMFS_ROOT, served
+// A read-only virtual file system for the Doc View tests (plan VS4-01, VS4-02): the files of the folder named by DOCVIEWER_MEMFS_ROOT, served
 // under the `docviewer-memfs` scheme the way a remote or virtual workspace serves its files. It never writes: every write throws NoPermissions.
 const vscode = require("vscode");
 const fs = require("node:fs");

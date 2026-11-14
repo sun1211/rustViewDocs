@@ -60,7 +60,7 @@ export function buildWebviewHtml(input: WebviewHtmlInput): string {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Content-Security-Policy" content="${policy}" />
   <link rel="stylesheet" href="${escapeAttribute(styleUri)}" />
-  <title>Doc Viewer</title>
+  <title>Doc View</title>
 </head>
 <body>
   <div id="root"></div>
