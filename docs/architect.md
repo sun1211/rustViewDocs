@@ -57,6 +57,7 @@ mobile feasibility are checked by spikes (§14.3) before they become a Contract.
 | Desktop (Windows, macOS, Linux) | `apps/desktop` | Electron renderer (React DOM) | `@viewdocs/engine-ts` in an Electron **utility process** | **Full** (all four document kinds, all viewer features) | **First** |
 | Web | `apps/web` | React DOM SPA / PWA | `@viewdocs/engine-ts` in a **Web Worker** | Full viewing; smaller size limits, bundled fonts only | Second |
 | Mobile (iOS, Android) | `apps/mobile` | React Native (bare, no Expo) + Skia | `@viewdocs/engine-ts` behind a `Transport` on the **UI's JavaScript thread, time-sliced** today; a worker runtime is the planned step (ADR 0011, spike T1 open) | Viewing with tighter memory and size limits | Third |
+| VS Code | `apps/vscode` ("Doc Viewer") | `@viewdocs/ui-dom` in a VS Code **webview** (embedded shell) | `@viewdocs/engine-ts` in a **`worker_threads` Worker** of the extension host, one per window, one session per editor tab (ADR 0029, §6.6) | All kinds in an editor tab, desktop limits; tabs, menus, keys, remote and settings are VS Code's | Built; human checks open (`review/vscode-checklist.md`) |
 | CLI | `apps/cli` | none (Node) | `@viewdocs/engine-ts` in process | Render a page/slide/sheet to PNG, dump text, run the golden corpus (test harness) | Fourth (small) |
 
 **The central problem:** Office files are large, complex and hostile, and the same viewer must run on three
@@ -690,6 +691,45 @@ changes and CI.
 
 Implementation status of this table: every row exists in `packages/ui-dom` (`components/`, `viewers/`, `screens/`) and is
 shown in `apps/desktop`; the presenter view and print are not built (`plan/desktop-app-plan.md` §4).
+
+### 6.6 VS Code extension (`apps/vscode`)
+
+**Doc Viewer** (extension id `DocViewer`) opens Word, Excel, PowerPoint, PDF, VectorCraft and design files in an editor tab. It is view-only:
+the editor is a `CustomReadonlyEditorProvider`, the host reads bytes with `workspace.fs` and never writes. Decision: ADR 0029. Rules:
+[`vscode/convention.md`](vscode/convention.md). Plan: [`plan/vscode-extension-plan.md`](plan/vscode-extension-plan.md).
+
+```
+VS Code window
+  Editor tab "budget.xlsx"  ── custom editor "docViewer.document" ── webview (ui-dom, embedded shell)
+  Editor tab "deck.pptx"    ── another webview, another session
+  Command palette · Explorer and editor-title menus · keybindings · Output "Doc Viewer" (redacted)
+        ▲ vscode API                                  ▲ webview.postMessage (protocol frames + control messages)
+Extension host (Node, shared with every extension)       apps/vscode/src/host, extension.ts
+  ExtensionHost: composition root          DocViewerEditorProvider + SessionRegistry (one session per tab)
+  EngineSupervisor: lazy start, restart policy, watchdog, idle stop, memory policy
+  SessionRelay: protocol frames webview ⇄ worker, opaque (never decoded here)
+  FileGateway: workspace.fs stat/readFile (any scheme), size-checked first, file watchers, tokens per session
+        │ worker_threads MessagePort (structured clone, ArrayBuffer transfer)
+Engine worker (resourceLimits heap cap)                  apps/vscode/src/engine
+  createTsEngine + font pack once · per session: createViewer → maskViewer → serveViewer
+  HostFileSource (bytes from the host) · clipboard, link and log requests go back to the host as messages
+        @viewdocs/core · @viewdocs/engine-ts · @viewdocs/node · @viewdocs/protocol
+```
+
+- **Why a worker.** The extension host thread belongs to every extension; a long parse there freezes them all. The worker gives a heap cap
+  (`docViewer.engine.memoryLimitMb`), `terminate()` for a hang, and `error`/`exit` events for a crash. Hostile bytes never run on the host thread.
+- **Sessions.** Each tab is its own core `ViewerService` in the one worker, sharing the engine, the font pack and the settings store, so a password
+  dialog or a failure never reaches another tab. Closing the tab closes the session.
+- **One channel.** The webview and the worker speak the protocol of §4; the host only relays frames and carries a small closed set of control
+  messages (`ready`, `theme`, `command`, …). Files are tokens to the webview; it never sees a path or URI.
+- **Shell.** ui-dom's `ViewerRoot` runs in an *embedded* shell (additive `HostBridge` fields: no home, tabs, open button or drop zone; theme, commands,
+  restored page and host-owned keys come from the host). VS Code owns the window: tabs, splits, Open With, recents, remote, settings, logs.
+- **Lifecycle.** The worker starts on the first open, restarts with back-off after a crash (0, 500, 2000 ms; four exits in a minute stop it with a
+  Restart button), is terminated when it stops answering pings for `hangTimeoutSeconds`, gives memory back when tabs are hidden or the window
+  loses focus, and stops after `idleStopSeconds` with no session. The extension declares `extensionKind ["ui", "workspace"]`, untrusted and virtual
+  workspace support.
+- **Not here:** printing, export, telemetry, any network access. Opening in VS Code for the Web (a browser extension host with a Web Worker) is a
+  deferred spike (plan VS6).
 
 ---
 

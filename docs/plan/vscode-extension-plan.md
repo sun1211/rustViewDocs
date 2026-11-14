@@ -1,6 +1,13 @@
 # Plan: ViewDocs for Visual Studio Code (`apps/vscode`)
 
-Status: **Planned, not started** (written 2026-11-13). Card ids are `VS<phase>-<nn>`; feature ids are `F-VSC-<nn>`.
+Status: **Implemented in `apps/vscode` on 2026-11-14 (phases VS0 to VS5); VS6 not started (owner decision); checks that need a person are open** (written
+2026-11-13). Card ids are `VS<phase>-<nn>`; feature ids are `F-VSC-<nn>`. What is built, what was measured and what is not: §11.2, §12 and
+[ADR 0029](../adr/0029-vscode-extension.md); the human checks are in [`../review/vscode-checklist.md`](../review/vscode-checklist.md).
+
+> **Names as built.** The owner named the extension **Doc Viewer** with id **`DocViewer`** (publisher `viewdocs`), not "ViewDocs" / `viewdocs.viewdocs`
+> (Q2). Wherever the cards below say `viewdocs.*` read `docViewer.*`: view types `docViewer.document` and `docViewer.preview`, commands, settings
+> (`docViewer.theme`, `docViewer.engine.*`) and context keys. Palette titles read `Doc Viewer: …`, the Output channel is "Doc Viewer", the VSIX is
+> `DocViewer-<version>.vsix`, the root scripts are `pnpm vscode:*`. The icon is `docs/design/icon.svg`. The cards are left as written.
 
 Inputs: the GitExt VS Code extension (`gitextension/apps/vscode`, its plan `gitextension/docs/plan/03-vscode/` and
 GitExt ADR 0018), cited as `$GITEXT`; [`architect.md`](../architect.md) §1, §4.4, §4.5, §6.1, §6.5, §7, §10, §11;
@@ -668,58 +675,69 @@ Every code card ends with `pnpm check` and `pnpm test` green (CLAUDE.md), and co
 
 ### 11.1 Planned (card → id; moved to §11.2 when the card lands)
 
-| Card | Id | Feature |
-|---|---|---|
-| VS1-01 | F-VSC-01 | Protocol frames and control messages cross the webview channel; foreign messages are ignored |
-| VS1-02 | F-VSC-02 | Each editor tab is its own session: documents, dialogs and failures do not leak between tabs |
-| VS1-02 | F-VSC-03 | The webview only ever sees tokens, never a path, URI or file system name |
-| VS1-03 | F-VSC-04 | The engine starts on the first open and stops after the idle time |
-| VS1-03 | F-VSC-05 | A crashed engine restarts and the open tabs reopen; a crash loop stops with a Restart button |
-| VS1-03 | F-VSC-06 | A hung engine is terminated by the watchdog and VS Code stays responsive |
-| VS1-04 | F-VSC-07 | Files are read through VS Code's file system, size-checked first, and never written |
-| VS1-05 | F-VSC-08 | Logs go to the ViewDocs output channel without paths, names or content |
-| VS2-03 | F-VSC-09 | The webview follows VS Code's light, dark and high-contrast themes, or the pinned theme |
-| VS2-04 | F-VSC-10 | Every openable format opens in a ViewDocs editor with the screen of its kind |
-| VS2-04 | F-VSC-11 | Splitting, closing and reloading the window keep sessions and view state right |
-| VS2-05 | F-VSC-12 | Binary formats open in ViewDocs by default; text formats only through Open With or Open Preview to the Side |
-| VS2-05 | F-VSC-13 | The manifest's file types equal core's openable formats |
-| VS2-06 | F-VSC-14 | Corrupt, password-protected, too-large and unsupported files behave as in desktop, with Reopen with Text Editor |
-| VS3-01 | F-VSC-15 | Every `viewdocs.*` command acts on the active ViewDocs editor and is hidden elsewhere |
-| VS3-02 | F-VSC-16 | Every design-system shortcut works exactly once inside a ViewDocs editor |
-| VS3-03 | F-VSC-17 | Explorer and editor title menus open, reopen and drive the viewer |
-| VS3-04 | F-VSC-18 | External links pass core's policy and open with VS Code; copy reaches VS Code's clipboard |
-| VS3-05 | F-VSC-19 | Shell settings apply live; view preferences persist in the extension's storage |
-| VS3-06 | F-VSC-20 | A file changed or deleted on disk shows the banner or the gone state, and Reload shows the new content |
-| VS3-07 | F-VSC-21 | The slide show enters and leaves full screen and restores the layout |
-| VS3-09 | F-VSC-22 | Search Open Documents finds hits across tabs and opens the find bar at the picked hit |
-| VS4-01 | F-VSC-23 | Remote windows (Dev Container, SSH or WSL) open and render documents |
-| VS4-02 | F-VSC-24 | Restricted Mode and virtual file systems open documents |
-| VS4-04 | F-VSC-25 | The hostile corpus never blocks the extension host |
-| VS2-01 | F-UI-21 (desktop plan §2.3) | ui-dom embedded shell: no home, tabs, open button or drop zone; host theme and commands |
+(Empty: every row below landed and moved to §11.2. The shared row F-UI-21 is in `desktop-app-plan.md` §2.3.)
 
 ### 11.2 Built
 
-(Empty. A landed card adds its rows here, id first, in the same commit as the tests that carry the id.)
+Landed 2026-11-14 in `apps/vscode`, with the tests that carry each id (`[F-VSC-nn]` in the test name). The shared rows of the plan landed in their own plans:
+F-UI-21 (`desktop-app-plan.md` §2.3, `packages/ui-dom/test/embedded.test.tsx`) and F-SEARCH-25 (`search-plan.md`, `packages/core/test/features/search-merge.test.ts`).
+
+| Id | Feature | Card | Tests |
+|---|---|---|---|
+| F-VSC-01 | Protocol frames and control messages cross the webview channel; foreign messages are ignored | VS1-01 | unit, webview |
+| F-VSC-02 | Each editor tab is its own session: documents, dialogs and failures do not leak between tabs | VS1-02 | unit |
+| F-VSC-03 | The webview only ever sees tokens, never a path, URI or file system name | VS1-02 | unit, E2E |
+| F-VSC-04 | The engine starts on the first open and stops after the idle time | VS1-03 | unit, integration, E2E (activation under 100 ms is the first integration test) |
+| F-VSC-05 | A crashed engine restarts and the open tabs reopen; a crash loop stops with a Restart button | VS1-03 | unit, webview, integration, E2E |
+| F-VSC-06 | A hung engine is terminated by the watchdog and VS Code stays responsive | VS1-03 | unit, E2E |
+| F-VSC-07 | Files are read through VS Code's file system, size-checked first, and never written | VS1-04 | unit, integration |
+| F-VSC-08 | Logs go to the ViewDocs output channel without paths, names or content | VS1-05 | unit, integration |
+| F-VSC-09 | The webview follows VS Code's light, dark and high-contrast themes, or the pinned theme | VS2-03 | webview, E2E |
+| F-VSC-10 | Every openable format opens in a ViewDocs editor with the screen of its kind | VS2-04 | unit, webview, integration, E2E |
+| F-VSC-11 | Splitting, closing and reloading the window keep sessions and view state right | VS2-04 | unit, webview, integration, E2E |
+| F-VSC-12 | Binary formats open in ViewDocs by default; text formats only through Open With or Open Preview to the Side | VS2-05 | unit, integration, E2E |
+| F-VSC-13 | The manifest's file types equal core's openable formats | VS2-05 | unit |
+| F-VSC-14 | Corrupt, password-protected, too-large and unsupported files behave as in desktop, with Reopen with Text Editor | VS2-06 | unit, webview, integration, E2E |
+| F-VSC-15 | Every `viewdocs.*` command acts on the active ViewDocs editor and is hidden elsewhere | VS3-01 | unit, webview, integration, E2E |
+| F-VSC-16 | Every design-system shortcut works exactly once inside a ViewDocs editor | VS3-02 | unit, E2E |
+| F-VSC-17 | Explorer and editor title menus open, reopen and drive the viewer | VS3-03 | unit, E2E |
+| F-VSC-18 | External links pass core's policy and open with VS Code; copy reaches VS Code's clipboard | VS3-04 | unit, E2E |
+| F-VSC-19 | Shell settings apply live; view preferences persist in the extension's storage | VS3-05 | unit, E2E |
+| F-VSC-20 | A file changed or deleted on disk shows the banner or the gone state, and Reload shows the new content | VS3-06 | unit, E2E |
+| F-VSC-21 | The slide show enters and leaves full screen and restores the layout | VS3-07 | unit, webview, E2E |
+| F-VSC-22 | Search Open Documents finds hits across tabs and opens the find bar at the picked hit | VS3-09 | unit, integration, E2E |
+| F-VSC-23 | Remote windows (Dev Container, SSH or WSL) open and render documents | VS4-01 | E2E. **Limit:** no real remote window was available; the E2E opens every kind from a virtual file system, which is the `workspace.fs` path a remote window uses. Remote placement (`["ui","workspace"]`) and the bitmap cost over a network are unmeasured: checklist column "rem" |
+| F-VSC-24 | Restricted Mode and virtual file systems open documents | VS4-02 | unit, E2E. **Limit:** the virtual file system and the manifest flags are tested; Restricted Mode itself could not be forced (a development host and a command-line folder are trusted): checklist A1 |
+| F-VSC-25 | The hostile corpus never blocks the extension host | VS4-04 | E2E |
 
 ## 12. Definition of done (whole plan)
 
-- [ ] Every card of VS0–VS5 done; VS6 decided by the owner.
-- [ ] Every §11.1 row moved to §11.2 with a test; `pnpm check:trace` green.
-- [ ] `pnpm check`, `pnpm test`, `pnpm e2e` (desktop, baselines unchanged), mobile unit tests, `pnpm vscode:test:integration`, `pnpm vscode:e2e` green.
-- [ ] `git diff main -- apps/desktop apps/mobile` empty; shared-package diffs limited to the SHARED cards.
-- [ ] `docs/review/vscode-checklist.md` ticked on macOS, Windows, Linux and one remote window.
-- [ ] VSIX installs in a clean VS Code profile and opens every kind; a document file's hash is unchanged after viewing.
-- [ ] Docs: ADR 0029 accepted, `docs/vscode/convention.md`, architect §1 and §6.6, `docs/README.md`, `CLAUDE.md`/`AGENTS.md` line, Marketplace README, CHANGELOG.
+Status on 2026-11-14 (macOS, VS Code 1.146.0). `[x]` means done and checked by the command named; `[ ]` means not done, with the reason.
 
-## 13. How to run (once VS0 lands)
+- [ ] Every card of VS0–VS5 done; VS6 decided by the owner. **Partly.** Every card is implemented. What a card asked for and could not be done here is open: remote
+  windows, Restricted Mode, Windows and Linux, screen readers, Marketplace publishing, per-call frame throughput (`docs/issue/vscode-follow-ups.md`). VS6 is not decided.
+- [x] Every §11.1 row moved to §11.2 with a test; `pnpm check:trace` green (499 ids).
+- [ ] `pnpm check` [x], `pnpm test` [x] (108 files, 1154 tests; mobile `ui-native` 11 tests), `pnpm vscode:test:integration` [x] (20 tests), `pnpm vscode:e2e` [x] (110 tests),
+  `pnpm e2e` (desktop, baselines unchanged) **not green: 207 of 214 pass; the 7 failures are visual baselines (F-DESK-143 to 147, 150, 151) and are not caused by this
+  plan.** They fail identically (0.52, 4.83, 4.99, 0.45, 0.80, 0.67 and 6.12 % of pixels) with this plan's changes to `packages/ui-dom`, `core` and `i18n` set aside: the
+  desktop tab strip was restyled on 2026-11-12 (`8dc6745`, `e7654ea`), four days after the baselines were refreshed (2026-11-08). No desktop baseline was rewritten.
+- [x] `git diff main -- apps/desktop apps/mobile` empty; shared-package diffs limited to the SHARED cards (`ui-dom` embedded shell, `core/features/search/merge.ts`, one i18n catalog).
+- [ ] `docs/review/vscode-checklist.md` ticked on macOS, Windows, Linux and one remote window. **Not done:** the checklist exists with the automated evidence; every box that needs a person is unticked.
+- [x] VSIX (5.3 MB, 40 files) installs in a clean VS Code profile and opens every kind (`e2e/10`); a document file's hash and modification time are unchanged after viewing (`[F-VSC-07]`). macOS only.
+- [x] Docs: ADR 0029 accepted (with its "Not proven" list), `docs/vscode/convention.md`, architect §1 and §6.6, `docs/README.md`, `CLAUDE.md`/`AGENTS.md` line, Marketplace README, CHANGELOG.
+- Performance (VS5-03, numbers in ADR 0029): activation 30 ms whole (budget 100); reopen within 1.5 x desktop with no margin; the first open of a window is not reliably within it
+  (402 to 1364 ms against 515 ms); memory after hiding at or below desktop's, measured with a noisy instrument. The misses are cards in `docs/issue/vscode-follow-ups.md` (VSC-P1, VSC-P2).
+
+## 13. How to run
 
 ```bash
 pnpm install
 pnpm vscode:build                 # tsc -b of the packages, then host, worker and webview bundles and the font pack
-pnpm vscode:watch                 # rebuild on change; then F5 in apps/vscode ("Run ViewDocs") opens the fixture workspace
+pnpm vscode:watch                 # rebuild on change; then F5 in apps/vscode ("Run Doc Viewer") opens the fixture workspace
 pnpm test                         # unit and webview tests (root vitest, `vscode` aliased to the fake)
-pnpm vscode:test:integration      # real VS Code (downloaded once), fixture workspace
-pnpm vscode:e2e                   # Playwright over VS Code; --spec=<n> --grep=<text> like desktop
-pnpm vscode:package               # apps/vscode/viewdocs-<version>.vsix
-code --install-extension apps/vscode/viewdocs-<version>.vsix
+pnpm vscode:test:integration      # real VS Code (the installed one, or downloaded once), fixture workspace
+pnpm vscode:e2e                   # Playwright over VS Code; --spec=<n> --grep=<text> --update-baselines
+pnpm vscode:perf                  # activation, worker boot, first page, scroll, sheet, memory after hiding (see ADR 0029)
+pnpm vscode:package               # apps/vscode/DocViewer-<version>.vsix
+code --install-extension apps/vscode/DocViewer-<version>.vsix
 ```
