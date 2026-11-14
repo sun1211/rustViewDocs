@@ -19,7 +19,7 @@ import { selectCell, type SheetSelection } from "../logic/sheet-selection.js";
 import { SheetViewer, type RevealRequest } from "../viewers/sheet-viewer.js";
 import { renderBanner, renderSearch, renderStatus } from "./chrome.js";
 import { handleLinkOutcome } from "./links.js";
-import { applyMoreAction } from "./more-actions.js";
+import { applyMoreAction, reopenHandler } from "./more-actions.js";
 import { useCommands, useScreenServices } from "./screen-context.js";
 import { useSearchHandoff } from "./use-search-handoff.js";
 
@@ -174,9 +174,9 @@ export function SheetScreen({ doc }: SheetScreenProps): ReactElement {
           kind="sheet" name={doc.name} phone={phone} sidebarOpen={sidebarOpen} searchOpen={searchOpen} pager={undefined}
           zoom={zoomProps}
           fit={undefined} canFullscreen={services.host.canFullscreen}
-          moreItems={buildMoreItems({ kind: "sheet", view: prefs, capabilities, notesOpen: false })}
+          moreItems={buildMoreItems({ kind: "sheet", view: prefs, capabilities, notesOpen: false, embedded: services.host.shell === "embedded", canReopenAsText: services.host.reopenAsText !== undefined })}
           onToggleSidebar={toggleSidebar} onSearch={() => { setSearchOpen(!searchOpen); }} onFullscreen={() => { services.host.toggleFullscreen(); }} onPresent={() => undefined}
-          onMoreAction={(action) => { void applyMoreAction(action, { viewer, doc, ui, patch, openPanel: services.openPanel, notify: services.notify }); }}
+          onMoreAction={(action) => { void applyMoreAction(action, { viewer, doc, ui, patch, openPanel: services.openPanel, notify: services.notify, reopenAsText: reopenHandler(services.host) }); }}
           onFileClick={() => { services.openPanel("info"); }}
         />
       )}

@@ -47,6 +47,7 @@ lives in memory for as long as a document is open.
 | F-SEARCH-14 | `ViewerApi`: `prepareSearch`, `searchAll`, `suggest`, `searchIndex` in the snapshot; a closed document is dropped, a document opened later is indexed, a layout change reads again, scope validated, queries never logged, the in-document find is unchanged | `viewer-service` | done |
 | F-SEARCH-15 | Protocol: the three methods cross the transport; malformed arguments never reach core; version 2 | `@viewdocs/protocol` | done |
 | F-SEARCH-16 | Find anchor: stepping starts at the first hit at or after a palette result's place (pages, slides, cells) | `anchor`, `search-service`, `use-search` | done |
+| F-SEARCH-25 | `mergeSearchResponses`: the answers of several searches (one index per VS Code tab) merged into one page by the single index's fusion rule: interleaved per signal, found-by-more-signals first, ids reused by two responses kept apart, totals summed, coverage joined, deterministic (`docs/plan/vscode-extension-plan.md` VS3-09) | `features/search/merge` | done |
 
 ### 2.3 UI (`@viewdocs/ui-dom`, `@viewdocs/react`)
 

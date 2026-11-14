@@ -6,6 +6,7 @@ export * from "./query-parser.js";
 export * from "./filters.js";
 export * from "./fuzzy.js";
 export * from "./fusion.js";
+export * from "./merge.js";
 export * from "./hybrid-index.js";
 export * from "./chunking.js";
 export * from "./snippet.js";

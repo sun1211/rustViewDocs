@@ -17,7 +17,7 @@ import { BitmapCanvas } from "../viewers/bitmap-canvas.js";
 import { PagedViewer } from "../viewers/paged-viewer.js";
 import { renderBanner, renderSearch, renderStatus } from "./chrome.js";
 import { handleLinkOutcome } from "./links.js";
-import { applyMoreAction } from "./more-actions.js";
+import { applyMoreAction, reopenHandler } from "./more-actions.js";
 import { PagedTopBar } from "./paged-chrome.js";
 import { useCommands, useScreenServices } from "./screen-context.js";
 import { usePaged } from "./use-paged.js";
@@ -114,7 +114,7 @@ export function SlidesScreen({ doc }: SlidesScreenProps): ReactElement {
           doc={doc} ui={ui} view={prefs} capabilities={capabilities} paged={paged} breakpoint={services.breakpoint}
           sidebarOpen={sidebarOpen} searchOpen={searchOpen} canFullscreen={false}
           onToggleSidebar={toggleSidebar} onSearch={() => { setSearchOpen(!searchOpen); }} onFullscreen={present} onPresent={present}
-          onMoreAction={(action) => { void applyMoreAction(action, { viewer, doc, ui, patch, openPanel: services.openPanel, notify: services.notify }); }}
+          onMoreAction={(action) => { void applyMoreAction(action, { viewer, doc, ui, patch, openPanel: services.openPanel, notify: services.notify, reopenAsText: reopenHandler(services.host) }); }}
           onFileClick={() => { services.openPanel("info"); }}
         />
       )}

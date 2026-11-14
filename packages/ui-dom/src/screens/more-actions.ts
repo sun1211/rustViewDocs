@@ -3,6 +3,7 @@ import type { ViewerApi, ViewerDocument } from "@viewdocs/core/services";
 import type { DocumentUi } from "@viewdocs/react";
 import { t } from "../i18n.js";
 import type { MoreAction } from "../logic/more-items.js";
+import type { HostBridge } from "./host.js";
 import type { Panel } from "./screen-context.js";
 import type { Notify } from "./use-notifications.js";
 
@@ -14,6 +15,15 @@ export interface ActionContext {
   readonly patch: (patch: Partial<DocumentUi>) => void;
   readonly openPanel: (panel: Panel) => void;
   readonly notify: Notify;
+  /** The host's "reopen with the text editor", when it offers one. */
+  readonly reopenAsText?: (() => void) | undefined;
+}
+
+/** The host's "reopen with the text editor" as a plain function, or `undefined` when the host has none. */
+export function reopenHandler(host: HostBridge): (() => void) | undefined {
+  // Only hosts that own the editors (an embedded shell) offer it
+  if (host.reopenAsText === undefined) return undefined;
+  return () => { host.reopenAsText?.(); };
 }
 
 /** Runs one action. Failures surface as typed errors to the caller, which shows a toast. */
@@ -65,6 +75,10 @@ export async function applyMoreAction(action: MoreAction, ctx: ActionContext): P
       return;
     case "shortcuts":
       ctx.openPanel("shortcuts");
+      return;
+    case "reopen-as-text":
+      // The host owns the editors: it reopens this file in its text editor
+      ctx.reopenAsText?.();
       return;
   }
 }

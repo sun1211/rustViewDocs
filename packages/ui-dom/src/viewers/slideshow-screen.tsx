@@ -25,6 +25,11 @@ export interface SlideshowScreenProps {
   readonly onPrevious: () => void;
   readonly onGoto: (slide: number) => void;
   readonly onExit: () => void;
+  /**
+   * True in an embedding shell: the keys the show handles are taken before anything else on the page sees them, because the host also
+   * forwards every key to its own bindings (VS Code's Escape starts a chord that would swallow the next key).
+   */
+  readonly claimKeys?: boolean;
 }
 
 /** Full-window show. */
@@ -34,6 +39,7 @@ export function SlideshowScreen(props: SlideshowScreenProps): ReactElement {
   // Controls fade when idle
   // Keys follow PowerPoint
   const { docId, step, slideCount, slideSize, onNext, onPrevious, onGoto, onExit } = props;
+  const claim = props.claimKeys === true;
   const viewer = useViewer();
   const dpr = useDevicePixelRatio();
   const [stage, stageRef] = useElement<HTMLDivElement>();
@@ -97,13 +103,17 @@ export function SlideshowScreen(props: SlideshowScreenProps): ReactElement {
     // Escape leaves
     const next = ["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"];
     const previous = ["ArrowLeft", "ArrowUp", "PageUp", "Backspace"];
+    const handled = next.includes(event.key) || previous.includes(event.key) || ["Home", "End", "Escape"].includes(event.key);
+    // A claimed key goes no further: the host must not act on it as well
+    if (claim && handled) event.stopImmediatePropagation();
     if (next.includes(event.key)) { event.preventDefault(); onNext(); }
     else if (previous.includes(event.key)) { event.preventDefault(); onPrevious(); }
     else if (event.key === "Home") onGoto(0);
     else if (event.key === "End") onGoto(slideCount - 1);
     else if (event.key === "Escape") onExit();
-  }, [onNext, onPrevious, onGoto, onExit, slideCount]);
-  useWindowKeys(handleKeys);
+  }, [onNext, onPrevious, onGoto, onExit, slideCount, claim]);
+  // In an embedding shell the show sees keys first (capture), like the rest of the app
+  useWindowKeys(handleKeys, claim);
 
   return (
     <div ref={stageRef} className={getShowClass(idle)} onPointerMove={wake} onClick={onNext} role="presentation" data-testid="slideshow">

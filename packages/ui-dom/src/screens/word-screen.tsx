@@ -14,7 +14,7 @@ import { commandsForPaged } from "../logic/screen-commands.js";
 import { pageInputText, parsePageInput } from "../logic/pager.js";
 import { PagedViewer } from "../viewers/paged-viewer.js";
 import { renderBanner, renderSearch, renderStatus } from "./chrome.js";
-import { applyMoreAction } from "./more-actions.js";
+import { applyMoreAction, reopenHandler } from "./more-actions.js";
 import { PagedTopBar } from "./paged-chrome.js";
 import { useCommands, useScreenServices } from "./screen-context.js";
 import { usePaged } from "./use-paged.js";
@@ -117,7 +117,7 @@ export function PagedTextScreen({ doc, kind }: PagedTextScreenProps): ReactEleme
       doc={doc} ui={ui} view={viewWithDefaults(view)} capabilities={capabilities} paged={paged} breakpoint={services.breakpoint}
       sidebarOpen={sidebarOpen} searchOpen={searchOpen} canFullscreen={canFullscreen}
       onToggleSidebar={toggleSidebar} onSearch={() => { setSearchOpen(!searchOpen); }} onFullscreen={() => { services.host.toggleFullscreen(); }} onPresent={() => undefined}
-      onMoreAction={(action) => { void applyMoreAction(action, { viewer, doc, ui, patch, openPanel: services.openPanel, notify: services.notify }); }}
+      onMoreAction={(action) => { void applyMoreAction(action, { viewer, doc, ui, patch, openPanel: services.openPanel, notify: services.notify, reopenAsText: reopenHandler(services.host) }); }}
       onFileClick={() => { services.openPanel("info"); }}
     />
   );

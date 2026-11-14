@@ -9,17 +9,20 @@ import type { ViewerApi } from "@viewdocs/core/services";
 import { LoadingBar } from "../components/bars.js";
 import { CommandPalette } from "../components/command-palette.js";
 import { DocumentTabs, type DocumentTab } from "../components/document-tabs.js";
+import { EmbeddedEmptyState, EmbeddedErrorState } from "../components/embedded-states.js";
 import { NotificationStack } from "../components/notifications.js";
 import { InfoModal, LargeFileModal, LinkConfirmModal, PasswordModal, ShortcutsModal, WarningsModal } from "../components/dialogs.js";
 import { EmptyState, ErrorState, Skeleton, hasFiles } from "../components/states.js";
 import { useBreakpoint, useDevicePixelRatio, useDocumentHidden, useSystemDark, useWindowKeys } from "../dom-hooks.js";
 import { t } from "../i18n.js";
+import { isHostOwnedCommand, keyCommandOf, shouldClaimKey } from "../logic/embedded.js";
 import { commandForKey, type Command } from "../logic/keys.js";
 import { pendingFindFor, type CommandContext, type PaletteAction, type PaletteMode } from "../logic/palette.js";
 import { applyTheme, resolveTheme } from "../theme.js";
 import { SlideshowScreen } from "../viewers/slideshow-screen.js";
-import type { HostBridge } from "./host.js";
+import type { HostBridge, HostCommand } from "./host.js";
 import { ScreenContext, type CommandHandler, type Panel, type ScreenServices } from "./screen-context.js";
+import { reopenHandler } from "./more-actions.js";
 import { useNotifications } from "./use-notifications.js";
 import { SheetScreen } from "./sheet-screen.js";
 import { SlidesScreen } from "./slides-screen.js";
@@ -66,7 +69,9 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
   const [dragOver, setDragOver] = useState(false);
   const commands = useRef<CommandHandler | undefined>(undefined);
   const active = snapshot?.documents.find((d) => d.id === snapshot.activeId);
-  const theme = resolveTheme(snapshot?.view.appTheme ?? "system", systemDark);
+  // An embedding shell (a VS Code editor tab) owns tabs, opening, dropping and the theme; the app only shows the document
+  const embedded = host.shell === "embedded";
+  const theme = host.theme ?? resolveTheme(snapshot?.view.appTheme ?? "system", systemDark);
 
   // The theme is a set of CSS variables on the root element (tokens → CSS, convention §16)
   useEffect(() => { applyTheme(document.documentElement, theme); }, [theme]);
@@ -114,6 +119,8 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
   const dialogOpen = snapshot?.dialog !== undefined;
   const dispatch = useCallback((command: Command) => {
     // App-level commands first; the rest go to the screen that is showing
+    // In an embedded shell the host opens files and owns the tabs: these commands do nothing here
+    if (embedded && isHostOwnedCommand(command)) return;
     if (command === "open") { void viewer.pickAndOpen(); return; }
     // The palette opens over everything; Ctrl/Cmd+Shift+F opens it on the text of the open documents (with none open, on everything)
     if (command === "palette") { setPalette((open) => (open === undefined ? "all" : undefined)); return; }
@@ -125,19 +132,29 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
     if (command === "escape" && snapshot?.show) { void viewer.stopShow(snapshot.show.docId); return; }
     commands.current?.(command);
     // The tab commands read the whole snapshot (document order, active tab), so it is a dependency too
-}, [viewer, snapshot, panel, palette]);
+}, [viewer, snapshot, panel, palette, embedded]);
 
   const handleKey = useCallback((event: KeyboardEvent) => {
     // The slide show handles its own keys
     if (showing) return;
     const command = commandForKey(event, { kind: active?.kind, searchOpen: false, typing: isTypingTarget(event.target), modal: dialogOpen || panel !== undefined || palette !== undefined });
     if (command === undefined) return;
+    // 1. The keys an embedding shell owns (open, close and switch tab) stay with it: not handled, not stopped
+    if (embedded && isHostOwnedCommand(command)) return;
+    // 2. Every other key the app acts on is claimed: the host forwards keys to its own bindings, so the key would act twice
+    if (shouldClaimKey(command, embedded)) event.stopImmediatePropagation();
     // Handled keys must not also do the browser's thing (Ctrl+F find, Ctrl+G, F5 reload, zoom); copy is the exception:
     // its default raises the copy event that the page viewer turns into the engine's text, so it must still happen
     if (command !== "copy") event.preventDefault();
     dispatch(command);
-  }, [showing, active?.kind, dialogOpen, panel, palette, dispatch]);
-  useWindowKeys(handleKey);
+  }, [showing, active?.kind, dialogOpen, panel, palette, dispatch, embedded]);
+  // An embedded shell sees keys first (capture), so it can stop the host's own bindings from also acting
+  useWindowKeys(handleKey, embedded);
+
+  // Commands from the host (the palette of the shell, its menus and keybindings) take the same path as keys
+  const latest = useRef({ active, snapshot, dispatch, breakpoint, viewer });
+  useEffect(() => { latest.current = { active, snapshot, dispatch, breakpoint, viewer }; });
+  useEffect(() => host.onCommand?.((command) => { runHostCommand(command, latest.current, setPanel, documentUi); }), [host, documentUi]);
 
   const runPaletteAction = useCallback((action: PaletteAction) => {
     // The palette closes first, so the command or the opened document gets the keyboard
@@ -174,45 +191,89 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
   }, [dispatch, viewer, snapshot, documentUi]);
 
   const handleDrop = useCallback((event: DragEvent) => {
+    // An embedded shell takes drops itself (a file dragged onto the editor area); the page must not navigate to it
+    if (embedded) { event.preventDefault(); return; }
     // Dropped files are resolved by the host (it keeps the paths) and opened like any other
     event.preventDefault();
     setDragOver(false);
     const files = Array.from(event.dataTransfer.files);
     if (files.length === 0) return;
     void host.resolveDroppedFiles(files).then((opened) => viewer.openFiles(opened));
-  }, [host, viewer]);
+  }, [host, viewer, embedded]);
 
   // Leaving the window (not just moving between its children) ends the drag state
   const handleDragLeave = (e: DragEvent): void => {
     const next = e.relatedTarget;
     if (!(next instanceof Node) || !e.currentTarget.contains(next)) setDragOver(false);
   };
-  const showVeil = dragOver && active !== undefined;
+  // Dragging files over the window highlights the drop (an embedded shell takes drops itself)
+  const handleDragEnter = (e: DragEvent): void => {
+    if (embedded) return;
+    if (hasFiles(e)) { e.preventDefault(); setDragOver(true); }
+  };
+  const showVeil = !embedded && dragOver && active !== undefined;
   // While a dialog or panel is open the viewer behind it is inert: it takes no focus, clicks or keys
   const behindModal = dialogOpen || panel !== undefined || palette !== undefined;
 
-  const paletteCommands = useMemo(() => ({ kind: active?.kind, documentCount: snapshot?.documents.length ?? 0, capabilities: snapshot?.capabilities, canFullscreen: host.canFullscreen }), [active?.kind, snapshot?.documents.length, snapshot?.capabilities, host.canFullscreen]);
+  const paletteCommands = useMemo(() => ({ kind: active?.kind, documentCount: snapshot?.documents.length ?? 0, capabilities: snapshot?.capabilities, canFullscreen: host.canFullscreen, embedded }), [active?.kind, snapshot?.documents.length, snapshot?.capabilities, host.canFullscreen, embedded]);
   const services: ScreenServices = useMemo(() => ({ host, breakpoint, theme, notify, openPanel: setPanel, commands, loading: (snapshot?.opening.length ?? 0) > 0 }), [host, breakpoint, theme, notify, snapshot?.opening.length]);
 
   return (
     <ScreenContext.Provider value={services}>
       <div
         className="vd-app"
-        onDragEnter={(e) => { if (hasFiles(e)) { e.preventDefault(); setDragOver(true); } }}
+        onDragEnter={handleDragEnter}
         onDragOver={(e) => { if (hasFiles(e)) e.preventDefault(); }}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         data-testid="app"
       >
         <div className="vd-app__main" inert={behindModal}>{renderBody(snapshot, active, dragOver, viewer, host)}</div>
-        {renderPanel(panel, active, snapshot, viewer, () => { setPanel(undefined); })}
-        {renderPalette(palette, snapshot, active, paletteCommands, runPaletteAction, () => { setPalette(undefined); })}
+        {renderPanel(panel, active, snapshot, viewer, embedded, () => { setPanel(undefined); })}
+        {renderPalette(palette, snapshot, active, paletteCommands, runPaletteAction, embedded, () => { setPalette(undefined); })}
         {renderDialog(snapshot?.dialog, viewer)}
         {renderDropVeil(showVeil)}
         <NotificationStack items={notifications.items} onDismiss={notifications.dismiss} onAction={notifications.runAction} />
       </div>
     </ScreenContext.Provider>
   );
+}
+
+/** What a host command needs to read at the moment it arrives (kept in a ref so the subscription is made once). */
+interface HostCommandState {
+  readonly active: ViewerDocument | undefined;
+  readonly snapshot: ViewerSnapshot | undefined;
+  readonly dispatch: (command: Command) => void;
+  readonly breakpoint: string;
+  readonly viewer: ViewerApi;
+}
+
+/** Runs a command from the host: a key command goes through the same dispatch as the keys; the rest open panels or act on the document. */
+function runHostCommand(command: HostCommand, state: HostCommandState, setPanel: (panel: Panel) => void, documentUi: ReturnType<typeof useRuntime>["ui"]): void {
+  // 1. Key commands (find, zoom, go to…) are dispatched exactly like the keys
+  const key = keyCommandOf(command);
+  if (key !== undefined) { state.dispatch(key); return; }
+  // 2. The rest need an active document, except the shortcut list
+  const { active, viewer } = state;
+  if (command === "shortcuts") { setPanel("shortcuts"); return; }
+  if (!active) return;
+  switch (command) {
+    case "properties":
+      setPanel("info");
+      return;
+    case "reload":
+      // Re-reads the file through the host (the banner's Reload does the same)
+      void viewer.reload(active.id);
+      return;
+    case "show-outline":
+      // Opens the sidebar on its outline (sheets: the sheet list); a narrow layout has a drawer that the sidebar command opens
+      documentUi.patch(active.id, active.kind, { sidebarTab: "outline", sheetSidebarOpen: true });
+      if (state.breakpoint === "desktop") void viewer.updateView({ showSidebar: true });
+      else state.dispatch("toggle-sidebar");
+      return;
+    default:
+      return;
+  }
 }
 
 /** Tab commands: close the active tab, or step to the next or previous one. */
@@ -241,8 +302,10 @@ function isTypingTarget(target: EventTarget | null): boolean {
 function renderBody(snapshot: ViewerSnapshot | undefined, active: ViewerDocument | undefined, dragOver: boolean, viewer: ViewerApi, host: HostBridge): ReactElement | undefined {
   // No snapshot yet: the host has not answered
   if (!snapshot) return <div className="vd-state" aria-busy="true"><LoadingBar value={undefined} /></div>;
-  // With a document open the tab strip is always there; the show lives in the same fragment so the screen stays mounted
-  if (active) return <DocumentArea snapshot={snapshot} active={active} viewer={viewer} />;
+  // With a document open the tab strip is always there (not in an embedded shell); the show lives in the same fragment so the screen stays mounted
+  if (active) return <DocumentArea snapshot={snapshot} active={active} viewer={viewer} embedded={host.shell === "embedded"} />;
+  // An embedded shell never shows the home screen: with nothing open it shows the open in progress or the failure
+  if (host.shell === "embedded") return <EmbeddedBody snapshot={snapshot} dragOver={false} viewer={viewer} host={host} />;
   return <HomeScreen snapshot={snapshot} dragOver={dragOver} viewer={viewer} host={host} />;
 }
 
@@ -265,26 +328,38 @@ interface DocumentAreaProps {
   readonly snapshot: ViewerSnapshot;
   readonly active: ViewerDocument;
   readonly viewer: ViewerApi;
+  /** An embedding shell has its own tabs: the strip is left out. */
+  readonly embedded: boolean;
 }
 
 /** Tab strip, the active document's screen and, above them, the running slide show. */
-function DocumentArea({ snapshot, active, viewer }: DocumentAreaProps): ReactElement {
+function DocumentArea({ snapshot, active, viewer, embedded }: DocumentAreaProps): ReactElement {
   // The show covers the window; the document stays mounted underneath, so leaving the show returns to the same page
   // The strip, the screen and the show keep fixed positions so React never remounts the screen when a show starts
   const show = snapshot.show;
   const shown = snapshot.documents.find((d) => d.id === show?.docId) ?? active;
   return (
     <>
-      <DocumentTabs
-        tabs={getTabs(snapshot)}
-        opening={snapshot.opening}
-        onActivate={(id) => { void viewer.activate(id); }}
-        onClose={(id) => { void viewer.close(id); }}
-        onAdd={() => { void viewer.pickAndOpen(); }}
-      />
+      {renderTabs(embedded, snapshot, viewer)}
       {renderDocument(shown)}
-      {renderShow(show, shown, viewer)}
+      {renderShow(show, shown, viewer, embedded)}
     </>
+  );
+}
+
+/** The tab strip, unless the embedding shell has its own. */
+function renderTabs(embedded: boolean, snapshot: ViewerSnapshot, viewer: ViewerApi): ReactElement | undefined {
+  // The embedding shell (a VS Code editor group) has its own tabs
+  if (embedded) return undefined;
+  // One tab per open document; "+" opens the picker
+  return (
+    <DocumentTabs
+      tabs={getTabs(snapshot)}
+      opening={snapshot.opening}
+      onActivate={(id) => { void viewer.activate(id); }}
+      onClose={(id) => { void viewer.close(id); }}
+      onAdd={() => { void viewer.pickAndOpen(); }}
+    />
   );
 }
 
@@ -294,7 +369,7 @@ function getTabs(snapshot: ViewerSnapshot): readonly DocumentTab[] {
 }
 
 /** The full-window show. */
-function renderShow(show: ViewerSnapshot["show"], doc: ViewerDocument | undefined, viewer: ViewerApi): ReactElement | undefined {
+function renderShow(show: ViewerSnapshot["show"], doc: ViewerDocument | undefined, viewer: ViewerApi, embedded: boolean): ReactElement | undefined {
   // A show needs the slide size of its document
   // The control bar calls the same viewer commands as the keys
   if (!show || !doc?.slideSize) return undefined;
@@ -303,7 +378,7 @@ function renderShow(show: ViewerSnapshot["show"], doc: ViewerDocument | undefine
       <SlideshowScreen
         docId={doc.id} step={show.step} slideCount={doc.count} slideSize={doc.slideSize}
         onNext={() => { void viewer.showNext(doc.id); }} onPrevious={() => { void viewer.showPrevious(doc.id); }}
-        onGoto={(i) => { void viewer.showGoto(doc.id, i); }} onExit={() => { void viewer.stopShow(doc.id); }}
+        onGoto={(i) => { void viewer.showGoto(doc.id, i); }} onExit={() => { void viewer.stopShow(doc.id); }} claimKeys={embedded}
       />
     </div>
   );
@@ -329,6 +404,42 @@ function HomeScreen({ snapshot, dragOver, viewer }: HomeProps): ReactElement {
       </header>
       {renderHomeProgress(snapshot.opening.length > 0)}
       <div className="vd-canvas" style={{ overflow: "auto" }}>{renderHomeBody(snapshot, dragOver, now, viewer)}</div>
+    </div>
+  );
+}
+
+/** What an embedded shell shows with no document: the open in progress, the failure with the host's way out, or "not opened" after a cancel. */
+function EmbeddedBody({ snapshot, viewer, host }: HomeProps): ReactElement {
+  // The shell has no picker and no recents: a failed open offers a retry and "reopen with the text editor"
+  const failure = snapshot.failure;
+  const file = failure?.file;
+  // 1. Remember that an open was seen: before it, an empty snapshot is only the moment before the open starts
+  const sawOpening = useRef(false);
+  if (snapshot.opening.length > 0) sawOpening.current = true;
+  // 2. Failed: the retry exists while the failed file is known
+  if (failure && snapshot.opening.length === 0) {
+    const retry = file ? () => { void viewer.dismissFailure().then(() => viewer.openFiles([file])); } : undefined;
+    return (
+      <div className="vd-shell" data-testid="embedded-failed">
+        <div className="vd-canvas" style={{ overflow: "auto" }}>
+          <EmbeddedErrorState error={failure.error} onRetry={retry} onReopenAsText={reopenHandler(host)} />
+        </div>
+      </div>
+    );
+  }
+  // 3. An open ended with no document and no error: the reader cancelled (the password dialog, a size question)
+  if (sawOpening.current && snapshot.opening.length === 0) {
+    return (
+      <div className="vd-shell" data-testid="embedded-cancelled">
+        <div className="vd-canvas" style={{ overflow: "auto" }}><EmbeddedEmptyState onReopenAsText={reopenHandler(host)} /></div>
+      </div>
+    );
+  }
+  // 4. Opening (or about to): the page-shaped placeholder
+  return (
+    <div className="vd-shell" data-testid="embedded-opening">
+      {renderHomeProgress(snapshot.opening.length > 0)}
+      <div className="vd-canvas" style={{ overflow: "auto" }}><Skeleton /></div>
     </div>
   );
 }
@@ -367,7 +478,7 @@ function renderHomeBody(snapshot: ViewerSnapshot, dragOver: boolean, now: number
 }
 
 /** Document properties or the shortcut reference, opened from menus. */
-function renderPanel(panel: Panel | undefined, active: ViewerDocument | undefined, snapshot: ViewerSnapshot | undefined, viewer: ViewerApi, close: () => void): ReactElement | undefined {
+function renderPanel(panel: Panel | undefined, active: ViewerDocument | undefined, snapshot: ViewerSnapshot | undefined, viewer: ViewerApi, embedded: boolean, close: () => void): ReactElement | undefined {
   // Properties need an active document
   // Shortcuts are static
   if (panel === "shortcuts") return <ShortcutsModal onClose={close} />;
@@ -375,7 +486,7 @@ function renderPanel(panel: Panel | undefined, active: ViewerDocument | undefine
     const others = snapshot.documents.filter((d) => d.id !== active.id);
     return (
       <InfoModal
-        doc={active} others={others} onClose={close}
+        doc={active} others={others} onClose={close} hideCloseFile={embedded}
         onCloseDocument={() => { close(); void viewer.close(active.id); }}
         onActivate={(id) => { close(); void viewer.activate(id); }}
       />
@@ -385,10 +496,12 @@ function renderPanel(panel: Panel | undefined, active: ViewerDocument | undefine
 }
 
 /** The palette, while open. Keyed by mode so switching between the two starts a fresh field. */
-function renderPalette(mode: PaletteMode | undefined, snapshot: ViewerSnapshot | undefined, active: ViewerDocument | undefined, commands: CommandContext, onRun: (action: PaletteAction) => void, onClose: () => void): ReactElement | undefined {
+function renderPalette(mode: PaletteMode | undefined, snapshot: ViewerSnapshot | undefined, active: ViewerDocument | undefined, commands: CommandContext, onRun: (action: PaletteAction) => void, embedded: boolean, onClose: () => void): ReactElement | undefined {
   // Closed, or before the first snapshot: nothing to search
   if (mode === undefined || !snapshot) return undefined;
-  return <CommandPalette key={mode} mode={mode} documents={snapshot.documents} activeId={active?.id} recents={snapshot.recents} commands={commands} onRun={onRun} onClose={onClose} />;
+  // An embedded shell has the host's "Open Recent": the palette lists no recent files
+  const recents = embedded ? [] : snapshot.recents;
+  return <CommandPalette key={mode} mode={mode} documents={snapshot.documents} activeId={active?.id} recents={recents} commands={commands} onRun={onRun} onClose={onClose} />;
 }
 
 /** The dialog core is waiting on, if any. */

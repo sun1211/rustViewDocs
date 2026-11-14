@@ -55,6 +55,8 @@ export interface CommandContext {
   readonly documentCount: number;
   readonly capabilities: PlatformCapabilities | undefined;
   readonly canFullscreen: boolean;
+  /** An embedding shell owns tabs, opening and the theme: those commands are left out. */
+  readonly embedded?: boolean;
 }
 
 /** One command the palette can offer. */
@@ -69,6 +71,8 @@ interface CommandSpec {
   readonly kinds?: readonly DocumentKind[];
   /** A further condition on the platform, the number of documents or the window. */
   readonly when?: (ctx: CommandContext) => boolean;
+  /** True for commands an embedding shell provides itself (open, tabs, theme). */
+  readonly hostOwned?: boolean;
 }
 
 const PAGED_KINDS: readonly DocumentKind[] = ["word", "pdf", "vector", "design", "slides"];
@@ -76,13 +80,13 @@ const FIT_KINDS: readonly DocumentKind[] = ["word", "pdf", "vector", "design", "
 
 /** Every command the palette knows; titles and keywords come from the catalog (`ui.command.<id>`). */
 const COMMANDS: readonly CommandSpec[] = [
-  { id: "open", action: { kind: "command", command: "open" }, icon: "folder", shortcut: "Ctrl/⌘ O", needsDocument: false },
+  { id: "open", action: { kind: "command", command: "open" }, icon: "folder", shortcut: "Ctrl/⌘ O", needsDocument: false, hostOwned: true },
   { id: "search", action: { kind: "command", command: "search" }, icon: "search", shortcut: "Ctrl/⌘ F", needsDocument: true },
-  { id: "search-all", action: { kind: "command", command: "search-all" }, icon: "search", shortcut: "Ctrl/⌘ Shift+F", needsDocument: false, when: (c) => c.documentCount > 0 },
+  { id: "search-all", action: { kind: "command", command: "search-all" }, icon: "search", shortcut: "Ctrl/⌘ Shift+F", needsDocument: false, when: (c) => c.documentCount > 0, hostOwned: true },
   { id: "goto", action: { kind: "command", command: "goto" }, icon: "right", shortcut: "Ctrl/⌘ G", needsDocument: true },
-  { id: "close-tab", action: { kind: "command", command: "close-tab" }, icon: "close", shortcut: "Ctrl/⌘ W", needsDocument: true },
-  { id: "next-tab", action: { kind: "command", command: "next-tab" }, icon: "right", shortcut: "Ctrl/⌘ Tab", needsDocument: true, when: (c) => c.documentCount > 1 },
-  { id: "previous-tab", action: { kind: "command", command: "previous-tab" }, icon: "left", shortcut: "Ctrl/⌘ Shift+Tab", needsDocument: true, when: (c) => c.documentCount > 1 },
+  { id: "close-tab", action: { kind: "command", command: "close-tab" }, icon: "close", shortcut: "Ctrl/⌘ W", needsDocument: true, hostOwned: true },
+  { id: "next-tab", action: { kind: "command", command: "next-tab" }, icon: "right", shortcut: "Ctrl/⌘ Tab", needsDocument: true, when: (c) => c.documentCount > 1, hostOwned: true },
+  { id: "previous-tab", action: { kind: "command", command: "previous-tab" }, icon: "left", shortcut: "Ctrl/⌘ Shift+Tab", needsDocument: true, when: (c) => c.documentCount > 1, hostOwned: true },
   { id: "zoom-in", action: { kind: "command", command: "zoom-in" }, icon: "plus", shortcut: "Ctrl/⌘ +", needsDocument: true },
   { id: "zoom-out", action: { kind: "command", command: "zoom-out" }, icon: "minus", shortcut: "Ctrl/⌘ –", needsDocument: true },
   { id: "zoom-actual", action: { kind: "command", command: "zoom-actual" }, icon: "full", shortcut: "0", needsDocument: true },
@@ -95,9 +99,9 @@ const COMMANDS: readonly CommandSpec[] = [
   { id: "toggle-grid", action: { kind: "command", command: "toggle-grid" }, icon: "grid", shortcut: "G", needsDocument: true, kinds: ["slides"] },
   { id: "properties", action: { kind: "panel", panel: "info" }, icon: "info", needsDocument: true },
   { id: "shortcuts", action: { kind: "panel", panel: "shortcuts" }, icon: "keyboard", needsDocument: false },
-  { id: "theme-light", action: { kind: "theme", theme: "light" }, icon: "theme", needsDocument: false },
-  { id: "theme-dark", action: { kind: "theme", theme: "dark" }, icon: "theme", needsDocument: false },
-  { id: "theme-system", action: { kind: "theme", theme: "system" }, icon: "theme", needsDocument: false },
+  { id: "theme-light", action: { kind: "theme", theme: "light" }, icon: "theme", needsDocument: false, hostOwned: true },
+  { id: "theme-dark", action: { kind: "theme", theme: "dark" }, icon: "theme", needsDocument: false, hostOwned: true },
+  { id: "theme-system", action: { kind: "theme", theme: "system" }, icon: "theme", needsDocument: false, hostOwned: true },
 ];
 
 /** Commands shown before anything is typed (the rest appear as soon as the user types). */
@@ -115,6 +119,8 @@ export function commandEntries(ctx: CommandContext): RankableEntry<PaletteAction
     // A command that acts on the shown document needs one, of a kind it applies to
     if (spec.needsDocument && ctx.kind === undefined) continue;
     if (spec.kinds !== undefined && (ctx.kind === undefined || !spec.kinds.includes(ctx.kind))) continue;
+    // An embedding shell provides open, tabs and the theme itself
+    if (spec.hostOwned === true && ctx.embedded === true) continue;
     // A further condition (platform support, several tabs open) can still rule it out
     if (spec.when !== undefined && !spec.when(ctx)) continue;
     out.push({ id: `command:${spec.id}`, title: t(`ui.command.${spec.id}`), keywords: t(`ui.command.${spec.id}-keywords`), value: { ...spec.action, specId: spec.id } });

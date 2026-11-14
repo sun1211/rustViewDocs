@@ -1,5 +1,5 @@
 // Navigation and zoom state shared by the Word and Slides screens (the paged documents).
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PageLayoutMode, SizePt } from "@viewdocs/core/domain";
 import { clampZoom, layoutPages, nextZoomStep, previousZoomStep, type PagedLayout } from "@viewdocs/core/features";
 import { usePageSizes, type DocumentUi, type FitMode } from "@viewdocs/react";
@@ -8,6 +8,7 @@ import { useDevicePixelRatio } from "../dom-hooks.js";
 import { fitReferencePage, zoomForFit } from "../logic/fit.js";
 import { clampIndex } from "../logic/pager.js";
 import type { ScrollRequest } from "../viewers/paged-viewer.js";
+import { useScreenServices } from "./screen-context.js";
 
 /** Inputs of the hook. */
 export interface PagedInput {
@@ -68,6 +69,18 @@ export function usePaged({ docId, revision, ui, patch, mode }: PagedInput): Page
     nonce.current += 1;
     setScrollRequest({ page, nonce: nonce.current, smooth: options?.smooth, offsetCss: options?.offsetCss });
   }, [count, mode, patch]);
+
+  // A host that restored a saved view starts the document on the page it names: one scroll once the page sizes are known (other hosts: no change)
+  const { host } = useScreenServices();
+  const restoredScroll = useRef(false);
+  const restorePage = host.restorePage;
+  useEffect(() => {
+    // The viewport must be measured first: a fit zoom computed from no width would place the page, and the layout would then grow under it
+    if (restoredScroll.current || restorePage === undefined || sizes === undefined || viewport.width === 0) return;
+    restoredScroll.current = true;
+    // Single-page mode shows `current` by itself; a first page needs no scroll
+    if (mode !== "single" && restorePage > 0) goTo(restorePage);
+  }, [restorePage, sizes, mode, goTo, viewport.width]);
 
   // Page changes caused by scrolling update the pager without asking the viewer to scroll again
   const onCurrentChange = useCallback((page: number) => { if (mode !== "single") patch({ current: page }); }, [mode, patch]);

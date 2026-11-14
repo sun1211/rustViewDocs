@@ -10,6 +10,7 @@ import { t } from "../i18n.js";
 import { zoomLabel } from "../logic/fit.js";
 import { buildMoreItems, type MoreAction } from "../logic/more-items.js";
 import { pageInputText, parsePageInput } from "../logic/pager.js";
+import { useScreenServices } from "./screen-context.js";
 import type { PagedState } from "./use-paged.js";
 
 /** Inputs of the bar. */
@@ -37,6 +38,8 @@ export function PagedTopBar(p: PagedTopBarProps): ReactElement {
   // The same bar serves Word and Slides
   // Phone: no zoom, no fit, no Present
   const { doc, ui, paged, breakpoint } = p;
+  // An embedding shell owns the theme and may offer "reopen with the text editor"
+  const { host } = useScreenServices();
   const phone = breakpoint === "phone";
   const noun = doc.kind === "slides" ? "slide" : "page";
   // The pager shows 1-based numbers; typed input is parsed against the page count
@@ -60,7 +63,7 @@ export function PagedTopBar(p: PagedTopBarProps): ReactElement {
       zoom={getZoomProps(p, phone, labels)}
       fit={getFitProps(p, phone)}
       canFullscreen={p.canFullscreen}
-      moreItems={buildMoreItems({ kind: doc.kind, view: p.view, capabilities: p.capabilities, notesOpen: ui.notesOpen })}
+      moreItems={buildMoreItems({ kind: doc.kind, view: p.view, capabilities: p.capabilities, notesOpen: ui.notesOpen, embedded: host.shell === "embedded", canReopenAsText: host.reopenAsText !== undefined })}
       onToggleSidebar={p.onToggleSidebar}
       onSearch={p.onSearch}
       onFullscreen={p.onFullscreen}

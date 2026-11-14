@@ -81,6 +81,7 @@ lets the user read them quickly. There is no edit, save, export, share or print 
 | F-UI-15 | Notifications: levels, title, action, close, countdown that pauses, repeats fold, failed open as an error card | done |
 | F-UI-16 | Confirmation dialogs: badge, subject box, hint and a safe default button | done |
 | F-UI-17 | The app stylesheet contains every `.vd-*` rule of the design sheet with all its declarations (the app may add layout declarations, never lack one) | done |
+| F-UI-21 | Embedded shell (a host that owns the window, such as a VS Code editor tab): no home screen, document tabs, open button, drop zone, recent list or theme choice; the host's theme and commands win; keys the app handles are claimed and keys of the shell (open, tabs) are left to it; "Reopen with Text Editor" on the error state and in the More menu (`docs/plan/vscode-extension-plan.md`, VS2-01) | done |
 
 ### 2.4 Desktop app
 

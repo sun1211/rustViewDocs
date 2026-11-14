@@ -20,7 +20,8 @@ export type MoreAction =
   | { readonly type: "status"; readonly next: boolean }
   | { readonly type: "theme"; readonly next: ViewSettings["appTheme"] }
   | { readonly type: "properties" }
-  | { readonly type: "shortcuts" };
+  | { readonly type: "shortcuts" }
+  | { readonly type: "reopen-as-text" };
 
 /** One row of the menu: icon, label, optional value text or shortcut, and what it does. */
 export interface MoreItem {
@@ -39,6 +40,10 @@ export interface MoreContext {
   readonly view: ViewSettings;
   readonly capabilities: PlatformCapabilities | undefined;
   readonly notesOpen: boolean;
+  /** An embedding shell owns the theme: the theme item is left out. */
+  readonly embedded?: boolean;
+  /** The host offers to reopen the file in its text editor. */
+  readonly canReopenAsText?: boolean;
 }
 
 const LAYOUTS: readonly PageLayoutMode[] = ["continuous", "single", "facing"];
@@ -58,11 +63,16 @@ export function buildMoreItems(ctx: MoreContext): readonly MoreItem[] {
   // The list is capped at eight items
   const { kind, view } = ctx;
   const onOff = (v: boolean): string => (v ? t("ui.more.on") : t("ui.more.off"));
+  const theme: MoreItem = { id: "theme", icon: "theme", label: t("ui.more.theme"), value: t(`ui.more.theme-${view.appTheme}`), action: { type: "theme", next: cycle(THEMES, view.appTheme) } };
+  const reopen: MoreItem = { id: "reopen-as-text", icon: "file", label: t("ui.more.reopen-as-text"), action: { type: "reopen-as-text" } };
   const common: MoreItem[] = [
     { id: "status", icon: "status", label: t("ui.more.status"), value: onOff(view.showStatusBar), action: { type: "status", next: !view.showStatusBar } },
-    { id: "theme", icon: "theme", label: t("ui.more.theme"), value: t(`ui.more.theme-${view.appTheme}`), action: { type: "theme", next: cycle(THEMES, view.appTheme) } },
+    // The theme belongs to the embedding shell when there is one (it follows the host's theme)
+    ...(ctx.embedded === true ? [] : [theme]),
     { id: "properties", icon: "info", label: t("ui.more.properties"), action: { type: "properties" } },
     { id: "shortcuts", icon: "keyboard", label: t("ui.more.shortcuts"), action: { type: "shortcuts" } },
+    // The one extra item of an embedding shell: hand the file to the host's text editor
+    ...(ctx.canReopenAsText === true ? [reopen] : []),
   ];
   let own: MoreItem[];
   // Each kind has its own leading items (design "Per format")

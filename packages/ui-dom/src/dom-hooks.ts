@@ -106,13 +106,16 @@ export function useDocumentHidden(): boolean {
   return hidden;
 }
 
-/** Calls `handler` for key presses on the window until unmounted (the handler decides what to do). */
-export function useWindowKeys(handler: (event: KeyboardEvent) => void): void {
-  // The listener is replaced when the handler changes
+/**
+ * Calls `handler` for key presses on the window until unmounted (the handler decides what to do). With `capture` the handler runs before
+ * every other listener of the page and can stop them (an embedding shell claims keys that it would otherwise also act on).
+ */
+export function useWindowKeys(handler: (event: KeyboardEvent) => void, capture = false): void {
+  // The listener is replaced when the handler or the phase changes
   useEffect(() => {
-    window.addEventListener("keydown", handler);
-    return () => { window.removeEventListener("keydown", handler); };
-  }, [handler]);
+    window.addEventListener("keydown", handler, capture);
+    return () => { window.removeEventListener("keydown", handler, capture); };
+  }, [handler, capture]);
 }
 
 /** Runs `onOutside` when a pointer goes down outside `element` or Escape is pressed (popovers and menus). */

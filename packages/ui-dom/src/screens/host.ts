@@ -1,5 +1,10 @@
 // What the app shell (desktop, later web) gives the UI. ui-dom never imports Electron or a transport (convention §5.4).
 import type { OpenedFile } from "@viewdocs/core/interfaces";
+import type { ThemeName } from "@viewdocs/tokens";
+import type { Command } from "../logic/keys.js";
+
+/** A command a host can send to the app: any key command, plus the panels and actions the keys do not reach. */
+export type HostCommand = Command | "properties" | "shortcuts" | "reload" | "show-outline";
 
 /** Platform services the renderer needs beyond the viewer API. */
 export interface HostBridge {
@@ -22,6 +27,23 @@ export interface HostBridge {
    * test runner when started with `--e2e`; any other host leaves it out.
    */
   exposeStats?(read: () => UiStats): void;
+  /**
+   * `"embedded"` is a shell that owns the window (a VS Code editor tab): no home screen, document tabs, open button, drop zone, recent
+   * list or theme choice, and the keys that belong to the shell (open, close and switch tab) are left to it. Default `"app"`.
+   */
+  readonly shell?: "app" | "embedded";
+  /** A theme the host dictates; it wins over the saved preference and the system setting. */
+  readonly theme?: ThemeName;
+  /** Subscribes to commands from the host (the same path as keys); returns how to stop. */
+  onCommand?(listener: (command: HostCommand) => void): () => void;
+  /** Offers "reopen with the text editor" on the error state and in the More menu when present. */
+  reopenAsText?(): void;
+  /**
+   * The page (0-based) a paged document scrolls to once its page sizes are known and its viewport is measured: a host that restored a saved
+   * view (a reloaded editor, a restarted engine) starts the document where the reader was. The viewer reports page 0 as soon as it draws, so
+   * the page is carried here and not through the UI store. Without it a document opens at its first page, as before.
+   */
+  readonly restorePage?: number;
 }
 
 /** Sizes of the renderer's caches, for the probes that check what is held when the app is hidden. */

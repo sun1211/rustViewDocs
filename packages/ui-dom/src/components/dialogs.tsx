@@ -284,10 +284,12 @@ export interface InfoModalProps {
   readonly onClose: () => void;
   readonly onCloseDocument: () => void;
   readonly onActivate: (id: string) => void;
+  /** An embedding shell closes documents itself (its tab): the dialog then leaves out "Close file". */
+  readonly hideCloseFile?: boolean;
 }
 
 /** Document properties (file chip) and the list of other open files. */
-export function InfoModal({ doc, others, onClose, onCloseDocument, onActivate }: InfoModalProps): ReactElement {
+export function InfoModal({ doc, others, onClose, onCloseDocument, onActivate, hideCloseFile }: InfoModalProps): ReactElement {
   // Closing the dialog leaves the document open
   // The first button closes the document, the second only the dialog
   // Rows for the properties the document has (title and author are document content)
@@ -304,7 +306,7 @@ export function InfoModal({ doc, others, onClose, onCloseDocument, onActivate }:
       testId="info-modal"
       actions={(
         <>
-          <Button onClick={onCloseDocument} testId="info-close-file">{t("ui.info.close-file")}</Button>
+          {renderCloseFile(hideCloseFile === true, onCloseDocument)}
           <Button primary onClick={onClose} autoFocus testId="info-done">{t("ui.close")}</Button>
         </>
       )}
@@ -321,6 +323,12 @@ export function InfoModal({ doc, others, onClose, onCloseDocument, onActivate }:
       {renderOthers(others, onActivate)}
     </Modal>
   );
+}
+
+/** The "Close file" button, unless the embedding shell owns closing. */
+function renderCloseFile(hidden: boolean, onCloseDocument: () => void): ReactElement | undefined {
+  if (hidden) return undefined;
+  return <Button onClick={onCloseDocument} testId="info-close-file">{t("ui.info.close-file")}</Button>;
 }
 
 /** "Pages", "Slides" or "Sheets" by kind. */

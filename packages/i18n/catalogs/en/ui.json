@@ -81,6 +81,7 @@
   "ui.more.theme-dark": "Dark",
   "ui.more.properties": "Document properties",
   "ui.more.shortcuts": "Keyboard shortcuts",
+  "ui.more.reopen-as-text": "Reopen with Text Editor",
   "ui.more.on": "On",
   "ui.more.off": "Off",
 
@@ -141,6 +142,10 @@
   "ui.error.title": "This file can't be opened.",
   "ui.error.retry": "Try again",
   "ui.error.choose": "Choose another file",
+  "ui.error.reopen-as-text": "Reopen with Text Editor",
+  "ui.embedded.opening": "Opening the file…",
+  "ui.embedded.cancelled": "The file was not opened.",
+  "ui.embedded.cancelled-hint": "Close this tab and open the file again to try once more.",
   "ui.engine.stopped": "The viewer stopped. Restart ViewDocs to continue.",
   "ui.engine.restart": "Restart",
   "ui.engine.restarted": "The viewer restarted.",
