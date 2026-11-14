@@ -7,10 +7,11 @@ import { limitsFor, resolveLimits } from "@viewdocs/core/formats";
 import type { LogEntry, LogSink } from "@viewdocs/core/interfaces";
 import { createLog } from "@viewdocs/core/log";
 import { createTsEngine } from "@viewdocs/engine-ts";
-import { NodeKeyValueStore, readFontPack } from "@viewdocs/node";
+import { NodeKeyValueStore } from "@viewdocs/node";
 import type { Transport } from "@viewdocs/protocol";
 import type { FromWorker, ToWorker } from "../shared/messages.js";
 import { restoreUndefinedArguments } from "../shared/post-message-transport.js";
+import { readCompressedFontPack } from "./font-pack.js";
 import { createSessions } from "./sessions.js";
 
 /** What the host gives the worker at start (`workerData`). */
@@ -78,14 +79,16 @@ function breakOnPurpose(action: "exit" | "hang" | "oom"): void {
 }
 
 /** Boots the engine once, then serves the host's messages. */
-function main(): void {
+async function main(): Promise<void> {
   const start = workerData as WorkerStart;
   // 1. End-to-end only: die at boot, so a test can watch the extension give up on the engine
   if (start.e2e?.crash === "boot") process.exit(1);
-  // 2. One engine and one font pack for every session of this window (D3)
+  // 2. One engine and one font pack for every session of this window (D3). The pack is shipped compressed and decodes on the thread pool,
+  // so it is started first and the engine is created while it decodes
   const limits = limitsOf(start);
+  const fonts = readCompressedFontPack(start.fontsDir);
   const engine = createTsEngine({ decodedImageBytes: limits.maxDecodedImageBytes });
-  const fontPack = readFontPack(start.fontsDir);
+  const fontPack = await fonts;
   const sessions = createSessions({
     engine,
     fontPack,
@@ -108,9 +111,7 @@ function main(): void {
   send({ type: "ready" });
 }
 
-try {
-  main();
-} catch {
+main().catch(() => {
   // Booting failed (fonts or engine): exit, so the host's supervisor sees an unexpected end and applies its restart policy
   process.exit(1);
-}
+});

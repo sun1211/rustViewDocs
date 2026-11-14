@@ -1,14 +1,15 @@
 // Builds the extension into dist/: type-checks and compiles the workspace packages, then bundles the extension host (Node CJS), the
-// engine worker (Node CJS) and the webview (browser IIFE with its stylesheet) with esbuild, and copies the OFL font pack.
+// engine worker (Node CJS) and the webview (browser IIFE with its stylesheet) with esbuild, and writes the OFL font pack, brotli-compressed.
 // Usage: node scripts/build.mjs [--watch] [--production]
 //   --watch       rebuild the three bundles on change (the packages are compiled once at start)
 //   --production  minify the webview, leave source maps out (scripts/package.mjs uses it)
-import { cpSync, mkdirSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { build, context } from "esbuild";
+import { packFonts } from "./pack-fonts.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(root, "..", "..");
@@ -83,9 +84,10 @@ if (watch) {
   for (const job of jobs) await build(job);
 }
 
-// 4. The font pack next to the worker: the worker reads it from ../fonts (the same files the desktop app ships)
-mkdirSync(join(dist, "fonts"), { recursive: true });
-for (const item of ["manifest.json", "files", "licenses", "ATTRIBUTION.md"]) cpSync(join(repo, "packages/fonts", item), join(dist, "fonts", item), { recursive: true });
+// 4. The font pack next to the worker: the worker reads it from ../fonts. The files are the ones the desktop app ships, each stored brotli-compressed
+// (`files/<name>.ttf.br`, 3.7 MB instead of 4.5 MB in the VSIX); `src/engine/font-pack.ts` decodes and verifies them. A compressed font is cached by
+// content in `.tsbuild/fonts-br`, so only the first build pays for the slow, smallest brotli setting.
+const fonts = packFonts({ source: join(repo, "packages/fonts"), target: join(dist, "fonts"), cache: join(root, ".tsbuild/fonts-br") });
 
 // 5. Sizes and budgets: a warning in the build log, never a failure, so the reviewer sees the number when it moves
 const BUDGETS = [
@@ -98,4 +100,7 @@ for (const [label, file, budget] of BUDGETS) {
   const line = `  ${label.padEnd(42)} ${(bytes / 1024).toFixed(0).padStart(6)} KB  (budget ${(budget / 1024).toFixed(0)} KB)`;
   console.log(bytes > budget ? `WARNING over budget:${line}` : `size ok:${line}`);
 }
+const fontBudget = 4 * 1024 * 1024;
+const fontLine = `  ${"font pack (fonts/files, compressed)".padEnd(42)} ${(fonts.packedBytes / 1024).toFixed(0).padStart(6)} KB  (budget ${(fontBudget / 1024).toFixed(0)} KB; ${(fonts.plainBytes / 1024).toFixed(0)} KB decoded)`;
+console.log(fonts.packedBytes > fontBudget ? `WARNING over budget:${fontLine}` : `size ok:${fontLine}`);
 if (watch) console.log("watching for changes (Ctrl+C to stop)");

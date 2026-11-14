@@ -78,6 +78,13 @@ code --install-extension apps/vscode/DocView-<version>.vsix
   `pnpm vscode:test:integration` build first unless given `--no-build`.
 - **Package build artefacts** (`dist/`, the VSIX) are git-ignored. A VSIX under 20 MB ships only `dist/**`, `media/`, the manifest, the
   README, the CHANGELOG and the LICENSE (`.vscodeignore`); `package.mjs` checks the list and the size.
+- **The font pack ships brotli-compressed** (the fonts are 80 % of the VSIX). `scripts/pack-fonts.mjs` writes `dist/fonts/files/<name>.ttf.br` next to the
+  unchanged manifest (3.7 MB where the zip's deflate needs 4.5 MB; `dist` is 6 MB instead of 12 MB on disk); a compressed font is cached by content in
+  `.tsbuild/fonts-br`, so only the first build pays for the slow quality (about 20 s). The worker's `src/engine/font-pack.ts` decodes the files in parallel
+  and uses a font only if its decoded SHA-256 equals the manifest's, as `readFontPack` does for plain files; decoding adds about 20 ms to an engine start.
+  **No font is subset or re-encoded:** Carlito and Liberation are under the OFL with a Reserved Font Name, so a modified font could not keep its name, and
+  the pack's hashes (convention §11.7) stay those of the original files. The Node bundles stay as they are: identifier minification saves 44 KB deflated and
+  needs `keepNames`, which slowed desktop opening by up to 20 % (desktop-performance §8, S-4). `build.mjs` warns when the pack passes 4 MB.
 - **VS Code found:** `DOCVIEWER_VSCODE_PATH` (the executable) wins, then a VS Code installed in the usual place, then a download to `.vscode-test/`.
 - `apps/vscode/.vscode/launch.json` has "Run Doc View" (the fixture workspace with only this extension) and "Run Doc View (empty window)".
 

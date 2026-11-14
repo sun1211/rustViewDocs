@@ -711,6 +711,7 @@ F-UI-21 (`desktop-app-plan.md` §2.3, `packages/ui-dom/test/embedded.test.tsx`) 
 | F-VSC-23 | Remote windows (Dev Container, SSH or WSL) open and render documents | VS4-01 | E2E. **Limit:** no real remote window was available; the E2E opens every kind from a virtual file system, which is the `workspace.fs` path a remote window uses. Remote placement (`["ui","workspace"]`) and the bitmap cost over a network are unmeasured: checklist column "rem" |
 | F-VSC-24 | Restricted Mode and virtual file systems open documents | VS4-02 | unit, E2E. **Limit:** the virtual file system and the manifest flags are tested; Restricted Mode itself could not be forced (a development host and a command-line folder are trusted): checklist A1 |
 | F-VSC-25 | The hostile corpus never blocks the extension host | VS4-04 | E2E |
+| F-VSC-26 | The font pack ships brotli-compressed (3.7 MB instead of 4.5 MB in the VSIX); the worker decodes it to the very bytes of the plain pack and uses only fonts that match the manifest's SHA-256 | VS5-06 | unit, E2E (every render uses the decoded fonts) |
 
 ## 12. Definition of done (whole plan)
 
