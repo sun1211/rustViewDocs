@@ -13,6 +13,7 @@ Read `docs/convention.md` (rules) and `docs/architect.md` (design) before changi
 5. **No inline conditions in JSX**: `{a ? <X/> : ""}` → `{renderX(a)}` (§8).
 6. **Comment every step as you write it**: guards, limits, formulas, workarounds (§7.1); a hook checks each edit.
 7. Commits: Conventional Commits, **no `Co-Authored-By:` or AI trailer** (§17.1).
+8. **Keep E2E reports in sync:** when you add, change, remove or re-run an E2E, integration, visual or perf test case, update its entry in the matching report (`apps/desktop/e2e/E2E-REPORT.md`, `apps/mobile/e2e/E2E-REPORT.md`, `apps/vscode/test/e2e/E2E-REPORT.md`, `apps/vscode/test/integration/INTEGRATION-REPORT.md`) and record the latest result (pass/fail, date).
 
 ## Platform traps
 
