@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 import { ThemeProvider } from "../src/theme/theme-context";
 import { Button } from "../src/components/button";
 import { LargeFileDialog, LinkConfirmDialog, PasswordDialog, WarningsDialog } from "../src/components/dialogs";
+import { CellBar } from "../src/components/sheet-bars";
 import { ErrorState, HomeState } from "../src/components/states";
 import { buildMoreItems } from "../src/logic/more-items";
 
@@ -114,5 +115,36 @@ describe("More menu", () => {
       expect(list.length).toBeLessThanOrEqual(8);
       expect(list.map((i) => i.id)).not.toContain("shortcuts");
     }
+  });
+});
+
+describe("formula bar", () => {
+  it("[F-NATIVE-12] the formula is selectable text; the chevron opens it to the whole text and closes it again", () => {
+    // Scenario: a long cell text is one clipped line at first; the chevron wraps it so every word can be read and selected
+    const long = `=IF(A1>0,"${"long text ".repeat(300)}","")`;
+    inTheme(<CellBar address="A1" formula={long} onGoTo={() => undefined} />);
+    // 1. Closed: one line with an ellipsis, but a long press can already select what is shown
+    expect(screen.getByTestId("cell-formula").props.numberOfLines).toBe(1);
+    expect(screen.getByTestId("cell-formula").props.selectable).toBe(true);
+    expect(screen.getByTestId("cell-formula-toggle").props.accessibilityLabel).toBe("Show the whole text");
+    // 2. Open: no line limit, still selectable, and the chevron offers to close it
+    fireEvent.press(screen.getByTestId("cell-formula-toggle"));
+    expect(screen.getByTestId("cell-formula").props.numberOfLines).toBeUndefined();
+    expect(screen.getByTestId("cell-formula").props.selectable).toBe(true);
+    expect(screen.getByTestId("cell-formula-toggle").props.accessibilityLabel).toBe("Show one line");
+    expect(screen.getByTestId("cell-formula-toggle").props.accessibilityState).toEqual({ expanded: true });
+    // 3. The text is whole (not an ellipsised copy) in both states
+    expect(screen.getByTestId("cell-formula").props.children).toBe(long);
+    // 4. Closing returns to one line
+    fireEvent.press(screen.getByTestId("cell-formula-toggle"));
+    expect(screen.getByTestId("cell-formula").props.numberOfLines).toBe(1);
+  });
+
+  it("[F-NATIVE-12] the go-to box still opens from the address", () => {
+    // Regression guard: the bar gained a button; the address must still be the Go to entry
+    const onGoTo = jest.fn();
+    inTheme(<CellBar address="B7" formula="12" onGoTo={onGoTo} />);
+    fireEvent.press(screen.getByTestId("cell-address"));
+    expect(onGoTo).toHaveBeenCalledTimes(1);
   });
 });

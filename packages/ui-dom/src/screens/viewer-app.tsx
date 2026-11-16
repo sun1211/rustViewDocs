@@ -137,7 +137,7 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
   const handleKey = useCallback((event: KeyboardEvent) => {
     // The slide show handles its own keys
     if (showing) return;
-    const command = commandForKey(event, { kind: active?.kind, searchOpen: false, typing: isTypingTarget(event.target), modal: dialogOpen || panel !== undefined || palette !== undefined });
+    const command = commandForKey(event, { kind: active?.kind, searchOpen: false, typing: isTypingTarget(event.target), fieldSelection: hasFieldSelection(event.target), modal: dialogOpen || panel !== undefined || palette !== undefined });
     if (command === undefined) return;
     // 1. The keys an embedding shell owns (open, close and switch tab) stay with it: not handled, not stopped
     if (embedded && isHostOwnedCommand(command)) return;
@@ -296,6 +296,14 @@ function runTabCommand(command: "close-tab" | "next-tab" | "previous-tab", snaps
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable;
+}
+
+/** True when the focused field has text selected (a caret alone is not a selection). */
+function hasFieldSelection(target: EventTarget | null): boolean {
+  // Only text fields have a selection range; other targets (the grid, buttons) report none
+  if (!(target instanceof HTMLInputElement) && !(target instanceof HTMLTextAreaElement)) return false;
+  // Types such as checkboxes report no number for either end; equal ends mean a caret, not a selection
+  return typeof target.selectionStart === "number" && target.selectionStart !== target.selectionEnd;
 }
 
 /** What fills the window: the slide show, a document, an error, the opening state or the home screen. */

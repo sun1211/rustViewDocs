@@ -110,7 +110,17 @@ body{margin:0;background:var(--canvas);color:var(--text);font-family:var(--font-
 .vd-cellbar{height:var(--cellbar-h);display:flex;align-items:center;gap:8px;padding:0 8px;background:var(--sidebar);border-bottom:1px solid var(--border)}
 .vd-cellbar__addr{display:inline-flex;align-items:center;gap:4px;width:88px;height:24px;padding:0 8px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--topbar);color:var(--text);font:400 13px/20px var(--font-mono)}
 .vd-cellbar__fx{color:var(--text-muted);font:italic 600 13px/20px var(--font-sans)}
-.vd-cellbar__formula{flex:1;height:24px;padding:0 8px;display:flex;align-items:center;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--sidebar);color:var(--text);font:400 13px/20px var(--font-mono);overflow:hidden;white-space:nowrap}
+/* The formula is a read-only text area: one line that scrolls sideways (no scrollbar, the caret and selection move it), or open and wrapped */
+.vd-cellbar__formula{flex:1;min-width:0;height:24px;margin:0;padding:1px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--sidebar);color:var(--text);font:400 13px/20px var(--font-mono);resize:none;overflow:auto;white-space:pre;scrollbar-width:none}
+.vd-cellbar__formula::-webkit-scrollbar{display:none}
+.vd-cellbar__toggle{display:inline-flex;align-items:center;justify-content:center;flex:none;width:24px;height:24px;padding:0;border:1px solid transparent;border-radius:var(--radius-sm);background:transparent;color:var(--text-muted)}
+.vd-cellbar__toggle:hover{background:var(--hover);color:var(--text)}
+/* Open: the bar grows to the text area; the other parts stay on its first line */
+.vd-cellbar.is-open{height:auto;min-height:var(--cellbar-h);align-items:flex-start;padding-top:4px;padding-bottom:4px}
+.vd-cellbar.is-open .vd-cellbar__fx{line-height:24px}
+.vd-cellbar.is-open .vd-cellbar__ro{line-height:24px}
+.vd-cellbar.is-open .vd-cellbar__formula{height:96px;white-space:pre-wrap;overflow-wrap:anywhere;resize:vertical;scrollbar-width:thin}
+.vd-cellbar.is-open .vd-cellbar__formula::-webkit-scrollbar{display:block}
 .vd-cellbar__ro{color:var(--text-muted);font:400 12px/16px var(--font-sans)}
 /* grid */
 .vd-grid{border-collapse:separate;border-spacing:0;background:var(--page);font:400 13px/20px var(--font-sans);color:var(--page-ink)}
@@ -246,7 +256,6 @@ body{overflow:hidden;-webkit-font-smoothing:antialiased}
 .vd-sheetscroll canvas{position:sticky;top:0;left:0;display:block}
 .vd-sheetspacer{position:absolute;top:0;left:0;width:1px;height:1px;pointer-events:none}
 .vd-cellbar__addr{font-family:var(--font-mono)}
-.vd-cellbar__formula{font-family:var(--font-mono);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .vd-sheetnote{position:absolute;z-index:var(--z-popover);max-width:260px;padding:8px 12px;background:var(--tooltip);color:var(--on-tooltip);border-radius:var(--radius-md);box-shadow:var(--shadow-popover);font:400 12px/16px var(--font-sans);pointer-events:none;white-space:pre-wrap}
 
 /* dialogs, banners, toasts */

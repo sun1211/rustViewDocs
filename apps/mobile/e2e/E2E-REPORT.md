@@ -30,4 +30,13 @@ Fixtures are regenerated with `pnpm e2e:fixtures`. Shared driver code lives in `
 
 ## Test cases
 
+### Formula bar (`specs/03-sheet.e2e.ts`)
+
+| Case | What it checks | Latest result |
+|---|---|---|
+| `[F-MOB-82]` the formula bar's chevron (new) | On the `budget` fixture at G5, the chevron's label says "Show the whole text"; after a tap it says "Show one line" and the formula text (`SUM(C5:F5)`) is still there; a second tap restores the first label | pass, 2026-11-16 (iOS simulator, iPhone 17, iOS 26.5, Debug E2E build served by Metro) |
+| `[F-MOB-33]` to `[F-MOB-40]` (rest of the spec, re-run) | The existing sheet cases, run together with the new one | pass, 2026-11-16 (9/9 in `03-sheet.e2e.ts`) |
+
+Not covered by Detox: the long-press text selection menu (it is native UI that Detox cannot drive), so "select and copy" on a phone is checked only as far as the text being `selectable` (`ui-native` test `[F-NATIVE-12]`), not by hand on a device. Android was not run.
+
 <!-- APPEND-HERE -->

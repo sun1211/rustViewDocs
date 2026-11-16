@@ -1,6 +1,6 @@
 // Search bar, go-to popover, cell bar, sheet tabs, notes strip, status bar, loading bar, page indicator, toast and banner.
 import { useEffect, useState, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
-import type { NotificationLevel } from "@viewdocs/core/features";
+import { clipFormulaText, type NotificationLevel } from "@viewdocs/core/features";
 import type { SheetSummary } from "@viewdocs/core/domain";
 import { useElement } from "../dom-hooks.js";
 import { Icon, type IconName } from "../icons/icon.js";
@@ -165,21 +165,75 @@ export interface CellBarProps {
   readonly onGoTo: () => void;
 }
 
-/** 32 px row for Excel: address box (Go to) and the read-only formula. */
+/** 32 px row for Excel: address box (Go to) and the read-only formula; the toggle grows it to show the whole text. */
 export function CellBar({ address, formula, onGoTo }: CellBarProps): ReactElement {
   // The address box doubles as the Go to entry
-  // The formula text is read-only (this app never edits)
+  // The formula sits in a text area so it has a caret: arrow keys, Home/End and Shift+arrows move and select, the mouse selects, and Ctrl/Cmd+A and Ctrl/Cmd+C work
+  // Collapsed it is one line that scrolls sideways; expanded it wraps and shows several lines (the state stays across cells, like Excel)
+  const [expanded, setExpanded] = useState(false);
+  const [field, fieldRef] = useElement<HTMLTextAreaElement>();
+  const toggle = (): void => { setExpanded((open) => !open); };
+  // Why not `readOnly`: Chromium does not move the caret by keyboard in a read-only field, so the field is editable to the browser and every edit is refused
+  useEffect(() => blockEdits(field), [field]);
   return (
-    <div className="vd-cellbar" data-testid="cell-bar">
+    <div className={getCellBarClass(expanded)} data-testid="cell-bar">
       <button type="button" className="vd-cellbar__addr" aria-label={t("ui.cell.address")} onClick={onGoTo} data-testid="cell-address">
         {address}
         <Icon name="down" size={14} />
       </button>
       <span className="vd-cellbar__fx">fx</span>
-      <span className="vd-cellbar__formula" aria-label={t("ui.cell.formula")} data-testid="cell-formula">{formula}</span>
+      <textarea
+        ref={fieldRef}
+        className="vd-cellbar__formula"
+        rows={1}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoCorrect="off"
+        inputMode="none"
+        aria-readonly="true"
+        value={clipFormulaText(formula)}
+        onChange={ignoreEdit}
+        aria-label={t("ui.cell.formula")}
+        data-testid="cell-formula"
+      />
+      <button type="button" className="vd-cellbar__toggle" aria-label={getToggleLabel(expanded)} aria-expanded={expanded} title={getToggleLabel(expanded)} onClick={toggle} data-testid="cell-formula-toggle">
+        <Icon name={getToggleIcon(expanded)} size={14} />
+      </button>
       <span className="vd-cellbar__ro">{t("ui.cell.read-only")}</span>
     </div>
   );
+}
+
+/** Refuses every change to the formula text (typing, paste, cut, delete, drop, undo); returns the cleanup. */
+function blockEdits(field: HTMLTextAreaElement | undefined): (() => void) | undefined {
+  // Nothing to guard until the element exists
+  if (!field) return undefined;
+  // `beforeinput` fires before any edit and is cancelable for all of them except IME composition (the controlled value undoes that one)
+  const refuse = (event: Event): void => { event.preventDefault(); };
+  field.addEventListener("beforeinput", refuse);
+  return () => { field.removeEventListener("beforeinput", refuse); };
+}
+
+/** The text area is controlled by the cell, never by the user: a change that slips past `beforeinput` is dropped, and React restores the value. */
+function ignoreEdit(): void {
+  // Intentionally empty: this viewer never edits (convention §0.3)
+}
+
+/** The bar grows to fit the open text area; closed it keeps the fixed 32 px row. */
+function getCellBarClass(expanded: boolean): string {
+  return classNames("vd-cellbar", expanded && "is-open");
+}
+
+/** The toggle offers the action it will take. */
+function getToggleLabel(expanded: boolean): string {
+  if (expanded) return t("ui.cell.collapse");
+  return t("ui.cell.expand");
+}
+
+/** Chevron up while the text is open (click closes it), down while it is one line. */
+function getToggleIcon(expanded: boolean): IconName {
+  if (expanded) return "up";
+  return "down";
 }
 
 /** Quick statistics shown at the right of the sheet tabs. */

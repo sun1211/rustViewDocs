@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GridMetrics, a1, colLabel, defaultColCss, effectiveAlign, overflowColumns, parseA1, parseRangeRef, planGridWindow, rowPtToCss, shouldShowHashes, toTsv } from "../../src/features/grid-view/index.js";
+import { GridMetrics, MAX_FORMULA_CHARS, a1, clipFormulaText, colLabel, defaultColCss, effectiveAlign, overflowColumns, parseA1, parseRangeRef, planGridWindow, rowPtToCss, shouldShowHashes, toTsv } from "../../src/features/grid-view/index.js";
 import type { SheetGeometry } from "../../src/domain/sheet.js";
 
 // Column 1 hidden, A2:C2 merged, one frozen row and column, headings hidden so viewport = sheet coordinates
@@ -66,5 +66,26 @@ describe("grid view", () => {
   it("[F-CORE-07] copies ranges as TSV without breaking the structure", () => {
     const cells = [{ row: 0, col: 0, text: "a", numeric: false, styleId: 0 }, { row: 1, col: 1, text: "b\tc", numeric: false, styleId: 0 }];
     expect(toTsv(cells, { firstRow: 0, firstCol: 0, lastRow: 1, lastCol: 1 })).toBe("a\t\n\tb c");
+  });
+});
+
+describe("formula bar text", () => {
+  it("[F-CORE-06] shows a cell's text whole, up to Excel's own per-cell limit", () => {
+    // Scenario: a real cell holds at most 32,767 characters, so nothing a workbook can hold is cut
+    const longest = "x".repeat(MAX_FORMULA_CHARS);
+    expect(clipFormulaText(longest)).toBe(longest);
+    // Line breaks (Alt+Enter in Excel) and short text pass through untouched
+    expect(clipFormulaText("=SUM(A1:A9)")).toBe("=SUM(A1:A9)");
+    expect(clipFormulaText("line 1\nline 2")).toBe("line 1\nline 2");
+    expect(clipFormulaText("")).toBe("");
+  });
+
+  it("[F-CORE-06] cuts a crafted oversized text at the cap and never inside an emoji", () => {
+    // Scenario: a crafted file with a text far over the limit must not reach the field whole
+    expect(clipFormulaText("y".repeat(MAX_FORMULA_CHARS + 500))).toHaveLength(MAX_FORMULA_CHARS);
+    // Regression guard: an emoji (two UTF-16 units) that straddles the cap would leave a lone high surrogate
+    const straddling = "z".repeat(MAX_FORMULA_CHARS - 1) + "😀" + "tail";
+    const cut = clipFormulaText(straddling);
+    expect(cut).toBe("z".repeat(MAX_FORMULA_CHARS - 1));
   });
 });

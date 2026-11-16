@@ -99,6 +99,8 @@
   "ui.cell.address": "Cell address",
   "ui.cell.read-only": "read-only",
   "ui.cell.formula": "Formula",
+  "ui.cell.expand": "Show the whole text",
+  "ui.cell.collapse": "Show one line",
   "ui.stats.sum": "Sum",
   "ui.stats.average": "Average",
   "ui.stats.count": "Count",

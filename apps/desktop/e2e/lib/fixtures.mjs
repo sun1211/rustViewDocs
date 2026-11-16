@@ -117,6 +117,31 @@ function stale() {
   });
 }
 
+/** Text far wider than the formula bar: a long sentence, a long formula and a three-line cell, each ending in a marker to look for. */
+const LONG_TEXT_END = "END-OF-TEXT";
+const LONG_FORMULA_END = "END-OF-FORMULA";
+function longText() {
+  // 1. A1: 14 repeats of a sentence (about 630 characters) and a marker at the very end
+  const sentence = "The quick brown fox jumps over the lazy dog. ";
+  const long = `${sentence.repeat(14)}${LONG_TEXT_END}`;
+  // 2. A2: a formula with a long string literal; its stored result is the same literal
+  const literal = `${sentence.repeat(6)}${LONG_FORMULA_END}`;
+  // 3. A3: three lines in one cell (Alt+Enter in Excel), kept as real line breaks
+  const sheet = `${XML}<worksheet ${NS_S}><sheetData>`
+    + `<row r="1"><c r="A1" t="inlineStr"><is><t>${long}</t></is></c></row>`
+    + `<row r="2"><c r="A2" t="str"><f>IF(TRUE,"${literal}","")</f><v>${literal}</v></c></row>`
+    + `<row r="3"><c r="A3" t="inlineStr"><is><t xml:space="preserve">first line\nsecond line\nthird line</t></is></c></row>`
+    + `</sheetData></worksheet>`;
+  // 4. A minimal one-sheet package
+  return zipSync({
+    "[Content_Types].xml": strToU8(`${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`),
+    "_rels/.rels": strToU8(rels([["rId1", "officeDocument", "xl/workbook.xml"]])),
+    "xl/workbook.xml": strToU8(`${XML}<workbook ${NS_S}><sheets><sheet name="Long" sheetId="1" r:id="rId1"/></sheets></workbook>`),
+    "xl/_rels/workbook.xml.rels": strToU8(rels([["rId1", "worksheet", "worksheets/sheet1.xml"]])),
+    "xl/worksheets/sheet1.xml": strToU8(sheet),
+  });
+}
+
 /** A sheet with 200,000 rows of a label and two numbers: proves that only the visible cells are ever loaded. */
 function tall() {
   // 1. 200,000 rows of a label and two numbers, written as one XML string
@@ -356,6 +381,7 @@ export function writeFixtures(dir) {
   put("long", "Long report.docx", docx({ paragraphs: 1500 }));
   put("tall", "Tall sheet.xlsx", tall());
   put("stale", "Stale values.xlsx", stale());
+  put("longText", "Long text.xlsx", longText());
   put("guide", "Style guide.docx", guide());
   put("budget", "Budget 2026.xlsx", budget());
   put("sheetFeatures", "Chart and links.xlsx", xlsx());

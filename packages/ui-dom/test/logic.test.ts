@@ -153,6 +153,17 @@ describe("keyboard", () => {
     expect(commandForKey(key("n"), ctx({ kind: "word" }))).toBeUndefined();
   });
 
+  it("[F-UI-03] Ctrl/Cmd+C copies the text selected in a field, and the cell range only when nothing is selected there", () => {
+    // Scenario: the formula bar is a field; copying its selection must not be replaced by the grid's TSV copy
+    expect(commandForKey(key("c", { ctrlKey: true }), ctx({ kind: "sheet", typing: true, fieldSelection: true }))).toBeUndefined();
+    expect(commandForKey(key("c", { metaKey: true }), ctx({ kind: "sheet", typing: true, fieldSelection: true }))).toBeUndefined();
+    // A caret without a selection (or focus outside a field) keeps the document copy
+    expect(commandForKey(key("c", { ctrlKey: true }), ctx({ kind: "sheet", typing: true, fieldSelection: false }))).toBe("copy");
+    expect(commandForKey(key("c", { ctrlKey: true }), ctx({ kind: "sheet" }))).toBe("copy");
+    // The rule is only for copy: the other Ctrl shortcuts still work in a field with a selection
+    expect(commandForKey(key("f", { ctrlKey: true }), ctx({ typing: true, fieldSelection: true }))).toBe("search");
+  });
+
   it("[F-UI-03] typing in a field and open dialogs keep keys to themselves", () => {
     // Plain keys go to the field; Ctrl shortcuts still work; Escape still closes
     expect(commandForKey(key("n"), ctx({ kind: "slides", typing: true }))).toBeUndefined();

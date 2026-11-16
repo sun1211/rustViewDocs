@@ -441,6 +441,7 @@ simulator (iPhone 17, iOS 26.5); Jest and Vitest ids run in `pnpm test`.
 | F-MOB-68 | a liveness probe on a healthy engine answers true and changes nothing on screen | MOB-35 | `apps/mobile/e2e/specs/` | done |
 | F-MOB-80 | cold starts of the shipping build show the home screen every time, with nothing recent and none of the test seam | MOB-35 | `apps/mobile/e2e/real/` | done |
 | F-MOB-81 | going to the background and coming back leaves the home screen as it was (shipping build) | MOB-35 | `apps/mobile/e2e/real/` | done |
+| F-MOB-82 | the formula bar's chevron opens the formula text to every line and closes it again | MOB-35 | `apps/mobile/e2e/specs/` | done |
 | F-NATIVE-01 | a theme carries every colour of its token set and the shared spacing, radii, sizes and type scale | MOB-20…28 | `packages/ui-native/test/` | done |
 | F-NATIVE-02 | 'auto' follows the system setting and the other two choices are explicit | MOB-20…28 | `packages/ui-native/test/` | done |
 | F-NATIVE-03 | fills placeholders and plural branches from the shared catalog; an unknown key shows itself | MOB-20…28 | `packages/ui-native/test/` | done |
@@ -452,6 +453,7 @@ simulator (iPhone 17, iOS 26.5); Jest and Vitest ids run in `pnpm test`.
 | F-NATIVE-09 | the home state offers Open file and lists the recent files with their age; choosing one opens it by its token | MOB-20…28 | `packages/ui-native/test/` | done |
 | F-NATIVE-10 | an error says what is wrong and offers Try again only while the file is known | MOB-20…28 | `packages/ui-native/test/` | done |
 | F-NATIVE-11 | the items depend on the kind, never exceed eight, and leave out the keyboard shortcuts on a phone | MOB-20…28 | `packages/ui-native/test/` | done |
+| F-NATIVE-12 | the formula is selectable text; the chevron opens it to the whole text and closes it again | MOB-20…28 | `packages/ui-native/test/` | done |
 
 ---
 

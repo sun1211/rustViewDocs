@@ -237,6 +237,53 @@ describe("interaction", () => {
   };
   const press = (el: Element, key: string, init: KeyboardEventInit = {}): void => { act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...init })); }); };
 
+  it("[F-UI-10] the formula bar keeps the whole text in a field with a caret, refuses every edit, and opens to show it all", () => {
+    // Scenario: a long cell text must not be clipped by a hidden overflow; it stays selectable and a toggle grows the bar
+    const long = `=IF(A1>0,"${"long text ".repeat(300)}","")`;
+    const c = mount(<CellBar address="B7" formula={long} onGoTo={noop} />);
+    const field = c.querySelector('[data-testid="cell-formula"]') as HTMLTextAreaElement;
+    // 1. A real text area (Chromium moves the caret by keyboard only in a field it can edit), announced as read-only
+    expect(field.tagName).toBe("TEXTAREA");
+    expect(field.getAttribute("aria-readonly")).toBe("true");
+    // 2. The full text is in the field, not an ellipsis or a cut copy, and a range of it can be selected
+    expect(field.value).toBe(long);
+    field.setSelectionRange(0, 12);
+    expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(long.slice(0, 12));
+    // 3. Regression guard: the field must never become an editor; typing, paste and delete are all cancelled before they change anything
+    for (const inputType of ["insertText", "insertFromPaste", "deleteContentBackward", "deleteByCut", "insertFromDrop", "historyUndo"]) {
+      const edit = new InputEvent("beforeinput", { inputType, data: "x", bubbles: true, cancelable: true });
+      act(() => { field.dispatchEvent(edit); });
+      expect(edit.defaultPrevented, inputType).toBe(true);
+    }
+    // 4. A change that gets past beforeinput (IME composition cannot be cancelled) is undone: the cell decides the text
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    act(() => { setter?.call(field, "typed over"); field.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(field.value).toBe(long);
+    // 5. Closed at first: the bar keeps its one-line height until the toggle is used
+    const bar = c.querySelector('[data-testid="cell-bar"]') as HTMLElement;
+    const toggle = c.querySelector('[data-testid="cell-formula-toggle"]') as HTMLButtonElement;
+    expect(bar.className).not.toContain("is-open");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    // 6. The toggle opens and closes the bar, naming the action it will take
+    act(() => { toggle.click(); });
+    expect(bar.className).toContain("is-open");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.getAttribute("aria-label")).toBe("Show one line");
+    act(() => { toggle.click(); });
+    expect(bar.className).not.toContain("is-open");
+    expect(toggle.getAttribute("aria-label")).toBe("Show the whole text");
+  });
+
+  it("[F-UI-10] the formula bar keeps its open state when another cell is selected", () => {
+    // Scenario: like Excel, an opened bar stays open while the active cell (and so the text) changes
+    const c = mount(<CellBar address="A1" formula="first" onGoTo={noop} />);
+    act(() => { (c.querySelector('[data-testid="cell-formula-toggle"]') as HTMLButtonElement).click(); });
+    act(() => { root?.render(<CellBar address="A2" formula={"second\nline two"} onGoTo={noop} />); });
+    expect((c.querySelector('[data-testid="cell-bar"]') as HTMLElement).className).toContain("is-open");
+    // Line breaks inside a cell arrive in the field as they are
+    expect((c.querySelector('[data-testid="cell-formula"]') as HTMLTextAreaElement).value).toBe("second\nline two");
+  });
+
   it("[F-UI-11] the page box follows the page, submits on Enter and shakes then resets on an invalid number", () => {
     // Scenario: the page box follows the page, submits on Enter and shakes then resets on an invalid number
     // Arrange the inputs, act, then assert on what a user or caller can observe

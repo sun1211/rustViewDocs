@@ -146,6 +146,7 @@ baselines (review the images first).
 | F-DESK-58 | Recalculation is off by default, runs on request and updates stored results; hits in hidden rows are not offered | E2E `03-sheet` | done |
 | F-DESK-59 | Charts, pictures, merged cells and conditional formats are drawn; a sheet can switch its own gridlines off | E2E `03-sheet` | done |
 | F-DESK-60 | A sheet of 200,000 rows opens quickly, jumps anywhere, and scrolls without long frames | E2E `03-sheet` | done |
+| F-DESK-195 | The formula bar keeps long text whole: it scrolls and selects from the keyboard, copies the selection (not the cells), refuses every edit, and opens to show every line | E2E `03-sheet` | done |
 | F-DESK-65 | Opens a presentation: slide thumbnails (hidden one marked), a slide fitted to the window, Present, collapsed notes | E2E `04-slides` | done |
 | F-DESK-66 | Slides can be navigated with the pager, thumbnails and keys, including the hidden one | E2E `04-slides` | done |
 | F-DESK-67 | Speaker notes: collapsed by default, toggled with N and the More menu, per slide, read-only | E2E `04-slides` | done |

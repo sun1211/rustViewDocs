@@ -1,9 +1,10 @@
 // The two bars of the sheet screen (design "CellBar", "SheetTabs"): the address box with the read-only formula under the top bar, and
 // the strip of sheet tabs along the bottom.
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { SheetSummary } from "@viewdocs/core/domain";
+import { clipFormulaText } from "@viewdocs/core/features";
 import { Icon } from "../icons/icon.js";
 import { t } from "../i18n.js";
 import { useTheme } from "../theme/theme-context.js";
@@ -17,20 +18,60 @@ export interface CellBarProps {
   readonly onGoTo: () => void;
 }
 
-/** A 32 px row: the address box (it opens go-to) and the formula text, which is read-only. */
+/** A 32 px row: the address box (it opens go-to) and the formula text, which is read-only; the chevron shows the whole text. */
 export function CellBar({ address, formula, onGoTo }: CellBarProps): ReactElement {
-  // Both parts sit on one line; the formula takes the room the address box leaves and is cut with an ellipsis
+  // Closed, both parts sit on one line and the formula is cut with an ellipsis; open, it wraps in a scroll area of limited height
   const theme = useTheme();
-  // The address box is a button (Go to); the formula is plain text because the viewer never edits
+  const [expanded, setExpanded] = useState(false);
+  const toggle = (): void => { setExpanded((open) => !open); };
+  // The address box is a button (Go to); the formula is plain text because the viewer never edits, but a long press selects it
   return (
-    <View style={{ minHeight: theme.size.cellbar + 8, flexDirection: "row", alignItems: "center", gap: theme.space[2], paddingHorizontal: theme.space[2], backgroundColor: theme.colors.topbar, borderBottomWidth: 1, borderBottomColor: theme.colors.border }} testID="cell-bar">
+    <View style={{ minHeight: theme.size.cellbar + 8, flexDirection: "row", alignItems: getCellBarAlign(expanded), gap: theme.space[2], paddingHorizontal: theme.space[2], backgroundColor: theme.colors.topbar, borderBottomWidth: 1, borderBottomColor: theme.colors.border }} testID="cell-bar">
       <Pressable accessibilityRole="button" accessibilityLabel={t("ui.cell.address")} onPress={onGoTo} style={{ minWidth: 64, minHeight: 36, justifyContent: "center", paddingHorizontal: theme.space[2], borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.sm }} testID="cell-address">
         <AppText variant="ui-mono" testID="cell-address-text">{address}</AppText>
       </Pressable>
-      <View style={{ flex: 1 }}><AppText variant="ui-mono" muted numberOfLines={1} testID="cell-formula">{formula}</AppText></View>
+      <View style={{ flex: 1, alignSelf: "center" }}>{renderFormula(expanded, clipFormulaText(formula))}</View>
+      <Pressable accessibilityRole="button" accessibilityLabel={getToggleLabel(expanded)} accessibilityState={{ expanded }} onPress={toggle} style={{ width: 36, minHeight: 36, alignItems: "center", justifyContent: "center" }} testID="cell-formula-toggle">
+        <Icon name={getToggleIcon(expanded)} size={16} color={theme.colors["text-muted"]} />
+      </Pressable>
     </View>
   );
 }
+
+/** Closed, the parts are centred on the one line; open, they stay at the top next to the first line of text. */
+function getCellBarAlign(expanded: boolean): "center" | "flex-start" {
+  if (expanded) return "flex-start";
+  return "center";
+}
+
+/** The formula: one muted line closed, or all of it in a scroll area (so a very long text cannot push the grid off the screen). */
+function renderFormula(expanded: boolean, text: string): ReactElement {
+  // Selectable in both states: a long press selects the visible text and offers Copy
+  // Open: the height cap sits on the ScrollView, so the text scrolls inside it instead of growing the bar
+  if (expanded) {
+    return (
+      <ScrollView style={{ maxHeight: FORMULA_OPEN_MAX_HEIGHT }} nestedScrollEnabled>
+        <AppText variant="ui-mono" muted selectable testID="cell-formula">{text}</AppText>
+      </ScrollView>
+    );
+  }
+  return <AppText variant="ui-mono" muted selectable numberOfLines={1} testID="cell-formula">{text}</AppText>;
+}
+
+/** The toggle names the action it will take. */
+function getToggleLabel(expanded: boolean): string {
+  if (expanded) return t("ui.cell.collapse");
+  return t("ui.cell.expand");
+}
+
+/** Chevron up while the text is open, down while it is one line. */
+function getToggleIcon(expanded: boolean): "up" | "down" {
+  if (expanded) return "up";
+  return "down";
+}
+
+/** Tallest the open formula gets (dp, about eight lines); longer text scrolls inside it. */
+const FORMULA_OPEN_MAX_HEIGHT = 160;
 
 /** Props of the sheet tabs. */
 export interface SheetTabsProps {

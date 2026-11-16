@@ -46,6 +46,25 @@ describe("sheet", () => {
     await eventuallyContains("cell-formula", "SUM(C5:F5)");
   });
 
+  it("[F-MOB-82] the formula bar's chevron opens the formula text to every line and closes it again", async () => {
+    // Open the "budget" fixture and go to G5, which holds =SUM(C5:F5)
+    await openFixture("budget");
+    await existsId("sheet-canvas", LAUNCH);
+    await tapId("cell-address");
+    await setText("goto-input", "G5");
+    await tapId("goto-go");
+    await eventuallyContains("cell-formula", "SUM(C5:F5)");
+    // Closed: the chevron offers to show the whole text
+    await expectLabel("cell-formula-toggle", "Show the whole text");
+    // Open: the chevron offers to go back to one line, and the same text is still there
+    await tapId("cell-formula-toggle");
+    await expectLabel("cell-formula-toggle", "Show one line");
+    await eventuallyContains("cell-formula", "SUM(C5:F5)");
+    // Closed again
+    await tapId("cell-formula-toggle");
+    await expectLabel("cell-formula-toggle", "Show the whole text");
+  });
+
   it("[F-MOB-36] a reference that names no cell keeps the box open", async () => {
     // Open the "budget" fixture the way a picked file opens
     await openFixture("budget");

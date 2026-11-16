@@ -23,6 +23,8 @@ export interface KeyContext {
   readonly searchOpen: boolean;
   /** A text field has focus: plain keys must go to it. */
   readonly typing: boolean;
+  /** Text is selected inside the focused field (the formula bar, the find box): Ctrl/Cmd+C then copies that text. */
+  readonly fieldSelection?: boolean;
   /** A dialog is open: only Escape is handled. */
   readonly modal: boolean;
 }
@@ -33,7 +35,12 @@ export function commandForKey(press: KeyPress, ctx: KeyContext): Command | undef
   if (ctx.modal) return press.key === "Escape" ? "escape" : undefined;
   const mod = press.ctrlKey || press.metaKey;
   // 2. Shortcuts with Ctrl/Cmd work everywhere, even in a text field
-  if (mod && !press.altKey) return commandForModifier(press.key.toLowerCase(), press.shiftKey);
+  if (mod && !press.altKey) {
+    const command = commandForModifier(press.key.toLowerCase(), press.shiftKey);
+    // Why: with text selected in a field, the viewer's copy (a cell range as TSV) would overwrite what the user selected
+    if (command === "copy" && ctx.typing && ctx.fieldSelection === true) return undefined;
+    return command;
+  }
   // 3. Escape and Enter are handled by the field itself while typing; other keys belong to the field
   if (ctx.typing) return press.key === "Escape" ? "escape" : undefined;
   // 4. Function keys and plain keys

@@ -30,7 +30,8 @@ await suite("Excel", {}, async () => {
     check((await textOf("status-bar")).includes("100%"), "zoom in the status bar");
     // The grid is a canvas: there are no cell elements and no editable fields (this app never edits)
     check((await page().locator('[data-testid="sheet-viewer"] input, [data-testid="sheet-viewer"] textarea, [contenteditable]').count()) === 0, "no editable fields");
-    check((await byId("cell-formula").evaluate((e) => e.tagName)) === "SPAN", "the formula text is read-only");
+    // The formula bar is a text area (so it has a caret and long text can be selected) announced as read-only; F-DESK-195 proves edits are refused
+    check((await byId("cell-formula").evaluate((e) => `${e.tagName}:${e.getAttribute("aria-readonly")}`)) === "TEXTAREA:true", "the formula text is read-only");
     check((await textOf("cell-bar")).includes("read-only"), "read-only label");
   }, { setup: true });
 
@@ -376,6 +377,74 @@ await suite("Excel", {}, async () => {
     });
     check(slowest < 120, `slowest frame while scrolling ${slowest} ms`);
     // Only a few windows of cells were ever requested: memory stays bounded (the host answers from 64-row bands)
+    await dismissIfOpen();
+    await goHome();
+  });
+
+  await test("[F-DESK-195] the formula bar keeps long text whole: it scrolls and selects from the keyboard, copies the selection, and opens to show every line", async () => {
+    // 1. Open a workbook whose cells are far wider than the bar; A1 (a 630-character sentence) is selected on open
+    await openAndWait(fixtures().longText, "Long text.xlsx", "sheet-canvas");
+    const field = byId("cell-formula");
+    const bar = byId("cell-bar");
+    const barHeight = async () => Math.round((await bar.boundingBox()).height);
+    // 2. A text area, announced as read-only, holding the whole text: it overflows the bar and scrolls instead of being cut
+    check((await field.evaluate((e) => `${e.tagName}:${e.getAttribute("aria-readonly")}`)) === "TEXTAREA:true", "the formula text is a read-only field");
+    const text = await field.inputValue();
+    check(text.length > 600 && text.endsWith("END-OF-TEXT"), `the field holds the whole text (${text.length} characters)`);
+    check(await field.evaluate((e) => e.scrollWidth > e.clientWidth + 100), "the long line overflows the field, so it scrolls");
+    // 3. Click into the field and go to the end of the line: the caret moves and the field scrolls to show the tail
+    // Line start and end are Home/End on Windows and Linux but Cmd+Left/Right on macOS, where Home/End only scroll the view
+    const mac = process.platform === "darwin";
+    const [toStart, toEnd, selectToStart] = mac ? ["Meta+ArrowLeft", "Meta+ArrowRight", "Meta+Shift+ArrowLeft"] : ["Home", "End", "Shift+Home"];
+    await field.click();
+    await press(toEnd);
+    const caret = () => field.evaluate((e) => ({ scrollLeft: e.scrollLeft, start: e.selectionStart, end: e.selectionEnd, len: e.value.length }));
+    const atEnd = await caret();
+    check(atEnd.scrollLeft > 0 && atEnd.start === atEnd.len && atEnd.end === atEnd.len, `the caret goes to the end and the tail scrolls into view ${JSON.stringify(atEnd)}`);
+    // 4. Arrow keys move the caret one character; Shift extends a selection back to the start; the start key leaves a caret; Ctrl/Cmd+A selects all
+    await press("ArrowLeft");
+    await press("ArrowLeft");
+    check((await caret()).start === atEnd.len - 2, "arrow keys move the caret inside the field");
+    await press(selectToStart);
+    check(await field.evaluate((e) => e.selectionStart === 0 && e.selectionEnd === e.value.length - 2), "Shift selects from the caret back to the start");
+    await press(toStart);
+    check(await field.evaluate((e) => e.selectionStart === 0 && e.selectionEnd === 0), "the start key leaves only a caret at the start");
+    await press("ControlOrMeta+a");
+    check(await field.evaluate((e) => e.selectionEnd - e.selectionStart === e.value.length), "Ctrl/Cmd+A selects the whole text");
+    // 5. The field has a caret but is never an editor: typing, Delete, Enter and cut change nothing, with the whole text selected
+    await page().keyboard.type("zzz");
+    for (const key of ["Backspace", "Delete", "Enter", "ControlOrMeta+x"]) await press(key);
+    check((await field.inputValue()) === text, "typing, deleting and cutting leave the text as it was");
+    check(await field.evaluate((e) => e.selectionEnd - e.selectionStart === e.value.length), "and the selection is still the whole text");
+    // 6. Copy takes the selected text, not the grid's range, and no "Copied to clipboard" toast claims otherwise
+    await clearClipboard();
+    await press("ControlOrMeta+c");
+    await page().waitForTimeout(300);
+    check((await clipboardText()) === text, `the clipboard holds the selected text (${(await clipboardText()).length} characters)`);
+    check((await count("toast")) === 0, "no toast: the selection of the field was copied, not the cells");
+    // 7. The toggle opens the bar: it wraps, grows, and shows the whole text without sideways scrolling; it closes again
+    const closedHeight = await barHeight();
+    await byId("cell-formula-toggle").click();
+    const openHeight = await barHeight();
+    check(openHeight > closedHeight + 40, `the open bar is taller (${closedHeight} to ${openHeight} px)`);
+    check(await field.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), "open, the text wraps instead of scrolling sideways");
+    await byId("cell-formula-toggle").click();
+    check((await barHeight()) === closedHeight, "closed again, the bar returns to one line");
+    // 8. A formula with a long string keeps all of it (the leading = and the tail), and a cell with line breaks keeps its lines
+    await press("ControlOrMeta+g");
+    await byId("goto-input").fill("A2");
+    await press("Enter");
+    await page().waitForFunction(() => document.querySelector('[data-testid="cell-formula"]')?.value.startsWith("=IF(TRUE,"), undefined, { timeout: 6000 });
+    check((await field.inputValue()).endsWith('END-OF-FORMULA","")'), "the formula is shown whole");
+    await press("ControlOrMeta+g");
+    await byId("goto-input").fill("A3");
+    await press("Enter");
+    await page().waitForFunction(() => document.querySelector('[data-testid="cell-formula"]')?.value.startsWith("first line"), undefined, { timeout: 6000 });
+    check((await field.inputValue()) === "first line\nsecond line\nthird line", "the line breaks are kept");
+    // Closed it shows the first line (the rest is a scroll away); open it shows all three
+    check(await field.evaluate((e) => e.scrollHeight > e.clientHeight), "closed, the other lines wait below the first");
+    await byId("cell-formula-toggle").click();
+    check(await field.evaluate((e) => e.scrollHeight <= e.clientHeight), "open, all three lines are visible");
     await dismissIfOpen();
     await goHome();
   });
