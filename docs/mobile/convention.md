@@ -68,6 +68,25 @@ pnpm e2e:ios:tablet        # iPad Air 11-inch (M4)
 pnpm e2e:real:ios          # shipping build, no seam: e2e/real
 ```
 
+Android emulator (the AVD is `Pixel_5_API_35`; `DETOX_AVD` overrides). Needs `ANDROID_HOME`, an emulator that is already booted
+(give it 3 GB: `emulator -avd Pixel_5_API_35 -memory 3072`, the AVD's own 1.5 GB is too small for the large fixtures) and `pnpm start:e2e`
+running. The debug build is the only Android configuration run so far:
+
+```text
+DETOX_ANDROID_ABIS=arm64-v8a pnpm e2e:android:debug    # arm64 only: the emulator on Apple silicon; halves the native build
+```
+
+What differs on Android (each is handled in the suite; do not undo it):
+
+- **Resources are APK assets, not files.** `copyViewdocsResources` (`android/app/build.gradle`) runs `scripts/copy-resources.mjs` into the
+  APK's assets; the host reads fonts and fixtures through `src/adapters/bundle-assets.ts` (`MainBundlePath` does not exist on Android).
+- **A dialog is a separate window.** Detox searches only the top window, so with a dialog up it cannot see `e2e-result`. The overlay also
+  writes each answer to `cache/e2e-result.txt` and the driver reads it with `adb run-as` (debug builds only).
+- **`toExist` fails on an ambiguous matcher** ("matches 4 views"): use `existsId` / `byIdAt`, which take the first match.
+- **Detox has no pinch gesture on Android**, so `[F-MOB-29]` runs on iOS only and is reported as skipped on Android.
+- **Idle limits are long in debug** (`DetoxTest.java`): the engine runs on the UI JS thread and opening the 200,000-row fixture holds it for
+  about 90 s on the emulator.
+
 | Spec | Covers | Ids |
 |---|---|---|
 | `01-home` | home, picker, recents, relaunch | F-MOB-20…23 |
