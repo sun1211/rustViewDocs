@@ -17,6 +17,11 @@ react {
     //   The cli.js file which is the React Native CLI entrypoint. Default is ../../node_modules/react-native/cli.js
     // cliFile = file("../../node_modules/react-native/cli.js")
 
+    // Monorepo: react-native, its codegen and the CLI are hoisted to the repo root, not apps/mobile/node_modules (the defaults).
+    reactNativeDir = file("../../../../node_modules/react-native")
+    codegenDir = file("../../../../node_modules/@react-native/codegen")
+    cliFile = file("../../../../node_modules/react-native/cli.js")
+
     /* Variants */
     //   The list of variants to that are debuggable. For those we're going to
     //   skip the bundling of the JS bundle and the assets. Default is "debug", "debugOptimized".
@@ -54,6 +59,26 @@ react {
     autolinkLibrariesWithApp()
 }
 
+// Native resources the host reads at boot: the font pack and, in the E2E build only (VIEWDOCS_E2E=1), the fixtures. The same script is
+// the iOS "Copy ViewDocs resources" run-script phase. It checks every font's SHA-256 against manifest.json, then copies into a generated
+// folder that is added to the app's assets (the host reads them with readFileAssets; Android has no readable "main bundle" path).
+def viewdocsAssetsDir = layout.buildDirectory.dir("generated/viewdocs-assets").get().asFile
+def copyViewdocsResources = tasks.register("copyViewdocsResources", Exec) {
+    // The script lives in apps/mobile, two levels above this module
+    workingDir = file("../..")
+    commandLine "node", "scripts/copy-resources.mjs", viewdocsAssetsDir.absolutePath
+    // Declared so Gradle skips the copy when nothing changed, and redoes it when the fonts, the fixtures or the E2E switch change.
+    // fileTree is used because the fixtures folder does not exist until `e2e:fixtures` has run
+    inputs.files(fileTree(file("../../../../packages/fonts")))
+    inputs.files(fileTree(file("../../e2e/.fixtures")))
+    inputs.file(file("../../scripts/copy-resources.mjs"))
+    inputs.property("e2e", System.getenv("VIEWDOCS_E2E") ?: "")
+    outputs.dir(viewdocsAssetsDir)
+}
+android.sourceSets.main.assets.srcDir(viewdocsAssetsDir)
+// preBuild runs before every variant's asset merge, lint and packaging, so no task reads the folder before it is filled
+tasks.named("preBuild") { dependsOn(copyViewdocsResources) }
+
 /**
  * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
  */
@@ -84,6 +109,12 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
         versionName "1.0"
+        // Detox (E2E): the instrumentation test APK is built against this build type. `detox build` passes -DtestBuildType=debug|release
+        // (see .detoxrc.js); without the property it falls back to debug so a plain `assembleAndroidTest` still works.
+        testBuildType System.getProperty('testBuildType', 'debug')
+        // Detox drives the app from inside an instrumentation run: AndroidJUnitRunner starts DetoxTest (src/androidTest), which
+        // connects to the Detox server over the `adb reverse` port and waits for the Jest side.
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
     signingConfigs {
         debug {
@@ -107,9 +138,19 @@ android {
     }
 }
 
+// Detox ships its Android library as a local Maven repository inside the npm package. pnpm hoists the package to the workspace
+// root (apps/mobile/android -> ../../.. is the repo root); the postinstall step that unpacks it is allowed in pnpm-workspace.yaml.
+repositories {
+    maven { url("$rootDir/../../../node_modules/detox/Detox-android") }
+}
+
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+
+    // Detox native side, test APK only (never part of the app). Pinned to the version of the `detox` npm package (apps/mobile
+    // package.json): the JS client and the native library must match exactly.
+    androidTestImplementation("com.wix:detox:20.51.4")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

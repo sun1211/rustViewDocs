@@ -3,10 +3,11 @@
 import { Linking } from "react-native";
 import Clipboard from "@react-native-clipboard/clipboard";
 import { errorCodes, isErrorWithCode, keepLocalCopy, pick, types } from "@react-native-documents/picker";
-import { CachesDirectoryPath, DocumentDirectoryPath, MainBundlePath, exists, mkdir, moveFile, readFile, stat, unlink, writeFile } from "@dr.pogodin/react-native-fs";
+import { CachesDirectoryPath, DocumentDirectoryPath, exists, mkdir, moveFile, readFile, stat, unlink, writeFile } from "@dr.pogodin/react-native-fs";
 import { NotFoundError } from "@viewdocs/core/errors";
 import type { FontFile } from "@viewdocs/core";
 import type { FileStat, HostIo } from "../engine/host-io.js";
+import { readBundleBytes, readBundleText } from "./bundle-assets.js";
 
 /** Folder of the app's own data inside the documents directory (settings). */
 const DATA_DIR = `${DocumentDirectoryPath}/viewdocs`;
@@ -15,8 +16,8 @@ const SETTINGS_FILE = `${DATA_DIR}/settings.json`;
 const SETTINGS_TMP = `${DATA_DIR}/settings.json.tmp`;
 /** Where picked and opened-in files are copied: the cache, so the system may reclaim the space (a recent whose copy is gone shows "file not found"). */
 export const IMPORT_DIR = `${CachesDirectoryPath}/imports`;
-/** The font pack copied into the app bundle at build time (scripts/copy-fonts.mjs). */
-const FONTS_DIR = `${MainBundlePath}/fonts`;
+/** The font pack copied into the app at build time (scripts/copy-resources.mjs), relative to the resource root (see bundle-assets.ts). */
+const FONTS_DIR = "fonts";
 
 /** One manifest row of @viewdocs/fonts. */
 interface ManifestFont { readonly file: string; readonly family: string; readonly style: FontFile["style"] }
@@ -107,10 +108,11 @@ export function createNativeHostIo(): HostIo {
 
     async loadFonts(): Promise<readonly FontFile[]> {
       // The manifest lists every file; their hashes were checked when the app was built
-      const manifest = JSON.parse(await readFile(`${FONTS_DIR}/manifest.json`, "utf8")) as { fonts: readonly ManifestFont[] };
+      // (the bundle reader hides where the resources live: a folder on iOS, APK assets on Android)
+      const manifest = JSON.parse(await readBundleText(`${FONTS_DIR}/manifest.json`)) as { fonts: readonly ManifestFont[] };
       const out: FontFile[] = [];
       for (const f of manifest.fonts) {
-        out.push({ id: `pack:${f.file}`, family: f.family, style: f.style, bytes: new Uint8Array(await readFile(`${FONTS_DIR}/${f.file}`, "ArrayBuffer")) });
+        out.push({ id: `pack:${f.file}`, family: f.family, style: f.style, bytes: new Uint8Array(await readBundleBytes(`${FONTS_DIR}/${f.file}`)) });
       }
       return out;
     },

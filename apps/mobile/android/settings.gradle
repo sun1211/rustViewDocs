@@ -1,6 +1,7 @@
-pluginManagement { includeBuild("../node_modules/@react-native/gradle-plugin") }
+// The workspace hoists every dependency to the repo root (.npmrc: node-linker=hoisted): apps/mobile/android -> ../../.. is the root
+pluginManagement { includeBuild("../../../node_modules/@react-native/gradle-plugin") }
 plugins { id("com.facebook.react.settings") }
 extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
 rootProject.name = 'app.viewdocs.mobile'
 include ':app'
-includeBuild('../node_modules/@react-native/gradle-plugin')
+includeBuild('../../../node_modules/@react-native/gradle-plugin')
