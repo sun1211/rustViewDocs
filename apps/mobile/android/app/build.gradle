@@ -84,9 +84,12 @@ android.sourceSets.main.assets.srcDir(viewdocsAssetsDir)
 tasks.named("preBuild") { dependsOn(copyViewdocsResources) }
 
 /**
- * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
+ * Run R8 on release builds: it removes unreachable code, optimises the rest and renames classes, methods and fields (obfuscation).
+ * Google Play's pre-launch report flags an app whose DEX code is under 25% obfuscated ("DEX code optimization is below our threshold"),
+ * and warns that visibility and publishing may suffer. The keep rules that R8 must honour are in proguard-rules.pro.
+ * The e2eRelease build type (below) is `initWith release`, so the Detox release runs exercise the minified code too.
  */
-def enableProguardInReleaseBuilds = false
+def enableProguardInReleaseBuilds = true
 
 /**
  * The preferred build flavor of JavaScriptCore (JSC)
@@ -169,6 +172,9 @@ android {
             // Never the debug key by default: Google Play refuses a bundle signed with it.
             signingConfig uploadStoreFile ? signingConfigs.release : (debugSigningAllowed ? signingConfigs.debug : null)
             minifyEnabled enableProguardInReleaseBuilds
+            // Drops resources that no code reaches once R8 has removed the code (it needs minifyEnabled). Fonts and fixtures are assets,
+            // not resources, so they are not touched; the launcher icon and theme are referenced from the manifest and stay.
+            shrinkResources enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
         // Detox on a release build: the same code and optimisations as release, signed with the debug key, with INTERNET so the test
@@ -180,6 +186,9 @@ android {
             // The React Native Gradle plugin fills this manifest placeholder only for debug (true) and release (false). Cleartext stays off
             // here; the network security config of the debug folder allows it for localhost only (it wins over this on Android 7+).
             manifestPlaceholders = [usesCleartextTraffic: "false"]
+            // The shipping rules above stay in force (initWith release); these add what the Detox test APK needs from the minified app
+            // (its libraries and the React Native internals it reflects into). Never part of the release bundle.
+            proguardFile "proguard-e2e-rules.pro"
         }
     }
 }
