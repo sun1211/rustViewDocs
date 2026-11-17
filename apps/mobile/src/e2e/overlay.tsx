@@ -3,6 +3,7 @@
 // Detox ids: `e2e-toggle`, `e2e-input`, `e2e-run`, `e2e-result`.
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import { Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { CachesDirectoryPath, writeFile } from "@dr.pogodin/react-native-fs";
 
 /** Props of the overlay. */
 export interface E2EOverlayProps {
@@ -10,11 +11,36 @@ export interface E2EOverlayProps {
   readonly onRun: (raw: string) => Promise<string>;
 }
 
+/**
+ * What the result label says before any command has answered. It must not be empty: on Android (new architecture) an empty text has
+ * no native view, so Detox finds no `e2e-result` right after Run and its first read throws instead of polling. iOS keeps the view.
+ * The driver only looks for a command id followed by `|`, so this text is never mistaken for an answer.
+ */
+const IDLE_RESULT = "·";
+
+/**
+ * Android only: where each answer is also written (the app's cache folder; the Detox driver reads it with `adb run-as`, see
+ * e2e/support/driver.ts). A dialog is its own window on Android and Detox searches only the top window, so while a dialog is up
+ * (a document that opens with warnings) the result label cannot be read; this file can.
+ */
+const ANSWER_FILE = `${CachesDirectoryPath}/e2e-result.txt`;
+
+/** Writes an answer to the fallback file on Android; a failed write only loses the fallback, the label still carries the answer. */
+async function writeAnswerFile(answer: string): Promise<void> {
+  // iOS reads the label through any window, so it needs no file
+  if (Platform.OS !== "android") return;
+  try {
+    await writeFile(ANSWER_FILE, answer, "utf8");
+  } catch {
+    // The label is the primary channel: a test that never meets a dialog does not need the file
+  }
+}
+
 /** The command box. */
 export function E2EOverlay({ onRun }: E2EOverlayProps): ReactElement {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  const [result, setResult] = useState("");
+  const [result, setResult] = useState(IDLE_RESULT);
   // A screen's own text box leaves the keyboard up and it would cover the corner dot (a tap there lands on the keyboard): ride above it
   // instead of dismissing it, which would change the app state the test is observing
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -30,8 +56,10 @@ export function E2EOverlay({ onRun }: E2EOverlayProps): ReactElement {
     Keyboard.dismiss();
     setOpen(false);
     setText("");
-    // 2. The answer goes to the always-mounted label
-    setResult(await onRun(raw));
+    // 2. The answer goes to the always-mounted label, and (Android) to the file, written first so it is there when the label shows it
+    const answer = await onRun(raw);
+    await writeAnswerFile(answer);
+    setResult(answer);
   }, [text, onRun]);
 
   return (

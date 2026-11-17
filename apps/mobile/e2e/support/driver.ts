@@ -1,6 +1,10 @@
 // The Detox driver (plan MOB-34): small helpers over Detox so specs read like what a user does. Element lookups, the in-app command
 // channel (src/e2e/commands.ts) and launch helpers. Specs never import app code: the command shapes are kept loose on purpose.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { by, device, element, expect as detoxExpect, waitFor } from "detox";
+
+const run = promisify(execFile);
 
 /** Default patience for UI that appears after an async step. */
 export const T = 15_000;
@@ -60,7 +64,9 @@ export async function seeId(id: string, timeout = T): Promise<void> {
  * of the view itself, and a container that only lays out its children has none.
  */
 export async function existsId(id: string, timeout = T): Promise<void> {
-  await waitFor(byId(id)).toExist().withTimeout(timeout);
+  // The first match only: a list or a page stack mounts the same id many times, and Detox on Android fails `toExist` on an ambiguous
+  // matcher ("matches 4 views") where iOS accepts it
+  await waitFor(byIdAt(id, 0)).toExist().withTimeout(timeout);
 }
 
 /** Something that must NOT be on screen (never matches, or is gone). */
@@ -91,6 +97,37 @@ export async function notSeeText(text: string): Promise<void> {
 export async function setText(id: string, value: string): Promise<void> {
   await seeId(id);
   await byId(id).replaceText(value);
+}
+
+/** The app's id and the file in its cache folder where the overlay also writes each answer (src/e2e/overlay.tsx), Android only. */
+const APP_ID = "app.viewdocs.mobile";
+const ANSWER_FILE = "cache/e2e-result.txt";
+
+/** Reads the answer file of the overlay through `adb run-as` (a debug build allows it); empty when there is none yet. */
+async function readAnswerFile(): Promise<string> {
+  // The adb of the SDK the build used; fall back to whatever is on the PATH
+  const adb = process.env.ANDROID_HOME ? `${process.env.ANDROID_HOME}/platform-tools/adb` : "adb";
+  try {
+    const { stdout } = await run(adb, ["-s", device.id, "shell", "run-as", APP_ID, "cat", ANSWER_FILE]);
+    return stdout.trim();
+  } catch {
+    // No file yet (nothing answered since the app was installed): the caller keeps polling until its deadline
+    return "";
+  }
+}
+
+/**
+ * The text of the command overlay's result label. On Android a dialog is a separate window and Detox searches only the top one, so
+ * while a dialog is up (a document opened with warnings) the label is out of reach: the answer is read from the file instead.
+ */
+async function readResult(): Promise<string> {
+  try {
+    return await textOf("e2e-result");
+  } catch (error) {
+    // iOS sees every window: a missing label there is a real failure
+    if (device.getPlatform() !== "android") throw error;
+    return readAnswerFile();
+  }
 }
 
 /**
@@ -194,7 +231,7 @@ async function sendCommand(command: Record<string, unknown>): Promise<{ id: stri
   // The result label starts with this command's own id, so a stale answer is never mistaken for it
   const deadline = Date.now() + T;
   for (;;) {
-    const text = await textOf("e2e-result");
+    const text = await readResult();
     if (text.startsWith(`${id}|`)) return { id, answer: text.slice(id.length + 1) };
     if (Date.now() > deadline) throw new Error(`no answer for e2e command ${JSON.stringify(command)}; label says "${text}"`);
     await new Promise((resolve) => setTimeout(resolve, 150));

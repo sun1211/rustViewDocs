@@ -1,7 +1,7 @@
 // The E2E implementation of the seam (Metro resolves it instead of `hooks.ts` when VIEWDOCS_E2E=1): the command overlay, the picker
 // and clipboard doubles, and the commands that steer the engine runtime. Everything else in the app is the real thing.
 import { useCallback, useMemo, useSyncExternalStore, type ReactElement } from "react";
-import { View } from "react-native";
+import { LogBox, View } from "react-native";
 import { DocumentDirectoryPath } from "@dr.pogodin/react-native-fs";
 import type { UiStats } from "@viewdocs/ui-native";
 import type { OpenLimits } from "@viewdocs/core/domain";
@@ -11,6 +11,10 @@ import { executeCommand, formatResult, parseCommand, type CommandEnv } from "./c
 import { E2EController } from "./controller.js";
 import { copyFixtures, wipeSandbox } from "./fixtures.js";
 import { E2EOverlay } from "./overlay.js";
+
+// The suite runs with reduce-motion on (below), which makes Reanimated print a development-only warning. In a debug build LogBox shows
+// it as a red toast over the bottom of the screen, where it can swallow taps meant for the bottom bar; this one message is hidden.
+LogBox.ignoreLogs(["[Reanimated] Reduced motion setting is enabled"]);
 
 /** The state the commands share: one controller and the UI's cache probe. */
 const controller = new E2EController();

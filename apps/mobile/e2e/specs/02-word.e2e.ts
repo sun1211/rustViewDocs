@@ -1,7 +1,11 @@
 // Word documents on a phone (plan MOB-35 `02-word`): pages drawn, scrolling, go-to, the drawer with thumbnails and the outline,
 // pinch zoom, links and the More sheet. The fixtures are desktop's: "report" has eight pages, "guide" has headings and links.
-import { by, element } from "detox";
+import { by, device, element } from "detox";
 import { notSeeId, scrollBy, seeDrawnPage, LAUNCH, T, byId, dismissWarnings, existsId, expectLabel, expectRead, launchFresh, openFixture, seeId, seeText, setText, tapId, textOf } from "../support/driver";
+
+// Detox's Android element API has no pinch gesture (no `pinch`, no `pinchWithAngle`), so the pinch case runs on iOS only; on Android
+// Jest reports it as skipped (not passed), and the E2E report lists it as not covered there.
+const itOnIos = device.getPlatform() === "ios" ? it : it.skip;
 
 describe("word", () => {
   beforeEach(async () => {
@@ -68,7 +72,7 @@ describe("word", () => {
     expect(chip.startsWith("1 /")).toBe(false);
   });
 
-  it("[F-MOB-29] pinching out zooms in: the zoom grows and the page is drawn again at the new scale", async () => {
+  itOnIos("[F-MOB-29] pinching out zooms in: the zoom grows and the page is drawn again at the new scale", async () => {
     // Set up what the step below needs
     const zoomOf = async (): Promise<number> => {
       const attrs = await byId("paged-viewport").getAttributes();
