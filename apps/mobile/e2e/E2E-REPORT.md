@@ -107,6 +107,32 @@ What changed in the set-up behind these runs:
 - The shipping Android manifest has no `INTERNET` permission, so Detox cannot reach an app built from it. The Android "release" and "real" configurations in `.detoxrc.js` now build the `e2eRelease` build type (release code, debug key, the debug manifest's `INTERNET` and localhost rule). The shipping `release` build itself was checked without Detox: its APK declares no permission, its 64-bit libraries are 16 KB aligned, its JavaScript is Hermes bytecode, none of the seam's strings are in it, and it launches to the home screen.
 - The Release build of the iOS app can stop on `ENOTEMPTY` when Finder has `ios/Pods` open; see `store/ios/README.md`.
 
+### Android with R8 on (minified release build, 2026-11-17)
+
+R8 was turned on for the release build (`enableProguardInReleaseBuilds`, Play's "DEX obfuscation 1%" warning). `e2eRelease` is `initWith release`, so the Android
+"release" and "real" Detox configurations now run minified code. Pixel 5, Android 15 (API 35) emulator, arm64.
+
+| Case | Build | Latest result |
+|---|---|---|
+| `[F-MOB-80]`, `[F-MOB-81]` (`e2e/real`) | Android `e2eRelease`, minified | **fail, then fixed, then pass (2/2)**. The instrumentation never reported ready: first `NoClassDefFoundError: androidx.tracing.Trace` (R8 had removed a class only the test APK needs), then `NoSuchMethodError: ReactHost.getCurrentReactContext` (renamed). Fixed with `android/app/proguard-e2e-rules.pro`, read by `e2eRelease` only |
+| all specs (`pnpm e2e:android`) | Android `e2eRelease`, minified, full run | **28 pass, 1 skipped (`[F-MOB-29]`), 20 fail** of 49 (1734 s). The 20 are the next two rows |
+| `[F-MOB-42]`, `[F-MOB-45]` (`04-slides`) | same | failed in the full run (`no answer for e2e command read ui-bitmap-entries`; `Expected "2"`), **pass when run alone, minified, 2026-11-17**. Treated as timing in a 29 minute run, not as R8: they also pass unminified |
+| 18 Word-document cases: `[F-MOB-23]`..`[F-MOB-28]`, `[F-MOB-30]`..`[F-MOB-32]`, `[F-MOB-49]`, `[F-MOB-57]`, `[F-MOB-58]`, `[F-MOB-60]`..`[F-MOB-62]`, `[F-MOB-64]`..`[F-MOB-66]` | same, and the same `e2eRelease` with R8 switched off | **fail in both**: `no answer for e2e command {"cmd":"open","names":["report"]}; label says ""` (about 35 s each, no crash and no error in the log). So R8 did not cause them. **Open, cause not found.** The Android full runs of 2026-11-17 above were Debug builds; this is the first full run of the Android release configuration, and a Word file is opened there through the same seam that works in Debug |
+
+The E2E build keeps React Native's class names (`-keepnames class com.facebook.react.**`, needed because Detox calls into React Native by name), so these runs do not
+show that React Native survives renaming. That is covered by the shipping variant below.
+
+| Check by hand, shipping release variant (`assembleRelease`: R8 with the shipping rules only, no seam, no `INTERNET`), through the system picker | Result, 2026-11-17 |
+|---|---|
+| Cold start, home screen | pass, no crash or JNI error in the log |
+| Word: "Quarterly report.docx" | pass: 8 pages, text in the bundled fonts, the "Shown with some changes" notice |
+| Excel: "Budget 2026.xlsx" | pass: cell text, column letters, row numbers and sheet tabs all drawn (Skia text, the case the Detox suite cannot see) |
+| PowerPoint: "Pitch deck.pptx" | pass: slide 1 of 3, title, bullets, link, shapes, Present button |
+| PDF: "Field manual.pdf" | pass: page 1 of 5, headings, text, red image, links |
+
+The signed bundle (`app-release.aab`, versionCode 2, versionName 2.0, upload key) passes `check-16kb` (38 64-bit libraries aligned); 79% of its classes are renamed
+(3078 of 3870 in the mapping file).
+
 ### Android App Bundle test, by hand (2026-11-17)
 
 The upload artifact (`build:android:aab`, signed with the upload key, all four ABIs, 104.6 MB) was turned into the APKs Play sends to the Pixel 5 emulator
