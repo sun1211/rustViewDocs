@@ -9,10 +9,13 @@ Everything the Play Console asks for, generated from the design sources or writt
 |---|---|---|---|
 | App icon | `icon.png` | 512 × 512 PNG, full bleed (Play applies the mask), under 1 MB | 512 × 512 |
 | Feature graphic | `featureGraphic.jpg` | 1024 × 500 JPEG, no alpha | 1024 × 500 |
-| Phone screenshots (2–8) | `phoneScreenshots/1…7.jpg` | 1080 × 1920 (9:16), JPEG, no alpha | 7 images |
+| Phone screenshots (2–8) | `phoneScreenshots/1…8.jpg` | 1080 × 2160 (2:1, the most Play allows), JPEG, no alpha | 8 images |
 | 7" / 10" tablet screenshots | not produced | optional; see "Not done" | |
 
-Screenshots come from the "Mobile" frames of `docs/design/viewdocs-design-system.html` (390 px frames at 3x), in light and dark.
+Screenshots are full-screen phone captures with no caption, background or device frame: Word, spreadsheet, slides, search and
+outline, in light and dark. They are the "Mobile" frames of `docs/design/viewdocs-design-system.html`, drawn at 360 × 720 dp
+(3x), with the sheet's placeholder text replaced by sample documents and an Android status and gesture bar added by
+`gen-store-assets.mjs`.
 The sheet's **More menu frame is deliberately not used**: it still lists "Download original", "Print" and "Keyboard shortcuts",
 which the app does not offer (`docs/design/README.md`); Play treats screenshots of features the app lacks as misleading.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Generates the Google Play graphics from the design sources (docs/design): the store icon, the Android launcher icons
-// (adaptive layers, monochrome layer, legacy and round PNGs), the feature graphic and the phone screenshots.
+// (adaptive layers, monochrome layer, legacy and round PNGs), the feature graphic and the phone screenshots (full-screen captures of the design's phone frames, no captions).
 // Inputs: docs/design/icon.svg and the "Mobile" frames of docs/design/viewdocs-design-system.html. Run: node scripts/gen-store-assets.mjs
 // Playwright is resolved with require() so a global install (NODE_PATH) works as well as a workspace one.
 import { createRequire } from "node:module";
@@ -16,8 +16,7 @@ const resDir = resolve(here, "../android/app/src/main/res");
 const metaDir = resolve(here, "../store/android/metadata/en-US");
 const iconDir = resolve(here, "../store/android/icon-sources");
 
-// 2. Brand colours come from the icon's own tiles (docs/design/icon.svg); the launcher background is the design's light canvas
-const BRAND = { blue: "#1B5CC0", green: "#14803F", orange: "#B85400", slate: "#1E293B" };
+// 2. The launcher background is the design's light canvas
 const LAUNCHER_BG = "#F1F3F4";
 // Single quotes only: FONT is placed inside style="..." attributes, a double quote would end the attribute early
 const FONT = `Inter, 'Segoe UI', system-ui, -apple-system, sans-serif`;
@@ -101,39 +100,140 @@ async function makeIcons(page) {
   }
 }
 
-/** Captures one design frame (390 px wide phone) at 3x so the screenshots stay sharp. */
-async function captureFrames(browser, wanted) {
-  // 1. A 3x page: the frame is 390 css px, so the capture is 1170 px wide
-  const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 3 });
-  await page.goto("file://" + join(designDir, "viewdocs-design-system.html"));
-  await page.waitForTimeout(1500);
-  const out = new Map();
-  for (const { screen, theme } of wanted) {
-    // 2. The sheet keys its colours off data-theme on the root element
-    await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), theme);
-    // 3. The phone frame is the first div three levels inside the card's stage
-    const frame = await page.$(`#m-Mobile${screen} > div > div > div`);
-    if (!frame) throw new Error(`design frame m-Mobile${screen} not found: the sheet changed`);
-    await frame.scrollIntoViewIfNeeded();
-    out.set(`${screen}-${theme}`, (await frame.screenshot({ type: "png" })).toString("base64"));
+/**
+ * Runs inside the design sheet's page: fills one phone frame with realistic sample content and adds the Android system bars.
+ * The sheet's placeholders ("Lorem ipsum", 5 spreadsheet rows) are replaced here because a store screenshot has to show a
+ * document worth reading; the app itself paints the real pages from the engine (design: "the engine paints real content").
+ */
+function dressFrame({ id, kind }) {
+  const frame = document.querySelector(`#${id} > div > div > div`);
+  // 1. A 360 x 720 dp phone (a common Android size) with no border: captured at 3x it is 1080 x 2160, the 2:1 maximum Play accepts
+  frame.style.cssText += ";width:360px;height:720px;border:0;margin:0;display:flex;flex-direction:column;overflow:hidden;position:relative";
+  const shell = frame.querySelector(".vd-shell");
+  shell.style.cssText += ";flex:1 1 0;min-height:0;height:auto";
+  // The shell sits directly in the frame on the Word screens and inside a .vd-mobile wrapper on the others: stack in its real parent
+  const column = shell.parentElement;
+  if (column !== frame) column.style.cssText += ";display:flex;flex-direction:column;height:100%;min-height:0";
+
+  // 2. Sample documents. Colours reuse the icon's tiles so the screenshots share the brand
+  const chart = `<svg viewBox="0 0 300 120" style="width:100%;margin:10px 0 4px;display:block" role="img" aria-label="Revenue by quarter">
+    <g fill="#1B5CC0"><rect x="14" y="62" width="48" height="48" rx="4" opacity=".45"/><rect x="82" y="48" width="48" height="62" rx="4" opacity=".6"/><rect x="150" y="34" width="48" height="76" rx="4" opacity=".8"/><rect x="218" y="12" width="48" height="98" rx="4"/></g>
+    <g font-size="10" font-weight="600" fill="currentColor" text-anchor="middle"><text x="38" y="58">2.1</text><text x="106" y="44">2.6</text><text x="174" y="30">3.1</text><text x="242" y="8">3.7</text></g></svg>`;
+  const report = `<div style="font:600 10px/1 var(--font-sans);letter-spacing:.1em;color:#1B5CC0">Q3 2026 · FINANCE</div>
+    <h4 style="margin:8px 0 6px;font-size:23px;line-height:28px">Quarterly Business Review</h4>
+    <p style="font-size:12.5px;line-height:18px">Revenue grew 18% over last year, led by subscriptions. Operating costs stayed flat, so margin improved for the third quarter in a row.</p>
+    ${chart}
+    <div style="font:500 10px/14px var(--font-sans);color:#5F6368;text-align:center">Revenue by quarter, millions</div>
+    <h4 style="margin:14px 0 4px;font-size:15px;line-height:20px">Highlights</h4>
+    <ul style="margin:0;padding-left:18px;font-size:12.5px;line-height:19px"><li>Subscriptions reached 62% of revenue</li><li>Support response time down to 4 hours</li><li>Three new regions launched on schedule</li></ul>
+    <h4 style="margin:14px 0 4px;font-size:15px;line-height:20px">Outlook</h4>
+    <p style="font-size:12.5px;line-height:18px">We expect the next quarter to follow the same pattern, with hiring paced to demand and no change to the price list.</p>`;
+  // 3. The search screen needs the hit marks the design already styles (.hit and .cur): the first match is the current one
+  let seen = 0;
+  const withHits = report.replace(/subscriptions/gi, (w) => `<mark class="${seen++ === 0 ? "cur" : "hit"}">${w}</mark>`);
+
+  // 3b. The search bar must agree with the highlights: the query is the highlighted word and the counter matches the two hits shown
+  const field = frame.querySelector(".vd-search__field");
+  if (field && kind === "search") {
+    field.value = "subscriptions";
+    [...frame.querySelectorAll("span")].filter((el) => el.textContent === "3 of 17").forEach((el) => { el.textContent = "1 of 2"; });
   }
-  await page.close();
-  return out;
+
+  // 4. Word pages: the report on the paper, tighter padding so the page reads at phone width
+  frame.querySelectorAll(".vd-paper").forEach((paper) => {
+    paper.style.padding = "26px 24px";
+    // The sheet's paper is a short placeholder; a real page is taller than the screen, so the canvas crops it at the bottom edge
+    paper.style.cssText += ";aspect-ratio:auto;height:auto;min-height:1100px;max-height:none";
+    paper.innerHTML = kind === "search" ? withHits : report;
+  });
+
+  // 5. Spreadsheet: a budget big enough to fill the screen, the total row selected and its formula shown
+  const grid = frame.querySelector(".vd-grid tbody");
+  if (grid) {
+    const rows = [["Item", "Q1", "Q2", "Q3", "Q4"], ["Rent", 1200, 1200, 1200, 1200], ["Salary", 8000, 8000, 8500, 8500], ["Software", 640, 640, 720, 720], ["Travel", 300, 450, 380, 520], ["Marketing", 2100, 2400, 2900, 3300], ["Training", 450, 300, 600, 350], ["Legal", 900, 900, 1100, 900], ["Utilities", 380, 360, 340, 410], ["Total", 14970, 15250, 15740, 16100]];
+    // Empty rows below the total, as in a real sheet, so the grid fills the screen instead of ending mid-way
+    for (let k = 0; k < 14; k++) rows.push(["", "", "", "", ""]);
+    // The first row is the frozen header; the total (row 10) carries the selected cell in column B
+    grid.innerHTML = rows.map((r, i) => {
+      const last = i === 9;
+      const cells = r.map((v, c) => {
+        // Header cells are frozen, numbers right-aligned by "num"; column B of the data rows is the selected range
+        const cls = i === 0 ? "frozen" : c === 0 ? "" : "num" + (last && c === 1 ? " is-cell" : c === 1 && i < 9 ? " in-range" : "");
+        return `<td class="${cls}">${typeof v === "number" ? v.toLocaleString("en-US") : v}</td>`;
+      }).join("");
+      return `<tr><td class="rowh${last ? " is-sel" : ""}">${i + 1}</td>${cells}</tr>`;
+    }).join("");
+    frame.querySelector(".vd-cellbar__addr").firstChild.textContent = "B10";
+    frame.querySelector(".vd-cellbar__formula").value = "=SUM(B2:B9)";
+  }
+
+  // 6. Slides: a colourful slide instead of the empty white card, and speaker notes to match
+  const slide = frame.querySelector(".vd-slide");
+  if (slide) {
+    slide.style.cssText += ";background:linear-gradient(135deg,#1B5CC0,#14803F);color:#fff;padding:20px 22px;gap:8px";
+    slide.innerHTML = `<div style="font:600 10px/1 var(--font-sans);letter-spacing:.12em;opacity:.85">GROWTH</div>
+      <h4 style="font:700 28px/32px var(--font-sans);color:#fff">Revenue up 38%</h4>
+      <p style="color:#fff;opacity:.9;font-size:13px;line-height:18px">Three new regions and a stronger enterprise pipeline.</p>
+      <svg viewBox="0 0 200 40" style="width:70%;margin-top:6px"><polyline points="0,34 40,28 80,30 120,18 160,12 200,3" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    frame.querySelector(".vd-notes__body").textContent = "Lead with the customer problem, then show the demo and close on the growth numbers.";
+  }
+
+  // 7. Android system bars, so the capture looks like a real phone screen. The status bar takes the top bar's colour, the gesture pill the canvas colour
+  const bar = document.createElement("div");
+  bar.style.cssText = "flex:none;height:26px;display:flex;align-items:center;justify-content:space-between;padding:0 18px;font:600 12px var(--font-sans);color:var(--text);background:var(--topbar)";
+  bar.innerHTML = `<span>9:41</span><svg width="52" height="12" viewBox="0 0 52 12" fill="currentColor"><path d="M1 10h2V7H1zM5 10h2V5H5zM9 10h2V3H9zM13 10h2V1h-2z"/><path d="M22 3a9 9 0 0 1 12 0l-1 1.2a7.4 7.4 0 0 0-10 0zM24.5 5.8a5.5 5.5 0 0 1 7 0L30 7.4a3.4 3.4 0 0 0-4 0zM28 9.5a1.4 1.4 0 1 1 0 .01z"/><rect x="38" y="2" width="12" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="39.5" y="3.5" width="8" height="5" rx="1"/></svg>`;
+  column.insertBefore(bar, shell);
+  const nav = document.createElement("div");
+  nav.style.cssText = "flex:none;height:18px;display:flex;align-items:center;justify-content:center;background:var(--canvas)";
+  nav.innerHTML = `<div style="width:108px;height:4px;border-radius:2px;background:var(--text);opacity:.55"></div>`;
+  column.appendChild(nav);
 }
 
-/** The marketing screenshot: caption on a brand colour, the phone below it, cropped by the bottom edge. */
-function screenshotHtml(shot, imgB64) {
-  // 1. Layout in px on a 1080 x 1920 (9:16) canvas: Play wants 16:9 or 9:16 and each side 320 to 3840
-  // 2. The phone is 820 wide, so its top edge at 420 leaves the caption room and the bottom edge is cropped by the canvas
-  // 3. White caption text: the brand backgrounds above are all dark enough for at least 4.5:1 contrast
-  return `<body style="margin:0;width:1080px;height:1920px;overflow:hidden;background:${shot.bg};font-family:${FONT};color:#fff;position:relative">
-    <div style="position:absolute;left:0;right:0;top:110px;text-align:center;padding:0 70px">
-      <div style="font-size:84px;font-weight:700;line-height:1.1;letter-spacing:-1px">${shot.title}</div>
-      <div style="font-size:40px;font-weight:400;opacity:.92;margin-top:26px;line-height:1.3">${shot.sub}</div>
-    </div>
-    <div style="position:absolute;left:130px;top:420px;width:820px;padding:14px;border-radius:70px;background:#0B0F14;box-shadow:0 30px 80px #0008">
-      <img src="data:image/png;base64,${imgB64}" style="display:block;width:792px;border-radius:58px">
-    </div></body>`;
+/** The phone screens of the set, in Play order. "kind" picks the sample content in dressFrame. */
+const SHOTS = [
+  { id: "m-MobileScreen", kind: "word", theme: "light" },
+  { id: "m-MobileExcelScreen", kind: "sheet", theme: "light" },
+  { id: "m-MobileSlidesScreen", kind: "slides", theme: "light" },
+  { id: "m-MobileSearchScreen", kind: "search", theme: "light" },
+  { id: "m-MobileDrawerScreen", kind: "word", theme: "light" },
+  { id: "m-MobileScreen", kind: "word", theme: "dark" },
+  { id: "m-MobileSlidesScreen", kind: "slides", theme: "dark" },
+  { id: "m-MobileExcelScreen", kind: "sheet", theme: "dark" },
+];
+// The "More" menu frame (m-MobileMenuScreen) is left out on purpose: it lists Download original, Print and Keyboard shortcuts,
+// which the app does not offer (docs/design/README.md); a store screenshot of a missing feature is misleading.
+
+/** Captures every phone screen full-screen at 1080 x 2160 as JPEG (Play rejects PNG screenshots that have an alpha channel). */
+async function makeScreens(browser) {
+  const frames = new Map();
+  let n = 1;
+  for (const shot of SHOTS) {
+    // 1. A fresh page per shot: dressFrame rewrites the frame, and the same card is used by a light and a dark shot
+    const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, deviceScaleFactor: 3 });
+    await page.goto("file://" + join(designDir, "viewdocs-design-system.html"));
+    await page.waitForTimeout(1200);
+    // 2. The sheet keys its colours off data-theme on the root element
+    await page.evaluate((t) => document.documentElement.setAttribute("data-theme", t), shot.theme);
+    await page.evaluate(dressFrame, shot);
+    const frame = await page.$(`#${shot.id} > div > div > div`);
+    if (!frame) throw new Error(`design frame ${shot.id} not found: the sheet changed`);
+    await frame.scrollIntoViewIfNeeded();
+    // 3. The capture is the screenshot itself: nothing around it, no caption, no device frame. The clip is exactly 360 x 720 css px
+    //    (1080 x 2160 at 3x): an element capture can come out a pixel taller, which would pass Play's 2:1 limit
+    const box = await frame.boundingBox();
+    const clip = { x: Math.round(box.x), y: Math.round(box.y), width: 360, height: 720 };
+    put(join(metaDir, `images/phoneScreenshots/${n}.jpg`), await page.screenshot({ type: "jpeg", quality: 95, clip }));
+    // 4. The feature graphic reuses two of the captures (light word, dark slides) as PNG
+    if (n === 1 || n === 7) frames.set(n, (await page.screenshot({ type: "png", clip })).toString("base64"));
+    await page.close();
+    n += 1;
+  }
+  // 5. Feature graphic: exactly 1024 x 500
+  const page = await browser.newPage({ viewport: { width: 1024, height: 500 } });
+  const iconB64 = readFileSync(join(metaDir, "images/icon.png")).toString("base64");
+  await page.setContent(featureHtml(iconB64, frames.get(1), frames.get(7)));
+  put(join(metaDir, "images/featureGraphic.jpg"), await page.screenshot({ type: "jpeg", quality: 95 }));
+  await page.close();
 }
 
 /** The 1024 x 500 feature graphic: icon, name, tagline and two phones. */
@@ -146,36 +246,6 @@ function featureHtml(iconB64, lightB64, darkB64) {
     <div style="position:absolute;left:64px;top:252px;font-size:64px;font-weight:700;letter-spacing:-1px">ViewDocs</div>
     <div style="position:absolute;left:64px;top:336px;width:430px;font-size:28px;line-height:1.3;opacity:.95">Read DOCX, XLSX, PPTX and PDF files. Read-only, private, offline.</div>
     ${phone(lightB64, 560, 70, 6)}${phone(darkB64, 790, 130, 6)}</body>`;
-}
-
-/** Draws every screenshot and the feature graphic as JPEG (Play rejects PNGs with an alpha channel for these). */
-async function makeScreens(browser) {
-  // 1. What each phone screenshot shows. Screens are design frames; the "More" menu frame is left out on purpose:
-  //    it lists Download original, Print and Keyboard shortcuts, which the app does not offer (docs/design/README.md)
-  const shots = [
-    { screen: "Screen", theme: "light", bg: BRAND.blue, title: "Read Word documents", sub: "Smooth pages, pinch to zoom" },
-    { screen: "ExcelScreen", theme: "light", bg: BRAND.green, title: "Browse spreadsheets", sub: "Sheets, formulas and tabs, read-only" },
-    { screen: "SlidesScreen", theme: "light", bg: BRAND.orange, title: "Flip through slides", sub: "Swipe, jump to any slide, or present" },
-    { screen: "SearchScreen", theme: "light", bg: BRAND.slate, title: "Find text instantly", sub: "Search the whole document" },
-    { screen: "DrawerScreen", theme: "light", bg: BRAND.blue, title: "Jump with the outline", sub: "Headings and thumbnails one tap away" },
-    { screen: "SlidesScreen", theme: "dark", bg: BRAND.slate, title: "Easy on the eyes", sub: "Light and dark themes" },
-    { screen: "ExcelScreen", theme: "dark", bg: BRAND.green, title: "View only, by design", sub: "Nothing is edited, saved or uploaded" },
-  ];
-  const frames = await captureFrames(browser, shots);
-  const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
-  // 2. One JPEG per screenshot, numbered the way fastlane's supply expects (1.jpg, 2.jpg, ...)
-  let n = 1;
-  for (const shot of shots) {
-    await page.setContent(screenshotHtml(shot, frames.get(`${shot.screen}-${shot.theme}`)));
-    put(join(metaDir, `images/phoneScreenshots/${n}.jpg`), await page.screenshot({ type: "jpeg", quality: 95 }));
-    n += 1;
-  }
-  // 3. Feature graphic: exactly 1024 x 500
-  const iconB64 = readFileSync(join(metaDir, "images/icon.png")).toString("base64");
-  await page.setViewportSize({ width: 1024, height: 500 });
-  await page.setContent(featureHtml(iconB64, frames.get("Screen-light"), frames.get("SlidesScreen-dark")));
-  put(join(metaDir, "images/featureGraphic.jpg"), await page.screenshot({ type: "jpeg", quality: 95 }));
-  await page.close();
 }
 
 /** Fails when a listing text is over its Play limit, so a later edit cannot ship a rejected listing. */
