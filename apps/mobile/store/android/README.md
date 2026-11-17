@@ -1,0 +1,99 @@
+# Google Play release kit (`app.viewdocs.mobile`)
+
+Everything the Play Console asks for, generated from the design sources or written for them. Layout follows fastlane `supply`
+(`metadata/en-US/…`), so the files can also be uploaded by tool; in the console they map one to one.
+
+## Graphics (`metadata/en-US/images/`)
+
+| Console field | File | Spec | Status |
+|---|---|---|---|
+| App icon | `icon.png` | 512 × 512 PNG, full bleed (Play applies the mask), under 1 MB | 512 × 512 |
+| Feature graphic | `featureGraphic.jpg` | 1024 × 500 JPEG, no alpha | 1024 × 500 |
+| Phone screenshots (2–8) | `phoneScreenshots/1…7.jpg` | 1080 × 1920 (9:16), JPEG, no alpha | 7 images |
+| 7" / 10" tablet screenshots | not produced | optional; see "Not done" | |
+
+Screenshots come from the "Mobile" frames of `docs/design/viewdocs-design-system.html` (390 px frames at 3x), in light and dark.
+The sheet's **More menu frame is deliberately not used**: it still lists "Download original", "Print" and "Keyboard shortcuts",
+which the app does not offer (`docs/design/README.md`); Play treats screenshots of features the app lacks as misleading.
+
+Launcher icon resources are in `apps/mobile/android/app/src/main/res/`: adaptive icon (`mipmap-anydpi-v26/`), foreground and
+monochrome layers per density, legacy and round PNGs, and `values/colors.xml`. Editable SVG sources: `icon-sources/`.
+
+Regenerate everything after a design change (needs Playwright, e.g. `npm i -g playwright`):
+
+```bash
+cd apps/mobile && NODE_PATH=$(npm root -g) node scripts/gen-store-assets.mjs
+```
+
+The script also fails when a listing text is over its Play limit (title 30, short 80, full 4000 characters).
+
+## Listing text (`metadata/en-US/`)
+
+`title.txt` (26/30), `short_description.txt` (77/80), `full_description.txt` (1713/4000), `changelogs/1.txt` (release notes for
+version code 1). The full description names Word, Excel and PowerPoint only as file formats and carries a non-affiliation line;
+keep that if you edit it (Play's impersonation and metadata policies).
+
+Console fields to fill by hand:
+
+| Field | Value |
+|---|---|
+| Category | Productivity (alternative: Tools) |
+| Tags | Document viewer, PDF reader, Office |
+| Contact email | yours (required, public) |
+| Website | optional |
+| Privacy policy URL | host `PRIVACY-POLICY.md` as a web page and enter its URL (required) |
+| Default language | English (United States) |
+| Price | Free |
+
+## Content rating (IARC questionnaire)
+
+Category: Utility, Productivity, Communication or other. Answer **No** to violence, sexual content, profanity, controlled
+substances, gambling, user-generated content, user-to-user communication, location sharing and digital purchases. The app
+opens files the user already has and shows them. Expected result: Everyone / PEGI 3.
+
+## Data safety form
+
+| Question | Answer |
+|---|---|
+| Does the app collect or share any of the required user data types? | **No** |
+| Is all data encrypted in transit? | not applicable (nothing is collected) |
+| Can users request data deletion? | not applicable |
+| Ads | No ads |
+| Accounts | No account creation |
+
+Basis: no telemetry and no network calls except opening a link the user confirms (convention §13). **This answer is only true
+once the release build has no `INTERNET` permission** (see blocker 2). Keep the answers in step with
+`docs/mobile/convention.md` rule 3 whenever a dependency is added.
+
+## App content declarations
+
+Target audience: 13 and older (not designed for children). Ads: none. News app: no. Government app: no. Financial or health
+features: none. App access: everything works without a login or special access. Permissions: none sensitive (files arrive
+through the system picker and "Open with", so no storage permission is needed).
+
+## Blockers before the first upload (found while preparing this kit)
+
+1. **The release build is signed with the debug keystore** (`android/app/build.gradle`, `buildTypes.release`). Play refuses a
+   debug-signed bundle. Create an upload keystore outside the repository, point the release signing config at it through
+   `~/.gradle/gradle.properties` (plan MOB-38), and enrol in Play App Signing.
+2. **`android.permission.INTERNET` is in the main manifest**, so it ships in release. The plan and convention rule 3 say there
+   is none in a shipping build; it is also needed by Metro in debug only. Move it to a debug-only manifest
+   (`src/debug/AndroidManifest.xml`) before building the release, or the Data safety answer above is not backed by the app.
+3. **Android is "scaffolded and not run"** (`docs/plan/mobile-app-plan.md`): the screenshots here are the design's frames, not
+   captures from a device. Run the app on an emulator and the Detox suite for Android, and replace the screenshots with real
+   captures if they differ visibly from the design.
+4. **Version and bundle:** `versionCode 1` / `versionName "1.0"`; upload an Android App Bundle (`./gradlew bundleRelease`), not an
+   APK. Every later upload needs a higher `versionCode`. Check the 16 KB page-size alignment of native libraries (Play requires it
+   for apps targeting Android 15+; MOB-38).
+5. **The name "ViewDocs" is a working name** (convention, "Placeholder names"). Check that it is free on Play and as a trademark
+   before publishing; the application id `app.viewdocs.mobile` cannot be changed after release.
+6. **Manual release checklist** from `docs/mobile/convention.md` (pick each kind from Files, open from Mail and Files, low-memory
+   devices) and a run on the Play internal testing track first. New personal developer accounts must run a closed test with at
+   least 12 testers for 14 days before production access.
+
+## Not done
+
+- Tablet screenshots (7" and 10"): the design sheet has no tablet frames. Play asks for them to qualify for tablet features; add
+  them after the app has run on a tablet emulator.
+- Promo video, translated listings, and an icon/feature graphic attribution row: the artwork is the project's own
+  (`docs/design/icon.svg`), no third-party asset is included.

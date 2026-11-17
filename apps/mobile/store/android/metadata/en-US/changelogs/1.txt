@@ -1,0 +1,1 @@
+First release: open and read DOCX, XLSX, PPTX and PDF files, search, outline, slide show, light and dark themes.
