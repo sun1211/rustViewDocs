@@ -45,14 +45,22 @@ function parseFont(css: string): { readonly family: string; readonly size: numbe
   return { family: family === "" ? "System" : family, size: Number(m[3]), bold: weight === "bold" || Number(weight) >= 600, italic: m[1] !== undefined };
 }
 
+/** The family both platforms resolve to a sans-serif system font (Roboto on Android) when the requested one is missing. */
+const GENERIC_FAMILY = "sans-serif";
+
 /** The Skia font for a CSS font string, matched once per distinct string. */
 function fontFor(css: string): SkFont {
   // The cache is bounded and simply cleared when full: it refills within one repaint
   const known = FONTS.get(css);
   if (known) return known;
   const f = parseFont(css);
-  // `matchFont` falls back to the system font when the family is not installed (the document's fonts come from the engine's pack)
-  const font = matchFont({ fontFamily: f.family, fontSize: f.size, fontStyle: f.italic ? "italic" : "normal", fontWeight: f.bold ? "bold" : "normal" });
+  // On iOS `matchFont` falls back to the system font when the family is not installed (the document's fonts come from the engine's pack)
+  const style = { fontSize: f.size, fontStyle: f.italic ? "italic" as const : "normal" as const, fontWeight: f.bold ? "bold" as const : "normal" as const };
+  let font = matchFont({ fontFamily: f.family, ...style });
+  // iOS does fall back, but Android's font manager answers an unknown family ("System", or a document's "Calibri") with an empty typeface:
+  // not null, but without glyphs, so every string measures 0 wide and nothing is drawn (every cell and header of a sheet came out blank).
+  // Such a font is told apart by its width, then replaced by the generic sans family
+  if (font.measureText("M").width <= 0) font = matchFont({ fontFamily: GENERIC_FAMILY, ...style });
   if (FONTS.size >= MAX_FONTS) FONTS.clear();
   FONTS.set(css, font);
   return font;
