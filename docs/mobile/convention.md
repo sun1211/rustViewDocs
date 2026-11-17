@@ -116,7 +116,30 @@ Detox cannot drive these: the **system document picker** (Files, iCloud, Drive),
 **physical iPhone and iPad**, and **low-memory devices**. Before a release: pick each kind from Files; open from Mail and Files;
 check the picker's cancel; run the app on the oldest supported iPhone and a 3 GB Android phone and open the large fixtures.
 
-## Packaging (MOB-38, not done)
+## Packaging (MOB-38, partly done)
 
-App icon and launch screen with attributions, signing from files outside the repo, Hermes bytecode, release manifests without network
-permission, the privacy manifest, the Android 16 KB page-size check of every native library, TestFlight and the Play internal track.
+What the repository holds is in `apps/mobile/store/README.md` (status, permission audit, owner-only steps) with a kit per store.
+
+Done:
+
+- **App icon and launch screen** on both platforms, from the project's own artwork (no third-party asset). iOS: `scripts/gen-ios-assets.mjs`
+  writes the 1024 px opaque icon and the launch logo; Android: adaptive icon plus the Android 12+ splash (`values-v31`).
+- **Release manifests without network or storage permission.** `INTERNET` and the localhost cleartext rule are in `src/debug` only; the Android
+  build type `e2eRelease` (release code, debug key) reads that folder so Detox can drive a release-style build. It is never uploaded.
+  iOS: no usage description in `Info.plist`.
+- **Signing from files outside the repo.** Android: the upload key comes from `~/.gradle/gradle.properties`; the release build never uses the
+  debug key unless `-PviewdocsDebugSigning=true` is passed (local checks only), and `bundleRelease` stops without a key. iOS: automatic
+  signing with the team chosen in Xcode.
+- **Hermes bytecode** in release (`hermesCommand` points at the `hermes-compiler` package: the React Native default path does not exist in
+  this monorepo).
+- **Versions**: `pnpm --filter @viewdocs/mobile version:set <name> [build]` writes Android and iOS together; `version:check` (part of
+  `pnpm check:mobile`) fails when they differ.
+- **Privacy manifest** (`PrivacyInfo.xcprivacy`) and the Android **16 KB** check (`scripts/check-16kb.mjs <file.apk|file.aab>`).
+- **Store texts**: `scripts/check-store-text.mjs` (part of `pnpm check:mobile`) enforces the store limits and fails on a listing that
+  promises "Open with" or another feature the app does not have.
+
+Not done: R8 shrinking (off until tried on devices), iOS screenshots, a physical-device run, the first upload to the Play internal track and
+TestFlight. Open in / "Open with" (MOB-30, MOB-31) is a missing feature, not packaging, and no listing mentions it.
+
+Building the Release configuration of the iOS app on a Mac with a Finder window open on `ios/Pods` can stop on `ENOTEMPTY`; see
+`apps/mobile/store/ios/README.md`, "Building the Release configuration here".

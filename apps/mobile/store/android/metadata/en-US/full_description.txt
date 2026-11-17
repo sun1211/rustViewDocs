@@ -28,7 +28,7 @@ PRIVATE BY DESIGN
 • Macros and embedded content in a file are never run
 
 OPEN FILES YOUR WAY
-Pick a file from your device, or choose ViewDocs from "Open with" in your email or file manager app.
+Tap Open file and pick a document from your device. Files you opened before are listed on the start screen, newest first.
 
 ViewDocs is a viewer only. To change a document, use an editor.
 

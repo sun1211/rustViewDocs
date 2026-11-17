@@ -86,8 +86,65 @@ These are not test cases; they are the reasons the first Android attempts failed
 ### Not covered on Android, or not run
 
 - The pinch gesture (`[F-MOB-29]`): no Detox support on Android.
-- Release builds on both platforms, the iPad configuration (`e2e:ios:tablet`) and the shipping-build smoke tests (`e2e/real/`, `[F-MOB-80]`, `[F-MOB-81]`) were not run in this session.
+- The full suite on a release build (both platforms) and the iPad configuration (`e2e:ios:tablet`) were not run. The shipping-build smoke tests (`e2e/real/`) were: see the next section.
 - Physical phones: Detox cannot drive them on iOS, and no Android phone was attached.
 - The Android emulator was started with 3 GB of RAM (`-memory 3072`); the AVD's own 1.5 GB was not tried with the large fixtures.
+
+### Release readiness runs (2026-11-17)
+
+Run while preparing the stores (`apps/mobile/store/README.md`). `e2e/real/` runs the shipping code path: no test seam, no overlay, nothing recent.
+
+| Case | Build and device | Latest result |
+|---|---|---|
+| `[F-MOB-80]` cold starts show the home screen every time, with nothing recent and none of the test seam | iOS Release build for the simulator (`ios.sim.real`), iPhone 17, iOS 26.5, with the new app icon and launch screen | pass, 2026-11-17 |
+| `[F-MOB-81]` going to the background and coming back leaves the home screen as it was | same | pass, 2026-11-17 |
+| `[F-MOB-80]` | Android `e2eRelease` build (`android.emu.real`: the release code and Hermes bytecode, the debug key, `INTERNET` added for Detox), Pixel 5, Android 15 | pass, 2026-11-17 |
+| `[F-MOB-81]` | same | pass, 2026-11-17 |
+| `[F-MOB-20]`..`[F-MOB-23]` (`01-home`, re-run) | Android Debug build after `INTERNET` and the localhost cleartext rule moved to `src/debug` | pass, 2026-11-17 (4/4) |
+
+What changed in the set-up behind these runs:
+
+- The shipping Android manifest has no `INTERNET` permission, so Detox cannot reach an app built from it. The Android "release" and "real" configurations in `.detoxrc.js` now build the `e2eRelease` build type (release code, debug key, the debug manifest's `INTERNET` and localhost rule). The shipping `release` build itself was checked without Detox: its APK declares no permission, its 64-bit libraries are 16 KB aligned, its JavaScript is Hermes bytecode, none of the seam's strings are in it, and it launches to the home screen.
+- The Release build of the iOS app can stop on `ENOTEMPTY` when Finder has `ios/Pods` open; see `store/ios/README.md`.
+
+### Android App Bundle test, by hand (2026-11-17)
+
+The upload artifact (`build:android:aab`, signed with the upload key, all four ABIs, 104.6 MB) was turned into the APKs Play sends to the Pixel 5 emulator
+(`bundletool build-apks`: a 27 MB base, 33 MB of arm64 libraries, a language and a density split) and installed. This is not a Detox run: the suite cannot use
+a bundle or the system file picker. Procedure: `apps/mobile/store/README.md`, "Test the bundle before uploading".
+
+| What | Result, 2026-11-17 |
+|---|---|
+| `bundletool validate`; manifest permissions | valid; the only permission is the app's own internal one (no `INTERNET`, no storage) |
+| 16 KB alignment, ABIs, JS | 38 64-bit libraries aligned; 19 libraries in each of 4 ABIs; Hermes bytecode; no test-seam strings; fonts present |
+| Install from splits, cold start | `splits=[base, config.arm64_v8a, config.en, config.xxhdpi]`; starts in 0.7 to 1.5 s; no crash or JavaScript error in the log |
+| Open a Word file from the system picker (Downloads) | pass: "Quarterly report.docx", 8 pages, text in the bundled fonts, the "Shown with some changes" notice |
+| Open a PowerPoint file | pass: "Pitch deck.pptx", slide 1 of 3, text and shapes, Present button |
+| Open a PDF | pass: "Field manual.pdf", 5 pages, headings, text, image, links |
+| Open an Excel file | **fail, then fixed**: the grid showed lines and a selection but **no text** (cells, column letters, row numbers), though the formula bar read the cell. After the fix: pass, all text shown, tapping B5 selects it |
+| Recent files after closing and reopening the app | pass: the opened file is listed |
+
+**The sheet defect.** Android's Skia font manager answers an unknown font family ("System", or a document's "Calibri") with an empty typeface: it exists, but has no glyphs, so every
+string measures 0 wide and nothing is drawn. iOS falls back by itself. `packages/ui-native/src/viewers/skia-context.ts` now replaces a font that measures 0 wide with the
+generic `sans-serif` family. It affected every Android build, debug and release; it was **not** found by the Detox suite: `[F-MOB-33]` to `[F-MOB-40]` passed on Android with a blank grid
+because they check that a bitmap reached the UI cache (`ui-bitmap-entries`), not that text is visible. The cases were not changed; a check that text is drawn (for example a probe of
+the Skia text width) is still missing and would have caught this.
+
+| Case | Build and device | Latest result |
+|---|---|---|
+| `[F-MOB-33]` to `[F-MOB-40]`, `[F-MOB-82]` (`03-sheet`, re-run after the font fix) | Android Debug build, Pixel 5, Android 15 | pass, 2026-11-17 (9/9) |
+| same | iOS Debug build, iPhone 17, iOS 26.5 | pass, 2026-11-17 (9/9): the fix changes nothing where the font matches |
+
+### Android package name changed to `com.docsview.app` (2026-11-17)
+
+The Android application id (the package name Google Play reads) is now `com.docsview.app`, the name registered in the Play Console; it was `app.viewdocs.mobile`.
+The source package (`namespace`) is unchanged, and the iOS bundle id is unchanged. The Detox driver's `adb run-as` fallback (`APP_ID` in `support/driver.ts`) follows the new id.
+
+| What | Build and device | Latest result |
+|---|---|---|
+| The upload bundle's manifest says `package="com.docsview.app"`; valid; signed with the upload certificate; 16 KB aligned | `build:android:aab` | pass, 2026-11-17 |
+| Install from splits, start, open a spreadsheet through the system picker (all cell text shown) | the bundle above on the Pixel 5 emulator | pass, 2026-11-17 |
+| `[F-MOB-24]`..`[F-MOB-32]` (`02-word`, which reads command answers through `run-as` while a dialog is up) | Android Debug build | pass, 2026-11-17 (8 passed, `[F-MOB-29]` skipped on Android as before) |
+| `[F-MOB-80]`, `[F-MOB-81]` (`e2e/real`) | Android `e2eRelease` build | pass, 2026-11-17 |
 
 <!-- APPEND-HERE -->

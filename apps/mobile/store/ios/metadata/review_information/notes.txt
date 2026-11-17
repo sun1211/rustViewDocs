@@ -1,0 +1,5 @@
+ViewDocs is a read-only document viewer. There is no account, no sign-in and no in-app purchase, so there is no demo account.
+
+To try it: tap Open file on the start screen and choose a DOCX, XLSX, PPTX or PDF file from the Files app (On My iPhone or iCloud Drive). A sample document of each kind is attached to this submission. Then try the page counter, the search button, the menu with the outline, and Present on a presentation.
+
+The app asks for no permissions. It makes no network requests: a link inside a document is shown to the user first and only opened in the browser after they confirm. Files are read on the device and are never uploaded.
