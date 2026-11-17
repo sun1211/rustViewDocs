@@ -126,8 +126,8 @@ android {
         applicationId "com.docsview.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "2.0"
         // Detox (E2E): the instrumentation test APK is built against this build type. `detox build` passes -DtestBuildType=debug|release
         // (see .detoxrc.js); without the property it falls back to debug so a plain `assembleAndroidTest` still works.
         testBuildType System.getProperty('testBuildType', 'debug')
