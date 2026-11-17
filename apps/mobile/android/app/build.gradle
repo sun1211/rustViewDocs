@@ -21,6 +21,10 @@ react {
     reactNativeDir = file("../../../../node_modules/react-native")
     codegenDir = file("../../../../node_modules/@react-native/codegen")
     cliFile = file("../../../../node_modules/react-native/cli.js")
+    // The release build compiles the JavaScript bundle to Hermes bytecode. React Native 0.88 gets the compiler from the `hermes-compiler`
+    // package (hoisted to the repo root); the default path (react-native/sdks/hermesc) does not exist, so the release build stopped with
+    // "Couldn't determine Hermesc location". %OS-BIN% becomes osx-bin, linux64-bin or win64-bin.
+    hermesCommand = file("../../../../node_modules/hermes-compiler/hermesc/%OS-BIN%/hermesc").path
 
     /* Variants */
     //   The list of variants to that are debuggable. For those we're going to
@@ -97,14 +101,29 @@ def enableProguardInReleaseBuilds = false
  */
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
+// ── Release signing ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+// The upload key lives outside the repository. Put these four lines in ~/.gradle/gradle.properties (never in the project):
+//   VIEWDOCS_UPLOAD_STORE_FILE=/absolute/path/to/viewdocs-upload.jks
+//   VIEWDOCS_UPLOAD_STORE_PASSWORD=...
+//   VIEWDOCS_UPLOAD_KEY_ALIAS=...
+//   VIEWDOCS_UPLOAD_KEY_PASSWORD=...
+// Creating the key and enrolling in Play App Signing: apps/mobile/store/README.md.
+def uploadStoreFile = findProperty("VIEWDOCS_UPLOAD_STORE_FILE")
+// A local check of the shipping build (size, 16 KB alignment, a smoke run) may use the debug key: pass -PviewdocsDebugSigning=true.
+// Such a build is never uploaded; without the property and without an upload key, the release bundle task stops (below).
+def debugSigningAllowed = findProperty("viewdocsDebugSigning") == "true"
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
+    // The namespace is the package of the Kotlin and Java sources (MainActivity, DetoxTest) and of the generated R and BuildConfig classes. It is
+    // not the package name of the app: that is the applicationId below, which is what Google Play and the device see.
     namespace "app.viewdocs.mobile"
     defaultConfig {
-        applicationId "app.viewdocs.mobile"
+        // The package name registered in the Play Console. It cannot be changed after the first upload.
+        applicationId "com.docsview.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 1
@@ -123,19 +142,65 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            // Filled only when the upload key is configured; otherwise this config stays empty and unused
+            if (uploadStoreFile) {
+                storeFile file(uploadStoreFile)
+                storePassword findProperty("VIEWDOCS_UPLOAD_STORE_PASSWORD")
+                keyAlias findProperty("VIEWDOCS_UPLOAD_KEY_ALIAS")
+                keyPassword findProperty("VIEWDOCS_UPLOAD_KEY_PASSWORD")
+            }
+        }
+    }
+    // The E2E release build (below) needs what debug has for Detox: INTERNET and the localhost cleartext rule. It reads the debug
+    // folder, so the two cannot drift apart.
+    sourceSets {
+        e2eRelease {
+            manifest.srcFile "src/debug/AndroidManifest.xml"
+            res.srcDirs = ["src/debug/res"]
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            // The upload key when configured; the debug key only on request (-PviewdocsDebugSigning=true, local checks); else unsigned.
+            // Never the debug key by default: Google Play refuses a bundle signed with it.
+            signingConfig uploadStoreFile ? signingConfigs.release : (debugSigningAllowed ? signingConfigs.debug : null)
             minifyEnabled enableProguardInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
+        // Detox on a release build: the same code and optimisations as release, signed with the debug key, with INTERNET so the test
+        // runner can reach the app. The shipping release has no network permission, so it cannot be driven by Detox.
+        e2eRelease {
+            initWith release
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ["release"]
+            // The React Native Gradle plugin fills this manifest placeholder only for debug (true) and release (false). Cleartext stays off
+            // here; the network security config of the debug folder allows it for localhost only (it wins over this on Android 7+).
+            manifestPlaceholders = [usesCleartextTraffic: "false"]
+        }
     }
+}
+
+// The release bundle is the file that goes to Google Play, which refuses one signed with the debug key (or not signed). Stop early with
+// the way out instead of producing a file that is rejected at upload.
+// This is a task of its own that the bundle tasks depend on, not a doFirst on them: Gradle skips the actions of a task whose output it
+// restores from the build cache, which would put an unsigned .aab in the output folder before the refusal. A task with no inputs and
+// no outputs is never up to date, so this one runs on every build and fails before anything is packaged or restored.
+def requireUploadKey = tasks.register("requireUploadKey") {
+    doLast {
+        if (!uploadStoreFile && !debugSigningAllowed) {
+            throw new GradleException("bundleRelease needs the upload key: set VIEWDOCS_UPLOAD_STORE_FILE, VIEWDOCS_UPLOAD_STORE_PASSWORD, " +
+                "VIEWDOCS_UPLOAD_KEY_ALIAS and VIEWDOCS_UPLOAD_KEY_PASSWORD in ~/.gradle/gradle.properties (see apps/mobile/store/README.md). " +
+                "For a local check that is never uploaded, pass -PviewdocsDebugSigning=true.")
+        }
+    }
+}
+// packageReleaseBundle writes the .aab; bundleRelease is the entry point people run
+tasks.matching { it.name == "bundleRelease" || it.name == "packageReleaseBundle" }.configureEach {
+    dependsOn(requireUploadKey)
 }
 
 // Detox ships its Android library as a local Maven repository inside the npm package. pnpm hoists the package to the workspace

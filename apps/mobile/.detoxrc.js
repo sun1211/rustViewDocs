@@ -27,16 +27,25 @@ const iosBuild = (configuration, derivedData, env = '') =>
   `${env}xcodebuild -workspace ios/ViewDocs.xcworkspace -scheme ViewDocs -configuration ${configuration} -sdk iphonesimulator ` +
   `-destination 'generic/platform=iOS Simulator' -derivedDataPath ${derivedData} ARCHS="${iosArchs}" ONLY_ACTIVE_ARCH=NO -quiet`;
 
-const androidBuild = (variant, env = '') =>
-  `cd android && ${env}./gradlew :app:assemble${variant} :app:assembleAndroidTest -DtestBuildType=${variant.toLowerCase()} -PreactNativeArchitectures=${androidAbis}`;
+// Gradle task names are the build type with a capital: assembleDebug, assembleE2eRelease
+const androidBuild = (buildType, env = '') => {
+  const task = buildType[0].toUpperCase() + buildType.slice(1);
+  return `cd android && ${env}./gradlew :app:assemble${task} :app:assembleAndroidTest -DtestBuildType=${buildType} -PreactNativeArchitectures=${androidAbis}`;
+};
 
-const androidApp = (variant, kind) => ({
-  type: 'android.apk',
-  binaryPath: `android/app/build/outputs/apk/${variant}/app-${variant}.apk`,
-  testBinaryPath: `android/app/build/outputs/apk/androidTest/${variant}/app-${variant}-androidTest.apk`,
-  build: androidBuild(variant[0].toUpperCase() + variant.slice(1), kind === 'e2e' ? 'VIEWDOCS_E2E=1 ' : ''),
-  reversePorts: variant === 'debug' ? [8081] : [],
-});
+// The shipping release build has no INTERNET permission (convention rule 3), and Detox reaches the app over the network, so the Android
+// "release" configurations build the `e2eRelease` type instead: release code and optimisations, the debug key, and the debug manifest's
+// INTERNET and localhost cleartext rule (android/app/build.gradle).
+const androidApp = (variant, kind) => {
+  const buildType = variant === 'release' ? 'e2eRelease' : 'debug';
+  return {
+    type: 'android.apk',
+    binaryPath: `android/app/build/outputs/apk/${buildType}/app-${buildType}.apk`,
+    testBinaryPath: `android/app/build/outputs/apk/androidTest/${buildType}/app-${buildType}-androidTest.apk`,
+    build: androidBuild(buildType, kind === 'e2e' ? 'VIEWDOCS_E2E=1 ' : ''),
+    reversePorts: variant === 'debug' ? [8081] : [],
+  };
+};
 
 const E2E_SPECS = 'e2e/jest.config.js';
 const REAL_SPECS = 'e2e/jest.real.config.js';

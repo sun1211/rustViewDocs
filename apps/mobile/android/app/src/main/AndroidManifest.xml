@@ -1,6 +1,14 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+      Permissions: none. A shipping build asks for nothing: no network (a link is handed to the browser, which has its own permission),
+      no storage (files arrive through the system picker and are copied into the app's own cache). INTERNET lives only in the debug
+      manifest (src/debug), for Metro and Detox.
+      react-native-fs declares WRITE_EXTERNAL_STORAGE (and the merger then implies READ_EXTERNAL_STORAGE); the app only reads and writes
+      its own sandbox, so both are removed from the merged manifest.
+    -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
 
     <application
       android:name=".MainApplication"

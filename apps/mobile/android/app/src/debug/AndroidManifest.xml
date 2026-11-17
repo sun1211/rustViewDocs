@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+      Debug builds only (merged on top of src/main): Metro serves the JavaScript bundle and Detox drives the app over the network, both on
+      the local machine. The shipping manifest has no INTERNET permission (convention rule 3).
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Cleartext HTTP is allowed to the development machine only (see res/xml/network_security_config.xml) -->
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>

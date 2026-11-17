@@ -100,7 +100,7 @@ export async function setText(id: string, value: string): Promise<void> {
 }
 
 /** The app's id and the file in its cache folder where the overlay also writes each answer (src/e2e/overlay.tsx), Android only. */
-const APP_ID = "app.viewdocs.mobile";
+const APP_ID = "com.docsview.app";
 const ANSWER_FILE = "cache/e2e-result.txt";
 
 /** Reads the answer file of the overlay through `adb run-as` (a debug build allows it); empty when there is none yet. */
