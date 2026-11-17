@@ -47,7 +47,7 @@
     "bench:soak": "pnpm bench:build && node apps/desktop/e2e/soak.mjs",
     "bench:interact": "pnpm bench:build && node apps/desktop/e2e/interact.mjs",
     "bench:show": "pnpm bench:build && node apps/desktop/e2e/show-fps.mjs",
-    "check:mobile": "node apps/mobile/scripts/check-no-expo.mjs",
+    "check:mobile": "node apps/mobile/scripts/check-no-expo.mjs && node apps/mobile/scripts/set-version.mjs --check && node apps/mobile/scripts/check-store-text.mjs",
     "vscode:build": "pnpm --filter DocView build",
     "vscode:watch": "pnpm --filter DocView watch",
     "vscode:test:integration": "pnpm --filter DocView test:integration",

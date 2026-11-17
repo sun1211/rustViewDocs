@@ -22,8 +22,16 @@
     "e2e:real:ios": "PATH=\"$PATH:$PWD/e2e/bin\" detox build -c ios.sim.real && PATH=\"$PATH:$PWD/e2e/bin\" detox test -c ios.sim.real",
     "e2e:real:android": "detox build -c android.emu.real && detox test -c android.emu.real",
     "e2e:clean": "rm -rf e2e/.artifacts e2e/.fixtures ios/build-e2e ios/build-real",
+    "build:android:aab": "cd android && ./gradlew bundleRelease",
+    "build:android:aab:check": "pnpm build:android:aab && node scripts/check-16kb.mjs android/app/build/outputs/bundle/release/app-release.aab",
+    "build:android:aab:local": "cd android && ./gradlew bundleRelease -PviewdocsDebugSigning=true",
     "verify:no-e2e": "node scripts/verify-no-e2e.mjs",
-    "check:no-expo": "node scripts/check-no-expo.mjs"
+    "check:no-expo": "node scripts/check-no-expo.mjs",
+    "check:store": "node scripts/check-store-text.mjs",
+    "check:16kb": "node scripts/check-16kb.mjs",
+    "version:set": "node scripts/set-version.mjs",
+    "version:check": "node scripts/set-version.mjs --check",
+    "gen:ios-assets": "node scripts/gen-ios-assets.mjs"
   },
   "dependencies": {
     "@dr.pogodin/react-native-fs": "2.41.0",
