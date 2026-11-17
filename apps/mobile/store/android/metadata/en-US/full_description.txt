@@ -1,0 +1,35 @@
+ViewDocs is a fast, read-only viewer for the documents people send you. Open a file, read it, search it, and close it. Nothing is edited, saved or uploaded.
+
+WHAT YOU CAN OPEN
+• Text documents: DOCX, DOC, RTF, ODT, HTML, Markdown and plain text
+• Spreadsheets: XLSX, XLS, ODS, CSV and TSV, with sheet tabs and a cell bar
+• Presentations: PPTX and PPSX, with speaker notes and a full-screen slide show
+• PDF files, including password-protected ones
+• Vector drawings and design files
+
+MADE FOR PHONES
+• Pinch to zoom; pages stay sharp when you stop
+• Fit-to-width reading by default, fit-to-page for slides
+• Jump to a page from the page counter
+• Outline and thumbnails in a side drawer
+• Swipe between slides; tap Present for a full-screen show
+• Light and dark themes, and a page colour that suits you
+• Large touch targets and screen-reader labels
+
+FIND THINGS FAST
+Search the whole document, see every match highlighted, and step from hit to hit.
+
+PRIVATE BY DESIGN
+• No account and no sign-in
+• Your files are opened on your device and are never uploaded
+• No ads, no analytics, no tracking
+• Document contents, file names and passwords are never written to logs
+• Links inside a document are never opened without asking you first
+• Macros and embedded content in a file are never run
+
+OPEN FILES YOUR WAY
+Pick a file from your device, or choose ViewDocs from "Open with" in your email or file manager app.
+
+ViewDocs is a viewer only. To change a document, use an editor.
+
+Microsoft, Word, Excel and PowerPoint are trademarks of Microsoft Corporation. ViewDocs is an independent app, is not affiliated with or endorsed by Microsoft, and only reads files in these formats.
