@@ -118,8 +118,10 @@ notice), Excel (**the grid must show text**: letters, numbers and cell contents)
 and open it again: the files must be under Recent. On 2026-11-17 this found a spreadsheet grid with no text on Android that the Detox
 suite had reported as passing (its test only checks that a bitmap exists); see `apps/mobile/e2e/E2E-REPORT.md`.
 
-Hermes bytecode is on in release (`hermesEnabled=true`); R8 shrinking is off (`enableProguardInReleaseBuilds = false`) until it has been tried
-on devices.
+Hermes bytecode is on in release (`hermesEnabled=true`). R8 is on too (`enableProguardInReleaseBuilds = true`, with `shrinkResources`): Play warned
+that the DEX obfuscation was 1%, under its 25% threshold; the bundle now renames 79% of its classes. The rules are in
+`android/app/proguard-rules.pro`; the mapping file travels inside the `.aab`, so crash stack traces in Play Console are de-obfuscated without an
+extra upload. Keep each release's `.aab` (or its `proguard.map`) for a local `retrace`.
 
 ## Artwork
 

@@ -132,14 +132,26 @@ Done:
   signing with the team chosen in Xcode.
 - **Hermes bytecode** in release (`hermesCommand` points at the `hermes-compiler` package: the React Native default path does not exist in
   this monorepo).
+- **R8 (minify, obfuscate, shrink resources)** in release (`enableProguardInReleaseBuilds = true`). Google Play flags an app whose DEX code is
+  under 25% obfuscated. 79% of the classes are renamed now (3078 of 3870 in the mapping file). `app/proguard-rules.pro` keeps only the Java side of
+  JNI bindings that the libraries do not keep themselves (Skia, Reanimated, Worklets, screens' `NativeProxy`); a missing rule does not fail the
+  build, the app crashes at the first call from native code, so after adding a native library run `pnpm e2e:real:android` and the Android
+  release E2E (`e2eRelease` is `initWith release`, so it is minified too; it also reads `app/proguard-e2e-rules.pro`, the classes Detox
+  reflects into by name, which the shipping bundle never reads). The obfuscation map is inside the `.aab`
+  (`BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map`) and Play Console picks it up from there.
+- **Edge-to-edge deprecations (Android 15)**: the app's own code, theme and manifest use none of the deprecated window APIs. R8 removed the
+  copies in Material Components and `androidx.activity` (unreferenced code is dropped). What is left sits in libraries and cannot be removed
+  from this repo: React Native `WindowUtilKt` (`setStatusBarColor`, `setNavigationBarColor`, `layoutInDisplayCutoutMode`, needed to make the
+  bars transparent on Android 7 to 14) and react-native-screens `FormSheetDialog`. React Native 0.88.1 and screens 4.30.1 were the latest
+  releases on 2026-11-17 and still contain them. Do not strip the calls with `-assumenosideeffects`: on Android 7 to 14 the status bar would
+  turn opaque.
 - **Versions**: `pnpm --filter @viewdocs/mobile version:set <name> [build]` writes Android and iOS together; `version:check` (part of
   `pnpm check:mobile`) fails when they differ.
 - **Privacy manifest** (`PrivacyInfo.xcprivacy`) and the Android **16 KB** check (`scripts/check-16kb.mjs <file.apk|file.aab>`).
 - **Store texts**: `scripts/check-store-text.mjs` (part of `pnpm check:mobile`) enforces the store limits and fails on a listing that
   promises "Open with" or another feature the app does not have.
 
-Not done: R8 shrinking (off until tried on devices), iOS screenshots, a physical-device run, the first upload to the Play internal track and
-TestFlight. Open in / "Open with" (MOB-30, MOB-31) is a missing feature, not packaging, and no listing mentions it.
+Not done: iOS screenshots, a physical-device run, the first upload to the Play internal track and TestFlight. Open in / "Open with" (MOB-30, MOB-31) is a missing feature, not packaging, and no listing mentions it.
 
 Building the Release configuration of the iOS app on a Mac with a Finder window open on `ios/Pods` can stop on `ENOTEMPTY`; see
 `apps/mobile/store/ios/README.md`, "Building the Release configuration here".
