@@ -3,6 +3,7 @@
 
 import type { StyleRecord } from "@viewdocs/core";
 import type { XNode } from "../package/xml.js";
+import type { ShapeSpec } from "./shapes.js";
 
 /** An inclusive cell range (0-based). */
 export interface Rng { readonly r0: number; readonly c0: number; readonly r1: number; readonly c1: number }
@@ -38,9 +39,10 @@ export interface CfRule {
 
 /** Drawing anchor (EMU offsets inside cells, or absolute). */
 export interface Anchor { from?: { c: number; r: number; co: number; ro: number } | undefined; to?: { c: number; r: number; co: number; ro: number } | undefined; ext?: { cx: number; cy: number }; pos?: { x: number; y: number } }
-/** A picture or chart anchored on the sheet. */
+/** A picture, chart or group of shapes (text boxes, arrows, callouts, connectors) anchored on the sheet. */
 export type DrawingObj =
   | { readonly kind: "image"; readonly anchor: Anchor; readonly mime: string; readonly bytes: Uint8Array }
+  | { readonly kind: "shape"; readonly anchor: Anchor; readonly shapes: readonly ShapeSpec[] }
   | { readonly kind: "chart"; readonly anchor: Anchor; readonly chart: XNode };
 
 /** One worksheet. Geometry is stored sparsely in CSS px (only non-default rows/columns). */
