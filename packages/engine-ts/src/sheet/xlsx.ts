@@ -8,7 +8,7 @@ import { parseFormula, printNode, shiftNode } from "./formula/ast.js";
 import { builtinFormat } from "./numfmt.js";
 import { emptySheet, setCell, type Anchor, type Cell, type CfRule, type DrawingObj, type Rng, type SheetModel, type WorkbookModel } from "./model.js";
 import { mimeForPart } from "../package/opc.js";
-import { MAX_SHAPES_PER_SHEET, parseAnchoredShapes, themeFromColors } from "./shapes.js";
+import { MAX_SHAPES_PER_SHEET, parseAnchoredShapes, pictureNeedsDrawing, themeFromColors, type PicLoader } from "./shapes.js";
 
 const corrupt = (reason: string): CorruptDocumentError => new CorruptDocumentError(reason);
 type MRule = { -readonly [K in keyof CfRule]: CfRule[K] };
@@ -239,6 +239,15 @@ function parseDrawing(pkg: OpcPackage, part: string, themeColors: string[]): Dra
   // Shapes share one budget for the whole drawing part, and resolve colours against the workbook theme
   const budget = { left: MAX_SHAPES_PER_SHEET };
   const theme = themeFromColors(themeColors);
+  // Pictures come from the drawing's own relationships; external links, non-image types and huge files are skipped
+  const loadPic: PicLoader = (rid) => {
+    // Relationship by id; only internal parts are read (nothing is fetched)
+    const rel = rels.find((r) => r.id === rid);
+    const mime = rel && !rel.external ? mimeForPart(rel.target) : undefined;
+    const bytes = mime && rel ? pkg.bytes(rel.target) : undefined;
+    // Files over 32 MiB are skipped (hostile sizes)
+    return bytes && mime && bytes.length < 32 * 1024 * 1024 ? { mime, bytes } : undefined;
+  };
   // Anchors may sit inside mc:AlternateContent; take its Choice (or Fallback when there is none) in place of the wrapper
   const anchors = kids(x).flatMap((n) => n.name === "AlternateContent" ? kids(kid(n, "Choice") ?? kid(n, "Fallback")) : [n]);
   // Three anchor kinds: two cells, one cell plus size, or absolute position
@@ -249,13 +258,11 @@ function parseDrawing(pkg: OpcPackage, part: string, themeColors: string[]): Dra
     if (ext) anchor.ext = { cx: numAttr(ext, "cx") ?? 0, cy: numAttr(ext, "cy") ?? 0 };
     const pos = kid(a, "pos");
     if (pos) anchor.pos = { x: numAttr(pos, "x") ?? 0, y: numAttr(pos, "y") ?? 0 };
-    // Pictures are loaded from the drawing's own relationships; non-image types are skipped
+    // Plain pictures stay encoded bytes; rotated, flipped or cropped ones are drawn through the shape path
     const pic = kid(a, "pic");
-    if (pic) {
-      const rel = rels.find((r) => r.id === attr(path(pic, "blipFill", "blip"), "embed"));
-      const mime = rel && !rel.external ? mimeForPart(rel.target) : undefined;
-      const bytes = mime && rel ? pkg.bytes(rel.target) : undefined;
-      if (bytes && mime && bytes.length < 32 * 1024 * 1024) out.push({ kind: "image", anchor, mime, bytes });
+    if (pic && !pictureNeedsDrawing(pic)) {
+      const img = loadPic(attr(path(pic, "blipFill", "blip"), "embed"));
+      if (img) out.push({ kind: "image", anchor, mime: img.mime, bytes: img.bytes });
       continue;
     }
     // Charts are referenced by relationship id to a chart part
@@ -266,8 +273,8 @@ function parseDrawing(pkg: OpcPackage, part: string, themeColors: string[]): Dra
       if (cx) out.push({ kind: "chart", anchor, chart: cx });
       continue;
     }
-    // Shapes, connectors and groups (text boxes, arrows, callouts) are kept as specs and drawn when objects are requested
-    const shapes = parseAnchoredShapes(a, theme, budget);
+    // Shapes, connectors, groups and transformed pictures (text boxes, arrows, callouts) are kept as specs and drawn when objects are requested
+    const shapes = parseAnchoredShapes(a, theme, budget, loadPic);
     if (shapes.length) out.push({ kind: "shape", anchor, shapes });
   }
   return out;

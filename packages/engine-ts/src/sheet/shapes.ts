@@ -6,6 +6,8 @@ import { attr, kid, kids, numAttr, path, textOf, type XNode } from "../package/x
 import { colorOf, lineOf, type Theme } from "../slides/theme.js";
 import { ELLIPSE, LINES, POLY, ROUND, ellipsePath, polyPath } from "../slides/shapes.js";
 import { heuristicWidth } from "../fonts/font-db.js";
+import { connectorGeo, presetParts, type Adjusts } from "./geometry.js";
+import { isMetafileMime, metafilePrimitives } from "./metafile-draw.js";
 
 /** Most shapes read from one sheet; the rest are dropped (a hostile drawing could hold millions). */
 export const MAX_SHAPES_PER_SHEET = 2000;
@@ -41,8 +43,10 @@ export interface ShapeSpec {
   readonly rot: number;
   readonly flipH: boolean;
   readonly flipV: boolean;
-  /** First adjust value as a fraction (corner radius of rounded rectangles). */
-  readonly adj?: number;
+  /** Adjust values by name as stated in the file (corner radius, pointer position, connector bend ...). */
+  readonly adjs: Adjusts;
+  /** A picture drawn in the box (rotated, flipped or cropped pictures, and pictures inside groups). */
+  readonly pic?: { readonly mime: string; readonly bytes: Uint8Array; readonly crop?: { readonly l: number; readonly t: number; readonly r: number; readonly b: number } };
   readonly fill?: string;
   readonly stroke?: string;
   readonly strokeWidth: number;
@@ -166,24 +170,66 @@ function readShape(sp: XNode, box: Box, theme: Theme): ShapeSpec | undefined {
   const stroke = ln ? (ln.none ? undefined : ln.color ?? lnRef) : (numAttr(kid(style, "lnRef"), "idx") ?? 0) > 0 ? lnRef : undefined;
   const tx = kid(sp, "txBody");
   const text = tx ? readText(tx, theme, fontRef ?? "#000000") : undefined;
-  const adj = /val\s+(-?\d+)/.exec(attr(kid(kid(kid(spPr, "prstGeom"), "avLst"), "gd"), "fmla") ?? "")?.[1];
+  // Adjust values: each guide is named ("adj1") with a formula "val N"
+  const adjs: Record<string, number> = {};
+  for (const gd of kids(kid(kid(spPr, "prstGeom"), "avLst"), "gd")) {
+    const m = /val\s+(-?\d+)/.exec(attr(gd, "fmla") ?? ""), name = attr(gd, "name");
+    if (m && name) adjs[name] = Number(m[1]);
+  }
   return {
-    prst, box, rot: xf.rot, flipH: xf.flipH, flipV: xf.flipV,
+    prst, box, rot: xf.rot, flipH: xf.flipH, flipV: xf.flipV, adjs,
     ...(xf.ext ? { ext: xf.ext } : {}),
-    ...(adj !== undefined ? { adj: Number(adj) / 100000 } : {}),
     ...(fill ? { fill } : {}),
     ...(stroke ? { stroke } : {}),
     // Widths are in points; default 1 pt
     strokeWidth: (ln?.width ?? 1) * PX_PER_PT,
     dash: ln?.dash ?? false, head: !!ln?.head, tail: !!ln?.tail,
-    isLine: sp.name === "cxnSp" || LINES.has(prst),
+    // Connectors and lines (including elbow and curved kinds) are drawn as strokes, not filled shapes
+    isLine: sp.name === "cxnSp" || LINES.has(prst) || /^(bent|curved)Connector\d$/.test(prst),
     paras: text?.paras ?? [], vAnchor: text?.vAnchor ?? "t", wrap: text?.wrap ?? true, clip: text?.clip ?? true,
     insets: text?.insets ?? { l: 0, t: 0, r: 0, b: 0 },
   };
 }
 
+/** Loads a picture part by relationship id (undefined when it is missing, external or not an image). */
+export type PicLoader = (rid: string | undefined) => { readonly mime: string; readonly bytes: Uint8Array } | undefined;
+
+/** Whether a picture needs the drawing path: rotated, flipped or cropped (plain pictures take the faster image path). */
+export function pictureNeedsDrawing(pic: XNode): boolean {
+  const xf = readXfrm(path(pic, "spPr", "xfrm"));
+  const sr = path(pic, "blipFill", "srcRect");
+  // Any non-zero crop edge counts
+  const cropped = ["l", "t", "r", "b"].some((k) => (numAttr(sr, k) ?? 0) !== 0);
+  return xf.rot !== 0 || xf.flipH || xf.flipV || cropped;
+}
+
+/** One pic element as a spec (undefined when hidden or its image cannot be loaded). */
+function readPic(pic: XNode, box: Box, theme: Theme, load: PicLoader): ShapeSpec | undefined {
+  if (attr(path(pic, "nvPicPr", "cNvPr"), "hidden") === "1") return undefined;
+  const spPr = kid(pic, "spPr");
+  const xf = readXfrm(kid(spPr, "xfrm"));
+  const img = load(attr(path(pic, "blipFill", "blip"), "embed"));
+  // A picture whose part is missing, external or not an image is not drawn
+  if (!img) return undefined;
+  // Crop edges are in 100000ths of the picture's width/height
+  const sr = path(pic, "blipFill", "srcRect");
+  const edge = (k: string): number => (numAttr(sr, k) ?? 0) / 100000;
+  const crop = { l: edge("l"), t: edge("t"), r: edge("r"), b: edge("b") };
+  // A picture outline is drawn only when the file states one
+  const ln = lineOf(spPr, theme);
+  const stroke = ln && !ln.none ? ln.color : undefined;
+  return {
+    prst: "rect", box, rot: xf.rot, flipH: xf.flipH, flipV: xf.flipV, adjs: {},
+    ...(xf.ext ? { ext: xf.ext } : {}),
+    pic: { mime: img.mime, bytes: img.bytes, crop },
+    ...(stroke ? { stroke } : {}),
+    strokeWidth: (ln?.width ?? 1) * PX_PER_PT, dash: ln?.dash ?? false, head: false, tail: false, isLine: false,
+    paras: [], vAnchor: "t", wrap: true, clip: true, insets: { l: 0, t: 0, r: 0, b: 0 },
+  };
+}
+
 /** All shapes inside one drawing anchor (groups are flattened), at most the remaining budget. */
-export function parseAnchoredShapes(anchor: XNode, theme: Theme, budget: ShapeBudget): ShapeSpec[] {
+export function parseAnchoredShapes(anchor: XNode, theme: Theme, budget: ShapeBudget, load: PicLoader): ShapeSpec[] {
   const out: ShapeSpec[] = [];
   // Depth-first walk with an explicit stack so nesting depth cannot overflow the call stack
   type Item = { node: XNode; frame: Box; space?: { chOff: { x: number; y: number }; chExt: { cx: number; cy: number } }; depth: number };
@@ -193,6 +239,10 @@ export function parseAnchoredShapes(anchor: XNode, theme: Theme, budget: ShapeBu
     if (node.name === "sp" || node.name === "cxnSp") {
       // A shape inside a group is placed by the group's child space
       const spec = readShape(node, childBox(readXfrm(path(node, "spPr", "xfrm")), frame, space), theme);
+      if (spec) { out.push(spec); budget.left--; }
+    } else if (node.name === "pic") {
+      // Pictures take part in groups and carry their own rotation, flips and crop
+      const spec = readPic(node, childBox(readXfrm(path(node, "spPr", "xfrm")), frame, space), theme, load);
       if (spec) { out.push(spec); budget.left--; }
     } else if (node.name === "grpSp" && depth < MAX_GROUP_DEPTH) {
       // A group maps its children from (chOff, chExt) onto its own box
@@ -310,36 +360,62 @@ function shapeItems(s: ShapeSpec, w: number, h: number): DrawItem[] {
     const iw = Math.min(vis.w, s.ext.cx / EMU_PER_PX), ih = Math.min(vis.h, s.ext.cy / EMU_PER_PX);
     inner = { x: cx - iw / 2, y: cy - ih / 2, w: iw, h: ih };
   }
-  const paint = { ...(s.fill ? { fill: s.fill } : {}), ...(s.stroke ? { stroke: s.stroke, strokeWidth: s.strokeWidth } : {}) };
+  // Everything is drawn unrotated inside `inner`; the transform flips and rotates it about the shared centre
+  const at = s.rot || s.flipH || s.flipV ? { xf: { rot: s.rot, cx, cy, ...(s.flipH ? { flipH: true } : {}), ...(s.flipV ? { flipV: true } : {}) } } : {};
+  const stroke = s.stroke ? { stroke: s.stroke, strokeWidth: s.strokeWidth, ...(s.dash ? { dash: true } : {}) } : {};
+  const paint = { ...(s.fill ? { fill: s.fill } : {}), ...stroke };
+  // Pictures: the image in the box (cropped when asked) and an outline when the file states one
+  if (s.pic && isMetafileMime(s.pic.mime)) {
+    // Metafile pictures become vector items in the box (their rotation and crop are not applied)
+    items.push(...(metafilePrimitives(s.pic.bytes, inner) ?? []));
+    return items;
+  }
+  if (s.pic) {
+    items.push({ type: "image", x: inner.x, y: inner.y, w: inner.w, h: inner.h, mime: s.pic.mime, bytes: s.pic.bytes, ...(s.pic.crop ? { crop: s.pic.crop } : {}), ...at });
+    if (s.stroke) items.push({ type: "rect", x: inner.x, y: inner.y, w: inner.w, h: inner.h, ...stroke, ...at });
+    return items;
+  }
   if (s.isLine) {
-    // Lines run corner to corner of the anchor; a flip swaps which corner starts
-    const x1 = s.flipH ? vis.x + vis.w : vis.x, x2 = s.flipH ? vis.x : vis.x + vis.w;
-    const y1 = s.flipV ? vis.y + vis.h : vis.y, y2 = s.flipV ? vis.y : vis.y + vis.h;
     const color = s.stroke ?? "#000000";
-    items.push({ type: "line", x1, y1, x2, y2, color, width: s.strokeWidth, ...(s.dash ? { dash: true } : {}) });
+    const conn = connectorGeo(s.prst, inner, s.adjs);
+    // Ends of the stroke for the arrowheads: the connector's own tangents, or the two corners of a straight line
+    let ends = { p0: [inner.x, inner.y] as [number, number], p1: [inner.x + inner.w, inner.y + inner.h] as [number, number], pn1: [inner.x, inner.y] as [number, number], pn: [inner.x + inner.w, inner.y + inner.h] as [number, number] };
+    if (conn) {
+      // Elbow and curved connectors are paths in the unrotated box
+      items.push({ type: "path", d: conn.d, stroke: color, strokeWidth: s.strokeWidth, ...(s.dash ? { dash: true } : {}), ...at });
+      ends = conn;
+    } else if (at.xf) {
+      // A rotated or flipped straight line is its diagonal, transformed
+      items.push({ type: "path", d: `M${inner.x} ${inner.y} L${inner.x + inner.w} ${inner.y + inner.h}`, stroke: color, strokeWidth: s.strokeWidth, ...(s.dash ? { dash: true } : {}), ...at });
+    } else {
+      // An untransformed straight line runs corner to corner of the anchor
+      items.push({ type: "line", x1: vis.x, y1: vis.y, x2: vis.x + vis.w, y2: vis.y + vis.h, color, width: s.strokeWidth, ...(s.dash ? { dash: true } : {}) });
+    }
     // tailEnd decorates the end of the line, headEnd its start
-    if (s.tail) items.push({ type: "path", d: arrowHead(x1, y1, x2, y2, s.strokeWidth), fill: color });
-    if (s.head) items.push({ type: "path", d: arrowHead(x2, y2, x1, y1, s.strokeWidth), fill: color });
+    if (s.tail) items.push({ type: "path", d: arrowHead(ends.pn1[0], ends.pn1[1], ends.pn[0], ends.pn[1], s.strokeWidth), fill: color, ...at });
+    if (s.head) items.push({ type: "path", d: arrowHead(ends.p1[0], ends.p1[1], ends.p0[0], ends.p0[1], s.strokeWidth), fill: color, ...at });
     return items;
   }
   // Fill or outline needed to draw any geometry at all
   if (s.fill || s.stroke) {
+    const parts = presetParts(s.prst, inner, s.adjs);
     const poly = POLY[s.prst];
-    if (ELLIPSE.has(s.prst)) {
-      // Ellipse-like presets: a quarter turn of an ellipse is the ellipse of the visual box
-      const e = quarter ? vis : inner;
-      items.push({ type: "path", d: ellipsePath(e.x, e.y, e.w, e.h), ...paint });
+    if (parts) {
+      // Presets with adjust values give several paths, each filled, stroked or both
+      for (const p of parts) {
+        const pp = { ...(p.fill && s.fill ? { fill: s.fill } : {}), ...(p.stroke ? stroke : {}) };
+        if (Object.keys(pp).length) items.push({ type: "path", d: p.d, ...pp, ...at });
+      }
+    } else if (ELLIPSE.has(s.prst)) {
+      // Ellipse-like presets
+      items.push({ type: "path", d: ellipsePath(inner.x, inner.y, inner.w, inner.h), ...paint, ...at });
     } else if (poly) {
-      // Known polygons are rotated and flipped point by point about the box centre
-      items.push({ type: "path", d: polyPath(poly, inner.x, inner.y, inner.w, inner.h, s.rot, s.flipH, s.flipV), ...paint });
-    } else if (s.rot && !quarter) {
-      // A rectangle at an odd angle becomes a rotated polygon
-      items.push({ type: "path", d: polyPath([[0, 0], [1, 0], [1, 1], [0, 1]], inner.x, inner.y, inner.w, inner.h, s.rot, false, false), ...paint });
+      // Known polygons scale their unit outline into the box
+      items.push({ type: "path", d: polyPath(poly, inner.x, inner.y, inner.w, inner.h, 0, false, false), ...paint, ...at });
     } else {
-      // Plain or rounded rectangle (radius from the first adjust value, 16.667% by default); quarter turns use the visual box
-      const rect = quarter ? vis : inner;
-      const radius = ROUND.has(s.prst) ? Math.min(rect.w, rect.h) * (s.prst === "flowChartTerminator" ? 0.5 : Math.min(0.5, s.adj ?? 0.16667)) : 0;
-      items.push({ type: "rect", x: rect.x, y: rect.y, w: rect.w, h: rect.h, ...paint, ...(radius ? { radius } : {}) });
+      // Plain or rounded rectangle (radius from the first adjust value, 16.667% by default; unknown presets and freeforms show their bounding box)
+      const radius = ROUND.has(s.prst) ? Math.min(inner.w, inner.h) * (s.prst === "flowChartTerminator" ? 0.5 : Math.min(0.5, (s.adjs.adj ?? 16667) / 100000)) : 0;
+      items.push({ type: "rect", x: inner.x, y: inner.y, w: inner.w, h: inner.h, ...paint, ...(radius ? { radius } : {}), ...at });
     }
   }
   // Text sits on top, laid out in the visual box (the engine's text primitives cannot be rotated)

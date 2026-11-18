@@ -8,6 +8,7 @@ import {
 } from "@viewdocs/core";
 import { chartDrawing } from "../chart/chart.js";
 import { SHAPE_PAD, shapesDrawing } from "./shapes.js";
+import { isMetafileMime, metafilePrimitives } from "./metafile-draw.js";
 import { toWarnings } from "../word/handle.js";
 import { CfEvaluator } from "./cf.js";
 import { recalcWorkbook } from "./formula/recalc.js";
@@ -135,8 +136,16 @@ class SheetView {
         continue;
       }
       if (rect.w < 2 || rect.h < 2) continue;
-      if (d.kind === "image") images.push({ rect, mime: d.mime, bytes: d.bytes });
-      else { const c = chartDrawing(d.chart, rect.w, rect.h); charts.push({ rect, drawing: c.drawing, ...(c.title ? { title: c.title } : {}) }); }
+      if (d.kind === "image") {
+        // Windows metafiles cannot be decoded by the viewers; they are parsed here and drawn as vector primitives like a chart
+        const items = isMetafileMime(d.mime) ? metafilePrimitives(d.bytes, { x: 0, y: 0, w: rect.w, h: rect.h }) : undefined;
+        if (items) charts.push({ rect, drawing: { width: rect.w, height: rect.h, items } });
+        else if (!isMetafileMime(d.mime)) images.push({ rect, mime: d.mime, bytes: d.bytes });
+        continue;
+      }
+      // What is left is a chart
+      const c = chartDrawing(d.chart, rect.w, rect.h);
+      charts.push({ rect, drawing: c.drawing, ...(c.title ? { title: c.title } : {}) });
     }
     const sparklines = this.m.sparks.map((sp) => {
       // A sparkline may read from another sheet; non-numbers are gaps (NaN), at most 512 points

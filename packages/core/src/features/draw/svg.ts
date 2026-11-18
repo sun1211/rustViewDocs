@@ -1,7 +1,7 @@
 // Drawing primitives → SVG text (GridCraft engine/chart_svg.rs equivalent). Everything interpolated is validated or
 // escaped: primitives come from untrusted documents.
 
-import type { DrawItem, Drawing } from "../../domain/draw.js";
+import type { DrawItem, DrawXform, Drawing } from "../../domain/draw.js";
 
 const COLOR = /^#[0-9a-fA-F]{3,8}$/;
 const PATH = /^[MLHVCSQTAZmlhvcsqtaz0-9eE.,\s-]*$/;
@@ -35,12 +35,20 @@ export function base64(bytes: Uint8Array): string {
   return out;
 }
 
+/** SVG transform attribute for a flip and rotation about a point ("" when there is nothing to apply). Numbers are sanitised. */
+function xform(xf: DrawXform | undefined): string {
+  if (!xf || (!xf.rot && !xf.flipH && !xf.flipV)) return "";
+  // SVG applies the list right to left: flip about the centre first, then rotate about the centre
+  const flip = xf.flipH || xf.flipV ? ` translate(${num(xf.cx)} ${num(xf.cy)}) scale(${xf.flipH ? -1 : 1} ${xf.flipV ? -1 : 1}) translate(${num(-xf.cx)} ${num(-xf.cy)})` : "";
+  return ` transform="rotate(${num(xf.rot)} ${num(xf.cx)} ${num(xf.cy)})${flip}"`;
+}
+
 /** One primitive as an SVG element ("" when it cannot be drawn safely). */
 function item(it: DrawItem): string {
   switch (it.type) {
     case "rect": {
       const fill = color(it.fill), stroke = color(it.stroke);
-      return `<rect x="${num(it.x)}" y="${num(it.y)}" width="${num(it.w)}" height="${num(it.h)}"${it.radius ? ` rx="${num(it.radius)}"` : ""} fill="${fill ?? "none"}"${stroke ? ` stroke="${stroke}" stroke-width="${num(it.strokeWidth ?? 1)}"` : ""}/>`;
+      return `<rect x="${num(it.x)}" y="${num(it.y)}" width="${num(it.w)}" height="${num(it.h)}"${xform(it.xf)}${it.dash ? ' stroke-dasharray="4 3"' : ""}${it.radius ? ` rx="${num(it.radius)}"` : ""} fill="${fill ?? "none"}"${stroke ? ` stroke="${stroke}" stroke-width="${num(it.strokeWidth ?? 1)}"` : ""}/>`;
     }
     case "line":
       return `<line x1="${num(it.x1)}" y1="${num(it.y1)}" x2="${num(it.x2)}" y2="${num(it.y2)}" stroke="${color(it.color) ?? "#000"}" stroke-width="${num(it.width)}"${it.dash ? ' stroke-dasharray="4 3"' : ""}/>`;
@@ -48,7 +56,7 @@ function item(it: DrawItem): string {
       // Path data outside the strict character set is dropped rather than escaped
       if (!PATH.test(it.d)) return "";
       const fill = color(it.fill), stroke = color(it.stroke);
-      return `<path d="${it.d}" fill="${fill ?? "none"}"${stroke ? ` stroke="${stroke}" stroke-width="${num(it.strokeWidth ?? 1)}"` : ""}/>`;
+      return `<path d="${it.d}"${xform(it.xf)}${it.dash ? ' stroke-dasharray="4 3"' : ""} fill="${fill ?? "none"}"${stroke ? ` stroke="${stroke}" stroke-width="${num(it.strokeWidth ?? 1)}"` : ""}/>`;
     }
     case "text": {
       // Font names come from the document: strip quotes, then escape
@@ -58,7 +66,16 @@ function item(it: DrawItem): string {
     case "image":
       // Only raster image types may be embedded as data URIs
       if (!MIME.test(it.mime)) return "";
-      return `<image x="${num(it.x)}" y="${num(it.y)}" width="${num(it.w)}" height="${num(it.h)}" preserveAspectRatio="none" href="data:${it.mime};base64,${base64(it.bytes)}"/>`;
+    {
+      const href = `data:${it.mime};base64,${base64(it.bytes)}`;
+      const c = it.crop;
+      // Without a crop the picture fills its box
+      if (!c || (!c.l && !c.t && !c.r && !c.b)) return `<image x="${num(it.x)}" y="${num(it.y)}" width="${num(it.w)}" height="${num(it.h)}"${xform(it.xf)} preserveAspectRatio="none" href="${href}"/>`;
+      // With a crop the picture is enlarged so the kept part fills the box (kept fraction never below 1%, so the scale stays finite)
+      const fw = it.w / Math.max(0.01, 1 - c.l - c.r), fh = it.h / Math.max(0.01, 1 - c.t - c.b);
+      // A nested <svg> clips to its own box; the flip/rotation goes on a wrapping group because transforms on nested <svg> are not portable
+      return `<g${xform(it.xf)}><svg x="${num(it.x)}" y="${num(it.y)}" width="${num(it.w)}" height="${num(it.h)}" overflow="hidden"><image x="${num(-c.l * fw)}" y="${num(-c.t * fh)}" width="${num(fw)}" height="${num(fh)}" preserveAspectRatio="none" href="${href}"/></svg></g>`;
+    }
   }
 }
 

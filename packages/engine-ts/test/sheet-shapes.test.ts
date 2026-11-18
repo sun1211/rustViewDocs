@@ -1,8 +1,9 @@
 // Worksheet drawing shapes: text boxes, arrows, callouts and connectors are drawn as primitives next to charts.
 import { describe, expect, it } from "vitest";
 import { strToU8, zipSync } from "fflate";
-import type { DrawItem, SheetHandle } from "@viewdocs/core";
+import { drawingToSvg, type DrawItem, type SheetHandle } from "@viewdocs/core";
 import { openBytes } from "./helpers.js";
+import { PNG } from "./fixtures/ooxml.js";
 
 const X = '<?xml version="1.0" encoding="UTF-8"?>';
 const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
@@ -11,7 +12,7 @@ const rel = (id: string, type: string, target: string): string => `<Relationship
 const rels = (...r: string[]): string => `${X}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${r.join("")}</Relationships>`;
 
 /** A one-sheet workbook whose drawing holds the given anchors (shapes). Default col width is 64 px, row 20 px. */
-function withDrawing(anchors: string): Uint8Array {
+function withDrawing(anchors: string, media = false): Uint8Array {
   // Minimal package: workbook, one worksheet that references the drawing, and the drawing itself
   const files: Record<string, string> = {
     "[Content_Types].xml": CT,
@@ -20,10 +21,13 @@ function withDrawing(anchors: string): Uint8Array {
     "xl/_rels/workbook.xml.rels": rels(rel("rId1", "worksheet", "worksheets/sheet1.xml")),
     "xl/worksheets/sheet1.xml": `${X}<worksheet ${NS}><sheetFormatPr defaultRowHeight="15" defaultColWidth="9.140625"/><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><drawing r:id="rId1"/></worksheet>`,
     "xl/worksheets/_rels/sheet1.xml.rels": rels(rel("rId1", "drawing", "../drawings/drawing1.xml")),
-    "xl/drawings/drawing1.xml": `${X}<xdr:wsDr xmlns:xdr="d" xmlns:a="a">${anchors}</xdr:wsDr>`,
+    "xl/drawings/drawing1.xml": `${X}<xdr:wsDr xmlns:xdr="d" xmlns:a="a" xmlns:r="r">${anchors}</xdr:wsDr>`,
   };
-  // Text parts become UTF-8 bytes for the zip
-  return zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)])));
+  // With media the drawing also gets a relationship to a PNG part
+  if (media) files["xl/drawings/_rels/drawing1.xml.rels"] = rels(rel("rId1", "image", "../media/i.png"));
+  // Text parts become UTF-8 bytes for the zip; the picture is raw bytes
+  const parts = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, strToU8(v)]));
+  return zipSync(media ? { ...parts, "xl/media/i.png": PNG } : parts);
 }
 
 /** Two-cell anchor from (c0,r0) to (c1,r1) around the given shape element. */
@@ -94,5 +98,58 @@ describe("sheet shapes", () => {
     // Several wrapped lines would not fit in a one-row box: some are cut, and none starts past the bottom edge
     expect(texts.length).toBeGreaterThan(0);
     expect(Math.max(...texts.map((t) => t.y))).toBeLessThan(40);
+  });
+
+  it("[F-SHEET-07] callout pointers follow their adjust values", async () => {
+    // Pointer far below the box: the tip (adj2 = 150%) lies below the bottom edge, so the polygon reaches past the shape
+    const [items] = await shapesOf(anchor(1, 1, 4, 5, sp("wedgeRectCallout", '<a:solidFill><a:srgbClr val="FFFF00"/></a:solidFill>', "", "").replace('<a:prstGeom prst="wedgeRectCallout"/>', '<a:prstGeom prst="wedgeRectCallout"><a:avLst><a:gd name="adj1" fmla="val 0"/><a:gd name="adj2" fmla="val 150000"/></a:avLst></a:prstGeom>')));
+    const d = (items?.[0] as { d: string }).d;
+    const ys = [...d.matchAll(/[ML]\S+ (\S+)/g)].map((m) => Number(m[1]));
+    // Box is 80 px tall (4 rows x 20 px, margin 4): tip at centre + 1.5 x height
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(80 * 1.5);
+  });
+
+  it("[F-SHEET-07] cylinders, arcs and elbow connectors are drawn as paths", async () => {
+    const elbow = '<xdr:cxnSp><xdr:nvCxnSpPr><xdr:cNvPr id="3" name="c"/><xdr:cNvCxnSpPr/></xdr:nvCxnSpPr><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="476250"/></a:xfrm><a:prstGeom prst="bentConnector3"><a:avLst/></a:prstGeom><a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:tailEnd type="triangle"/></a:ln></xdr:spPr></xdr:cxnSp>';
+    // A cylinder with fill and outline, and an elbow connector with an arrowhead, in two anchors
+    const out = await shapesOf(anchor(1, 1, 4, 5, sp("can", '<a:solidFill><a:srgbClr val="00AAFF"/></a:solidFill><a:ln><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:ln>', "")) + anchor(1, 1, 4, 5, elbow));
+    // Cylinder: silhouette plus the front rim of the top face; elbow: the path (3 bends make 4 points) and an arrowhead
+    expect(out[0]?.filter((i) => i.type === "path")).toHaveLength(2);
+    // The elbow's first item is its stroke path
+    const path = out[1]?.[0] as { d: string; stroke: string };
+    expect(path.stroke).toBe("#ff0000");
+    expect(path.d.match(/L/g)).toHaveLength(3);
+    expect(out[1]?.[1]?.type).toBe("path");
+  });
+
+  it("[F-SHEET-07] a rotated and cropped picture becomes a transformed image primitive; plain pictures stay images", async () => {
+    const pic = (xfrm: string, crop: string): string => `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="4" name="p"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/>${crop}</xdr:blipFill><xdr:spPr><a:xfrm${xfrm}><a:off x="0" y="0"/><a:ext cx="952500" cy="476250"/></a:xfrm></xdr:spPr></xdr:pic>`;
+    const h = (await openBytes("p.xlsx", withDrawing(anchor(1, 1, 4, 5, pic(' rot="5400000"', '<a:srcRect l="10000"/>')) + anchor(5, 1, 8, 5, pic("", "<a:srcRect/>")), true))) as SheetHandle;
+    const o = h.objects(0);
+    // The rotated, cropped one is a drawing with one image item carrying crop and transform; the plain one is a raw image
+    expect(o.images).toHaveLength(1);
+    const img = o.charts[0]?.drawing.items[0] as Extract<DrawItem, { type: "image" }>;
+    expect(img.type).toBe("image");
+    expect(img.crop?.l).toBeCloseTo(0.1);
+    expect(img.xf?.rot).toBe(90);
+    // The SVG writer turns that into a clipped nested svg inside a rotating group
+    const svg = drawingToSvg(o.charts[0]!.drawing);
+    expect(svg).toContain("<g transform=\"rotate(90");
+    expect(svg).toContain("overflow=\"hidden\"");
+  });
+
+  it("[F-SHEET-07] pictures inside groups are drawn", async () => {
+    const grp = '<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="9" name="g"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1000" cy="1000"/><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="1000"/></a:xfrm></xdr:grpSpPr><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="4" name="p"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="500" cy="1000"/></a:xfrm></xdr:spPr></xdr:pic></xdr:grpSp>';
+    const h = (await openBytes("g.xlsx", withDrawing(anchor(0, 0, 10, 10, grp), true))) as SheetHandle;
+    const items = h.objects(0).charts[0]?.drawing.items ?? [];
+    // Half of the 640 px anchor width
+    expect(items[0]).toMatchObject({ type: "image", w: 320 });
+  });
+
+  it("[F-SHEET-07] the SVG writer applies flips and rotation to paths", () => {
+    const svg = drawingToSvg({ width: 50, height: 50, items: [{ type: "path", d: "M0 0 L10 10", stroke: "#000000", dash: true, xf: { rot: 90, cx: 5, cy: 5, flipH: true } }] });
+    // Flip about the centre first, then the rotation; dashes as a dash array
+    expect(svg).toContain('transform="rotate(90 5 5) translate(5 5) scale(-1 1) translate(-5 -5)"');
+    expect(svg).toContain("stroke-dasharray");
   });
 });
