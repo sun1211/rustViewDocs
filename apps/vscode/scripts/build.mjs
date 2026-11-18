@@ -53,7 +53,9 @@ function dedupePackages() {
 }
 
 // 1. Compile the workspace packages the extension imports (their package.json exports point at dist/)
-execFileSync("npx", ["tsc", "-b", "packages/core", "packages/engine-ts", "packages/node", "packages/protocol", "packages/react", "packages/ui-dom", "packages/tokens"], { cwd: repo, stdio: "inherit" });
+// Run tsc's own script with this Node: spawning "npx" fails on Windows, where it is npx.cmd and execFileSync does not use a shell
+const tsc = createRequire(join(repo, "package.json")).resolve("typescript/bin/tsc");
+execFileSync(process.execPath, [tsc, "-b", "packages/core", "packages/engine-ts", "packages/node", "packages/protocol", "packages/react", "packages/ui-dom", "packages/tokens"], { cwd: repo, stdio: "inherit" });
 
 // 2. Fresh output folder (a watch run keeps what the watchers write)
 rmSync(dist, { recursive: true, force: true });

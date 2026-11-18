@@ -81,7 +81,9 @@ if (!process.argv.includes("--no-build")) {
 
 // 1. A work folder with the committed fixtures, plus the two documents of the desktop probe (identical bytes, so the numbers compare)
 const work = prepare();
-execFileSync("npx", ["vite-node", join(repo, "apps/desktop/e2e/make-perf-fixtures.mjs"), workspace()], { cwd: repo, stdio: "ignore" });
+// vite-node's own script run with this Node (spawning "npx" fails on Windows, where it is npx.cmd)
+const viteNode = join(repo, "node_modules/vite-node/vite-node.mjs");
+execFileSync(process.execPath, [viteNode, join(repo, "apps/desktop/e2e/make-perf-fixtures.mjs"), workspace()], { cwd: repo, stdio: "ignore" });
 
 // 2. The real VS Code with the extension from source; launching runs "Doc View: About", which is the first activation of the window
 await launch({ size: [WIDTH, HEIGHT] });
