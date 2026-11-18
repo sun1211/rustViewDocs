@@ -8,6 +8,7 @@ import { parseFormula, printNode, shiftNode } from "./formula/ast.js";
 import { builtinFormat } from "./numfmt.js";
 import { emptySheet, setCell, type Anchor, type Cell, type CfRule, type DrawingObj, type Rng, type SheetModel, type WorkbookModel } from "./model.js";
 import { mimeForPart } from "../package/opc.js";
+import { MAX_SHAPES_PER_SHEET, parseAnchoredShapes, themeFromColors } from "./shapes.js";
 
 const corrupt = (reason: string): CorruptDocumentError => new CorruptDocumentError(reason);
 type MRule = { -readonly [K in keyof CfRule]: CfRule[K] };
@@ -230,13 +231,18 @@ function anchorPt(n: XNode | undefined): Anchor["from"] {
   return { c: t("col"), r: t("row"), co: t("colOff"), ro: t("rowOff") };
 }
 
-function parseDrawing(pkg: OpcPackage, part: string): DrawingObj[] {
-  // Drawing part: a list of anchored objects (pictures, charts) positioned by cell offsets
+function parseDrawing(pkg: OpcPackage, part: string, themeColors: string[]): DrawingObj[] {
+  // Drawing part: a list of anchored objects (pictures, charts, shapes) positioned by cell offsets
   const x = pkg.xml(part);
   const rels = pkg.rels(part);
   const out: DrawingObj[] = [];
+  // Shapes share one budget for the whole drawing part, and resolve colours against the workbook theme
+  const budget = { left: MAX_SHAPES_PER_SHEET };
+  const theme = themeFromColors(themeColors);
+  // Anchors may sit inside mc:AlternateContent; take its Choice (or Fallback when there is none) in place of the wrapper
+  const anchors = kids(x).flatMap((n) => n.name === "AlternateContent" ? kids(kid(n, "Choice") ?? kid(n, "Fallback")) : [n]);
   // Three anchor kinds: two cells, one cell plus size, or absolute position
-  for (const a of kids(x)) {
+  for (const a of anchors) {
     if (!["twoCellAnchor", "oneCellAnchor", "absoluteAnchor"].includes(a.name)) continue;
     const anchor: Anchor = { from: anchorPt(kid(a, "from")), to: anchorPt(kid(a, "to")) };
     const ext = kid(a, "ext");
@@ -258,7 +264,11 @@ function parseDrawing(pkg: OpcPackage, part: string): DrawingObj[] {
       const rel = rels.find((r) => r.id === (attr(chartEl, "r:id") ?? attr(chartEl, "id")));
       const cx = rel && !rel.external ? pkg.xml(rel.target) : undefined;
       if (cx) out.push({ kind: "chart", anchor, chart: cx });
+      continue;
     }
+    // Shapes, connectors and groups (text boxes, arrows, callouts) are kept as specs and drawn when objects are requested
+    const shapes = parseAnchoredShapes(a, theme, budget);
+    if (shapes.length) out.push({ kind: "shape", anchor, shapes });
   }
   return out;
 }
@@ -451,9 +461,9 @@ function parseSheet(name: string, x: XNode, strings: string[], book: StyleBook, 
     }
   }
 
-  // Drawings hold pictures and charts
+  // Drawings hold pictures, charts and shapes
   const dRel = rels.find((r) => r.type === "drawing");
-  if (dRel && !dRel.external) m.drawings = parseDrawing(pkg, dRel.target);
+  if (dRel && !dRel.external) m.drawings = parseDrawing(pkg, dRel.target, theme);
   m.sparks = parseSparklines(x, theme);
   // Tables (ListObjects) and the sheet auto-filter are shown, not applied
   for (const tr of rels.filter((r) => r.type === "table" && !r.external)) {

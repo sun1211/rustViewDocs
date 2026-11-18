@@ -7,6 +7,7 @@ import {
   type OutlineItem, type SheetGeometry, type SheetHandle, type SheetObjects, type SheetSummary, type StyleRecord, type Warning,
 } from "@viewdocs/core";
 import { chartDrawing } from "../chart/chart.js";
+import { SHAPE_PAD, shapesDrawing } from "./shapes.js";
 import { toWarnings } from "../word/handle.js";
 import { CfEvaluator } from "./cf.js";
 import { recalcWorkbook } from "./formula/recalc.js";
@@ -126,7 +127,14 @@ class SheetView {
     for (const d of this.m.drawings) {
       const rect = this.rectOf(d.anchor);
       // Degenerate or absurdly large drawings (hostile sizes) are skipped before building primitives
-      if (!rect || rect.w < 2 || rect.h < 2 || rect.w > 8000 || rect.h > 8000) continue;
+      if (!rect || rect.w > 8000 || rect.h > 8000) continue;
+      // Shapes may be hairlines (a straight connector has no width or height), so only pictures and charts need a real area
+      if (d.kind === "shape") {
+        // The drawing carries a margin so edge strokes and arrowheads are not clipped; its rectangle grows by the same margin
+        charts.push({ rect: { x: rect.x - SHAPE_PAD, y: rect.y - SHAPE_PAD, w: rect.w + SHAPE_PAD * 2, h: rect.h + SHAPE_PAD * 2 }, drawing: shapesDrawing(d.shapes, rect.w, rect.h) });
+        continue;
+      }
+      if (rect.w < 2 || rect.h < 2) continue;
       if (d.kind === "image") images.push({ rect, mime: d.mime, bytes: d.bytes });
       else { const c = chartDrawing(d.chart, rect.w, rect.h); charts.push({ rect, drawing: c.drawing, ...(c.title ? { title: c.title } : {}) }); }
     }
