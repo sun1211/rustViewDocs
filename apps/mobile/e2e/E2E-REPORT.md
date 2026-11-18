@@ -20,7 +20,7 @@ Run from `apps/mobile`:
 | `pnpm e2e:ios:debug` | Same, with a debug build (needs `pnpm start:e2e` running in another terminal) |
 | `pnpm e2e:ios:tablet` | Runs on an iPad simulator |
 | `pnpm e2e:android` | Runs on an Android emulator (release build) |
-| `pnpm e2e:android:debug` | Same, with a debug build (needs `pnpm start:e2e` running and a booted emulator; see `docs/mobile/convention.md`) |
+| `pnpm e2e:android:debug` | Same, with a debug build (needs `pnpm start:e2e` running and a booted emulator; see `docs/convention.md` §21) |
 | `pnpm e2e:real:ios` | Runs `e2e/real/` against the shipping build |
 
 Fixtures are regenerated with `pnpm e2e:fixtures`. Shared driver code lives in `e2e/support/driver.ts`.

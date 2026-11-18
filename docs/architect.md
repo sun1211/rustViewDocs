@@ -696,7 +696,7 @@ shown in `apps/desktop`; the presenter view and print are not built (`plan/deskt
 
 **Doc View** (extension id `DocView`) opens Word, Excel, PowerPoint, PDF, VectorCraft and design files in an editor tab. It is view-only:
 the editor is a `CustomReadonlyEditorProvider`, the host reads bytes with `workspace.fs` and never writes. Decision: ADR 0029. Rules:
-[`vscode/convention.md`](vscode/convention.md). Plan: [`plan/vscode-extension-plan.md`](plan/vscode-extension-plan.md).
+[`convention.md` §22](convention.md). Plan: [`plan/vscode-extension-plan.md`](plan/vscode-extension-plan.md).
 
 ```
 VS Code window

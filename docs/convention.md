@@ -15,18 +15,19 @@ rule is unchanged, it keeps ShareX's wording so people moving between the repos 
 only because ViewDocs contains a **document engine** (`@viewdocs/engine-ts`, a TypeScript port of WordCraft,
 DeckCraft and GridCraft; see [`research/`](research/) and ADR 0018) are marked **[engine]**.
 
-Platform-specific rules live in per-platform conventions:
+**This is the only convention file.** Platform-specific rules are sections of this file, after the repo-wide ones, so
+there is one place to read and one place to keep true:
 
-| Platform | Convention | Status |
+| Platform | Rules | Status |
 |---|---|---|
-| Desktop (`apps/desktop`, Electron: Windows, macOS, Linux) | [`desktop/convention.md`](desktop/convention.md) | **Active** |
-| Web (`apps/web`) | `web/README.md`, convention written when Phase 5 starts | Future |
-| Mobile (`apps/mobile`, bare React Native, no Expo) | [`mobile/convention.md`](mobile/convention.md) | **Active** (iOS simulator verified; Android scaffolded) |
-| CLI (`apps/cli`) | `cli/README.md`, written when Phase 7 starts | Future |
-| VS Code (`apps/vscode`, the "Doc View" extension) | [`vscode/convention.md`](vscode/convention.md) (ADR 0029) | **Active** |
-| Engine (`packages/engine-ts`, TypeScript) | §11.6 of this file; may get `packages/engine-ts/CONVENTION.md` when it outgrows it | **Active** |
+| Desktop (`apps/desktop`, Electron: Windows, macOS, Linux) | §20 | **Active** |
+| Web (`apps/web`) | a section of this file, written when Phase 5 starts (intent in `web/README.md`) | Future |
+| Mobile (`apps/mobile`, bare React Native, no Expo) | §21 | **Active** (iOS simulator verified; Android scaffolded) |
+| CLI (`apps/cli`) | a section of this file, written when Phase 7 starts (intent in `cli/README.md`) | Future |
+| VS Code (`apps/vscode`, the "Doc View" extension) | §22 (ADR 0029) | **Active** |
+| Engine (`packages/engine-ts`, TypeScript) | §11.6 | **Active** |
 
-**Precedence:** this file → platform convention (which may add rules but may not relax these) → code.
+**Precedence:** §0 to §19 → the platform sections §20 to §22 (which may add rules but may not relax §0 to §19) → code.
 
 - On system design, [`architect.md`](architect.md) wins.
 - On scope and sequencing, [`plan/`](plan/) wins.
@@ -71,7 +72,7 @@ name changes (architect §14.2), rename it once, everywhere.
 9. **No proprietary fonts or assets.** Never bundle Calibri, Cambria, Aptos or any Microsoft/Adobe font, icon, image
    or template. Every bundled asset has an `ATTRIBUTION.md` row (author, source, licence) (§11.7).
 10. **Platform constraints stay in their platform.** "The renderer never touches Node" is a desktop rule; it lives in
-    `desktop/convention.md`, not in core.
+    the desktop section (§20), not in core.
 
 ---
 
@@ -82,6 +83,7 @@ name changes (architect §14.2), rename it once, everywhere.
 | **Desktop** (Windows, macOS, Linux) | `apps/desktop` | **Active** (Phase 3 done; Phase 4 hardening open) |
 | Web | `apps/web` | Future (Phase 5) |
 | Mobile (iOS, Android) | `apps/mobile` | **Active** (Phase 6 started; see `plan/mobile-app-plan.md`) |
+| VS Code ("Doc View") | `apps/vscode` | **Active** (see `plan/vscode-extension-plan.md`) |
 | CLI | `apps/cli` | Future (Phase 7) |
 
 Until an app's phase starts, **its folder is not created** and no code is written for it. Shared packages are still
@@ -127,7 +129,6 @@ viewDocs/
 │   ├── adr/                         [now]    architecture decision records
 │   ├── plan/  flow/  testing/       [now]    phases and cards · behaviour specs · test strategy
 │   ├── design/  review/  issue/     [now]    design system and screens · reviews · tracked issues
-│   ├── desktop/  mobile/            [now]    platform conventions
 │   └── web/  cli/                   [future] README with intent only
 ├── packages/
 │   ├── core/                        [now]    @viewdocs/core
@@ -153,9 +154,10 @@ it needs an ADR. Don't invent a top-level folder.
 
 ## 4. Documentation layout rules
 
-- Repo-wide documents sit directly in `docs/`. Platform documents sit in `docs/<platform>/`.
-- A platform folder always has a `README.md` or `convention.md` stating its status (`First` / `Active` / `Future`).
-- Future-platform documents describe **intent, constraints and open decisions only**.
+- Repo-wide documents sit directly in `docs/`. **There is one convention file, `docs/convention.md`**: a platform's rules
+  are a numbered section of it (§20 desktop, §21 mobile, §22 VS Code), never a separate `docs/<platform>/convention.md`.
+- A platform section states its status (`First` / `Active` / `Future`) in its first lines.
+- Future-platform documents (`docs/web/`, `docs/cli/`) describe **intent, constraints and open decisions only**.
 - Every ADR is one file, `docs/adr/NNNN-kebab-title.md`, from `docs/adr/0000-template.md`. The numbers in
   `architect.md` §14.1 are reserved.
 - Every core service and every engine module names the **reference it ports** in its header comment
@@ -318,8 +320,7 @@ apps/*                 → any package above; never another app
 
 - **No `any`.** Use `unknown` and narrow. Use `as` only at a platform/SDK boundary, with a comment.
 - **Relative imports carry an explicit `.js` extension** (`"./detect-kind.js"`). No path aliases.
-- **Named exports only.** Allowed default exports (Electron/Vite entry files, React Native `index.js`/`App` entry, lazy route modules) are listed in
-  each platform convention.
+- **Named exports only.** Allowed default exports (Electron/Vite entry files, React Native `index.js`/`App` entry, lazy route modules) are the only exceptions.
 - **Explicit return types on exported functions.**
 - **Interfaces for object shapes, type aliases for unions.** Finite states are string-literal or discriminated unions
   (`DocumentStatus = { kind: "opening" } | { kind: "ready"; … } | { kind: "failed"; … }`).
@@ -938,5 +939,410 @@ Every commit follows the [Conventional Commits](https://www.conventionalcommits.
 
 **Start a future app** (web, mobile, cli)
 1. Confirm the phase gate in `plan/`.
-2. Write `docs/<platform>/convention.md` from the platform README and this file.
+2. Add the platform's rules as the next numbered section at the end of this file (§23, §24, …), from the platform README
+   and this file. Do not create a separate convention file.
 3. Write ADRs for the platform's open decisions (for mobile: the result of spike T1), then create the folder.
+
+---
+
+## 20. Desktop app (`apps/desktop`)
+
+Status: **Active.** Adds to §0 to §19; it may not relax them. Process model: [ADR 0020](adr/0020-desktop-process-model.md).
+
+### 20.1 Processes and folders
+
+| Folder | Runs in | May import | Must not |
+|---|---|---|---|
+| `src/main` | Electron main | `electron`, Node, `@viewdocs/core/formats` | parse documents, read document bytes, keep services |
+| `src/engine` | Electron **utility process** | `core`, `engine-ts`, `node`, `protocol` | import `electron` at runtime (type imports only), touch windows or dialogs |
+| `src/preload` | sandboxed preload | `electron` (ipcRenderer, contextBridge, webUtils) | expose more than the bridge in `shared/messages.ts` |
+| `src/renderer` | sandboxed renderer | `ui-dom`, `react`, `protocol`, `tokens`, `i18n` | import Node, Electron, the engine or the Node adapters |
+| `src/shared` | all of the above | types and constants only | hold logic |
+
+Boundaries are enforced by dependency-cruiser (`renderer-no-node`, `renderer-no-electron`, `desktop-engine-only-in-host`).
+
+### 20.2 Rules
+
+1. The window has `contextIsolation`, `sandbox`, no `nodeIntegration`; navigation, new windows, webviews and every
+   permission request are denied. The page has a strict CSP (`default-src 'none'`, scripts and styles from the bundle only,
+   images from `data:`/`blob:`, no network).
+2. The renderer receives **one** `MessagePort` to the engine process (`viewdocs:connect` → `viewdocs:port`) and three bridge
+   functions: full screen, and the files of a drop. It never receives a path: file ids in snapshots are per-session tokens.
+3. Paths enter only through main: the open dialog, launch arguments, `open-file` and drops (read by the preload with
+   `webUtils`, then filtered by main: absolute, supported extension, at most 64).
+4. The engine process may use Node (it reads files read-only and the settings file) but never opens a window, a socket or a child.
+5. Settings live in `settings.json` in the app data folder, written by core through `NodeKeyValueStore`. No telemetry, no network.
+6. UI state that is a preference (theme, sidebar, status bar, layout, markup, paper) goes through `updateView`; state that
+   belongs to one open document (zoom, current page, selection) stays in the renderer.
+
+### 20.3 Build, run, test
+
+```bash
+pnpm install
+pnpm --filter @viewdocs/desktop build      # tsc -b of the packages, esbuild (main, engine, preload), vite (renderer), fonts, engine code cache
+pnpm desktop                               # build and start
+pnpm e2e                                   # build, then drive the app with Playwright (screenshots in apps/desktop/e2e/screenshots)
+cd apps/desktop && node e2e/run.mjs --spec=02 --grep=search   # one spec file, tests whose name contains "search" (does NOT rebuild)
+cd apps/desktop && node e2e/run.mjs --spec=08 --update-baselines   # rewrite the pixel baselines of this platform
+node apps/desktop/e2e/perf.mjs             # timings on a 177-page document and a 200,000-row sheet (after a build)
+```
+
+The engine process starts from `dist/engine/boot.cjs`, a few hundred bytes that load `host.cjs` (the engine bundle) with the V8 code
+cache `host.cjs.cache`. The build makes that cache with this repo's Electron binary (`scripts/make-code-cache.mjs`); it is never
+written at run time (`issue/desktop-performance.md` §8). Node-side bundles are minified for whitespace and syntax only: identifiers
+keep their names, so error names in logs stay readable and no `keepNames` wrappers slow the hot paths. One copy of each
+`name@version` is bundled, whatever the install layout.
+
+### 20.4 Packaging
+
+```bash
+pnpm dist                   # installers for this machine's platform and architecture (build first), into apps/desktop/release/<version>/
+pnpm dist:mac | dist:win | dist:linux     # one platform (macOS: DMG + zip; Windows: NSIS; Linux: AppImage + deb)
+pnpm dist:all               # every platform: macOS arm64 + x64, Windows x64, Linux x64
+pnpm build:full             # pnpm check, pnpm test, then dist:all
+cd apps/desktop && node scripts/package.mjs --dir --skip-build   # unpacked app folder only, from the existing dist/ (quick check)
+```
+
+`scripts/package.mjs` stages `dist/` without source maps and with a dependency-free `package.json` per target, so the asar holds only
+the bundles and the font pack (~12 MB). The code cache ships only in the target that matches the build machine (another V8 build
+would refuse it). File associations come from core's format table (office formats only: plain text, web pages and CSV keep
+their own default apps). Fuses: no `ELECTRON_RUN_AS_NODE`, no `NODE_OPTIONS`, no `--inspect`, app code from the asar only.
+macOS and Windows builds are signed only when electron-builder finds a certificate (`CSC_LINK` or the keychain); otherwise they are
+unsigned and macOS shows the Gatekeeper warning. Building Windows on macOS does not edit the `.exe` resources (that needs Windows);
+there is no app icon yet (Electron's default is used).
+
+### 20.5 Performance probes
+
+These probes are not part of the pass/fail suite; they print numbers, and `issue/desktop-performance.md` says how to read them.
+Every `pnpm bench*` script below rebuilds the desktop app first, so the numbers always belong to the current sources; a number after the
+script name is passed on to the probe:
+
+```bash
+pnpm bench                  # startup + calls + perf + engine in one go, one build
+pnpm bench:startup [runs]   # cold launches: window, first paint, home screen; click to first pixels of Word, Slides, Sheet
+pnpm bench:calls            # every viewer call with its wait and bytes, and the main thread's paint cost
+pnpm bench:calls:retina     # the same at a device scale factor of 2 (19 MiB pages); waits 1.5 s before opening (CALLS_SETTLE_MS=0 for the first moments of the app)
+pnpm bench:perf             # 177-page Word document and the 200,000-row sheet: first page, scrolling, jump to the end
+pnpm bench:engine [runs]    # engine phases in plain Node: fonts, open, layout, render, thumbnail
+pnpm bench:digest a.json    # SHA-256 of every fixture's pages, text runs and sheet windows: an optimisation must not change it
+pnpm bench:images [runs]    # image micro-benchmarks on the sources: drawImage, reduceBox, JPEG and PNG decoding, a scanned PDF page
+pnpm bench:photos           # bench:engine plus 12 MP photo documents: a Word report, a deck with a photo on its master, a scanned PDF (BENCH_REDUCED_JPEG=0 turns reduced-size decoding off, for an A/B run)
+pnpm bench:soak [--hide=N]  # a long session in the built app: opens the photo documents, scrolls, closes, hides; memory per process and the app's own cache sizes
+pnpm bench:show [runs]      # frames drawn during a one-second fade of the slide show at a retina scale (cold and warm)
+pnpm bench:interact         # fast scroll (renders run or cancelled) and a zoom while search indexing runs; --app=<folder> measures another build
+node apps/desktop/e2e/startup.mjs 5 --cold   # cold launches after `sudo -n purge` (only where that is allowed without a password)
+```
+
+Budgets (a warning in the build log, never a failure): the engine bundle `host.cjs` 2.2 MB and the renderer scripts 450 KB. The build prints
+both sizes, so growth is seen when it happens.
+
+The CPU profiles are run by hand (`NODE_OPTIONS="--cpu-prof --cpu-prof-dir=prof" npx vite-node apps/desktop/e2e/profile-open.mjs`;
+`profile-sheet.mjs <file.xlsx>` for a big sheet) and read in the Chrome DevTools performance panel.
+
+### 20.6 End-to-end suite
+
+`apps/desktop/e2e/` has one spec file per area, run in file-name order, each with its own app instance (fresh settings folder):
+
+| Spec | Covers |
+|---|---|
+| `01-shell` | home screen, drag and drop, formats, recents, window title, crash recovery, file changed on disk, full screen, application menu, settings across restarts, launch arguments, size limits |
+| `02-word` | pages, thumbnails, go to, search, zoom and tiles, outline, links, copy, review markup, paper, layouts, properties |
+| `03-sheet` | grid, selection, keys, tabs, sheet list, zoom, gridlines, search, links, notes, copy, frozen header, recalculation, charts, 200,000 rows |
+| `04-slides` | thumbnails, navigation, notes, slide grid, search, zoom, links, slide show (keys, clicks, timing) |
+| `05-dialogs` | password, size questions, font notice, shortcut list, properties, toasts, banner, failed open, progress |
+| `06-layout` | every window size per format, resizing, colour, spacing, radius, size and type tokens in both themes, system theme, focus ring, reduced motion |
+| `07-keyboard` | every shortcut per format, typing in fields, tooltips, accessible names and roles, tab order, popovers |
+| `08-visual` | pixel baselines (light and dark) of screens, menus, dialogs, tablet and phone layouts |
+| `09-performance` | time budgets and bounded memory for a long Word document |
+
+Rules for writing a test: name it `[F-DESK-nn] …` with an id from the plan; wait for the state a user would see (a selector, a
+page box value, pixels), never for a fixed time, except where the behaviour is a delay (tooltips, toasts); read pixels from the
+canvas with `pixelAt` / `canvasColour`; keep the mouse parked (`visual` does) so no hover state leaks into a picture; stub the
+OS-level effects (`shell.openExternal`, full screen) in the main process instead of performing them. After changing the app, run
+`pnpm e2e` (or `node scripts/build.mjs` first): `node e2e/run.mjs` alone tests whatever was built last.
+
+Visual baselines live in `apps/desktop/e2e/visual/baselines/<platform>/`. UI text depends on the system font, so each platform
+has its own folder; a missing baseline fails the run until `--update-baselines` is used and the new images are reviewed by eye.
+
+Test hooks (convention §15), read only in `main.ts` and only when started with `--e2e`:
+`VIEWDOCS_DATA_DIR=<dir>` (settings folder) and `VIEWDOCS_E2E_PICK=<path;path>` (answers the open dialog).
+
+---
+
+## 21. Mobile app (`apps/mobile`, `packages/ui-native`)
+
+Status: **Active.** Adds to §0 to §19; it may not relax them. Decisions: [ADR 0011](adr/0011-mobile-platform.md)
+(platform, runtime, host), [ADR 0028](adr/0028-detox-mobile-e2e.md) (Detox). Plan: [`../plan/mobile-app-plan.md`](plan/mobile-app-plan.md).
+
+Mobile is **bare React Native 0.88, new architecture, Hermes**. No Expo. The native projects (`ios/`, `android/`) are committed and
+configured in Xcode and Gradle files.
+
+### 21.1 Processes and folders
+
+| Folder | Runs in | May import | Must not |
+|---|---|---|---|
+| `apps/mobile/src/engine` | the engine host (today the UI's JavaScript thread, behind a `Transport`) | `core`, `engine-ts`, `protocol`, `engine/host-io` | touch a native module, the file system, the clipboard or the network (it receives them as `HostIo`) |
+| `apps/mobile/src/runtime` | UI runtime | `core`, `protocol`, `engine/host` (to start it) | decide anything about documents |
+| `apps/mobile/src/adapters` | UI runtime | React Native, native modules, `core` types | hold viewer logic; log document content |
+| `apps/mobile/src/e2e` | UI runtime, **E2E build only** | anything above | be reachable from a shipping bundle |
+| `apps/mobile/src/App.tsx`, `index.js` | UI runtime | `ui-native`, `react`, `core`, adapters | import `engine-ts` |
+| `packages/ui-native` | UI runtime | `core` (types and pure layers), `react`, `tokens`, `i18n`, RN libraries | import the engine, a transport, `ui-dom` or Node |
+
+Boundaries are enforced by dependency-cruiser (`ui-native-allowed-deps`, `ui-dom-not-native`, `mobile-ui-not-engine`,
+`mobile-no-desktop-ui`) and `pnpm check:mobile` (no Expo anywhere).
+
+### 21.2 Rules
+
+1. **View only.** No write, save, export, share-out or print path. Files come in (picker, "Open in", Android VIEW intents); nothing
+   goes out except a confirmed external link and copied text. `saveDocuments` of the picker library is never imported.
+2. **The UI never sees a path.** File ids in snapshots are per-session tokens (`engine/masked-viewer.ts`); the host resolves them.
+   Picked files are copied into the cache first; the host reads that copy, read-only.
+3. **No network in a shipping build.** The release manifests carry no `INTERNET` permission and no usage descriptions; Metro and Detox
+   need the network only in debug. Nothing in a document is fetched.
+4. **No document content, paths or passwords in logs.** Logging goes through core's `Log` to `adapters/native-log-sink.ts`, the one
+   file allowed to call `console` (ADR 0011 §9).
+5. **No Expo.** Every native dependency is a row of [`apps/mobile/DEPENDENCIES.md`](../apps/mobile/DEPENDENCIES.md): purpose, iOS Pod,
+   Android Gradle, new-architecture support, 16 KB page-size support, licence. A React Native upgrade is an ADR.
+6. **Heavy work is the host's.** The UI runtime never calls `engine-ts` or core services. It uses the viewer proxy
+   (`createRemoteViewer`) through `@viewdocs/react` hooks. A call into the host is bounded; the supervisor proves it is alive.
+7. **Pixels are 1:1.** A page is requested at its on-screen device pixels (`PixelRatio`) and drawn 1:1 (desktop F-DESK-180). The
+   layout plan (`layoutPages` with `devicePixelRatio`) and the bitmap request use the same `planBitmap`.
+8. **Touch targets are 44 pt**; icon buttons carry a label (it is the accessible name and the test label).
+9. **Rendering rule §8 applies** to every `.tsx` here (ESLint). **Inline step comments §7.1 apply** to everything, including Detox specs.
+10. **Test hooks exist only in the E2E build** (`VIEWDOCS_E2E=1`). `scripts/verify-no-e2e.mjs` bundles with and without the flag and fails
+    if the release bundle contains a seam sentinel.
+
+### 21.3 Build and run
+
+```text
+pnpm install
+pnpm typecheck                      # builds packages/*/dist: Metro consumes the built packages
+pnpm --filter @viewdocs/mobile ios  # development build in the simulator (Metro on :8081)
+pnpm --filter @viewdocs/mobile start:e2e   # Metro for the E2E debug build (VIEWDOCS_E2E=1, cache reset)
+```
+
+- **Metro resolves workspace packages to their built `dist/`.** After changing a package under `packages/`, run `pnpm typecheck` (or
+  `tsc -b`) before reloading the app, or the app runs the old code.
+- Hoisted install (`node-linker=hoisted`): `metro.config.js` watches the repo root and resolves `.js` relative imports to `.ts`/`.tsx`.
+- Native changes (a new native dependency): `cd apps/mobile/ios && pod install`, then rebuild. The iOS font and fixture resources are
+  copied by the `Copy ViewDocs resources` run-script phase (`scripts/copy-resources.mjs`).
+- Node for Xcode script phases comes from `ios/.xcode.env` and the machine-local `ios/.xcode.env.local`.
+
+### 21.4 End-to-end suite
+
+Run from `apps/mobile`. iOS simulator (iPhone 17 on iOS 26.5 by default; `DETOX_IOS_DEVICE`, `DETOX_IOS_OS` override):
+
+```text
+pnpm e2e:ios:debug         # build the E2E app (Debug, needs `pnpm start:e2e` running) and run every spec
+pnpm e2e:ios               # the same against a Release build: the JS bundle is embedded, no Metro needed
+pnpm e2e:ios:tablet        # iPad Air 11-inch (M4)
+pnpm e2e:real:ios          # shipping build, no seam: e2e/real
+```
+
+Android emulator (the AVD is `Pixel_5_API_35`; `DETOX_AVD` overrides). Needs `ANDROID_HOME`, an emulator that is already booted
+(give it 3 GB: `emulator -avd Pixel_5_API_35 -memory 3072`, the AVD's own 1.5 GB is too small for the large fixtures) and `pnpm start:e2e`
+running. The debug build is the only Android configuration run so far:
+
+```text
+DETOX_ANDROID_ABIS=arm64-v8a pnpm e2e:android:debug    # arm64 only: the emulator on Apple silicon; halves the native build
+```
+
+What differs on Android (each is handled in the suite; do not undo it):
+
+- **Resources are APK assets, not files.** `copyViewdocsResources` (`android/app/build.gradle`) runs `scripts/copy-resources.mjs` into the
+  APK's assets; the host reads fonts and fixtures through `src/adapters/bundle-assets.ts` (`MainBundlePath` does not exist on Android).
+- **A dialog is a separate window.** Detox searches only the top window, so with a dialog up it cannot see `e2e-result`. The overlay also
+  writes each answer to `cache/e2e-result.txt` and the driver reads it with `adb run-as` (debug builds only).
+- **`toExist` fails on an ambiguous matcher** ("matches 4 views"): use `existsId` / `byIdAt`, which take the first match.
+- **Detox has no pinch gesture on Android**, so `[F-MOB-29]` runs on iOS only and is reported as skipped on Android.
+- **Idle limits are long in debug** (`DetoxTest.java`): the engine runs on the UI JS thread and opening the 200,000-row fixture holds it for
+  about 90 s on the emulator.
+
+| Spec | Covers | Ids |
+|---|---|---|
+| `01-home` | home, picker, recents, relaunch | F-MOB-20…23 |
+| `02-word` | first page, scrolling, go-to, thumbnails, outline, pinch, More sheet, properties, links | F-MOB-24…32 |
+| `03-sheet` | grid, selection, go-to, formula bar, tabs, far rows, CSV, gridlines | F-MOB-33…40 |
+| `04-slides` | pager, grid, notes, slide show | F-MOB-41…45 |
+| `05-other-kinds` | PDF, vector, design, text formats, renamed files | F-MOB-46…50 |
+| `06-dialogs` | password, large file, hard limit, failed opens, warnings | F-MOB-51…56 |
+| `07-search` | find bar, no results, cell hits | F-MOB-57…59 |
+| `08-layout` | rotation keeps the place, theme, top bar below the status bar | F-MOB-60…62 |
+| `09-lifecycle` | background and return, memory warning, engine crash, give-up and Restart, liveness probe | F-MOB-64…68 |
+| `real/00-boot` | the shipping build with no seam: cold starts, background | F-MOB-80, 81 |
+
+Test-writing rules:
+
+- Names are `[F-MOB-nn] behaviour sentence`; `pnpm check:trace` reads them.
+- Open documents with `openFixture(name)` (desktop's fixtures); a dialog the open raises is answered through `pickFixture` + the
+  "Open file" button (the app awaits the open; the `open` command would wait for the dialog).
+- Containers (`screen-*`) are asserted with `toExist`; leaves with `toBeVisible`. **Skia canvases are neither visible nor readable to Detox:**
+  use `seeDrawnPage()`, which also checks that a bitmap reached the UI cache.
+- New interactive elements get a unique `testID` (`<area>-<thing>`, kebab-case) and an accessibility label.
+- The seam's commands (`reset`, `open`, `pick`, `limits`, `crash`, `probe`, `memwarn`, `read`) are in `src/e2e/commands.ts`.
+
+### 21.5 Manual release checklist (not automatable, MOB-36)
+
+Detox cannot drive these: the **system document picker** (Files, iCloud, Drive), **"Open in"** from Files and from another app, a
+**physical iPhone and iPad**, and **low-memory devices**. Before a release: pick each kind from Files; open from Mail and Files;
+check the picker's cancel; run the app on the oldest supported iPhone and a 3 GB Android phone and open the large fixtures.
+
+### 21.6 Packaging (MOB-38, partly done)
+
+What the repository holds is in `apps/mobile/store/README.md` (status, permission audit, owner-only steps) with a kit per store.
+
+Done:
+
+- **App icon and launch screen** on both platforms, from the project's own artwork (no third-party asset). iOS: `scripts/gen-ios-assets.mjs`
+  writes the 1024 px opaque icon and the launch logo; Android: adaptive icon plus the Android 12+ splash (`values-v31`).
+- **Release manifests without network or storage permission.** `INTERNET` and the localhost cleartext rule are in `src/debug` only; the Android
+  build type `e2eRelease` (release code, debug key) reads that folder so Detox can drive a release-style build. It is never uploaded.
+  iOS: no usage description in `Info.plist`.
+- **Signing from files outside the repo.** Android: the upload key comes from `~/.gradle/gradle.properties`; the release build never uses the
+  debug key unless `-PviewdocsDebugSigning=true` is passed (local checks only), and `bundleRelease` stops without a key. iOS: automatic
+  signing with the team chosen in Xcode.
+- **Hermes bytecode** in release (`hermesCommand` points at the `hermes-compiler` package: the React Native default path does not exist in
+  this monorepo).
+- **R8 (minify, obfuscate, shrink resources)** in release (`enableProguardInReleaseBuilds = true`). Google Play flags an app whose DEX code is
+  under 25% obfuscated. 79% of the classes are renamed now (3078 of 3870 in the mapping file). `app/proguard-rules.pro` keeps only the Java side of
+  JNI bindings that the libraries do not keep themselves (Skia, Reanimated, Worklets, screens' `NativeProxy`); a missing rule does not fail the
+  build, the app crashes at the first call from native code, so after adding a native library run `pnpm e2e:real:android` and the Android
+  release E2E (`e2eRelease` is `initWith release`, so it is minified too; it also reads `app/proguard-e2e-rules.pro`, the classes Detox
+  reflects into by name, which the shipping bundle never reads). The obfuscation map is inside the `.aab`
+  (`BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map`) and Play Console picks it up from there.
+- **Edge-to-edge deprecations (Android 15)**: the app's own code, theme and manifest use none of the deprecated window APIs. R8 removed the
+  copies in Material Components and `androidx.activity` (unreferenced code is dropped). What is left sits in libraries and cannot be removed
+  from this repo: React Native `WindowUtilKt` (`setStatusBarColor`, `setNavigationBarColor`, `layoutInDisplayCutoutMode`, needed to make the
+  bars transparent on Android 7 to 14) and react-native-screens `FormSheetDialog`. React Native 0.88.1 and screens 4.30.1 were the latest
+  releases on 2026-11-17 and still contain them. Do not strip the calls with `-assumenosideeffects`: on Android 7 to 14 the status bar would
+  turn opaque.
+- **Versions**: `pnpm --filter @viewdocs/mobile version:set <name> [build]` writes Android and iOS together; `version:check` (part of
+  `pnpm check:mobile`) fails when they differ.
+- **Privacy manifest** (`PrivacyInfo.xcprivacy`) and the Android **16 KB** check (`scripts/check-16kb.mjs <file.apk|file.aab>`).
+- **Store texts**: `scripts/check-store-text.mjs` (part of `pnpm check:mobile`) enforces the store limits and fails on a listing that
+  promises "Open with" or another feature the app does not have.
+
+Not done: iOS screenshots, a physical-device run, the first upload to the Play internal track and TestFlight. Open in / "Open with" (MOB-30, MOB-31) is a missing feature, not packaging, and no listing mentions it.
+
+Building the Release configuration of the iOS app on a Mac with a Finder window open on `ios/Pods` can stop on `ENOTEMPTY`; see
+`apps/mobile/store/ios/README.md`, "Building the Release configuration here".
+
+---
+
+## 22. VS Code extension (`apps/vscode`)
+
+Status: **Active.** Adds to §0 to §19; it may not relax them. Decision: [ADR 0029](adr/0029-vscode-extension.md).
+Plan: [`../plan/vscode-extension-plan.md`](plan/vscode-extension-plan.md). Release checks: [`../review/vscode-checklist.md`](review/vscode-checklist.md).
+
+The extension is **Doc View** (extension id `DocView`, publisher `DocViewer`, full id `DocViewer.DocView`; commands, settings, view types and context keys keep the prefix `docViewer` from the first name, because renaming them would silently break saved settings and keybindings).
+It shows Word, Excel, PowerPoint, PDF, VectorCraft and design files in an editor tab. **It never writes a document file.**
+
+### 22.1 Processes and folders
+
+Three places run code, and a folder belongs to exactly one of them:
+
+| Folder | Runs in | May import | Must not |
+|---|---|---|---|
+| `src/extension.ts`, `src/host/**` | the extension host (Node, the thread every extension shares) | `vscode`, `core`, `protocol` (types), `src/shared` | parse a document or import `engine-ts` / `node`; decode a protocol frame; import `react` or `ui-dom` |
+| `src/engine/**` | the engine worker (`worker_threads`, one per window) | `core`, `engine-ts`, `node`, `protocol`, `src/shared` | import `vscode`, `ui-dom`, `react`, the host or the webview; open a socket or a child process |
+| `src/webview/**` | the webview (a sandboxed iframe, Chromium) | `ui-dom`, `react`, `core` (types and pure layers), `protocol`, `tokens`, `i18n`, `src/shared` | import Node built-ins, `vscode`, the host or the engine; know a path or URI |
+| `src/shared/**` | any of the three | `core` types, `protocol` types | import Node built-ins, `vscode` or `react`; hold behaviour that belongs to one side |
+
+Boundaries are enforced by dependency-cruiser (`vscode-api-only-in-host`, `vscode-host-never-parses`, `vscode-webview-no-node`,
+`vscode-webview-no-node-builtins`, `vscode-shared-is-plain`, `vscode-shared-no-node-builtins`, `vscode-engine-no-ui`,
+plus the repo's `apps-are-independent`). `pnpm check:boundaries` fails the build when one is crossed.
+
+### 22.2 Rules
+
+1. **View only.** No write, save, export, rename or delete path to a document, anywhere. The host reads with `workspace.fs.readFile` and
+   `stat`; nothing else on `workspace.fs` is called. The editor is a `CustomReadonlyEditorProvider`, so VS Code offers no save and no dirty state.
+2. **Hostile bytes never run on the extension host thread.** The host passes bytes to the worker; only the worker parses (convention §0.4).
+   A hang costs the worker (the watchdog terminates it), not the other extensions. The worker has a heap cap (`docViewer.engine.memoryLimitMb`).
+3. **The webview never sees a path or URI.** File ids that cross are per-session tokens (`src/engine/masked-viewer.ts`); the host keeps the
+   token table per session and resolves a token only for the session it was issued to.
+4. **One channel, only protocol frames.** The host relays frames between the webview and the worker's `MessagePort` without decoding them
+   (`relay.ts`); control messages (`ready`, `theme`, `command`, …) are a separate, closed set (`src/shared/messages.ts`). A foreign
+   message is ignored, never forwarded. The worker's `serveViewer` validates every request with zod, as on desktop.
+5. **No network, no fetching.** The extension contacts nothing and sends no telemetry. The webview's CSP is
+   `default-src 'none'; script-src 'nonce-…'; style-src ${cspSource}; img-src ${cspSource} data: blob:; media-src blob:; font-src ${cspSource};
+   connect-src 'none'; base-uri 'none'; form-action 'none'`. A link in a document goes through core's policy and the user's confirmation,
+   then `env.openExternal`.
+6. **No document content, path, file name or password in logs.** Logs go through core's `Log` (redacting) to the "Doc View" output
+   channel; nothing in `src` calls `console` (ESLint `no-console`).
+7. **Limits are core's.** `limitsFor("desktop")` and the large-file, password and warning dialogs come from core and ui-dom unchanged.
+   The host checks the hard limit **before** it reads the whole file.
+8. **Commands are the API.** Every action reachable from a menu, a keybinding or the palette is a `docViewer.*` command routed to the active
+   editor's webview, so it behaves the same everywhere. Menus use `when` clauses on `activeCustomEditorId =~ /^docViewer\./` and the context
+   keys `docViewer.active`, `docViewer.kind`, `docViewer.engineStopped`.
+9. **Keys act exactly once.** A key VS Code forwards from the webview is claimed in the capture phase by the viewer, so VS Code's binding
+   does not also act. The shortcuts the host owns (open, close tab, next and previous tab, search all) are listed in `package.json`
+   `contributes.keybindings` and are tested by `test/e2e/specs/09-keys.spec.mjs`.
+10. **Settings:** view preferences stay in core's `SettingsService` (`context.globalStorageUri`). `contributes.configuration` holds shell
+    behaviour only (`docViewer.theme`, `docViewer.engine.*`). Nothing is stored in two places.
+11. **JSON loses `undefined`.** A webview message is serialised as JSON: an `undefined` in an array arrives as `null`. ViewDocs has no `null`
+    (§7), so `restoreUndefinedArguments` (`src/shared/post-message-transport.ts`) turns it back at the worker's edge. Any new message
+    field must survive JSON (no `NaN`, `Infinity`, `Map`, class instance).
+12. **House rules unchanged:** no `null`, no `any`, no `console.*`, no TS `enum`, named exports, `.js` relative imports, JSDoc on exports,
+    inline step comments (§7.1, `pnpm check:comments`, which also reads `.mjs` here), no inline conditions in JSX (§8).
+13. **Ported code carries its source.** A desktop helper the extension needs is copied, never imported (`apps-are-independent`), with the
+    header `// Ported from apps/desktop/src/<path> @ <commit>; keep behaviour in step.` and tests of its own.
+14. **Shared packages change only additively** and only for a card marked SHARED in the plan (the embedded shell of `ui-dom`, the
+    cross-tab merge in `core/features/search`). Desktop and mobile behaviour, tests and baselines stay as they were.
+15. **Test hooks are inert unless `DOCVIEWER_E2E=1`.** The control channel, the test API returned from `activate`, the engine break
+    switches and the limit overrides exist only in a run started for tests; the packaged extension never sets the variable.
+
+### 22.3 Build, run, test
+
+```text
+pnpm install
+pnpm vscode:build                 # tsc -b of the packages, then the host, worker and webview bundles and the font pack (apps/vscode/dist)
+pnpm vscode:watch                 # rebuild on change; then F5 in apps/vscode ("Run Doc View") opens the fixture workspace
+pnpm test                         # unit and webview tests (root vitest; `vscode` is aliased to test/support/vscode-fake.ts)
+pnpm vscode:test:integration      # the real VS Code (the installed one, or downloaded once), extension loaded from source
+pnpm vscode:e2e                   # Playwright (_electron) over the real VS Code; --spec=<n>, --grep=<text>, --update-baselines
+pnpm vscode:perf                  # scripts/perf.mjs: activation, worker boot, first page, scroll, sheet, memory after hiding
+pnpm vscode:package               # apps/vscode/DocView-<version>.vsix (production build, installs into a clean profile)
+code --install-extension apps/vscode/DocView-<version>.vsix
+```
+
+- **Build before you test.** The integration and E2E suites run the built `dist/`; a stale `dist/` tests the old code. `pnpm vscode:e2e` and
+  `pnpm vscode:test:integration` build first unless given `--no-build`.
+- **Package build artefacts** (`dist/`, the VSIX) are git-ignored. A VSIX under 20 MB ships only `dist/**`, `media/`, the manifest, the
+  README, the CHANGELOG and the LICENSE (`.vscodeignore`); `package.mjs` checks the list and the size.
+- **The font pack ships brotli-compressed** (the fonts are 80 % of the VSIX). `scripts/pack-fonts.mjs` writes `dist/fonts/files/<name>.ttf.br` next to the
+  unchanged manifest (3.7 MB where the zip's deflate needs 4.5 MB; `dist` is 6 MB instead of 12 MB on disk); a compressed font is cached by content in
+  `.tsbuild/fonts-br`, so only the first build pays for the slow quality (about 20 s). The worker's `src/engine/font-pack.ts` decodes the files in parallel
+  and uses a font only if its decoded SHA-256 equals the manifest's, as `readFontPack` does for plain files; decoding adds about 20 ms to an engine start.
+  **No font is subset or re-encoded:** Carlito and Liberation are under the OFL with a Reserved Font Name, so a modified font could not keep its name, and
+  the pack's hashes (convention §11.7) stay those of the original files. The Node bundles stay as they are: identifier minification saves 44 KB deflated and
+  needs `keepNames`, which slowed desktop opening by up to 20 % (desktop-performance §8, S-4). `build.mjs` warns when the pack passes 4 MB.
+- **VS Code found:** `DOCVIEWER_VSCODE_PATH` (the executable) wins, then a VS Code installed in the usual place, then a download to `.vscode-test/`.
+- `apps/vscode/.vscode/launch.json` has "Run Doc View" (the fixture workspace with only this extension) and "Run Doc View (empty window)".
+
+### 22.4 Test layers
+
+| Layer | Where | Runs in | Covers |
+|---|---|---|---|
+| Unit | `test/unit` | vitest (node), `vscode` faked | supervisor, restart policy, watchdog, memory policy, relay, gateway, sessions, transport, messages, manifest equals core's formats, nls keys |
+| Webview | `test/webview` | vitest (jsdom) | host bridge, theme bridge, view state, the embedded shell around the real `ui-dom` |
+| Integration | `test/integration` | the real VS Code extension host (`@vscode/test-cli`) | activation under 100 ms, editors open, context keys, commands, config, the worker lifecycle |
+| End to end | `test/e2e/specs` | the real VS Code window driven by Playwright | every kind on screen, dialogs, keys, themes, lifecycle, hostile corpus, remote-style file systems, the installed VSIX, visual baselines |
+
+Test-writing rules:
+
+- Test names are `[F-VSC-nn] behaviour sentence`; `pnpm check:trace` reads them against the plan's §11.2.
+- The E2E harness (`test/e2e/lib/harness.mjs`) writes its own profile (`user-data-dir`, `extensions-dir`) in a short temp folder (a socket path may
+  not exceed about 100 characters on macOS). It talks to the extension through `DOCVIEWER_E2E_CONTROL=<dir>` (`in.json`, `out.json`):
+  `state`, `break` (exit, hang, oom), `openWith`, `explorerOpen`, `command`.
+- A webview ignores Playwright's `click()` (its pointer overlay needs the move first): use the harness `click` / `clickId`.
+- Other hooks: `DOCVIEWER_E2E_LIMITS` (open limits as JSON), `DOCVIEWER_E2E_ENGINE_CRASH=boot`, `DOCVIEWER_E2E_RELEASE_MS` (memory release
+  delay), `DOCVIEWER_MEMFS_ROOT` (the virtual file system test extension).
+- **Visual baselines** are per platform in `test/e2e/visual/<platform>/` (UI text depends on the system font). Dark, Light and High Contrast
+  for each kind, plus the password dialog and a failed open. `--update-baselines` rewrites them: **look at the images before committing**, and
+  never refresh a baseline to make a failing run pass without knowing why it moved.
+
+### 22.5 What a person must check (not automatable)
+
+Restricted Mode (a development host and a command-line folder are trusted, so it cannot be forced), screen readers (VoiceOver, NVDA), the
+Windows and Linux runs, a Dev Container / SSH / WSL window, and publishing to the Marketplace and Open VSX are in
+[`../review/vscode-checklist.md`](review/vscode-checklist.md). Ticking a row means a person did it on that system.

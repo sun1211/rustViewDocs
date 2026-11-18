@@ -7,7 +7,7 @@
  * permission) already go through `simctl privacy`, so the only calls that reach this
  * script are `--version` and `--list`. Anything else fails loudly instead of being
  * silently ignored. Install the real tool instead if a spec ever needs biometrics,
- * keychain reset or notification permissions. See docs/mobile/convention.md (End-to-end suite).
+ * keychain reset or notification permissions. See docs/convention.md §21 (End-to-end suite).
  */
 const { execFileSync } = require('node:child_process');
 

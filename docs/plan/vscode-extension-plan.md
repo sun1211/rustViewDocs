@@ -15,7 +15,7 @@ Inputs: the GitExt VS Code extension (`gitextension/apps/vscode`, its plan `gite
 GitExt ADR 0018), cited as `$GITEXT`; [`architect.md`](../architect.md) §1, §4.4, §4.5, §6.1, §6.5, §7, §10, §11;
 [`convention.md`](../convention.md) §0, §5, §6, §7.1, §8, §11, §13, §15, §17; [ADR 0020](../adr/0020-desktop-process-model.md)
 (desktop process model), [ADR 0027](../adr/0027-memory-release-and-protocol-v3.md) (memory release, protocol v3);
-[`desktop-app-plan.md`](desktop-app-plan.md) (the UI layers this plan reuses); [`../desktop/convention.md`](../desktop/convention.md).
+[`desktop-app-plan.md`](desktop-app-plan.md) (the UI layers this plan reuses); [`convention.md` §20](../convention.md).
 
 Scope: **view only**, as everywhere in ViewDocs. The extension opens Word, Excel, PowerPoint, PDF, VectorCraft and design
 (FigCraft, Figma `.fig`) files inside VS Code, shows them, searches them and lets the user read them. There is no edit,
@@ -76,7 +76,7 @@ shared packages are allowed, each in its own card with its own tests.
 
 | # | Rule |
 |---|---|
-| I1 | **New code lives in `apps/vscode/**`.** Other files a VS card may add: this plan, `docs/adr/0029-vscode-extension.md`, `docs/vscode/convention.md`, `docs/review/vscode-checklist.md`. |
+| I1 | **New code lives in `apps/vscode/**`.** Other files a VS card may add: this plan, `docs/adr/0029-vscode-extension.md`, `docs/convention.md` §22, `docs/review/vscode-checklist.md`. |
 | I2 | **`apps/desktop/**` and `apps/mobile/**` are never edited.** A desktop helper the extension also needs (`masked-viewer.ts`, `restart-policy.ts`, `yield-policy.ts`, `platform.ts`) is **ported** (rule `apps-are-independent`), with the header `// Ported from apps/desktop/src/<path> @ <commit>; keep behaviour in step.` and its own tests. |
 | I3 | **Shared packages change only additively** and only in cards marked **SHARED** (today: VS2-01 in `ui-dom`; VS3-09 may add one core function). Additive means: new optional fields, new exports, no signature change, no behaviour change for existing callers. Each SHARED card adds tests in the package and re-runs the desktop E2E suite (`pnpm e2e`) and the mobile unit tests unchanged. |
 | I4 | **A missing core capability is not worked around in the app.** If the extension needs new viewer behaviour, the card stops and a core card is written (in the plan that owns that area), additive, with `F-…` ids. VS Code glue (URI mapping, webview wiring, commands) stays in the app. |
@@ -285,11 +285,11 @@ Every code card ends with `pnpm check` and `pnpm test` green (CLAUDE.md), and co
 
 #### VS0-01 · ADR 0029 and the VS Code convention
 - **Lane:** DOCS · **Size:** S · **Depends on:** —
-- **Read first:** this plan §2–§5; ADR 0020; `docs/adr/0000-template.md`; `docs/desktop/convention.md`; `$GITEXT` ADR 0018.
-- **Creates / modifies:** `docs/adr/0029-vscode-extension.md`; `docs/vscode/convention.md`; `docs/README.md` (one plan row).
+- **Read first:** this plan §2–§5; ADR 0020; `docs/adr/0000-template.md`; `docs/convention.md` §20; `$GITEXT` ADR 0018.
+- **Creates / modifies:** `docs/adr/0029-vscode-extension.md`; `docs/convention.md` §22; `docs/README.md` (one plan row).
 - **Steps:**
   1. ADR: context (another shell; why a worker and not the host thread; why a custom read-only editor), decisions D1–D12, the isolation contract I1–I6, new dependencies with licences (`@types/vscode`, `@vscode/vsce`, `@vscode/test-cli`, `@vscode/test-electron`; `esbuild` and `playwright-core` already used), consequences, open questions Q1–Q7 (§9).
-  2. `docs/vscode/convention.md`, modelled on the desktop one: the folder table of §5.3 (runs in / may import / must not), webview rules (CSP of VS2-02, no path, one channel), worker rules (never `vscode`, never a socket or child), build/run/test commands.
+  2. `docs/convention.md` §22, modelled on the desktop one: the folder table of §5.3 (runs in / may import / must not), webview rules (CSP of VS2-02, no path, one channel), worker rules (never `vscode`, never a socket or child), build/run/test commands.
   3. Status `Proposed`; the owner flips it to `Accepted` after the VS0 spikes.
 - **Acceptance:** ADR lists D1–D12 with the spike that confirms each; convention has the folder table and the commands.
 - **Verify:** links resolve; `pnpm check:trace` still green (no first-column `F-` id added).
@@ -633,7 +633,7 @@ Every code card ends with `pnpm check` and `pnpm test` green (CLAUDE.md), and co
 
 #### VS5-08 · Documentation
 - **Lane:** DOCS · **Size:** S · **Depends on:** VS5-06
-- **Steps:** `architect.md` §1 platform row and a new §6.6 "VS Code extension" (process picture of §5.1); `docs/README.md` plan row; `CLAUDE.md` and `AGENTS.md` one line ("VS Code: `apps/vscode`, read `docs/vscode/convention.md`"); `apps/vscode/README.md` (Marketplace page); ADR 0029 status `Accepted`.
+- **Steps:** `architect.md` §1 platform row and a new §6.6 "VS Code extension" (process picture of §5.1); `docs/README.md` plan row; `CLAUDE.md` and `AGENTS.md` one line ("VS Code: `apps/vscode`, read `docs/convention.md` §22"); `apps/vscode/README.md` (Marketplace page); ADR 0029 status `Accepted`.
 - **Acceptance:** docs updated; links resolve.
 - **Gate VS5** is checked here, with the definition of done (§12).
 
@@ -727,7 +727,7 @@ Status on 2026-11-14 (macOS, VS Code 1.146.0). `[x]` means done and checked by t
 - [x] `git diff main -- apps/desktop apps/mobile` empty; shared-package diffs limited to the SHARED cards (`ui-dom` embedded shell, `core/features/search/merge.ts`, one i18n catalog).
 - [ ] `docs/review/vscode-checklist.md` ticked on macOS, Windows, Linux and one remote window. **Not done:** the checklist exists with the automated evidence; every box that needs a person is unticked.
 - [x] VSIX (5.3 MB, 40 files) installs in a clean VS Code profile and opens every kind (`e2e/10`); a document file's hash and modification time are unchanged after viewing (`[F-VSC-07]`). macOS only.
-- [x] Docs: ADR 0029 accepted (with its "Not proven" list), `docs/vscode/convention.md`, architect §1 and §6.6, `docs/README.md`, `CLAUDE.md`/`AGENTS.md` line, Marketplace README, CHANGELOG.
+- [x] Docs: ADR 0029 accepted (with its "Not proven" list), `docs/convention.md` §22, architect §1 and §6.6, `docs/README.md`, `CLAUDE.md`/`AGENTS.md` line, Marketplace README, CHANGELOG.
 - Performance (VS5-03, numbers in ADR 0029): activation 30 ms whole (budget 100); reopen within 1.5 x desktop with no margin; the first open of a window is not reliably within it
   (402 to 1364 ms against 515 ms); memory after hiding at or below desktop's, measured with a noisy instrument. The misses are cards in `docs/issue/vscode-follow-ups.md` (VSC-P1, VSC-P2).
 

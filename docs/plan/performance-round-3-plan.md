@@ -593,7 +593,7 @@ page. Not built; the prototype is not in the tree.
 ### 8.8 N-14 Bundle size budget (no id)
 
 `apps/desktop/scripts/build.mjs` prints a warning when `host.cjs` exceeds 2.2 MB or the renderer bundle exceeds 450 KB, and
-`desktop/convention.md` "Performance probes" names the budget. It is a warning, not a failure, so that a feature is never
+`convention.md` §20.5 "Performance probes" names the budget. It is a warning, not a failure, so that a feature is never
 blocked by it; the reviewer sees it in the build log.
 
 ## 9. Feature ids

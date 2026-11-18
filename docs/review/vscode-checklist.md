@@ -1,6 +1,6 @@
 # VS Code extension release checklist (Doc View, `apps/vscode`)
 
-Plan: [`../plan/vscode-extension-plan.md`](../plan/vscode-extension-plan.md) (VS5-07, §12). Rules: [`../vscode/convention.md`](../vscode/convention.md).
+Plan: [`../plan/vscode-extension-plan.md`](../plan/vscode-extension-plan.md) (VS5-07, §12). Rules: [`convention.md` §22](../convention.md).
 
 **How to read this page.** A ticked box means *a person did that check on that system* and wrote the date and VS Code version beside it.
 Nothing here is ticked for a person. The **Automated** column says what the suites already proved, on the macOS machine named in the

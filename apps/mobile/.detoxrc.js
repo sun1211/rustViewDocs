@@ -10,7 +10,7 @@
  *
  * Devices: iOS *simulators*, Android *emulators* and Android *attached physical devices*. Detox cannot drive a physical iPhone or iPad
  * (it injects into the simulator's process); the system picker and "Open in" chooser are other processes and cannot be tapped, so
- * the app is entered through the seam and the real system UI is a manual checklist (docs/mobile/convention.md).
+ * the app is entered through the seam and the real system UI is a manual checklist (docs/convention.md §21).
  *
  * Prefer the `release` configurations: the JS bundle is embedded, so no Metro server is needed and timing is closer to what users get.
  * The `debug` ones need `pnpm --filter @viewdocs/mobile start:e2e` running.

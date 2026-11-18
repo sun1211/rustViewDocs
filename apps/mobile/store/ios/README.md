@@ -75,7 +75,7 @@ The shipping build has no way to open a file without the system picker, so a per
    xcodebuild -exportArchive -archivePath build/ViewDocs.xcarchive -exportOptionsPlist ios/ExportOptions.plist -allowProvisioningUpdates
    ```
 3. In App Store Connect: wait for processing, add the build to a TestFlight internal group, run the manual checklist in
-   `docs/mobile/convention.md` on a physical iPhone and iPad, then submit for review.
+   `docs/convention.md` §21 on a physical iPhone and iPad, then submit for review.
 
 ## Building the Release configuration here (a trap)
 

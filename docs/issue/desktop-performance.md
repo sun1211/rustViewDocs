@@ -37,7 +37,7 @@ No file format, API, protocol message or dependency changed.
 
 ## 2. How it was measured
 
-Nothing was changed before it had been measured. The probes are part of the repo (`desktop/convention.md`, "Performance probes"):
+Nothing was changed before it had been measured. The probes are part of the repo (`convention.md` §20, "Performance probes"):
 
 | Probe | Answers |
 |---|---|
@@ -248,7 +248,7 @@ the rest is the runtime. Nothing to fix; loading the font pack lazily would save
 ### 8.6 Packaging
 
 `pnpm dist` / `dist:mac` / `dist:win` / `dist:linux` / `dist:all`, and `pnpm build:full` (check, test, every platform), see
-`desktop/convention.md` "Packaging". All six installers were built on one Apple-silicon Mac. Two electron-builder default
+`convention.md` §20.4 "Packaging". All six installers were built on one Apple-silicon Mac. Two electron-builder default
 toolsets ship x86_64-only tools for macOS (`makensis`, the AppImage tools), which fail with "bad CPU type" without Rosetta;
 `package.mjs` selects the newer toolsets (`nsis` 1.2.1, `appimage` 1.0.3) on that host. A full `dist:all` takes ~12 minutes there,
 most of it in `compression: "maximum"`.

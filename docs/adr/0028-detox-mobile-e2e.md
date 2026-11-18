@@ -33,7 +33,7 @@ on iOS simulators, Android emulators and attached phones with an in-app command 
 
 - Detox drives simulators and emulators and attached Android phones; **it cannot drive a physical iPhone or iPad.**
 - System UI in another process (the document picker, the share sheet, the "Open in" chooser) cannot be tapped. The app is entered
-  through the seam, and the real system UI is the manual checklist in `docs/mobile/convention.md` (MOB-36).
+  through the seam, and the real system UI is the manual checklist in `docs/convention.md` §21 (MOB-36).
 - iOS rewrites quotes typed into text fields, so commands travel hex-encoded.
 
 ## Consequences

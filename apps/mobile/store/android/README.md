@@ -66,7 +66,7 @@ opens files the user already has and shows them. Expected result: Everyone / PEG
 
 Basis: no telemetry and no network calls except opening a link the user confirms (convention §13). **This answer is only true
 once the release build has no `INTERNET` permission** (see blocker 2). Keep the answers in step with
-`docs/mobile/convention.md` rule 3 whenever a dependency is added.
+`docs/convention.md` §21.2 rule 3 whenever a dependency is added.
 
 ## App content declarations
 
@@ -93,7 +93,7 @@ The overview of what only the owner can do is in [`../README.md`](../README.md).
 5. **The name "ViewDocs" is a working name** (convention, "Placeholder names"). Check that it is free on Play and as a trademark
    before publishing. The application id is `com.docsview.app` (the package name registered in the Play Console, set in
    `android/app/build.gradle`); it cannot be changed after release. **Owner.**
-6. **Manual release checklist** from `docs/mobile/convention.md` (pick each kind from Files, open from Mail and Files, low-memory
+6. **Manual release checklist** from `docs/convention.md` §21 (pick each kind from Files, open from Mail and Files, low-memory
    devices) and a run on the Play internal testing track first. New personal developer accounts must run a closed test with at least 12
    testers for 14 days before production access. **Owner.**
 

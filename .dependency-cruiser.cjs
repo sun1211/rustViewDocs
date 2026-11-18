@@ -44,7 +44,7 @@ module.exports = {
     // MOB-08: only the mobile engine host (and tests) import the engine or the Node-free adapters; the UI runtime never does
     { name: "mobile-ui-not-engine", severity: "error", from: { path: "^apps/mobile/src", pathNot: "^apps/mobile/src/engine/" }, to: { path: "^packages/(engine-ts|node)/" } },
     { name: "mobile-no-desktop-ui", severity: "error", from: { path: "^apps/mobile/src" }, to: { path: "^packages/ui-dom/" } },
-    // VS Code extension (docs/vscode/convention.md, plan §5.3): the `vscode` module only in the host, and the host never parses
+    // VS Code extension (docs/convention.md §22, plan §5.3): the `vscode` module only in the host, and the host never parses
     { name: "vscode-api-only-in-host", severity: "error", from: { path: "^apps/vscode/src/(?!host/|extension\\.ts)" }, to: { path: "(^|/)@types/vscode/|^vscode$" } },
     { name: "vscode-host-never-parses", severity: "error", from: { path: "^apps/vscode/src/(host|shared|webview)|^apps/vscode/src/extension\\.ts" }, to: { path: "^packages/(engine-ts|node)/" } },
     { name: "vscode-webview-no-node", severity: "error", from: { path: "^apps/vscode/src/webview" }, to: { path: "^apps/vscode/src/(host|engine)/|^apps/vscode/src/extension\\.ts" } },

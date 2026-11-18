@@ -21,7 +21,7 @@ of what only the owner can do.
 
 ## Permission audit
 
-Rule: a shipping build asks for nothing (`docs/mobile/convention.md` rule 3). Files arrive through the system picker, are copied into the
+Rule: a shipping build asks for nothing (`docs/convention.md` §21.2 rule 3). Files arrive through the system picker, are copied into the
 app's own cache and are read from there; a link in a document is handed to the browser after the user confirms.
 
 | Permission | Android release | Android debug | iOS |
@@ -139,4 +139,4 @@ node apps/mobile/scripts/check-store-text.mjs      # listing limits and no promi
 - **"Open with" / "Open in" from Mail, Files or another app.** The app has no intent filter or document type registration yet (plan MOB-30,
   MOB-31); files are opened with the in-app Open file button. The listings do not mention it; `check-store-text.mjs` fails if they do.
 - Pinch zoom on Android is not covered by the Detox suite (Detox has no pinch on Android).
-- Physical devices and low-memory phones: the manual checklist in `docs/mobile/convention.md`.
+- Physical devices and low-memory phones: the manual checklist in `docs/convention.md` §21.

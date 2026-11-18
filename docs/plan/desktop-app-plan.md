@@ -231,7 +231,7 @@ baselines (review the images first).
 
 ### 2.5 Performance work
 
-Found and measured with the probes of `desktop/convention.md`; the findings, numbers and what is left are in
+Found and measured with the probes of `convention.md` §20; the findings, numbers and what is left are in
 `issue/desktop-performance.md`. Each id guards one change so that it cannot be undone quietly.
 
 | Id | Feature | Where | Status |
@@ -275,7 +275,7 @@ visible range from prefix sums; scroll events are handled once per animation fra
 
 ## 4. Not in this round (tracked in `issue/desktop-follow-ups.md`)
 
-Signing, notarisation and an app icon (packaging itself landed later: `pnpm dist:all`, `desktop/convention.md` "Packaging"), print and PDF export of the view,
+Signing, notarisation and an app icon (packaging itself landed later: `pnpm dist:all`, `convention.md` §20.4 "Packaging"), print and PDF export of the view,
 presenter view, system fonts, auto-update, multiple windows, and touch pinch on mobile widths. Visual baselines exist for
 macOS only; Windows and Linux baselines are made by running `--update-baselines` on those systems.
 

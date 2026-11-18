@@ -83,4 +83,4 @@ too short (about 8 ms per page) for the extra messages and thread wake-ups to pa
 ## Compliance
 
 - Plan §8.4 and §8.7 and feature ids `F-PERF-23`, `F-PERF-26` are marked "not built (measured)".
-- `docs/desktop/convention.md` keeps the probe list that reproduces the numbers (`bench:calls:retina`, `bench:engine`).
+- `docs/convention.md` §20 keeps the probe list that reproduces the numbers (`bench:calls:retina`, `bench:engine`).

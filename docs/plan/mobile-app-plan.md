@@ -89,7 +89,7 @@ apps/mobile/                       @viewdocs/mobile (MOB-06)
 ├── test/                          unit tests (Vitest for plain TS, Jest RN preset for components)
 └── e2e/                           Detox: jest.config.js, jest.real.config.js, support/, specs/, real/, bin/
 packages/ui-native/                @viewdocs/ui-native (MOB-20): theme, primitives, viewers, screens, Skia painters
-docs/mobile/convention.md          Active platform convention (MOB-05)
+docs/convention.md §21          Active platform convention (MOB-05)
 ```
 
 ---
@@ -135,7 +135,7 @@ gray-box sync with the RN bridge and animations, specs in TypeScript in this rep
 another process (document picker, share sheet, "Open in" chooser) cannot be tapped, so the app is entered through the E2E seam
 and a launch URL instead, and the real system UI is a manual checklist (MOB-36). Docs: convention §2, §15, architect §12.
 
-**MOB-05 `docs/mobile/convention.md` (Active).** Like `desktop/convention.md`: folders and what each may import (UI runtime vs
+**MOB-05 `docs/convention.md` §21 (Active).** Like `convention.md` §20: folders and what each may import (UI runtime vs
 background runtime), rules (no paths in the UI, no network in release, no Expo, no document content in logs, every native dependency
 in `DEPENDENCIES.md`), build/run/test commands, the end-to-end suite table and test-writing rules, test hooks (only in the E2E build).
 Filled as cards land; created now with the rules. Docs: convention platform table (Future → Active), docs/README.md.
@@ -157,7 +157,7 @@ changes), `babel.config.js` (RN preset; the Reanimated/worklets plugin last), `t
 react-native`, `lib: ["ES2022"]`, RN types), Gradle `settings.gradle` / `app/build.gradle` and the `Podfile` find `react-native`
 in the hoisted root (`$VOX` `resolveNodeModules`), React versions aligned per ADR 0011. `index.js` is an allowed default-export
 entry (convention §7). Done when a debug build loads `@viewdocs/core` from the workspace and shows its version. Docs:
-`docs/mobile/convention.md` "Build".
+`docs/convention.md` §21 "Build".
 
 **MOB-08 Repo tooling knows the new folders.** Root `package.json`: `typecheck` adds `packages/ui-native` and `apps/mobile`;
 scripts `mobile:ios`, `mobile:android`, `e2e:ios`, `e2e:android`, `e2e:android:device`. `.dependency-cruiser.cjs`: new rules
@@ -465,8 +465,8 @@ simulator (iPhone 17, iOS 26.5); Jest and Vitest ids run in `pnpm test`.
 | `docs/adr/0028-detox-mobile-e2e.md` | new: Detox replaces Maestro, limits (number 0026 was taken) | MOB-04 |
 | `docs/architect.md` | §1 status; §4.1 protocol codec; §4.3 moved logic; §4.4/§4.5 mobile notes; §5.2 persistence; §6.3 decided design; §6.5 status; §10.1; §11 mobile budgets; §12 layout, CI (Maestro → Detox), delivery; §13 mobile column; §14.1 ADR 0011, 0026; §14.2 T1, T2 resolved; §15 risk 3; §16 phase 6 | MOB-01…39 |
 | `docs/convention.md` | platform table (mobile Active); §1 status; §2 E2E and unit-test rows; §3 `[now]` for `apps/mobile`, `ui-native`, `docs/mobile`; §5.3–5.4; §6 new rules; §15 mobile row and test hooks; §16 | MOB-03…19 |
-| `docs/mobile/convention.md` | new, Active | MOB-05, then every card |
-| `docs/README.md` | index: this plan, `mobile/convention.md`, new issue file | MOB-05, MOB-37 |
+| `docs/convention.md` §21 | new, Active | MOB-05, then every card |
+| `docs/README.md` | index: this plan, `convention.md` §21, new issue file | MOB-05, MOB-37 |
 | `docs/plan/search-plan.md` §4 | "Mobile and web" → mobile done | MOB-26 |
 | `docs/plan/desktop-app-plan.md` §4 | "touch pinch on mobile widths" points here | MOB-22 |
 | `docs/design/README.md` | mobile deviations and touch targets | MOB-20…28 |
@@ -511,7 +511,7 @@ simulator (iPhone 17, iOS 26.5); nothing was run on a physical device, an iPad o
 | MOB-02 Spike T2, mobile column | not done | `limitsFor("mobile")` is unchanged and unmeasured on a phone |
 | MOB-03 ADR 0011 | done | [`adr/0011-mobile-platform.md`](../adr/0011-mobile-platform.md); React Native 0.88.1, no React override needed |
 | MOB-04 Detox ADR | done | written as [`adr/0028-detox-mobile-e2e.md`](../adr/0028-detox-mobile-e2e.md) |
-| MOB-05 mobile convention | done | [`mobile/convention.md`](../mobile/convention.md) |
+| MOB-05 mobile convention | done | [`convention.md` §21](../convention.md) |
 | MOB-06 create `apps/mobile` | partial | iOS builds and runs; Android is the template project (release `INTERNET` removal, `network_security_config` not done). `check:mobile` forbids Expo |
 | MOB-07 monorepo wiring | done (iOS) | Metro watches the repo root, resolves `.js` to sources, consumes built `dist/` |
 | MOB-08 tooling | done | typecheck, boundaries (4 rules), lint overrides, trace reads `*.e2e.ts`, Vitest/Jest split |

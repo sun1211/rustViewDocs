@@ -4,7 +4,7 @@
 - Date: 2026-11-14
 - Deciders: owner
 
-Plan: [`../plan/vscode-extension-plan.md`](../plan/vscode-extension-plan.md). Rules: [`../vscode/convention.md`](../vscode/convention.md).
+Plan: [`../plan/vscode-extension-plan.md`](../plan/vscode-extension-plan.md). Rules: [`convention.md` §22](../convention.md).
 Checks that need a person: [`../review/vscode-checklist.md`](../review/vscode-checklist.md).
 
 ## Context

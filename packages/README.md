@@ -13,7 +13,7 @@
 | `@viewdocs/tokens` | Design tokens (data), equal to the design system's token export |
 | `@viewdocs/i18n` | Message catalogs for error, warning, viewer and UI keys |
 
-The desktop app is `apps/desktop` (Electron); see `docs/desktop/convention.md`.
+The desktop app is `apps/desktop` (Electron); see `docs/convention.md` §20.
 
 ```bash
 pnpm install

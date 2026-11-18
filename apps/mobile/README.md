@@ -1,7 +1,7 @@
 # `@viewdocs/mobile`
 
 The ViewDocs mobile app (iOS, Android): bare React Native, view-only. It opens Word, Sheet, Slides, PDF, vector and design files, shows
-them, searches them and lets the user read them. See [`docs/mobile/convention.md`](../../docs/mobile/convention.md) for the folders,
+them, searches them and lets the user read them. See [`docs/convention.md` §21](../../docs/convention.md) for the folders,
 rules, build and end-to-end suite, and [`docs/plan/mobile-app-plan.md`](../../docs/plan/mobile-app-plan.md) for the plan and status.
 
 ```text
