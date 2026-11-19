@@ -55,4 +55,13 @@ An earlier first run of `03-sheet`, while the field was still a plain read-only 
 
 Specs that were not changed and were run on the same build on 2026-11-19, all passing: `01-shell` 22/22, `02-word` 21/21, `03-sheet` 18/18, `04-slides` 14/14, `07-keyboard` 9/9, `10-pdf` 17/17, `11-vector` 14/14, `12-design` 15/15, `14-sharpness` 10/10. Not run: `09-performance` and `16-memory`.
 
+### Fractional display scaling (`specs/17-fractional-scale.spec.mjs`, new)
+
+| Case | What it checks | Latest result |
+|---|---|---|
+| `[F-DESK-196]` a Word page at fit width never scrolls sideways at 1.25x and 1.5x | The window runs at the fractional pixel ratio; at 39 window widths (desktop layout every 2 px, then tablet and phone widths) the paged viewport has no horizontal scrollbar and no sideways room. Windows at 125% and 150% scaling showed a stray 14 px scrollbar before: pages rounded up to device pixels made the content up to a device pixel wider than the viewport, and the integer `clientWidth` overstated the real width | **pass, 2026-11-19: 2/2 (1.25x and 1.5x).** Against the original code the same scenarios failed: 21 of 39 widths at 1.25x and 4 of 39 at 1.5x |
+| `[F-DESK-196]` a page zoomed in beyond the width still scrolls sideways | After three zoom-in steps the content can move sideways and the scrollbar is there, so the fix does not hide real overflow | pass, 2026-11-19 (both ratios) |
+
+After the fix the spec was run together with `06-layout` 14/14, `02-word` 21/21, `14-sharpness` 10/10, `08-visual` 18/18 and `15-search` 9/9 on the same build, so no baseline needed a refresh; the VS Code `11-visual` spec also passed 6/6.
+
 <!-- APPEND-HERE -->

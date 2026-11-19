@@ -214,6 +214,7 @@ baselines (review the images first).
 | F-DESK-181 | Page thumbnails (120 CSS px), slide thumbnails and the slide grid are requested at their on-screen device width and shown pixel for pixel | E2E `14-sharpness` | done |
 | F-DESK-182 | The sheet grid canvas and the slide show frame are shown pixel for pixel | E2E `14-sharpness` | done |
 | F-DESK-183 | Text on a page is crisp: most of its ink is fully dark pixels, not soft grey ones (guard against a return to blur) | E2E `14-sharpness` | done |
+| F-DESK-196 | At a fractional display scale (125% and 150%) a document that fits the width never makes the viewport scroll sideways at any window width, and one zoomed in still does | E2E `17-fractional-scale` | done |
 | F-DESK-184 | Ctrl/⌘ K opens the command palette with a short list of commands and the open documents; typing narrows it, Enter runs the command, Ctrl/⌘ K and Escape close it | E2E `15-search` | done |
 | F-DESK-185 | Ctrl/⌘ Shift+F finds text in every open document (Word pages, slide notes, sheet cells) with places, excerpts, marks and signal badges; a typo is found as a "Similar" hit; filters narrow it and an unknown one is shown | E2E `15-search` | done |
 | F-DESK-186 | Choosing a text hit opens its document at the place (a sheet's cell selected on its sheet, a note's slide, a Word page far from the first) with the find bar on the matched word | E2E `15-search` | done |

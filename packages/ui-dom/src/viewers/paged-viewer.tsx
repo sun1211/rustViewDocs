@@ -167,7 +167,7 @@ export function PagedViewer(props: PagedViewerProps): ReactElement {
 
   return (
     <div ref={viewportRef} className="vd-viewport" tabIndex={0} onScroll={handleScroll} data-testid="paged-viewport" data-zoom={zoom.toFixed(3)}>
-      <div style={{ position: "relative", width: layout.widthCss, height: layout.heightCss }} data-testid="page-spacer">
+      <div style={{ position: "relative", width: getSpacerWidth(layout.widthCss, size.width), height: layout.heightCss }} data-testid="page-spacer">
         {mounted.map((index) => (
           <FrameFor
             key={index}
@@ -276,4 +276,15 @@ function slicePt(p: FrameForProps, rect: { readonly x: number; readonly y: numbe
   // 2. An empty slice means the page is scrolled out of view
   if (x1 <= x0 || y1 <= y0) return undefined;
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/**
+ * The CSS width of the page spacer. While the content fits it is the viewport's own width (`100%`), so it can never be wider than the room that
+ * is really there: `clientWidth`, which the layout is computed from, is rounded to a whole pixel and can be up to half a pixel more than that
+ * room, and at a fractional pixel ratio such an excess shows as a horizontal scrollbar. Wider content (zoomed in) gets its width in CSS px.
+ */
+function getSpacerWidth(contentCss: number, viewportCss: number): string | number {
+  // Content that is not wider than the measured viewport fits; core already counts a sub-device-pixel excess as fitting
+  if (contentCss <= viewportCss) return "100%";
+  return contentCss;
 }

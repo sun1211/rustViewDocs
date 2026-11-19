@@ -19,6 +19,20 @@ export interface PagedOptions {
 /** Points → CSS px factor at zoom 1. */
 const CSS_PER_PT = 96 / 72;
 
+/**
+ * The width of the content: the viewport, or what the pages need when that is clearly more. Pages are rounded up to whole device pixels, so a
+ * page that "fits the width" can be up to one device pixel wider than the room (fractional pixel ratios such as 1.5 make that 0.33 or 0.67 CSS px).
+ * That excess is only margin (every row has `pad` on both sides), but as content width it would show a horizontal scrollbar for a document that
+ * fits. A need less than one device pixel above the viewport therefore counts as fitting. Without a pixel ratio one CSS px is the unit.
+ */
+function contentWidth(viewportCss: number, neededCss: number, devicePixelRatio: number | undefined): number {
+  // 1. One device pixel in CSS px: the smallest excess anyone could see
+  const tolerance = 1 / (devicePixelRatio ?? 1);
+  // 2. A need that is not clearly above the viewport (less than a device pixel, or no more at all) is the viewport itself
+  if (neededCss - viewportCss < tolerance) return viewportCss;
+  return neededCss;
+}
+
 /** Lays out pages for a mode: continuous column, single page, or two-page spreads with a cover. */
 export function layoutPages(sizes: readonly SizePt[], o: PagedOptions): PagedLayout {
   // Zoom is clamped first so every size below stays sane
@@ -38,7 +52,7 @@ export function layoutPages(sizes: readonly SizePt[], o: PagedOptions): PagedLay
   if (o.mode === "single") {
     // Only the current page, centred with a margin
     const i = Math.min(Math.max(o.current ?? 0, 0), sizes.length - 1);
-    const cw = Math.max(o.viewportWidthCss, w(i) + pad * 2);
+    const cw = contentWidth(o.viewportWidthCss, w(i) + pad * 2, dpr);
     pages.push({ index: i, rect: { x: snap((cw - w(i)) / 2), y: pad, w: w(i), h: h(i) } });
     return { pages, widthCss: cw, heightCss: h(i) + pad * 2 };
   }
@@ -53,8 +67,8 @@ export function layoutPages(sizes: readonly SizePt[], o: PagedOptions): PagedLay
   }
   // A lone page in facing mode reserves the empty slot's width so spreads stay aligned
   const rowW = (r: readonly number[]): number => (o.mode === "facing" && r.length === 1 ? 2 * w(r[0] ?? 0) + pad : r.reduce((a, i) => a + w(i), 0) + pad * (r.length - 1));
-  // Content is at least as wide as the viewport so narrow pages centre
-  const contentW = Math.max(o.viewportWidthCss, ...rows.map((r) => rowW(r) + pad * 2));
+  // Content is at least as wide as the viewport so narrow pages centre, and as wide as the widest row needs when that is clearly more (see `contentWidth`)
+  const contentW = contentWidth(o.viewportWidthCss, Math.max(...rows.map((r) => rowW(r) + pad * 2)), dpr);
   let y = pad;
   for (const r of rows) {
     // A row is as tall as its tallest page; pages are centred horizontally
