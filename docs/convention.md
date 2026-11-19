@@ -1050,7 +1050,7 @@ The CPU profiles are run by hand (`NODE_OPTIONS="--cpu-prof --cpu-prof-dir=prof"
 | `03-sheet` | grid, selection, keys, tabs, sheet list, zoom, gridlines, search, links, notes, copy, frozen header, recalculation, charts, 200,000 rows |
 | `04-slides` | thumbnails, navigation, notes, slide grid, search, zoom, links, slide show (keys, clicks, timing) |
 | `05-dialogs` | password, size questions, font notice, shortcut list, properties, toasts, banner, failed open, progress |
-| `06-layout` | every window size per format, resizing, colour, spacing, radius, size and type tokens in both themes, system theme, focus ring, reduced motion |
+| `06-layout` | every window size per format, resizing, colour, spacing, radius, size and type tokens in both themes, the first-launch theme, focus ring, reduced motion |
 | `07-keyboard` | every shortcut per format, typing in fields, tooltips, accessible names and roles, tab order, popovers |
 | `08-visual` | pixel baselines (light and dark) of screens, menus, dialogs, tablet and phone layouts |
 | `09-performance` | time budgets and bounded memory for a long Word document |

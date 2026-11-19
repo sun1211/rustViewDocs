@@ -71,7 +71,16 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
   const active = snapshot?.documents.find((d) => d.id === snapshot.activeId);
   // An embedding shell (a VS Code editor tab) owns tabs, opening, dropping and the theme; the app only shows the document
   const embedded = host.shell === "embedded";
-  const theme = host.theme ?? resolveTheme(snapshot?.view.appTheme ?? "system", systemDark);
+  const theme = host.theme ?? resolveTheme(snapshot?.view.appTheme, systemDark);
+  // First launch: nothing is saved yet, so the system chose the theme above. Save that answer once, so from now on the theme only
+  // changes when the user picks one (the saved value is what `resolveTheme` reads next time). An embedding shell owns the theme and saves none.
+  const firstChoice = snapshot !== undefined && snapshot.view.appTheme === undefined && host.theme === undefined;
+  useEffect(() => {
+    if (!firstChoice) return;
+    // A failed save only means the system is asked again at the next launch; nothing for the reader to see
+    viewer.updateView({ appTheme: theme }).catch(() => undefined);
+    // `theme` is read once, at the moment the first snapshot arrives; later system changes must not rewrite the saved choice
+  }, [firstChoice, viewer]);
 
   // The theme is a set of CSS variables on the root element (tokens → CSS, convention §16)
   useEffect(() => { applyTheme(document.documentElement, theme); }, [theme]);

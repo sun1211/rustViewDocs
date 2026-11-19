@@ -2,7 +2,7 @@
 // settings that survive a restart, several open documents, size limits, damaged files and engine recovery.
 import { copyFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, byId, check, count, dismissIfOpen, expectDocument, expectPage, fixtures, fullscreenRequests, goHome, launch, openAndWait, openFile, page, press, quit, relaunch, stubFullscreen, suite, test, textOf } from "../lib/harness.mjs";
+import { app, byId, check, count, cycleMore, dismissIfOpen, expectDocument, expectPage, fixtures, fullscreenRequests, goHome, launch, openAndWait, openFile, page, press, quit, relaunch, stubFullscreen, suite, test, textOf } from "../lib/harness.mjs";
 
 const title = () => app().evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle());
 
@@ -261,16 +261,13 @@ await suite("Launch and restart", {}, async () => {
   await test("[F-DESK-16] settings and recent files survive quitting and reopening the app", async () => {
     // Change preferences and open two documents, then quit
     await openAndWait(fixtures().report, "Quarterly report.docx");
-    await byId("more-button").click();
-    await byId("more-theme").click();
-    await byId("more-button").click();
-    await byId("more-theme").click();
+    // The new install saved Light (the system said light); one press of the theme row switches to Dark
+    await cycleMore("theme", "Dark");
     await page().waitForFunction(() => document.documentElement.dataset.theme === "dark");
-    await press("Escape");
     await press("F4");
     await openAndWait(fixtures().budget, "Budget 2026.xlsx", "sheet-canvas");
     await quit();
-    // A new session with the same data folder: dark theme, sidebar state and both recents are back
+    // A new session with the same data folder, on a light system: the saved dark theme (not the system's), the sidebar state and both recents are back
     await launch({ keepData: true });
     await byId("empty-state").waitFor();
     check((await page().evaluate(() => document.documentElement.dataset.theme)) === "dark", "dark theme restored");

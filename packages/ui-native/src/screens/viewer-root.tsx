@@ -43,7 +43,7 @@ export function ViewerRoot({ viewer, host }: ViewerRootProps): ReactElement {
 /** The application: theme, screens, dialogs and notifications. */
 export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement {
   // 1. Hidden for a while: the UI gives its bitmaps back and the host drops what it can rebuild
-  // 2. The theme follows the saved preference, or the system setting for "auto"
+  // 2. The theme follows the saved choice; on the first launch, when none is saved, the system decides and the choice is saved
   // 3. Failures, late warnings and restarts become notifications
   // 4. The services object is rebuilt only when what it holds changes, so screens do not re-render for nothing
   const viewer = useViewer();
@@ -64,7 +64,16 @@ export function ViewerApp({ host }: { readonly host: HostBridge }): ReactElement
   const notifications = useNotifications();
   const { notify } = notifications;
   const active = snapshot?.documents.find((d) => d.id === snapshot.activeId);
-  const theme = resolveTheme(snapshot?.view.appTheme ?? "system", system === "dark");
+  const theme = resolveTheme(snapshot?.view.appTheme, system === "dark");
+  // First launch: nothing is saved yet, so the system chose the theme above. Save that answer once, so from now on the theme only
+  // changes when the user picks one (the saved value is what `resolveTheme` reads next time).
+  const firstChoice = snapshot !== undefined && snapshot.view.appTheme === undefined;
+  useEffect(() => {
+    if (!firstChoice) return;
+    // A failed save only means the system is asked again at the next launch; nothing for the reader to see
+    viewer.updateView({ appTheme: theme }).catch(() => undefined);
+    // `theme` is read once, at the moment the first snapshot arrives; later system changes must not rewrite the saved choice
+  }, [firstChoice, viewer]);
   const hasDocs = (snapshot?.documents.length ?? 0) > 0;
   useFailureToast(snapshot?.failure, hasDocs, viewer, notify);
   useLateWarnings(snapshot?.documents, notify);

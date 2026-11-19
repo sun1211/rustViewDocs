@@ -198,7 +198,7 @@ export function SheetScreen({ doc }: SheetScreenProps): ReactElement {
 }
 
 /** Preferences before the first snapshot. */
-const DEFAULT_VIEW = { zoom: 1, layout: "continuous", paper: "light", appTheme: "system", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false, showSidebar: true, showStatusBar: true } as const;
+const DEFAULT_VIEW = { zoom: 1, layout: "continuous", paper: "light", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false, showSidebar: true, showStatusBar: true } as const;
 
 /** Sum, Average and Count of the loaded cells in the selection; hidden for a single cell and for huge ranges. */
 function buildStats(controller: ReturnType<typeof useSheet>["controller"], selection: SheetSelection, _version: number): SheetStats | undefined {

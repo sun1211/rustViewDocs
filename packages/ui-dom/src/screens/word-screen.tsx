@@ -140,7 +140,7 @@ export function PagedTextScreen({ doc, kind }: PagedTextScreenProps): ReactEleme
 
 /** Preferences, or the defaults before the first snapshot arrives. */
 function viewWithDefaults(view: ReturnType<typeof useViewSettings>): NonNullable<ReturnType<typeof useViewSettings>> {
-  return view ?? { zoom: 1, layout: "continuous", paper: "light", appTheme: "system", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false, showSidebar: true, showStatusBar: true };
+  return view ?? { zoom: 1, layout: "continuous", paper: "light", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false, showSidebar: true, showStatusBar: true };
 }
 
 /** Runs `jump` each time the hit key changes to a real hit (an empty key means "no hit"). */

@@ -46,7 +46,7 @@ describe("i18n", () => {
     expect(missing).toEqual([]);
     expect(used.size).toBeGreaterThan(40);
     // Keys the UI builds dynamically are checked from their parts
-    for (const k of ["ui.more.layout-continuous", "ui.more.layout-single", "ui.more.layout-facing", "ui.more.theme-system", "ui.more.theme-light", "ui.more.theme-dark", "ui.more.paper-light", "ui.more.paper-dark", "ui.more.paper-sepia", "ui.status.mode-continuous", "ui.status.mode-single", "ui.status.mode-facing", "ui.goto.page", "ui.goto.slide", "ui.goto.cell", "ui.goto.cell-placeholder", "ui.page.previous", "ui.slide.next"]) expect(hasMessage(k), k).toBe(true);
+    for (const k of ["ui.more.layout-continuous", "ui.more.layout-single", "ui.more.layout-facing", "ui.more.theme-light", "ui.more.theme-dark", "ui.more.paper-light", "ui.more.paper-dark", "ui.more.paper-sepia", "ui.status.mode-continuous", "ui.status.mode-single", "ui.status.mode-facing", "ui.goto.page", "ui.goto.slide", "ui.goto.cell", "ui.goto.cell-placeholder", "ui.page.previous", "ui.slide.next"]) expect(hasMessage(k), k).toBe(true);
     // Every warning code core can report has a message
     for (const code of ["image-skipped", "object-not-drawn", "chart-not-drawn", "part-missing", "sheet-skipped", "pages-truncated", "fonts-substituted", "effect-not-drawn", "feature-not-supported", "repaired", "font-not-loaded"]) expect(hasMessage(`warning.${code}`), code).toBe(true);
     expect(messageKeys().length).toBeGreaterThan(100);
@@ -102,9 +102,12 @@ describe("theme", () => {
     expect(vars["--brand-gradient"]).toBe("linear-gradient(110deg,var(--hue-rose) 0%,var(--hue-violet) 45%,var(--hue-sky) 100%)");
     expect(vars["--z-modal"]).toBe("50");
     expect(vars["--font-sans"]).toContain("Inter");
-    expect(resolveTheme("system", true)).toBe("dark");
-    expect(resolveTheme("system", false)).toBe("light");
+    // Nothing saved yet (first launch): the system decides
+    expect(resolveTheme(undefined, true)).toBe("dark");
+    expect(resolveTheme(undefined, false)).toBe("light");
+    // A saved choice wins over the system, both ways
     expect(resolveTheme("light", true)).toBe("light");
+    expect(resolveTheme("dark", false)).toBe("dark");
   });
 });
 

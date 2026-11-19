@@ -257,7 +257,7 @@ and reader warnings, properties, notifications, failed-open card, opening progre
 **MOB-26 Search.** Find bar with hits, stepping and did-you-mean; search across open documents and the command palette from core's
 hybrid search (search-plan §4 "Mobile" lands here); outline filter.
 
-**MOB-27 Home and settings.** Open button, recents with filter, empty and error states, theme (auto/light/dark), about with font
+**MOB-27 Home and settings.** Open button, recents with filter, empty and error states, theme (light/dark; the first launch takes the system's once and saves it), about with font
 licences.
 
 **MOB-28 Accessibility.** Every control has an accessibility label and role; page text exposed to screen readers from engine
@@ -443,7 +443,7 @@ simulator (iPhone 17, iOS 26.5); Jest and Vitest ids run in `pnpm test`.
 | F-MOB-81 | going to the background and coming back leaves the home screen as it was (shipping build) | MOB-35 | `apps/mobile/e2e/real/` | done |
 | F-MOB-82 | the formula bar's chevron opens the formula text to every line and closes it again | MOB-35 | `apps/mobile/e2e/specs/` | done |
 | F-NATIVE-01 | a theme carries every colour of its token set and the shared spacing, radii, sizes and type scale | MOB-20…28 | `packages/ui-native/test/` | done |
-| F-NATIVE-02 | 'auto' follows the system setting and the other two choices are explicit | MOB-20…28 | `packages/ui-native/test/` | done |
+| F-NATIVE-02 | with no saved choice the system decides, and a saved light or dark choice wins over it | MOB-20…28 | `packages/ui-native/test/` | done |
 | F-NATIVE-03 | fills placeholders and plural branches from the shared catalog; an unknown key shows itself | MOB-20…28 | `packages/ui-native/test/` | done |
 | F-NATIVE-04 | the mobile strings are in the catalog and none is empty, apart from the silent 'cancelled' error | MOB-20…28 | `packages/ui-native/test/` | done |
 | F-NATIVE-05 | a button calls back when pressed and not when disabled | MOB-20…28 | `packages/ui-native/test/` | done |

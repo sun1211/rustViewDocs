@@ -1,5 +1,5 @@
 // The More menu (design "MoreMenu"): at most 8 items, chosen by document kind and platform capability.
-import type { DocumentKind, PageLayoutMode, PaperTheme, ViewSettings } from "@viewdocs/core/domain";
+import type { AppTheme, DocumentKind, PageLayoutMode, PaperTheme, ViewSettings } from "@viewdocs/core/domain";
 import type { PlatformCapabilities } from "@viewdocs/core/features";
 import type { IconName } from "../icons/icon.js";
 import { t } from "../i18n.js";
@@ -18,7 +18,7 @@ export type MoreAction =
   | { readonly type: "notes" }
   | { readonly type: "slide-grid" }
   | { readonly type: "status"; readonly next: boolean }
-  | { readonly type: "theme"; readonly next: ViewSettings["appTheme"] }
+  | { readonly type: "theme"; readonly next: AppTheme }
   | { readonly type: "properties" }
   | { readonly type: "shortcuts" }
   | { readonly type: "reopen-as-text" };
@@ -48,7 +48,7 @@ export interface MoreContext {
 
 const LAYOUTS: readonly PageLayoutMode[] = ["continuous", "single", "facing"];
 const PAPERS: readonly PaperTheme[] = ["light", "dark", "sepia"];
-const THEMES: readonly ViewSettings["appTheme"][] = ["system", "light", "dark"];
+const THEMES: readonly AppTheme[] = ["light", "dark"];
 
 /** The next value in a cycle (the menu cycles through short lists instead of nesting menus). */
 export function cycle<T>(values: readonly T[], current: T): T {
@@ -63,7 +63,9 @@ export function buildMoreItems(ctx: MoreContext): readonly MoreItem[] {
   // The list is capped at eight items
   const { kind, view } = ctx;
   const onOff = (v: boolean): string => (v ? t("ui.more.on") : t("ui.more.off"));
-  const theme: MoreItem = { id: "theme", icon: "theme", label: t("ui.more.theme"), value: t(`ui.more.theme-${view.appTheme}`), action: { type: "theme", next: cycle(THEMES, view.appTheme) } };
+  // Before the first launch has saved a theme there is none to show; the app saves one at once, so "light" only stands in for a moment
+  const appTheme = view.appTheme ?? "light";
+  const theme: MoreItem = { id: "theme", icon: "theme", label: t("ui.more.theme"), value: t(`ui.more.theme-${appTheme}`), action: { type: "theme", next: cycle(THEMES, appTheme) } };
   const reopen: MoreItem = { id: "reopen-as-text", icon: "file", label: t("ui.more.reopen-as-text"), action: { type: "reopen-as-text" } };
   const common: MoreItem[] = [
     { id: "status", icon: "status", label: t("ui.more.status"), value: onOff(view.showStatusBar), action: { type: "status", next: !view.showStatusBar } },

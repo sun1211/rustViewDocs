@@ -1,6 +1,6 @@
 // The More menu (design "MoreMenu", shown as a BottomSheet on phones): at most 8 items, chosen by document kind and platform
 // capability. Items that need a keyboard (the shortcut list) are left out on phones.
-import type { DocumentKind, PageLayoutMode, PaperTheme, ViewSettings } from "@viewdocs/core/domain";
+import type { AppTheme, DocumentKind, PageLayoutMode, PaperTheme, ViewSettings } from "@viewdocs/core/domain";
 import type { PlatformCapabilities } from "@viewdocs/core/features";
 import type { IconName } from "../icons/icon.js";
 import { t } from "../i18n.js";
@@ -19,7 +19,7 @@ export type MoreAction =
   | { readonly type: "notes" }
   | { readonly type: "slide-grid" }
   | { readonly type: "status"; readonly next: boolean }
-  | { readonly type: "theme"; readonly next: ViewSettings["appTheme"] }
+  | { readonly type: "theme"; readonly next: AppTheme }
   | { readonly type: "properties" };
 
 /** One row of the menu: icon, label, optional value text, and what it does. */
@@ -43,7 +43,7 @@ export interface MoreContext {
 /** On phones a page is shown one at a time or in a column; spreads need a tablet. */
 const LAYOUTS: readonly PageLayoutMode[] = ["continuous", "single"];
 const PAPERS: readonly PaperTheme[] = ["light", "dark", "sepia"];
-const THEMES: readonly ViewSettings["appTheme"][] = ["system", "light", "dark"];
+const THEMES: readonly AppTheme[] = ["light", "dark"];
 
 /** The next value in a cycle (the menu cycles through short lists instead of nesting menus). */
 export function cycle<T>(values: readonly T[], current: T): T {
@@ -61,9 +61,11 @@ function onOff(v: boolean): string {
 export function buildMoreItems(ctx: MoreContext): readonly MoreItem[] {
   // 1. Each kind starts with its own items, then the shared ones
   const { view } = ctx;
+  // Before the first launch has saved a theme there is none to show; the app saves one at once, so "light" only stands in for a moment
+  const appTheme = view.appTheme ?? "light";
   const common: MoreItem[] = [
     { id: "status", icon: "status", label: t("ui.more.status"), value: onOff(view.showStatusBar), action: { type: "status", next: !view.showStatusBar } },
-    { id: "theme", icon: "theme", label: t("ui.more.theme"), value: t(`ui.more.theme-${view.appTheme}`), action: { type: "theme", next: cycle(THEMES, view.appTheme) } },
+    { id: "theme", icon: "theme", label: t("ui.more.theme"), value: t(`ui.more.theme-${appTheme}`), action: { type: "theme", next: cycle(THEMES, appTheme) } },
     { id: "properties", icon: "info", label: t("ui.more.properties"), action: { type: "properties" } },
   ];
   // 2. The list is capped at eight items

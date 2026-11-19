@@ -175,6 +175,21 @@ describe("services", () => {
     expect(decodeSettings("not json").view).toEqual(DEFAULT_VIEW_SETTINGS);
   });
 
+  it("[F-CORE-11] the app theme is light or dark; absent, invalid or the retired \"system\" read as not chosen yet", () => {
+    // Nothing stored: no theme is chosen, so the UI can pick one from the system once
+    expect(decodeSettings(undefined).view.appTheme).toBeUndefined();
+    // Files written while Auto existed hold "system" (and garbage may hold anything): neither is a theme
+    expect(decodeSettings(JSON.stringify({ view: { appTheme: "system" } })).view.appTheme).toBeUndefined();
+    expect(decodeSettings(JSON.stringify({ view: { appTheme: 7 } })).view.appTheme).toBeUndefined();
+    // A saved choice is kept as it is, and the other settings are not disturbed by a bad theme
+    expect(decodeSettings(JSON.stringify({ view: { appTheme: "dark" } })).view.appTheme).toBe("dark");
+    expect(decodeSettings(JSON.stringify({ view: { appTheme: "system", zoom: 2 } })).view.zoom).toBe(2);
+    // Saving the first choice writes it, and reading it back returns it
+    const kv = new MemoryKeyValueStore();
+    new SettingsService(kv, new FakeClock(1)).updateView({ appTheme: "dark" });
+    expect(new SettingsService(kv, new FakeClock(2)).view.appTheme).toBe("dark");
+  });
+
   it("[F-CORE-12] app boot derives capabilities and registers the font pack", async () => {
     const engine = new FakeDocumentEngine();
     const app = new AppService({ engine, settings: new SettingsService(new MemoryKeyValueStore(), new FakeClock()), fonts: new FontService(engine), platform: { "open.word": "full", "sheet.recalc": "full" } });

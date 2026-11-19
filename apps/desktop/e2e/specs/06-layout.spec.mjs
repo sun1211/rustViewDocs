@@ -1,7 +1,7 @@
 // Layout and design system: the responsive layouts of every screen at every breakpoint (design "Layout": 1200 and 768),
 // the colour tokens in both themes, the system theme, component sizes and type, focus rings and reduced motion.
 import { COLORS, RADIUS, SIZE, SPACE } from "@viewdocs/tokens";
-import { app, byId, canvasColour, check, count, cssVar, dismissIfOpen, expectPage, fixtures, goHome, openAndWait, page, pagerValue, press, resize, suite, test, textOf } from "../lib/harness.mjs";
+import { app, byId, canvasColour, check, count, cssVar, cycleMore, dismissIfOpen, expectPage, fixtures, goHome, launch, openAndWait, page, pagerValue, press, quit, resize, suite, test, textOf } from "../lib/harness.mjs";
 
 const SIZES = [[1280, 860, "desktop"], [1200, 800, "desktop"], [1199, 800, "tablet"], [900, 700, "tablet"], [768, 700, "tablet"], [767, 700, "phone"], [600, 800, "phone"], [480, 800, "phone"]];
 const noOverflow = async () => page().evaluate(() => document.documentElement.scrollWidth <= window.innerWidth && document.body.scrollWidth <= window.innerWidth && document.querySelector('[data-testid="top-bar"], .vd-topbar').scrollWidth <= document.querySelector('[data-testid="top-bar"], .vd-topbar').clientWidth + 1);
@@ -145,17 +145,13 @@ await suite("Layout and design system", {}, async () => {
   });
 
   await test("[F-DESK-101] both themes set every colour token of the design system as a CSS variable, and the spacing, radius and size tokens too", async () => {
-    // Light first (the default), then dark through the More menu
+    // Light first (the new install saved the light system), then dark through the More menu (one press)
     // 2. Every colour token must equal the design system value in the active theme
     for (const name of ["light", "dark"]) {
       if (name === "dark") {
         await openAndWait(fixtures().text, "Notes.txt");
-        await byId("more-button").click();
-        await byId("more-theme").click();
-        await byId("more-button").click();
-        await byId("more-theme").click();
+        await cycleMore("theme", "Dark");
         await page().waitForFunction(() => document.documentElement.dataset.theme === "dark");
-        await press("Escape");
       }
       for (const [token, value] of Object.entries(COLORS[name])) {
         const actual = await cssVar(`--${token}`);
@@ -184,28 +180,32 @@ await suite("Layout and design system", {}, async () => {
     check((await cssVar("--hit")) === "#FFF475" && (await cssVar("--hit-current")) === "#FF9632", "search colours");
   });
 
-  await test("[F-DESK-103] Auto follows the system theme live; an explicit Light or Dark wins over it", async () => {
-    await byId("more-button").click();
-    await byId("more-theme").click();
-    await byId("more-button").click();
-    await page().waitForFunction(() => document.querySelector('[data-testid="more-theme"]').textContent.includes("Auto"));
-    await press("Escape");
-    // Auto: the page follows the system colour scheme in both directions (the media query is what the app listens to;
-    // emulating it stands in for switching the operating system between light and dark)
-    await page().emulateMedia({ colorScheme: "dark" });
+  await test("[F-DESK-103] a new install takes the system's theme once and saves it; after that only an explicit Light or Dark counts", async () => {
+    // 1. A new install on a dark system starts dark, and the More menu names it
+    await quit();
+    await launch({ scheme: "dark" });
     await page().waitForFunction(() => document.documentElement.dataset.theme === "dark", undefined, { timeout: 5000 });
-    await page().emulateMedia({ colorScheme: "light" });
-    await page().waitForFunction(() => document.documentElement.dataset.theme === "light", undefined, { timeout: 5000 });
-    // Light chosen explicitly: a dark system does not change it
+    await openAndWait(fixtures().text, "Notes.txt");
     await byId("more-button").click();
-    await byId("more-theme").click();
-    await byId("more-button").click();
-    await page().waitForFunction(() => document.querySelector('[data-testid="more-theme"]').textContent.includes("Light"));
+    check((await textOf("more-theme")).includes("Dark"), "the More menu names the saved theme: Dark");
     await press("Escape");
+    // 2. The system turning light later does not move the saved choice (it was saved at the first launch, not followed)
+    await page().emulateMedia({ colorScheme: "light" });
+    await page().waitForTimeout(500);
+    check((await page().evaluate(() => document.documentElement.dataset.theme)) === "dark", "a light system does not move a saved dark theme");
+    // 3. The same data folder on a light system next time: the saved dark theme is back, not the system's
+    await quit();
+    await launch({ keepData: true, scheme: "light" });
+    await page().waitForFunction(() => document.documentElement.dataset.theme === "dark", undefined, { timeout: 5000 });
+    // 4. An explicit Light wins over a dark system, and there is no third choice after Dark
+    await openAndWait(fixtures().text, "Notes.txt");
+    await cycleMore("theme", "Light");
     await page().emulateMedia({ colorScheme: "dark" });
     await page().waitForTimeout(500);
     check((await page().evaluate(() => document.documentElement.dataset.theme)) === "light", "explicit Light ignores the system");
-    await page().emulateMedia({ colorScheme: "light" });
+    // 5. Back to a new install on a light system, which is where the later cases expect to start
+    await quit();
+    await launch();
   });
 
   await test("[F-DESK-104] bars, controls and panels have the sizes of the design system", async () => {

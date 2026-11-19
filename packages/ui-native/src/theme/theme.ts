@@ -2,8 +2,8 @@
 // type styles as plain numbers. Components read them through `useTheme()`; nothing hard-codes a colour or a size.
 import { BRAND_GRADIENT, COLORS, PAPER, RADIUS, SIZE, SPACE, TYPE, TYPE_TRACKING, type PaperName, type ThemeColors, type ThemeName } from "@viewdocs/tokens";
 
-/** The user's theme choice: follow the system or force one. */
-export type ThemePreference = "system" | "light" | "dark";
+/** The user's theme choice: one of the two themes the product has. */
+export type ThemePreference = "light" | "dark";
 
 /** Smallest touch target on a phone (design "Mobile": 44 px). */
 export const TOUCH_TARGET = 44;
@@ -30,11 +30,12 @@ export interface Theme {
   readonly text: Readonly<Record<keyof typeof TYPE, TextStyleToken>>;
 }
 
-/** Resolves the preference against the system setting. */
-export function resolveTheme(preference: ThemePreference, systemPrefersDark: boolean): ThemeName {
-  // "system" follows the OS; the other two are explicit
-  if (preference === "system") return systemPrefersDark ? "dark" : "light";
-  return preference;
+/** The theme to show: the saved choice, or, while none is saved yet (first launch), what the system prefers. */
+export function resolveTheme(preference: ThemePreference | undefined, systemPrefersDark: boolean): ThemeName {
+  // A saved choice always wins, whatever the system does later
+  if (preference !== undefined) return preference;
+  // Nothing saved: the system decides (the app then saves this answer, so it is asked only once)
+  return systemPrefersDark ? "dark" : "light";
 }
 
 /** Builds the theme object for a theme name. */

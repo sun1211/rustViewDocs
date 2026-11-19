@@ -36,10 +36,11 @@ describe("theme", () => {
     expect(light.text["ui-body"].tracking).toBe(0);
   });
 
-  it("[F-NATIVE-02] 'auto' follows the system setting and the other two choices are explicit", () => {
-    // Check the outcome
-    expect(resolveTheme("system", true)).toBe("dark");
-    expect(resolveTheme("system", false)).toBe("light");
+  it("[F-NATIVE-02] with no saved choice the system decides, and a saved light or dark choice wins over it", () => {
+    // Nothing saved yet (first launch): the system decides
+    expect(resolveTheme(undefined, true)).toBe("dark");
+    expect(resolveTheme(undefined, false)).toBe("light");
+    // A saved choice wins over the system, both ways
     expect(resolveTheme("light", true)).toBe("light");
     expect(resolveTheme("dark", false)).toBe("dark");
   });

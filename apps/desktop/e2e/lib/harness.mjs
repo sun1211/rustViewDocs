@@ -54,10 +54,14 @@ export function prepare() {
   return state.work;
 }
 
-/** Starts the app. `env` adds test hooks, `argv` are launch arguments (documents), `keepData` reuses the previous settings folder. */
-export async function launch({ env = {}, argv = [], keepData = false } = {}) {
+/**
+ * Starts the app. `env` adds test hooks, `argv` are launch arguments (documents), `keepData` reuses the previous settings folder.
+ * `scheme` is what the operating system says ("light" or "dark") from the first page load: a new install saves that theme once,
+ * so a run must not depend on how the machine it runs on happens to be set.
+ */
+export async function launch({ env = {}, argv = [], keepData = false, scheme = "light" } = {}) {
   if (!keepData || !state.dataDir) state.dataDir = mkdtempSync(join(state.work, "data-"));
-  state.app = await electron.launch({ args: [join(root, "dist/main/main.cjs"), "--e2e", ...argv], env: { ...process.env, VIEWDOCS_DATA_DIR: state.dataDir, VIEWDOCS_E2E_PICK: "", ...env } });
+  state.app = await electron.launch({ colorScheme: scheme, args: [join(root, "dist/main/main.cjs"), "--e2e", ...argv], env: { ...process.env, VIEWDOCS_DATA_DIR: state.dataDir, VIEWDOCS_E2E_PICK: "", ...env } });
   state.page = await state.app.firstWindow();
   // Diagnostics: remember the requests the host answered with an error, so a page error can name the call behind it.
   // The script runs before the app's own code on the reload below (the window was already loaded when Playwright got it)
@@ -301,6 +305,13 @@ export const press = (key) => state.page.keyboard.press(key);
 
 /** Reads the theme attribute set on the root element. */
 export const theme = () => state.page.evaluate(() => document.documentElement.dataset.theme);
+
+/** Saves the app theme (as choosing it in the More menu does, without a menu over the screen) and waits until the document wears it. */
+export async function setTheme(mode) {
+  // The renderer hook exists only in --e2e runs; it resolves when the engine has saved the choice
+  await state.page.evaluate((m) => window.__viewdocsSetTheme(m), mode);
+  await state.page.waitForFunction((m) => document.documentElement.dataset.theme === m, mode, { timeout: 5000 });
+}
 
 /** Computed CSS custom property of the root element. */
 export const cssVar = (name) => state.page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);

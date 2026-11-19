@@ -408,13 +408,13 @@ Each case starts upright (portrait), opens `report` and waits for a drawn page.
 - **Expected output:** The chip's label is "4 / 8" before the rotation, in landscape and back in portrait, and a page is drawn in landscape.
 - **Latest result:** iOS Debug pass; Android Debug pass; Android e2eRelease **fail, open**; 2026-11-17.
 
-#### `[F-MOB-61]` the dark theme changes the app, not the paper
+#### `[F-MOB-61]` the dark theme changes the app, not the paper (changed)
 
-- **Input:** `report`.
-- **Flow:** 1) Tap More; the theme row says "Theme, Auto". 2) Tap the row twice (Auto, Light, Dark), reopening More between. 3) Read `theme`. 4) Reopen More and read the row's label. 5) Tap it, wait for a drawn page, read the position text.
-- **Purpose:** Guards the theme cycle and that pages stay drawn.
-- **Expected output:** `theme` is `dark`, the row says "Theme, Dark", a page is drawn and the position text contains "/ 8".
-- **Latest result:** iOS Debug pass; Android Debug pass; Android e2eRelease **fail, open**; 2026-11-17.
+- **Input:** `report`, a fresh install. The first launch saves the device's own theme (Light or Dark), so the case reads it first and does not depend on how the simulator or emulator is set.
+- **Flow:** 1) Read `theme`; it must be `light` or `dark` (the first launch saved it), never `none`. 2) Tap More; the theme row says "Theme, Light" or "Theme, Dark" to match. 3) On a device in dark mode, tap the row once (to Light) and reopen More. 4) Tap the row so the theme is `dark`; read `theme`. 5) Reopen More and read the row's label. 6) Tap it (Dark goes back to Light; there is no Auto), wait for a drawn page, read the position text.
+- **Purpose:** Guards the two-theme cycle, that the first launch saved a theme, and that pages stay drawn.
+- **Expected output:** `theme` is `dark` after the presses, the row says "Theme, Dark", then `theme` is `light`, a page is drawn and the position text contains "/ 8".
+- **Latest result:** **changed 2026-11-19 and not re-run.** It needs a device build (this machine has no CocoaPods install for iOS; Android needs an emulator), so the new flow is unverified. The last run of the old flow (Auto, Light, Dark) was iOS Debug pass; Android Debug pass; Android e2eRelease **fail, open**; 2026-11-17. The unit tests of the same rule pass: `[F-NATIVE-02]`, `[F-CORE-11]` and `[F-MOB-03]`.
 
 #### `[F-MOB-62]` the status bar and the top bar do not overlap
 

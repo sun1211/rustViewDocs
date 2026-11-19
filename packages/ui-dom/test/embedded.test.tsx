@@ -100,7 +100,7 @@ describe("embedded shell [F-UI-21]", () => {
     await until(() => app.q("page-frame") !== undefined, "pages");
     expect(document.documentElement.dataset.theme).toBe("dark");
     // The More menu offers no theme choice of its own
-    expect(buildMoreItems({ kind: "word", view: { zoom: 1, layout: "continuous", paper: "light", appTheme: "system", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false, showSidebar: true, showStatusBar: true }, capabilities: undefined, notesOpen: false, embedded: true }).map((i) => i.id)).not.toContain("theme");
+    expect(buildMoreItems({ kind: "word", view: { zoom: 1, layout: "continuous", paper: "light", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false, showSidebar: true, showStatusBar: true }, capabilities: undefined, notesOpen: false, embedded: true }).map((i) => i.id)).not.toContain("theme");
   });
 
   it("[F-UI-21] commands from the host take the path of the keys: zoom, properties, shortcuts and the palette", async () => {
@@ -255,7 +255,7 @@ describe("embedded shell [F-UI-21]", () => {
     expect(ids(true)).not.toContain("command:search-all");
     expect(ids(true)).toContain("command:search");
     // The More menu gains "reopen as text" only when the host offers it, and stays within eight items
-    const more = (kind: "word" | "sheet" | "slides") => buildMoreItems({ kind, view: { zoom: 1, layout: "continuous", paper: "light", appTheme: "system", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false, showSidebar: true, showStatusBar: true }, capabilities: undefined, notesOpen: false, embedded: true, canReopenAsText: true });
+    const more = (kind: "word" | "sheet" | "slides") => buildMoreItems({ kind, view: { zoom: 1, layout: "continuous", paper: "light", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false, showSidebar: true, showStatusBar: true }, capabilities: undefined, notesOpen: false, embedded: true, canReopenAsText: true });
     expect(more("word").map((i) => i.id)).toContain("reopen-as-text");
     expect(more("word").length).toBeLessThanOrEqual(8);
     expect(more("sheet").map((i) => i.id)).toContain("reopen-as-text");

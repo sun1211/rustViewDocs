@@ -15,6 +15,11 @@ export const PAPER_THEMES = ["light", "dark", "sepia"] as const;
 /** A paper theme. */
 export type PaperTheme = (typeof PAPER_THEMES)[number];
 
+/** The app themes: the whole product has exactly these two (there is no "follow the system" choice to keep). */
+export const APP_THEMES = ["light", "dark"] as const;
+/** An app theme. */
+export type AppTheme = (typeof APP_THEMES)[number];
+
 /** Reasons a reader skipped or approximated something; translated by the UI via `@viewdocs/i18n`. */
 export const WARNING_CODES = [
   "image-skipped", "object-not-drawn", "chart-not-drawn", "part-missing", "sheet-skipped", "pages-truncated",
@@ -118,7 +123,12 @@ export interface ViewSettings {
   readonly zoom: number;
   readonly layout: PageLayoutMode;
   readonly paper: PaperTheme;
-  readonly appTheme: "system" | "light" | "dark";
+  /**
+   * The app theme the user has settled on. Absent until then: core cannot read the operating system, so the UI resolves an absent
+   * value from the system once, on the first launch, and saves the result here. After that it only changes when the user picks.
+   * Files written before Auto was removed hold "system"; that is not a theme, so it reads as absent and gets the same treatment.
+   */
+  readonly appTheme?: AppTheme;
   readonly showMarkup: boolean;
   readonly showFieldCodes: boolean;
   readonly showGridlines: boolean;

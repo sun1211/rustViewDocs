@@ -177,7 +177,7 @@ baselines (review the images first).
 | F-DESK-100 | Resizing keeps the reader's place and recomputes the fit | E2E `06-layout` | done |
 | F-DESK-101 | Both themes set every colour token of the design system as a CSS variable, and the spacing, radius and size tokens too | E2E `06-layout` | done |
 | F-DESK-102 | The chrome is dark in the dark theme while pages stay white, and the topbar, canvas and sidebar use their own surfaces | E2E `06-layout` | done |
-| F-DESK-103 | Auto follows the system theme live; an explicit Light or Dark wins over it | E2E `06-layout` | done |
+| F-DESK-103 | A new install takes the system's theme once and saves it; after that only an explicit Light or Dark counts (there is no Auto) | E2E `06-layout` | done |
 | F-DESK-104 | Bars, controls and panels have the sizes of the design system | E2E `06-layout` | done |
 | F-DESK-105 | Type follows the design system: Inter or the system font, 14/13/12 px sizes, weights and the mono face for cells | E2E `06-layout` | done |
 | F-DESK-106 | Keyboard focus shows a 2 px accent outline on every control | E2E `06-layout` | done |
@@ -307,7 +307,7 @@ macOS only; Windows and Linux baselines are made by running `--update-baselines`
 
 ### 5.2 Known limits of the suite
 
-Visual baselines exist for macOS only (`issue/desktop-follow-ups.md` §9); real OS full screen is stubbed (§15); the Auto theme is
-checked with an emulated system scheme (§16). The suite pins its window to 1280 x 828 content pixels in `launch()` because a
+Visual baselines exist for macOS only (`issue/desktop-follow-ups.md` §9); real OS full screen is stubbed (§15); the system scheme a new
+install reads is pinned at launch and later changes are emulated (§16). The suite pins its window to 1280 x 828 content pixels in `launch()` because a
 smaller display clamps the default window and changes the layout under test (a run on a 1080 px wide screen failed at least 17 tests
 before this was added).

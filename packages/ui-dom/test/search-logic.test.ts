@@ -29,7 +29,7 @@ const keyCtx = (o: Partial<KeyContext> = {}): KeyContext => ({ kind: "word", sea
 describe("command palette logic", () => {
   it("[F-SEARCH-17] offers only the commands that apply: with no document, per kind, per tab count and per platform", () => {
     // Nothing open: opening, the shortcut reference and the themes
-    expect(ids(ctx({ kind: undefined, documentCount: 0 }))).toEqual(["open", "shortcuts", "theme-light", "theme-dark", "theme-system"]);
+    expect(ids(ctx({ kind: undefined, documentCount: 0 }))).toEqual(["open", "shortcuts", "theme-light", "theme-dark"]);
     // A Word document: find, go to, zoom and fit, but no slide commands and no tab switching with one tab
     const word = ids(ctx());
     expect(word).toEqual(expect.arrayContaining(["search", "search-all", "goto", "zoom-in", "fit-width", "fit-page", "properties", "fullscreen"]));

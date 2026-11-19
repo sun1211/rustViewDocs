@@ -1,14 +1,15 @@
 // Tokens → CSS custom properties (convention §16). Components read `var(--name)`; nothing hard-codes a colour or size.
 import { BRAND_GRADIENT, BREAKPOINT, COLORS, FONT, RADIUS, SHADOW, SIZE, SPACE, Z, type ThemeName } from "@viewdocs/tokens";
 
-/** The user's theme choice: follow the system or force one. */
-export type ThemePreference = "system" | "light" | "dark";
+/** The user's theme choice: one of the two themes the product has. */
+export type ThemePreference = "light" | "dark";
 
-/** Resolves the preference against the system setting. */
-export function resolveTheme(preference: ThemePreference, systemPrefersDark: boolean): ThemeName {
-  // "system" follows the OS; the other two are explicit
-  if (preference === "system") return systemPrefersDark ? "dark" : "light";
-  return preference;
+/** The theme to show: the saved choice, or, while none is saved yet (first launch), what the system prefers. */
+export function resolveTheme(preference: ThemePreference | undefined, systemPrefersDark: boolean): ThemeName {
+  // A saved choice always wins, whatever the system does later
+  if (preference !== undefined) return preference;
+  // Nothing saved: the system decides (the app then saves this answer, so it is asked only once)
+  return systemPrefersDark ? "dark" : "light";
 }
 
 /** Every token as a CSS custom property for a theme (colours differ per theme, the rest are shared). */

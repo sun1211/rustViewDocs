@@ -45,17 +45,20 @@ describe("ViewerApp over the protocol", () => {
     (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class { constructor(private readonly cb: () => void) {} observe(): void { this.cb(); } unobserve(): void {} disconnect(): void {} };
     window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
   });
-  afterEach(() => { act(() => { root?.unmount(); }); container?.remove(); viewerService?.dispose(); root = undefined; container = undefined; viewerService = undefined; });
+  afterEach(() => { act(() => { root?.unmount(); }); container?.remove(); viewerService?.dispose(); root = undefined; container = undefined; viewerService = undefined; stubSystemScheme(false); });
 
   /** Boots a real core viewer over fakes, serves it over an in-process transport, and renders the app on the other end. */
-  async function boot(make?: ConstructorParameters<typeof FakeDocumentEngine>[0], host?: Partial<HostBridge>) {
+  async function boot(make?: ConstructorParameters<typeof FakeDocumentEngine>[0], host?: Partial<HostBridge>, savedSettings?: string) {
     // The viewer and the UI sit on the two ends of an in-process transport, like the renderer and the engine process
     // Fakes stand in for the engine, files and clipboard; everything else is the real core and protocol code
     // The viewer and the UI sit on the two ends of an in-process transport, like the renderer and the engine process
     const files = new MemoryFileSource();
     const engine = new FakeDocumentEngine(make ?? ((req) => (req.name.endsWith(".xlsx") ? fakeSheet() : req.name.endsWith(".pptx") ? fakeSlides() : fakeWord())));
     let n = 0;
-    viewerService = await createViewer({ engine, files, store: new MemoryKeyValueStore(), clock: new FakeClock(), clipboard: new FakeClipboard(), launcher: new FakeLinkLauncher(), limits: TEST_LIMITS, platform: { "sheet.recalc": "full" }, fontPack: [], newId: () => `d${++n}` });
+    // An earlier session's settings document, when a test needs one
+    const store = new MemoryKeyValueStore();
+    if (savedSettings !== undefined) store.set("settings.json", savedSettings);
+    viewerService = await createViewer({ engine, files, store, clock: new FakeClock(), clipboard: new FakeClipboard(), launcher: new FakeLinkLauncher(), limits: TEST_LIMITS, platform: { "sheet.recalc": "full" }, fontPack: [], newId: () => `d${++n}` });
     const [hostEnd, uiEnd] = createInProcessPair();
     serveViewer(viewerService, hostEnd);
     const remote = createRemoteViewer(uiEnd);
@@ -190,6 +193,64 @@ describe("ViewerApp over the protocol", () => {
     expect(document.documentElement.style.getPropertyValue("--topbar")).toBe("#171A22");
     // The brand gradient is set on the same element as the hues it names, so it follows the theme
     expect(document.documentElement.style.getPropertyValue("--brand-gradient")).toContain("var(--hue-rose)");
+  });
+
+  /** Makes the system say dark or light, and returns a function that changes it later the way the OS does (listeners hear it). */
+  function stubSystemScheme(dark: boolean): (dark: boolean) => void {
+    // The listeners the app registered on the media query, so a test can fire the change event itself
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    // Every query answers with the given scheme; listeners are kept so the change event can be fired later
+    window.matchMedia = ((query: string) => ({
+      matches: dark, media: query,
+      addEventListener: (_type: string, fn: (event: MediaQueryListEvent) => void) => { listeners.add(fn); },
+      removeEventListener: (_type: string, fn: (event: MediaQueryListEvent) => void) => { listeners.delete(fn); },
+    })) as unknown as typeof window.matchMedia;
+    // The returned function is the OS changing its mind: tell every listener the new answer
+    return (next) => { for (const fn of listeners) fn({ matches: next } as MediaQueryListEvent); };
+  }
+
+  /** The theme the engine has saved (undefined until the first launch has saved one). */
+  async function savedTheme(app: { readonly remote: { snapshot(): Promise<{ readonly view: { readonly appTheme?: string } }> } }): Promise<string | undefined> {
+    return (await app.remote.snapshot()).view.appTheme;
+  }
+
+  it("[F-UI-12] on the first launch the system picks the theme once; the app saves it and a later system change does not move it", async () => {
+    // Arrange: a dark system and no saved settings, so this is a first launch
+    const changeSystem = stubSystemScheme(true);
+    const app = await boot();
+    // Act: the app shows the system's theme at once and saves it
+    await until(() => document.documentElement.dataset.theme === "dark", "dark theme from the system");
+    for (let i = 0; i < 300 && (await savedTheme(app)) === undefined; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(await savedTheme(app)).toBe("dark");
+    // Assert: the system turns light, but the saved choice stays
+    await act(async () => { changeSystem(false); });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(await savedTheme(app)).toBe("dark");
+    // Only the user changes it from here on
+    await act(async () => { await app.remote.updateView({ appTheme: "light" }); });
+    await until(() => document.documentElement.dataset.theme === "light", "light theme after the user's choice");
+  });
+
+  it("[F-UI-12] a saved theme wins over the system and is not rewritten; a file from the Auto days counts as not chosen", async () => {
+    // Arrange: a dark system, but the user had chosen light
+    stubSystemScheme(true);
+    const app = await boot(undefined, undefined, JSON.stringify({ view: { appTheme: "light" } }));
+    // Assert: light is shown once the saved settings arrive, stays, and nothing was saved over it
+    await until(() => document.documentElement.dataset.theme === "light", "the saved light theme");
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(await savedTheme(app)).toBe("light");
+  });
+
+  it("[F-UI-12] settings saved while Auto existed (\"system\") get the system's theme once and are then saved as a real choice", async () => {
+    // Arrange: the retired "system" value and a dark system
+    stubSystemScheme(true);
+    const app = await boot(undefined, undefined, JSON.stringify({ view: { appTheme: "system" } }));
+    // Act and assert: it reads as not chosen, so the system decides and the result is saved
+    await until(() => document.documentElement.dataset.theme === "dark", "dark theme from the system");
+    for (let i = 0; i < 300 && (await savedTheme(app)) === undefined; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(await savedTheme(app)).toBe("dark");
   });
 
   it("[F-UI-12] dropped files are resolved by the host and opened", async () => {

@@ -49,7 +49,7 @@ Each suite also ends with one extra check, `<suite>: no console errors or page e
 
 ### Visual baselines (`specs/08-visual.spec.mjs`)
 
-Every case compares screenshots with the baselines in `visual/baselines/darwin/*.png`; a picture fails when more than 0.4% of its pixels differ. Unless a case says "light only", each picture is taken in the light and then the dark theme (`<name>.light`, `<name>.dark`). All twelve cases share one result.
+Every case compares screenshots with the baselines in `visual/baselines/darwin/*.png`; a picture fails when more than 0.4% of its pixels differ. Unless a case says "light only", each picture is taken in the light and then the dark theme (`<name>.light`, `<name>.dark`). The theme is switched by saving it through the E2E-only renderer hook (`setTheme`), not by emulating the system, because the app has no Auto theme any more (see "Two themes only" below). All twelve cases share one result.
 
 **Latest result for all twelve cases: pass, 2026-11-19, 18/18 (12 cases and 6 suite checks), after the baselines were refreshed.** They were regenerated for design revision 2 (floating panels, gradient tab, action button, 28 px dialogs): 84 PNGs changed across `08-visual` and the palette scenarios of `15-search`, all reviewed on screen (Word light and dark, tablet drawer, phone, home, dialog). Rerun without `--update-baselines` right after: 18/18 and `15-search` 9/9, so they are stable. The seven failures of 2026-11-16 (the old tab strip, which these baselines no longer contain) are gone with the refresh.
 
@@ -226,6 +226,52 @@ Every case compares screenshots with the baselines in `visual/baselines/darwin/*
 - **Latest result:** pass, 2026-11-19 (failed once on the old 2 px).
 
 Specs that were not changed and were run on the same build on 2026-11-19, all passing: `01-shell` 22/22, `02-word` 21/21, `03-sheet` 18/18, `04-slides` 14/14, `07-keyboard` 9/9, `10-pdf` 17/17, `11-vector` 14/14, `12-design` 15/15, `14-sharpness` 10/10. Not run: `09-performance` and `16-memory`.
+
+### Two themes only: Light and Dark, no Auto (specs `01-shell`, `02-word`, `06-layout`, `08-visual`, `15-search`, 2026-11-19)
+
+The app has two themes. A new install takes the system's theme once and saves it; after that only an explicit Light or Dark counts. Three things changed in the suite: `launch({ scheme })` pins the system scheme from the first page load (default `light`, Playwright's `colorScheme`), so a run no longer depends on how the machine is set; `setTheme(mode)` saves a theme through `window.__viewdocsSetTheme` (set by the renderer only in `--e2e` runs); and the picture specs use `setTheme` because emulating the system no longer changes the theme after the first launch.
+
+**Latest result for the five specs: pass, 2026-11-19: `01-shell` 22/22, `02-word` 21/21, `06-layout` 14/14, `08-visual` 18/18 (against the existing baselines, no `--update-baselines`, no PNG changed), `15-search` 9/9.** Mobile `[F-MOB-61]` was changed too and has not been run (see the mobile report).
+
+#### `[F-DESK-103]` a new install takes the system's theme once and saves it (changed)
+
+- **Input:** A new install (empty data folder) on a dark system, then the same folder on a light system, `Notes.txt`.
+- **Flow:** 1) Launch with the system scheme `dark`; the document wears the dark theme. 2) Open `Notes.txt` and read the theme row of the More menu. 3) Emulate a light system. 4) Quit and launch again with the same folder on a light system. 5) Cycle the theme row to Light, then emulate a dark system. 6) Quit and launch a new light install for the cases that follow.
+- **Purpose:** Guards the rule that replaced Auto: the system decides once, the choice is saved, and neither a later system change nor a different system at the next launch moves it; an explicit Light wins over a dark system.
+- **Expected output:** The first launch is dark and the row says "Dark". After the light emulation it is still dark. After the second launch (light system) it is dark. After choosing Light with a dark system it is light.
+- **Latest result:** pass, 2026-11-19 (replaces the old case "Auto follows the system theme live").
+
+#### `[F-DESK-101]` both themes set every colour token as a CSS variable (changed)
+
+- **Input:** `Notes.txt`, a new install on a light system.
+- **Flow:** 1) Check every light token. 2) Press the theme row once (Light to Dark; it took two presses when Auto existed) and check every dark token.
+- **Purpose:** Guards the token values of both themes.
+- **Expected output:** Each `--token` equals the design system value in the active theme.
+- **Latest result:** pass, 2026-11-19.
+
+#### `[F-DESK-16]` settings and recent files survive quitting and reopening (changed)
+
+- **Input:** `Quarterly report.docx`, `Budget 2026.xlsx`, a new install on a light system.
+- **Flow:** 1) Press the theme row once (Dark) and hide the sidebar. 2) Open the workbook and quit. 3) Launch again with the same folder on a light system.
+- **Purpose:** Guards that the saved theme, not the system's, comes back, with the sidebar state and both recents.
+- **Expected output:** The theme is dark although the system is light; the recents are Budget then Quarterly; the sidebar stays closed.
+- **Latest result:** pass, 2026-11-19.
+
+#### `[F-DESK-35]` paper colours; pages stay white when the app theme is dark (changed)
+
+- **Input:** `Quarterly report.docx`, a new install on a light system.
+- **Flow:** 1) Read the white paper, cycle to Dark and Sepia paper, back to White. 2) Press the theme row once (Dark), read the canvas; press it again (back to Light).
+- **Purpose:** Guards the paper colours and that a dark app theme leaves the page white. Sepia paper stays; only the Auto app theme was removed.
+- **Expected output:** Paper white, then dark, then sepia, then white; with the dark theme on, the page canvas is still white; the second press returns to Light.
+- **Latest result:** pass, 2026-11-19.
+
+#### `[F-DESK-190]` the palette in the light and the dark theme (changed)
+
+- **Input:** Three open documents (a report, a workbook, a deck).
+- **Flow:** As before for each theme; the theme is now saved with `setTheme` instead of emulating the system.
+- **Purpose:** Guards the palette pictures in both themes.
+- **Expected output:** `palette-default` and `palette-hits`, light and dark, match their baselines.
+- **Latest result:** pass, 2026-11-19 (9/9 of `15-search`, baselines unchanged).
 
 ### Fractional display scaling (`specs/17-fractional-scale.spec.mjs`, new)
 

@@ -13,6 +13,8 @@ declare global {
     readonly viewdocsBridge: ViewdocsBridge;
     /** End-to-end runs only (main adds `?e2e=1`): reads the size of the renderer's bitmap cache. */
     __viewdocsUiStats?: () => UiStats;
+    /** End-to-end runs only: saves the app theme the way the More menu does, without opening a menu over the screen being checked. */
+    __viewdocsSetTheme?: (theme: "light" | "dark") => Promise<void>;
   }
 }
 
@@ -52,6 +54,8 @@ function boot(): void {
     if (!port) return;
     // The first port starts the app; a later one (engine restart) is ignored because the window reloads instead
     const viewer = createRemoteViewer(createPortTransport(port));
+    // End-to-end runs only: let a test change the saved theme (the picture specs switch between light and dark inside dialogs and menus)
+    if (e2e) window.__viewdocsSetTheme = (theme) => viewer.updateView({ appTheme: theme });
     root.render(<ViewerRoot viewer={viewer} host={host} />);
   }, { once: true });
   window.viewdocsBridge.connect();

@@ -39,7 +39,7 @@ const wordViewPatch = z.object({
 });
 const viewPatch = z.object({
   zoom: z.number().min(0.1).max(8).optional(), layout: z.enum(["continuous", "single", "facing"]).optional(),
-  paper: z.enum(["light", "dark", "sepia"]).optional(), appTheme: z.enum(["system", "light", "dark"]).optional(),
+  paper: z.enum(["light", "dark", "sepia"]).optional(), appTheme: z.enum(["light", "dark"]).optional(),
   showMarkup: z.boolean().optional(), showFieldCodes: z.boolean().optional(), showGridlines: z.boolean().optional(),
   showFormulas: z.boolean().optional(), showSidebar: z.boolean().optional(), showStatusBar: z.boolean().optional(),
 });

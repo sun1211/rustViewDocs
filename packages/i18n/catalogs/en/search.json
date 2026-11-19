@@ -69,8 +69,6 @@
   "ui.command.theme-light-keywords": "appearance",
   "ui.command.theme-dark": "Dark theme",
   "ui.command.theme-dark-keywords": "appearance night",
-  "ui.command.theme-system": "Theme follows the system",
-  "ui.command.theme-system-keywords": "appearance automatic",
   "ui.search.suggest": "Did you mean",
   "ui.outline.filter": "Filter the outline",
   "ui.outline.filter-none": "No headings match.",

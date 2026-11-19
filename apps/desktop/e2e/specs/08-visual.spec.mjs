@@ -1,23 +1,22 @@
 // Visual regression (convention §15): the screens, menus, dialogs and responsive layouts compared with pixel baselines for
 // this platform, in the light and the dark theme. A baseline is written with `--update-baselines` after a human reviewed the
 // images; any other run fails when more than 0.4 % of a picture's pixels differ.
-import { app, byId, cycleMore, dismissIfOpen, fixtures, goHome, openAndWait, openFile, page, press, resize, search, stubFullscreen, suite, test, visual } from "../lib/harness.mjs";
+import { app, byId, cycleMore, dismissIfOpen, fixtures, goHome, openAndWait, openFile, page, press, resize, search, setTheme, stubFullscreen, suite, test, visual } from "../lib/harness.mjs";
 
 const DESKTOP = [1280, 800];
 const TABLET = [800, 1000];
 const PHONE = [480, 800];
 const MODES = ["light", "dark"];
 
-/** Switches the system colour scheme (the app's Auto theme follows it) and waits until the document wears the theme. */
+/** Saves the app theme (what choosing it in the More menu does, without a menu over the screen) and waits until the document wears it. */
 async function setMode(mode) {
-  await page().emulateMedia({ colorScheme: mode });
-  await page().waitForFunction((m) => document.documentElement.dataset.theme === m, mode, { timeout: 5000 });
+  await setTheme(mode);
   await page().waitForTimeout(200);
 }
 
 /** Compares the current screen in the light and then the dark theme: `name.light` and `name.dark`. */
 async function both(name, target) {
-  // One picture per theme: switch the system scheme, then compare `name.<mode>` with its baseline
+  // One picture per theme: switch the saved theme, then compare `name.<mode>` with its baseline
   for (const mode of MODES) {
     await setMode(mode);
     await visual(`${name}.${mode}`, target);

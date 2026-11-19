@@ -19,7 +19,8 @@ const viewSchema = z.object({
   zoom: z.number().catch(DEFAULT_VIEW_SETTINGS.zoom),
   layout: z.enum(["continuous", "single", "facing"]).catch(DEFAULT_VIEW_SETTINGS.layout),
   paper: z.enum(["light", "dark", "sepia"]).catch(DEFAULT_VIEW_SETTINGS.paper),
-  appTheme: z.enum(["system", "light", "dark"]).catch(DEFAULT_VIEW_SETTINGS.appTheme),
+  // Absent or anything but light/dark (older files hold "system", which no longer exists) reads as "not chosen yet"
+  appTheme: z.enum(["light", "dark"]).optional().catch(undefined),
   showMarkup: z.boolean().catch(DEFAULT_VIEW_SETTINGS.showMarkup),
   showFieldCodes: z.boolean().catch(DEFAULT_VIEW_SETTINGS.showFieldCodes),
   showGridlines: z.boolean().catch(DEFAULT_VIEW_SETTINGS.showGridlines),

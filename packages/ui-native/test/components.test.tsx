@@ -112,7 +112,7 @@ describe("home and error states", () => {
 });
 
 describe("More menu", () => {
-  const view = { zoom: 1, layout: "continuous", paper: "light", appTheme: "system", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false, showSidebar: true, showStatusBar: true } as const;
+  const view = { zoom: 1, layout: "continuous", paper: "light", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false, showSidebar: true, showStatusBar: true } as const;
 
   it("[F-NATIVE-11] the items depend on the kind, never exceed eight, and leave out the keyboard shortcuts on a phone", () => {
     // Set up what the step below needs

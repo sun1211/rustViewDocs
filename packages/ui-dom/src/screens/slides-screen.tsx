@@ -134,7 +134,7 @@ export function SlidesScreen({ doc }: SlidesScreenProps): ReactElement {
 }
 
 /** Preferences before the first snapshot. */
-const DEFAULT_VIEW = { zoom: 1, layout: "continuous", paper: "light", appTheme: "system", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false, showSidebar: true, showStatusBar: true } as const;
+const DEFAULT_VIEW = { zoom: 1, layout: "continuous", paper: "light", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false, showSidebar: true, showStatusBar: true } as const;
 
 /** The slide, or the grid of all slides (key G). */
 function renderStage(

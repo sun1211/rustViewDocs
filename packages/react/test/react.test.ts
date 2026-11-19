@@ -153,7 +153,7 @@ describe("snapshot structure", () => {
     return {
       revision, activeId: docs[0]?.[0],
       documents: docs.map(([id, rev, count]) => ({ id, name: `${id}.docx`, kind: "word", revision: rev, count, warnings: [{ code: "fonts-substituted", count: 1 }], missingFonts: ["Calibri"], info: { kind: "word", sourceFormat: "docx", encrypted: false }, word: { mode: "print", markup: true, fieldCodes: false, paper: "light" } })),
-      view: { appTheme: "system" }, recents: [{ sourceId: "r1", name: "a.docx" }], capabilities: { "open.word": "full" },
+      view: { appTheme: "light" }, recents: [{ sourceId: "r1", name: "a.docx" }], capabilities: { "open.word": "full" },
       searchIndex: { pending: indexRevision, revision: indexRevision }, opening: [], failure: undefined, dialog: undefined, show: undefined,
     } as unknown as ViewerSnapshot;
   }

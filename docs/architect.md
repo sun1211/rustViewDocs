@@ -911,7 +911,7 @@ There are **no persistent secrets**. If a feature ever needs one (e.g. a future 
   that document; the engine process or worker is restarted; other documents are unaffected.
 - **i18n:** `@viewdocs/i18n` catalogs (English source), ICU plurals; CI checks missing keys. Document text is never
   translated.
-- **Theming:** `@viewdocs/tokens` → CSS variables (DOM) / theme object (RN); system light/dark; dark paper inverts
+- **Theming:** `@viewdocs/tokens` → CSS variables (DOM) / theme object (RN); light and dark only (a new install takes the system's once, then the saved choice rules); dark paper inverts
   lightness in the engine renderer (reference: `RenderOptions.dark`) while pictures stay unchanged.
 - **Accessibility:** a hidden **text layer** from engine `textRuns` gives selection, find-in-page and screen-reader
   access for rasterised pages; keyboard navigation for pages, slides and cells; ARIA roles for lists, tabs and the

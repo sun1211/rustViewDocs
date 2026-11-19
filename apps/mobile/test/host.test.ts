@@ -2,7 +2,7 @@
 // composition root the app runs on Hermes. Proves boot, open, render, settings, the masked file tokens and the capability data.
 import { describe, expect, it } from "vitest";
 import { createRemoteViewer, serveViewer } from "@viewdocs/protocol";
-import type { FontFile } from "@viewdocs/core";
+import { SETTINGS_KEY, type FontFile } from "@viewdocs/core";
 import { createEngineHost } from "../src/engine/host.js";
 import type { FileStat, HostIo } from "../src/engine/host-io.js";
 import { createDirectPair } from "../src/runtime/direct-transport.js";
@@ -77,12 +77,15 @@ describe("mobile engine host", () => {
 
   it("[F-MOB-03] settings are read at boot, changes are saved behind the store one at a time, and nothing writes a document", async () => {
     // A device that already has settings; changing the view saves them again
-    const device = fakeDevice({ [PATH]: docx({ paragraphs: 5 }) }, { "settings.v1": JSON.stringify({ appTheme: "dark" }) });
+    // (the seed is the real settings file: the store key core reads, with the theme under `view`)
+    const device = fakeDevice({ [PATH]: docx({ paragraphs: 5 }) }, { [SETTINGS_KEY]: JSON.stringify({ view: { appTheme: "dark" } }) });
     const host = await createEngineHost({ io: device });
     const before = (await host.viewer.snapshot()).view.appTheme;
     await host.viewer.updateView({ appTheme: "light" });
     await host.flush();
-    expect(before).toBeDefined();
+    // The saved theme was read at boot, and the change reached the store
+    expect(before).toBe("dark");
+    expect(JSON.parse(device.saved.at(-1)?.[SETTINGS_KEY] ?? "{}").view.appTheme).toBe("light");
     // The settings file was written; the document bytes were only ever read
     expect(device.saved.length).toBeGreaterThan(0);
     expect(Object.keys(device.saved.at(-1) ?? {})).not.toContain(PATH);

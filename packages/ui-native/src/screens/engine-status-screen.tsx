@@ -17,12 +17,12 @@ export interface EngineStatusScreenProps {
   readonly onRestart: () => void;
 }
 
-/** The screen for an app without a running engine. The saved theme is unknown here (it lives in the engine's settings), so it follows the system. */
+/** The screen for an app without a running engine. No theme is saved yet here (the saved one lives in the engine's settings), so it follows the system. */
 export function EngineStatusScreen({ status, onRestart }: EngineStatusScreenProps): ReactElement {
   const system = useColorScheme();
   // The provider is local: the app's own provider is below the viewer, which does not exist yet
   return (
-    <ThemeProvider name={resolveTheme("system", system === "dark")}>
+    <ThemeProvider name={resolveTheme(undefined, system === "dark")}>
       <StatusBody status={status} onRestart={onRestart} />
     </ThemeProvider>
   );

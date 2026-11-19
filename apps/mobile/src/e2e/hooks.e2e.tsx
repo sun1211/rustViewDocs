@@ -123,7 +123,8 @@ async function readValue(supervisor: SeamProps["supervisor"], key: string): Prom
   if (key === "recents") return snap.recents.map((r) => r.name).join("|");
   if (key === "failure") return snap.failure?.error.key ?? "none";
   if (key === "dialog") return snap.dialog?.kind ?? "none";
-  if (key === "theme") return snap.view.appTheme;
+  // "none" until the first launch has saved a theme (it does so as soon as the first snapshot arrives)
+  if (key === "theme") return snap.view.appTheme ?? "none";
   if (key === "show") return snap.show ? String(snap.show.step.slide) : "none";
   throw new Error(`unknown key: ${key}`);
 }

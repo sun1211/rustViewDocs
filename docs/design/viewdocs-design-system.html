@@ -706,9 +706,9 @@ function PageInput(p){var s=useState(String(p.value));var v=s[0],set=s[1];var ba
   h(IconButton,{icon:"right",label:"Next "+(p.noun||"page"),shortcut:"PgDn"}))}
 function ZoomControl(p){return h("div",{className:"vd-zoom"},h(IconButton,{icon:"minus",label:"Zoom out",shortcut:"Ctrl –"}),h("button",{className:"vd-select",type:"button"},(p.value||100)+"%",h(Icon,{name:"down"})),h(IconButton,{icon:"plus",label:"Zoom in",shortcut:"Ctrl +"}))}
 function FitDropdown(p){return h("button",{className:"vd-select",type:"button"},p.value||"Fit",h(Icon,{name:"down"}))}
-var MORE={word:[["download","Download original"],["print","Print","Ctrl+P"],["rotate","Rotate view"],["layout","Page layout","Continuous"],["status","Show status bar"],["theme","Theme","Auto"],["info","Document properties"],["keyboard","Keyboard shortcuts"]],
-excel:[["download","Download original"],["print","Print","Ctrl+P"],["grid","Gridlines","On"],["status","Show status bar"],["theme","Theme","Auto"],["info","Document properties"],["keyboard","Keyboard shortcuts"]],
-ppt:[["download","Download original"],["print","Print","Ctrl+P"],["notes","Notes","N"],["status","Show status bar"],["theme","Theme","Auto"],["info","Document properties"],["keyboard","Keyboard shortcuts"]]};
+var MORE={word:[["download","Download original"],["print","Print","Ctrl+P"],["rotate","Rotate view"],["layout","Page layout","Continuous"],["status","Show status bar"],["theme","Theme","Light"],["info","Document properties"],["keyboard","Keyboard shortcuts"]],
+excel:[["download","Download original"],["print","Print","Ctrl+P"],["grid","Gridlines","On"],["status","Show status bar"],["theme","Theme","Light"],["info","Document properties"],["keyboard","Keyboard shortcuts"]],
+ppt:[["download","Download original"],["print","Print","Ctrl+P"],["notes","Notes","N"],["status","Show status bar"],["theme","Theme","Light"],["info","Document properties"],["keyboard","Keyboard shortcuts"]]};
 function MoreMenu(p){var items=(p.items||MORE[p.format||"word"]).slice(0,8);return h("div",{className:"vd-menu",role:"menu"},items.map(function(it,i){return h("button",{key:i,className:"vd-menu__item",role:"menuitem",type:"button"},h(Icon,{name:it[0]}),it[1],it[2]?(it[2].length<3||/\+/.test(it[2])?h("kbd",null,it[2]):h("span",{className:"vd-menu__hint"},it[2])):null)}))}
 function TopBar(p){var f=p.format||"word",mobile=p.mobile,ppt=f==="ppt",xl=f==="excel";
  return h("header",{className:"vd-topbar"},

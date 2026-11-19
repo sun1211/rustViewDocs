@@ -4,9 +4,9 @@ import type { ViewSettings } from "../../domain/models.js";
 import type { WordView } from "../../domain/word.js";
 import { clampZoom } from "../paged-view/zoom.js";
 
-/** Defaults used on first run and for invalid stored values. */
+/** Defaults used on first run and for invalid stored values. `appTheme` is left out on purpose: no theme is chosen until the UI makes the first choice from the system. */
 export const DEFAULT_VIEW_SETTINGS: ViewSettings = {
-  zoom: 1, layout: "continuous", paper: "light", appTheme: "system", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false,
+  zoom: 1, layout: "continuous", paper: "light", showMarkup: true, showFieldCodes: false, showGridlines: true, showFormulas: false,
   showSidebar: true, showStatusBar: true,
 };
 

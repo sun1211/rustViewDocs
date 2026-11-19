@@ -1,7 +1,7 @@
 // The command palette as pure logic: which commands exist for the current document, how its rows are assembled from the app's
 // own lists and from content hits, how a hit is labelled, and what choosing it asks for. The component only renders these.
 // Ranking is core's (`rankEntries`, the same engine as document search); nothing here scores anything.
-import type { DocumentKind, RecentFile, SearchHit, SearchSignal, Snippet, TextRange, ViewSettings } from "@viewdocs/core/domain";
+import type { AppTheme, DocumentKind, RecentFile, SearchHit, SearchSignal, Snippet, TextRange } from "@viewdocs/core/domain";
 import { a1, isFeatureVisible, rankEntries, type PlatformCapabilities, type RankableEntry } from "@viewdocs/core/features";
 import type { ViewerDocument } from "@viewdocs/core/services";
 import type { PendingFind, WorkspaceSearchState } from "@viewdocs/react";
@@ -16,7 +16,7 @@ export type PaletteMode = "all" | "content";
 export type PaletteAction =
   | { readonly kind: "command"; readonly command: Command }
   | { readonly kind: "panel"; readonly panel: "info" | "shortcuts" }
-  | { readonly kind: "theme"; readonly theme: ViewSettings["appTheme"] }
+  | { readonly kind: "theme"; readonly theme: AppTheme }
   | { readonly kind: "activate"; readonly docId: string }
   | { readonly kind: "recent"; readonly sourceId: string }
   | { readonly kind: "hit"; readonly hit: SearchHit };
@@ -101,7 +101,6 @@ const COMMANDS: readonly CommandSpec[] = [
   { id: "shortcuts", action: { kind: "panel", panel: "shortcuts" }, icon: "keyboard", needsDocument: false },
   { id: "theme-light", action: { kind: "theme", theme: "light" }, icon: "theme", needsDocument: false, hostOwned: true },
   { id: "theme-dark", action: { kind: "theme", theme: "dark" }, icon: "theme", needsDocument: false, hostOwned: true },
-  { id: "theme-system", action: { kind: "theme", theme: "system" }, icon: "theme", needsDocument: false, hostOwned: true },
 ];
 
 /** Commands shown before anything is typed (the rest appear as soon as the user types). */

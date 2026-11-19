@@ -404,11 +404,11 @@ await suite("Word", {}, async () => {
     await cycleMore("paper", "White");
     // The dark app theme darkens the chrome only: the page keeps its white paper (design "Color")
     // 3. A dark app theme must not darken the page paper
-    await cycleMore("theme", "Light");
+    // (a new install saved Light, so one press reaches Dark and the next goes back to Light: there is no third choice)
     await cycleMore("theme", "Dark");
     check((await page().evaluate(() => document.documentElement.dataset.theme)) === "dark", "dark theme");
     check((await canvasColour("page-canvas")).every((v) => v > 245), "page still white in the dark theme");
-    await cycleMore("theme", "Auto");
+    await cycleMore("theme", "Light");
   });
 
   await test("[F-DESK-36] page layout: single page shows one page at a time, two pages shows spreads, continuous scrolls", async () => {

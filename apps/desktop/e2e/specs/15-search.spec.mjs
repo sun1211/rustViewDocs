@@ -1,7 +1,7 @@
 // Search across the whole app (ADR 0025): the command palette (Ctrl/⌘ K), the text search over every open document
 // (Ctrl/⌘ Shift+F) with ranked, typo-tolerant hits, choosing a hit (the document opens at it with the find bar on the matched word),
 // "did you mean" in the find bar, the outline filter, the recent files filter and the palette's look.
-import { byId, check, count, dismissIfOpen, expectCount, expectDocument, fixtures, goHome, openAndWait, page, pagerValue, press, resize, suite, test, textOf, visual } from "../lib/harness.mjs";
+import { byId, check, count, dismissIfOpen, expectCount, expectDocument, fixtures, goHome, openAndWait, page, pagerValue, press, resize, setTheme, suite, test, textOf, visual } from "../lib/harness.mjs";
 
 /** Starts a scenario from the home screen, whatever an earlier scenario left open. */
 const fresh = async () => { await dismissIfOpen(); await goHome(); };
@@ -213,8 +213,7 @@ await suite("Search", {}, async () => {
     await resize(1280, 800);
     await openThree();
     for (const mode of ["light", "dark"]) {
-      await page().emulateMedia({ colorScheme: mode });
-      await page().waitForFunction((m) => document.documentElement.dataset.theme === m, mode, { timeout: 5000 });
+      await setTheme(mode);
       // 1. Before typing: commands, open documents, recent files
       await openPalette();
       await visual(`palette-default.${mode}`);
@@ -225,7 +224,7 @@ await suite("Search", {}, async () => {
       await visual(`palette-hits.${mode}`);
       await press("Escape");
     }
-    await page().emulateMedia({ colorScheme: "light" });
+    await setTheme("light");
     await goHome();
   });
 
