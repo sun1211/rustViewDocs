@@ -2,6 +2,7 @@
 // state lists recents newest first and filters them, errors say what is wrong. Rendered with the React Native preset.
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { ReactElement } from "react";
+import { COLORS } from "@viewdocs/tokens";
 import { ThemeProvider } from "../src/theme/theme-context";
 import { Button } from "../src/components/button";
 import { LargeFileDialog, LinkConfirmDialog, PasswordDialog, WarningsDialog } from "../src/components/dialogs";
@@ -27,6 +28,17 @@ describe("buttons and dialogs", () => {
     inTheme(<Button label="Open file" onPress={off} disabled testID="b" />);
     fireEvent.press(screen.getByTestId("b"));
     expect(off).not.toHaveBeenCalled();
+  });
+
+  it("[F-NATIVE-05] the primary button is filled with `action` (near-black in light), the others with the panel colour and a hairline; accent is not a fill", () => {
+    // 1. A primary and a plain button side by side
+    inTheme(<><Button label="Open file" onPress={() => undefined} primary testID="primary" /><Button label="Try again" onPress={() => undefined} testID="plain" /></>);
+    const flat = (id: string): Record<string, unknown> => Object.assign({}, ...[screen.getByTestId(id).props.style].flat(3));
+    // 2. The fills are the design's tokens
+    expect(flat("primary").backgroundColor).toBe(COLORS.light.action);
+    expect(flat("primary").backgroundColor).not.toBe(COLORS.light.accent);
+    expect(flat("plain").backgroundColor).toBe(COLORS.light.topbar);
+    expect(flat("plain").borderColor).toBe(COLORS.light.border);
   });
 
   it("[F-NATIVE-06] the password dialog keeps Open disabled until something is typed, passes the text on, and says when it was wrong", () => {

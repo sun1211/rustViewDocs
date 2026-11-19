@@ -28,7 +28,7 @@ export function SearchBar({ search, onClose, where }: SearchBarProps): ReactElem
     <View style={{ minHeight: theme.size.searchbar + 4, flexDirection: "row", alignItems: "center", gap: theme.space[1], paddingHorizontal: theme.space[2], backgroundColor: theme.colors.topbar, borderBottomWidth: 1, borderBottomColor: theme.colors.border }} testID="search-bar">
       <TextInput
         ref={input.ref}
-        style={{ flex: 1, minHeight: 40, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.md, paddingHorizontal: 12, color: theme.colors.text }}
+        style={{ flex: 1, minHeight: 40, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.pill, backgroundColor: theme.colors.sidebar, paddingHorizontal: 14, color: theme.colors.text }}
         value={search.query}
         onChangeText={search.setQuery}
         onSubmitEditing={search.next}

@@ -10,6 +10,7 @@ import { useViewer } from "@viewdocs/react";
 import { IconButton } from "../components/icon-button.js";
 import { AppText } from "../components/app-text.js";
 import { t } from "../i18n.js";
+import { useTheme } from "../theme/theme-context.js";
 import { BitmapView } from "./bitmap-view.js";
 
 /** Controls fade out after this long without a touch (design "Motion"). */
@@ -36,6 +37,8 @@ export interface SlideshowScreenProps {
 export function SlideshowScreen({ docId, step, slideCount, slideSize, onNext, onPrevious, onExit, idleMs = IDLE_MS }: SlideshowScreenProps): ReactElement {
   const viewer = useViewer();
   const insets = useSafeAreaInsets();
+  // The stage and the control strip take their colours from the theme tokens (`stage`, `stage-bar`, `on-stage`)
+  const theme = useTheme();
   const { width, height } = useWindowDimensions();
   const dpr = PixelRatio.get();
   const [frameBitmap, setFrameBitmap] = useState<Bitmap | undefined>(undefined);
@@ -92,12 +95,12 @@ export function SlideshowScreen({ docId, step, slideCount, slideSize, onNext, on
   };
   return (
     // A full-screen layer over the app, not a system modal: the app's own bars and test hooks stay in the tree
-    <Pressable style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: "#000000", alignItems: "center", justifyContent: "center" }} onPress={(e) => { handleTap(e.nativeEvent.locationX); }} accessibilityLabel={t("ui.show.controls")} testID="slideshow">
+    <Pressable style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, backgroundColor: theme.colors.stage, alignItems: "center", justifyContent: "center" }} onPress={(e) => { handleTap(e.nativeEvent.locationX); }} accessibilityLabel={t("ui.show.controls")} testID="slideshow">
       <StatusBar hidden />
       <View style={{ width: frame.w / dpr, height: frame.h / dpr }} testID="show-frame">
         {renderFrame(frameBitmap, frame.w / dpr, frame.h / dpr)}
       </View>
-      {renderControls(idle, insets.bottom, step.slide + 1, slideCount, onPrevious, onNext, onExit, wake)}
+      {renderControls(idle, insets.bottom, step.slide + 1, slideCount, onPrevious, onNext, onExit, wake, theme.colors)}
     </Pressable>
   );
 }
@@ -109,14 +112,14 @@ function renderFrame(bitmap: Bitmap | undefined, widthDp: number, heightDp: numb
 }
 
 /** The control strip: previous, "n / total", next, exit (design "SlideshowOverlay"); hidden while idle. */
-function renderControls(idle: boolean, bottomInset: number, page: number, total: number, onPrevious: () => void, onNext: () => void, onExit: () => void, wake: () => void): ReactElement | undefined {
+function renderControls(idle: boolean, bottomInset: number, page: number, total: number, onPrevious: () => void, onNext: () => void, onExit: () => void, wake: () => void, colors: ReturnType<typeof useTheme>["colors"]): ReactElement | undefined {
   // The strip is part of the stage, so it must not forward touches to the stage that would advance the slide
   if (idle) return undefined;
   // Presses on the strip must not also advance the slide, so the strip swallows the touch
   return (
-    <View style={{ position: "absolute", bottom: bottomInset + 16, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, borderRadius: 28, backgroundColor: "#202124D9" }} onStartShouldSetResponder={() => true} onTouchStart={wake} testID="show-controls">
+    <View style={{ position: "absolute", bottom: bottomInset + 16, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, borderRadius: 28, backgroundColor: colors["stage-bar"] }} onStartShouldSetResponder={() => true} onTouchStart={wake} testID="show-controls">
       <IconButton icon="left" label={t("ui.show.previous")} onPress={onPrevious} testID="show-prev" />
-      <AppText variant="ui-label" style={{ color: "#ffffff", minWidth: 56, textAlign: "center" }} testID="show-count">{t("ui.show.count", { current: page, total })}</AppText>
+      <AppText variant="ui-label" style={{ color: colors["on-stage"], minWidth: 56, textAlign: "center" }} testID="show-count">{t("ui.show.count", { current: page, total })}</AppText>
       <IconButton icon="right" label={t("ui.show.next")} onPress={onNext} testID="show-next" />
       <IconButton icon="close" label={t("ui.show.exit")} onPress={onExit} testID="show-exit" />
     </View>

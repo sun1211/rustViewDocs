@@ -32,15 +32,31 @@ export function HomeState({ recents, now, onOpen, onOpenRecent, onClearRecents }
   const theme = useTheme();
   return (
     <ScrollView contentContainerStyle={{ padding: theme.space[4], gap: theme.space[4], alignItems: "stretch" }} keyboardShouldPersistTaps="handled" testID="empty-state">
-      <View style={{ alignItems: "center", gap: theme.space[3], padding: theme.space[5], borderRadius: theme.radius.lg, borderWidth: 1, borderStyle: "dashed", borderColor: theme.colors["border-strong"] }}>
-        <Icon name="upload" size={32} color={theme.colors.accent} />
-        <AppText variant="ui-title">{t("mobile.home.title")}</AppText>
+      <View style={{ alignItems: "center", gap: theme.space[3], paddingVertical: 48, paddingHorizontal: theme.space[5], borderRadius: theme.radius.xl, borderWidth: 1.5, borderStyle: "dashed", borderColor: theme.colors["border-strong"], backgroundColor: theme.colors.topbar }}>
+        <StateIcon name="upload" color={theme.colors["text-muted"]} />
+        <AppText variant="ui-display" style={{ textAlign: "center" }}>{t("mobile.home.title")}</AppText>
         <AppText muted style={{ textAlign: "center" }}>{t("mobile.home.text")}</AppText>
         <Button label={t("ui.open-file")} primary onPress={onOpen} testID="open-file-button" />
         <FormatList />
       </View>
       {renderRecents(recents, now, onOpenRecent, onClearRecents)}
     </ScrollView>
+  );
+}
+
+/** The icon tile of an empty or error state (design `.vd-state__icon`): 64 px, radius-lg, panel fill, hairline and the card shadow. */
+function StateIcon({ name, color }: { readonly name: IconName; readonly color: string }): ReactElement {
+  // The tile is decorative: the headline below says what happened, so the icon is hidden from screen readers
+  const theme = useTheme();
+  // The shadow props are the iOS form of `shadow-card`; `elevation` is the Android one
+  return (
+    <View
+      style={{ width: 64, height: 64, alignItems: "center", justifyContent: "center", borderRadius: theme.radius.lg, backgroundColor: theme.colors.topbar, borderWidth: 1, borderColor: theme.colors.border, shadowColor: theme.colors.text, shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 2 }}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Icon name={name} size={28} color={color} />
+    </View>
   );
 }
 
@@ -170,8 +186,8 @@ export function ErrorState({ error, onRetry, onChoose }: ErrorStateProps): React
   const theme = useTheme();
   return (
     <View style={styles.center} accessibilityRole="alert" testID="error-state">
-      <Icon name="alert" size={32} color={theme.colors.danger} />
-      <AppText variant="ui-title" style={{ textAlign: "center" }}>{t("ui.error.title")}</AppText>
+      <StateIcon name="alert" color={theme.colors.danger} />
+      <AppText variant="ui-display" style={{ textAlign: "center" }}>{t("ui.error.title")}</AppText>
       <AppText muted style={{ textAlign: "center" }} testID="error-detail">{t(error.key, describeErrorParams(error.params))}</AppText>
       <View style={{ flexDirection: "row", gap: theme.space[2], flexWrap: "wrap", justifyContent: "center" }}>
         {renderRetry(onRetry)}
@@ -200,8 +216,8 @@ export function EngineStoppedState({ onRestart }: EngineStoppedProps): ReactElem
   const theme = useTheme();
   return (
     <View style={styles.center} accessibilityRole="alert" testID="engine-stopped">
-      <Icon name="alert" size={32} color={theme.colors.danger} />
-      <AppText variant="ui-title" style={{ textAlign: "center" }}>{t("ui.engine.stopped")}</AppText>
+      <StateIcon name="alert" color={theme.colors.danger} />
+      <AppText variant="ui-display" style={{ textAlign: "center" }}>{t("ui.engine.stopped")}</AppText>
       <Button label={t("ui.engine.restart")} primary onPress={onRestart} testID="engine-restart" />
     </View>
   );

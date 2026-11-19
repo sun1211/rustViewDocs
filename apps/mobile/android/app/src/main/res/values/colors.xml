@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Background layer of the adaptive launcher icon (the design's light canvas) -->
-    <color name="ic_launcher_background">#F1F3F4</color>
+    <color name="ic_launcher_background">#F2F3F8</color>
     <!-- Splash background in dark mode (values-night-v31/styles.xml): the dark canvas of the design, packages/tokens -->
-    <color name="splash_background_night">#2B2B2B</color>
+    <color name="splash_background_night">#0D0F14</color>
 </resources>

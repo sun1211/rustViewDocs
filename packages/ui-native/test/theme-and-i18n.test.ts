@@ -1,6 +1,6 @@
 // The design tokens as theme objects, and the shared message catalog (plan MOB-19): every token reaches the theme, the formatter is the
 // one core ships, and every message key a screen asks for exists.
-import { COLORS, RADIUS, SIZE, SPACE, TYPE } from "@viewdocs/tokens";
+import { COLORS, RADIUS, SIZE, SPACE, TYPE, TYPE_TRACKING } from "@viewdocs/tokens";
 import { createTheme, resolveTheme } from "../src/theme/theme";
 import { messageKeys, t } from "../src/i18n";
 
@@ -19,6 +19,21 @@ describe("theme", () => {
     expect(Object.keys(light.text)).toEqual(Object.keys(TYPE));
     // 3. Touch targets are 44
     expect(light.size.touch).toBe(44);
+  });
+
+  it("[F-NATIVE-01] revision 2 of the design system reaches the theme: the new radii, the brand gradient and the tight display tracking", () => {
+    // 1. The radius scale grows with the object; xs and xl are the two new steps
+    const light = createTheme("light");
+    expect(light.radius.xs).toBe(RADIUS["radius-xs"]);
+    expect(light.radius.xl).toBe(RADIUS["radius-xl"]);
+    expect(light.radius.sm).toBe(8);
+    // 2. The gradient is rose, violet, sky in the theme's own hues, at 0, 45 and 100 percent
+    expect(light.gradient.colors).toEqual([COLORS.light["hue-rose"], COLORS.light["hue-violet"], COLORS.light["hue-sky"]]);
+    expect(light.gradient.locations).toEqual([0, 0.45, 1]);
+    expect(createTheme("dark").gradient.colors[0]).toBe(COLORS.dark["hue-rose"]);
+    // 3. The display style is 24/32 light and tracked at -0.01em (in pixels); the others are not tracked
+    expect(light.text["ui-display"]).toEqual({ size: 24, line: 32, weight: "400", tracking: (TYPE_TRACKING["ui-display"] ?? 0) * 24 });
+    expect(light.text["ui-body"].tracking).toBe(0);
   });
 
   it("[F-NATIVE-02] 'auto' follows the system setting and the other two choices are explicit", () => {

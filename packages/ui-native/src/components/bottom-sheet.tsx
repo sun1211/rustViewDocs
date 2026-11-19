@@ -18,7 +18,7 @@ export function BottomSheet({ title, onClose, testID, children }: BottomSheetPro
   // Bottom padding keeps the last row clear of the home indicator on phones with a gesture bar
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const styles = useMemo(() => createStyles(theme.colors.scrim, theme.colors.topbar, theme.colors["border-strong"], theme.radius.lg, theme.space[4]), [theme]);
+  const styles = useMemo(() => createStyles(theme.colors.scrim, theme.colors.topbar, theme.colors["border-strong"], theme.radius.xl), [theme]);
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose} supportedOrientations={["portrait", "landscape"]}>
       <View style={styles.fill} testID={testID}>
@@ -40,12 +40,12 @@ function renderTitle(title: string | undefined): ReactElement | undefined {
 }
 
 /** Static styles, built once per theme. */
-function createStyles(scrim: string, surface: string, grab: string, radius: number, pad: number): { readonly fill: ViewStyle; readonly scrim: ViewStyle; readonly sheet: ViewStyle; readonly grab: ViewStyle } {
-  // One fill for the modal, a scrim behind the panel, and rounded top corners on the panel (design "BottomSheet")
+function createStyles(scrim: string, surface: string, grab: string, radius: number): { readonly fill: ViewStyle; readonly scrim: ViewStyle; readonly sheet: ViewStyle; readonly grab: ViewStyle } {
+  // One fill for the modal, a scrim behind the panel, and rounded top corners on the panel (design "BottomSheet": radius-xl, 10 px above the handle, 8 px under it)
   return StyleSheet.create({
     fill: { flex: 1, justifyContent: "flex-end" },
     scrim: { ...StyleSheet.absoluteFill as object, backgroundColor: scrim },
-    sheet: { backgroundColor: surface, borderTopLeftRadius: radius, borderTopRightRadius: radius, paddingTop: pad / 2 },
-    grab: { alignSelf: "center", width: 36, height: 4, borderRadius: 2, backgroundColor: grab, marginBottom: pad / 2 },
+    sheet: { backgroundColor: surface, borderTopLeftRadius: radius, borderTopRightRadius: radius, paddingTop: 10 },
+    grab: { alignSelf: "center", width: 36, height: 4, borderRadius: 2, backgroundColor: grab, marginBottom: 8 },
   });
 }

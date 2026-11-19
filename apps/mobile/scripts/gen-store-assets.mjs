@@ -17,7 +17,7 @@ const metaDir = resolve(here, "../store/android/metadata/en-US");
 const iconDir = resolve(here, "../store/android/icon-sources");
 
 // 2. The launcher background is the design's light canvas
-const LAUNCHER_BG = "#F1F3F4";
+const LAUNCHER_BG = "#F2F3F8";
 // Single quotes only: FONT is placed inside style="..." attributes, a double quote would end the attribute early
 const FONT = `Inter, 'Segoe UI', system-ui, -apple-system, sans-serif`;
 

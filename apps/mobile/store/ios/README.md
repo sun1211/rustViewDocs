@@ -8,7 +8,7 @@ Connect they map one to one. The overview, the permission audit and the owner-on
 | Part | State |
 |---|---|
 | App icon | `ios/ViewDocs/Images.xcassets/AppIcon.appiconset`: one 1024 × 1024 PNG, opaque, no alpha channel (App Store Connect rejects an icon with one); Xcode makes every other size. Made by `scripts/gen-ios-assets.mjs` from the same artwork as `store/android/metadata/en-US/images/icon.png` |
-| Launch screen | `LaunchScreen.storyboard`: the logo on the `LaunchBackground` colour (light `#F1F3F4`, dark `#2B2B2B`, the design canvas). No text, so nothing can be stale or untranslated. Apple forbids run-time attributes in a launch screen, so the rounded corners are in the image |
+| Launch screen | `LaunchScreen.storyboard`: the logo on the `LaunchBackground` colour (light `#F2F3F8`, dark `#0D0F14`, the design canvas). No text, so nothing can be stale or untranslated. Apple forbids run-time attributes in a launch screen, so the rounded corners are in the image |
 | `Info.plist` | display name, version from the build settings, category Productivity, **no usage description of any kind** |
 | Privacy manifest | `ios/ViewDocs/PrivacyInfo.xcprivacy`: no tracking, no collected data, and the required-reason API entries (file timestamps `C617.1` / `0A2A.1`, boot time `35F9.1`, disk space `85F4.1` / `E174.1`, user defaults `CA92.1`) that React Native and `react-native-fs` use. The libraries' own manifests are bundled by the build (`RNFS_PrivacyInfo.bundle`, `React-cxxreact_privacy.bundle`, `React-timing_privacy.bundle` were present in the Release build) |
 | Devices | iPhone and iPad (`TARGETED_DEVICE_FAMILY = 1,2`), iOS 15.1 and later |
