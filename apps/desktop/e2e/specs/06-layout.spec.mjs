@@ -175,7 +175,8 @@ await suite("Layout and design system", {}, async () => {
     check((await bg(".vd-topbar")) === rgb(COLORS.dark.topbar), `top bar ${await bg(".vd-topbar")}`);
     check((await bg(".vd-canvas")) === rgb(COLORS.dark.canvas), "canvas");
     check((await bg(".vd-sidebar")) === rgb(COLORS.dark.sidebar), "sidebar");
-    check((await bg(".vd-statusbar")) === rgb(COLORS.dark.sidebar), "status bar uses the sidebar surface");
+    // The status bar is a floating pill on the panel surface (design revision 2), no longer the sidebar well
+    check((await bg(".vd-statusbar")) === rgb(COLORS.dark.topbar), "status bar uses the panel surface");
     // 2. The pages keep white paper in the dark theme
     check((await canvasColour("page-canvas")).every((v) => v > 245), "page paper is white");
     check((await bg(".vd-pagebox")) === "rgb(255, 255, 255)", "page box is white");
@@ -212,19 +213,19 @@ await suite("Layout and design system", {}, async () => {
     await openAndWait(fixtures().budget, "Budget 2026.xlsx", "sheet-canvas");
     const h = async (selector) => Math.round((await page().locator(selector).first().boundingBox()).height);
     const w = async (selector) => Math.round((await page().locator(selector).first().boundingBox()).width);
-    check((await h(".vd-topbar")) === 48, `top bar ${await h(".vd-topbar")}`);
+    check((await h(".vd-topbar")) === 52, `top bar ${await h(".vd-topbar")}`);
     check((await h(".vd-statusbar")) === 28, `status bar ${await h(".vd-statusbar")}`);
     check((await h(".vd-cellbar")) === 32, `cell bar ${await h(".vd-cellbar")}`);
     check((await h(".vd-sheettabs")) === 32, `sheet tabs ${await h(".vd-sheettabs")}`);
-    check((await h(".vd-topbar .vd-iconbtn")) === 36 && (await w(".vd-topbar .vd-iconbtn")) === 36, "top bar icon button 36 x 36");
-    // The document tab strip: 36 px above the top bar, with a 28 px "+"; a tab fills what is left under the strip's 1 px border and 4 px top padding (31 px)
-    check((await h(".vd-tabstrip")) === 36, `tab strip ${await h(".vd-tabstrip")}`);
-    check((await h(".vd-tabstrip .vd-iconbtn")) === 28 && (await w(".vd-tabstrip .vd-iconbtn")) === 28, "tab strip add button 28 x 28");
-    check((await h(".vd-doctab")) === 31, `document tab ${await h(".vd-doctab")}`);
-    check((await h(".vd-file")) === 36, `file chip ${await h(".vd-file")}`);
+    check((await h(".vd-topbar .vd-iconbtn")) === 40 && (await w(".vd-topbar .vd-iconbtn")) === 40, "top bar icon button 40 x 40");
+    // The document tab strip: 48 px above the top bar (8 px gap, then 40 px of pills), with a 40 px round "+"; a tab fills the 40 px under the gap
+    check((await h(".vd-tabstrip")) === 48, `tab strip ${await h(".vd-tabstrip")}`);
+    check((await h(".vd-tabstrip .vd-iconbtn")) === 40 && (await w(".vd-tabstrip .vd-iconbtn")) === 40, "tab strip add button 40 x 40");
+    check((await h(".vd-doctab")) === 40, `document tab ${await h(".vd-doctab")}`);
+    check((await h(".vd-file")) === 40, `file chip ${await h(".vd-file")}`);
     // 2. The search bar and the sidebar when they are open
     await press("ControlOrMeta+f");
-    check((await h(".vd-search")) === 44, `search bar ${await h(".vd-search")}`);
+    check((await h(".vd-search")) === 48, `search bar ${await h(".vd-search")}`);
     await press("Escape");
     await press("F4");
     check((await w(".vd-sidebar")) === 240, `sidebar ${await w(".vd-sidebar")}`);
@@ -233,7 +234,7 @@ await suite("Layout and design system", {}, async () => {
     // 3. Then the Word-only parts: the page box, the thumbnails and the gap between pages
     await openAndWait(fixtures().report, "Quarterly report.docx");
     check((await w(".vd-sidebar")) === 240, "word sidebar 240 px");
-    check((await w(".vd-pageinput")) === 44 && (await h(".vd-pageinput")) === 28, "page box 44 x 28");
+    check((await w(".vd-pageinput")) === 48 && (await h(".vd-pageinput")) === 32, "page box 48 x 32");
     check((await w(".vd-thumb--page .vd-thumb__img")) === 120, "page thumbnails are 120 px wide");
     const gap = await page().evaluate(() => { const f = [...document.querySelectorAll('[data-testid="page-frame"]')].sort((a, b) => Number(a.dataset.page) - Number(b.dataset.page)); return f.length > 1 ? Math.round(f[1].getBoundingClientRect().top - f[0].getBoundingClientRect().bottom) : 16; });
     check(gap === 16, `pages are 16 px apart (${gap})`);

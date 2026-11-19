@@ -202,11 +202,12 @@ await suite("Dialogs and messages", {}, async () => {
 async function app_open_tall() {
   // 1. Start the open of the large sheet
   await openFile(fixtures().tall);
-  // The home screen shows the skeleton and the 2 px bar under the top bar while the file is read and parsed
+  // The home screen shows the skeleton and the 4 px bar under the top bar while the file is read and parsed
   await page().waitForFunction(() => document.querySelector('[data-testid="loading-bar"]') !== null, undefined, { timeout: 4000 });
-  // 2. A thin progress bar with a progressbar role and the page skeleton are visible meanwhile
+  // 2. A thin progress bar with a progressbar role and the page skeleton are visible meanwhile; the bar is drawn with the brand gradient
   const bar = await byId("loading-bar").boundingBox();
-  check(Math.round(bar.height) === 2, `progress bar is 2 px high (${bar.height})`);
+  check(Math.round(bar.height) === 4, `progress bar is 4 px high (${bar.height})`);
+  check((await page().locator('[data-testid="loading-bar"] i').evaluate((e) => getComputedStyle(e).backgroundImage)).startsWith("linear-gradient"), "progress is drawn with the brand gradient");
   check((await byId("loading-bar").getAttribute("role")) === "progressbar", "progressbar role");
   check((await count("opening-skeleton")) === 1, "skeleton page");
   await expectDocument("Tall sheet.xlsx");

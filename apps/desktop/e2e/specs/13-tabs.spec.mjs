@@ -30,7 +30,7 @@ async function openThree() {
 }
 
 await suite("Document tabs", {}, async () => {
-  await test("[F-DESK-170] each open file is a tab in a 36 px strip above the top bar: format icon, name, the active one marked, the full name as tooltip", async () => {
+  await test("[F-DESK-170] each open file is a tab in a 48 px strip above the top bar: format icon, name, the active one marked, the full name as tooltip", async () => {
     await fresh();
     // 1. The home screen has no strip: there is nothing to switch between
     check((await count("tab-strip")) === 0, "no tab strip on the home screen");
@@ -38,18 +38,21 @@ await suite("Document tabs", {}, async () => {
     await openThree();
     check(JSON.stringify(await tabNames()) === JSON.stringify(["Quarterly report.docx", "Budget 2026.xlsx", "Pitch deck.pptx"]), `tabs: ${await tabNames()}`);
     check((await activeName()) === "Pitch deck.pptx", `active tab: ${await activeName()}`);
-    // 3. The strip is 36 px high and sits directly above the top bar
+    // 3. The strip is 48 px high (an 8 px gap, then 40 px pills) and sits directly above the top bar's 8 px margin
     const strip = await byId("tab-strip").boundingBox();
     const top = await page().locator(".vd-topbar").boundingBox();
-    check(Math.round(strip.height) === 36, `strip height ${strip.height}`);
-    check(Math.abs(strip.y + strip.height - top.y) <= 1, "the strip is directly above the top bar");
+    check(Math.round(strip.height) === 48, `strip height ${strip.height}`);
+    check(Math.abs(strip.y + strip.height + 8 - top.y) <= 1, "the strip is directly above the top bar (its 8 px margin between)");
     // 4. Each tab shows its format icon; exactly one is selected; the tooltip is the full name
     check((await page().locator('[data-testid="doc-tab"] .vd-icon').count()) >= 3, "an icon on every tab");
     const selected = await page().locator('[data-testid="doc-tab-select"]').evaluateAll((els) => els.map((e) => e.getAttribute("aria-selected")));
     check(JSON.stringify(selected) === JSON.stringify(["false", "false", "true"]), `aria-selected: ${selected}`);
     check((await byId("doc-tab-select").first().getAttribute("title")) === "Quarterly report.docx", "the tooltip is the full file name");
-    // 5. The active tab uses the selected style: the accent edge
+    // 5. The active tab wears the brand gradient (the design's one exception to the accent-tint rule); the others are plain panel pills
     check((await page().locator(".vd-doctab.is-active").count()) === 1, "one active tab");
+    const gradient = await page().locator(".vd-doctab.is-active").evaluate((e) => getComputedStyle(e).backgroundImage);
+    check(gradient.startsWith("linear-gradient"), `the active tab is drawn with the brand gradient (${gradient.slice(0, 40)})`);
+    check((await page().locator(".vd-doctab:not(.is-active)").first().evaluate((e) => getComputedStyle(e).backgroundImage)) === "none", "an inactive tab has no gradient");
     await goHome();
     check((await count("tab-strip")) === 0, "the strip goes away with the last document");
   });
