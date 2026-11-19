@@ -14,7 +14,7 @@ of what only the owner can do.
 | Screenshots | 8 phone screenshots and the feature graphic (drawn from the design frames) | **not produced**: see `ios/README.md` |
 | Permissions | none in the release manifest (see the audit below) | none; no usage descriptions |
 | Privacy declaration | answers in `android/README.md` (Data safety) | answers in `ios/README.md` (App Privacy), `PrivacyInfo.xcprivacy` |
-| Version | 1.0 (code 1), `pnpm version:set` keeps both platforms equal | 1.0 (build 1) |
+| Version | 1.0 (code 1), `pnpm version:set` keeps both platforms and the in-app constant equal | 1.0 (build 1) |
 | Signing | **owner**: upload key outside the repository (config is ready) | **owner**: Apple team and certificates (automatic signing) |
 | Shipping build run | release build launched and 16 KB checked, see below | Release build run with the shipping smoke tests, 2026-11-17 |
 | First upload | **owner**: Play Console, internal testing track | **owner**: App Store Connect, TestFlight |
@@ -76,7 +76,7 @@ None of these can be decided or created from the repository. Each is a hard stop
 ## Versions
 
 ```bash
-pnpm --filter @viewdocs/mobile version:set 1.0.1        # name 1.0.1, build number one higher, both platforms
+pnpm --filter @viewdocs/mobile version:set 1.0.1        # name 1.0.1, build number one higher, both platforms and src/app-version.ts (shown in Settings)
 pnpm --filter @viewdocs/mobile version:set 1.1.0 20     # or give the build number
 pnpm --filter @viewdocs/mobile version:check            # run by `pnpm check:mobile`
 ```

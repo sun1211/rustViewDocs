@@ -125,6 +125,12 @@ async function readValue(supervisor: SeamProps["supervisor"], key: string): Prom
   if (key === "dialog") return snap.dialog?.kind ?? "none";
   // "none" until the first launch has saved a theme (it does so as soon as the first snapshot arrives)
   if (key === "theme") return snap.view.appTheme ?? "none";
+  // The other stored view settings the settings sheet changes, as plain text
+  if (key === "view-paper") return snap.view.paper;
+  if (key === "view-layout") return snap.view.layout;
+  if (key === "view-markup") return String(snap.view.showMarkup);
+  if (key === "view-gridlines") return String(snap.view.showGridlines);
+  if (key === "view-status-bar") return String(snap.view.showStatusBar);
   if (key === "show") return snap.show ? String(snap.show.step.slide) : "none";
   throw new Error(`unknown key: ${key}`);
 }

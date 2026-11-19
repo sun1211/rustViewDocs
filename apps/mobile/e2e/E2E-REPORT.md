@@ -424,6 +424,52 @@ Each case starts upright (portrait), opens `report` and waits for a drawn page.
 - **Expected output:** The tap on the chip opens the properties dialog.
 - **Latest result:** iOS Debug pass; Android Debug pass; Android e2eRelease **fail, open**; 2026-11-17.
 
+### Settings (`specs/10-settings.e2e.ts`, new, not run)
+
+The settings sheet of the phone home screen (plan MOB-27): the gear in the home top bar opens a tall bottom sheet; every row is a stored setting that is saved at once. Each case starts from a wiped app (`launchFresh`). The `read` hook gained the keys `view-paper`, `view-layout`, `view-markup`, `view-gridlines` and `view-status-bar`.
+
+**Latest result for the five cases: not run (written 2026-11-19).** One attempt on the Android emulator (`android.emu.debug`) built the app (`BUILD SUCCESSFUL`) but ran against a Metro server that was already on port 8081 without the E2E hooks, so the first case failed at launch for that reason alone and the run was stopped; it says nothing about the cases. Detox fixes the debug port at 8081, so a run needs that port free and `pnpm start:e2e` running. The same behaviour is covered by the Jest cases `[F-NATIVE-13]` to `[F-NATIVE-16]` and the Vitest cases `[F-MOB-13]`, `[F-MOB-14]`, which pass.
+
+#### `[F-MOB-83]` the home top bar opens the settings sheet with its four groups, and Done closes it
+
+- **Input:** A fresh install on the home screen.
+- **Flow:** 1) Tap the gear in the top bar; the sheet opens with Appearance and the theme and paper rows in view. 2) Scroll the body to the gridlines, Clear recent files and version rows; read "Version" plus the app version. 3) Tap Done.
+- **Purpose:** Guards the way into the sheet and that all four groups exist.
+- **Expected output:** The sheet exists, shows "Appearance", `setting-theme` and `setting-paper`, then the lower rows and the version text; after Done the sheet is gone and the Open file button shows.
+- **Latest result:** not run, 2026-11-19.
+
+#### `[F-MOB-84]` the theme chips save the choice at once, and it survives a restart
+
+- **Input:** A fresh install (the first launch saved the device's own theme).
+- **Flow:** 1) Read `theme` (`light` or `dark`). 2) Open the sheet, tap Dark, then Light, then Dark, reading `theme` each time. 3) Tap Done and relaunch the app; read `theme`.
+- **Purpose:** Guards that the chips write the stored theme immediately and that it is kept.
+- **Expected output:** `theme` follows each chip (`dark`, `light`, `dark`) and is `dark` after the relaunch.
+- **Latest result:** not run, 2026-11-19.
+
+#### `[F-MOB-85]` paper, layout and the three switches are saved as the settings they stand for
+
+- **Input:** A fresh install on a phone.
+- **Flow:** 1) Tap the Sepia paper chip and the Single page layout chip; read `view-paper` and `view-layout`; check that no Two pages chip exists. 2) Scroll to the switches; turn markup, gridlines and the status bar off, reading each stored value. 3) Turn the status bar back on. 4) Tap Done, relaunch, read paper, layout and markup.
+- **Purpose:** Guards the mapping of every row to one stored setting, that a phone offers no spread, and persistence.
+- **Expected output:** `view-paper` is `sepia`, `view-layout` is `single`, the switches read `false` and the status bar `true` again after a second press; after the relaunch paper is `sepia`, layout `single` and markup `false`.
+- **Latest result:** not run, 2026-11-19.
+
+#### `[F-MOB-86]` clearing the recent files asks first
+
+- **Input:** `report`, opened once and then the app relaunched, so the home screen lists it.
+- **Flow:** 1) Open the sheet and scroll to Clear recent files; read "1 file". 2) Tap the row; the question appears; tap Cancel; read `recents`. 3) Tap the row again and tap Clear; read `recents`. 4) Tap Done.
+- **Purpose:** Guards that the names are only removed after an explicit yes, and that Cancel changes nothing.
+- **Expected output:** After Cancel `recents` is still `Quarterly report.docx`; after Clear it is empty and the home screen has no recent list.
+- **Latest result:** not run, 2026-11-19. Note: the Android release configuration has an open problem opening Word fixtures (see the notes on 2026-11-17); this case opens one, so run it on the debug configuration.
+
+#### `[F-MOB-87]` About shows the version and opens the bundled fonts
+
+- **Input:** A fresh install.
+- **Flow:** 1) Open the sheet, scroll to the fonts row and read the version text. 2) Tap the fonts row; the page opens at its top. 3) Read the title, the Carlito row, scroll to the Noto Sans Math row. 4) Tap Back, then Done.
+- **Purpose:** Guards the About group, the fonts page and that a page opens at its top.
+- **Expected output:** "Version" plus the app version is visible; the fonts page shows "Bundled fonts", `font-carlito` and `font-noto-sans-math`; Back shows the theme row again; Done closes the sheet.
+- **Latest result:** not run, 2026-11-19.
+
 ### Lifecycle (`specs/09-lifecycle.e2e.ts`)
 
 #### `[F-MOB-64]` going to the background and coming back keeps the reader's place

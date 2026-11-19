@@ -1,7 +1,9 @@
-// The app's side of the UI's host bridge: whether the app is in the background (AppState), the motion and timing overrides, and the
-// cache probe the end-to-end build reads.
+// The app's side of the UI's host bridge: whether the app is in the background (AppState), the motion and timing overrides, the
+// cache probe the end-to-end build reads, and what the settings sheet's About group shows (the version and the bundled fonts).
 import { AppState } from "react-native";
 import type { HostBridge, UiStats } from "@viewdocs/ui-native";
+import { APP_VERSION } from "../app-version";
+import { fontCredits } from "./font-credits";
 
 /** What the bridge needs from the app. */
 export interface BridgeOptions {
@@ -34,6 +36,7 @@ export function createAppHostBridge(options: BridgeOptions): HostBridge {
       subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
       get: () => hidden,
     },
+    about: { version: APP_VERSION, fonts: fontCredits() },
     exposeStats: options.onUiStats,
     reduceMotion: options.reduceMotion,
     slideShowIdleMs: options.slideShowIdleMs,

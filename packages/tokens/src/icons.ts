@@ -6,7 +6,7 @@
 export type IconName =
   | "menu" | "file" | "pdf" | "vector" | "design" | "sheet" | "slides" | "left" | "right" | "up" | "down" | "minus" | "plus" | "search" | "full" | "play" | "more"
   | "close" | "layout" | "status" | "theme" | "info" | "keyboard" | "thumbs" | "list" | "folder" | "upload" | "alert" | "lock"
-  | "notes" | "grid" | "check" | "eye" | "eyeoff" | "stop" | "rotate" | "refresh" | "copy";
+  | "notes" | "grid" | "check" | "eye" | "eyeoff" | "stop" | "rotate" | "refresh" | "copy" | "settings" | "trash" | "moon";
 
 /** SVG path data per icon (the `more` glyph is three dots that each UI draws as circles). */
 export const ICON_PATHS: Readonly<Record<IconName, string>> = {
@@ -44,4 +44,8 @@ export const ICON_PATHS: Readonly<Record<IconName, string>> = {
   rotate: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
   refresh: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
   copy: "M9 9h10v11H9zM5 15V4h10",
+  // Added with the phone settings sheet (design revision "SettingsSheet"): the gear that opens it, the clear-recent-files row and the night glyph
+  settings: "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6",
+  trash: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5",
+  moon: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z",
 };

@@ -68,6 +68,11 @@ The native screens follow the "Mobile" group of the design sheet (390 px frames)
   layer with controls that hide after 2.5 s. The slide grid is a bottom sheet.
 - **Sheets** keep the cell bar and put the sheet tabs along the bottom; quick statistics are not shown on phones.
 - **Reduced motion** is respected: the loading bar is a still line.
+- **Settings sheet** (`SettingsSheet`, opened by the gear in the home top bar): built from the design's `Segmented`, `Switch` and `SettingRow`. Differences: the **Two pages** chip is offered on a
+  tablet only (a phone draws a spread as a column, so a saved spread shows as Continuous there); the paper chips keep the More menu's names (White, Dark, Sepia) instead of the sheet's Light;
+  the Page layout chip reads "Single page" as in the More menu; the paper row uses the `file` glyph (the design names `text`, which its `Icon` draws as `file` too); Clear recent files is off
+  while the list is empty; the knob slides for 120 ms unless the system asks for reduced motion; the "Bundled fonts" row opens a page listing each family with what it stands in for, its licence and
+  its styles; the version is the app's own constant (`src/app-version.ts`, kept equal to the platform projects by `scripts/set-version.mjs`). While a document is open the same settings stay in the More sheet.
 - New strings live in `packages/i18n/catalogs/en/mobile.json` (one catalog per feature); icons come from `@viewdocs/tokens` and are drawn with `react-native-svg`.
 - **Revision 2 on the phone:** every token flows through `createTheme()` (new radii `xs` and `xl`, the `gradient` stops, display tracking). The primary button is `action` (near-black),
   the others are panel-coloured with a hairline; the bottom sheet is `radius-xl`; the slide bar (`MobileNav`) is a floating card (60 pt, 12 pt from the sides, `radius-xl`, hairline);

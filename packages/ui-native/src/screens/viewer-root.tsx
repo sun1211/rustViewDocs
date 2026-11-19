@@ -10,6 +10,7 @@ import { ViewerProvider, useMemoryRelease, useNotifications, useRuntime, useSnap
 import { BREAKPOINT } from "@viewdocs/tokens";
 import { InfoDialog, LargeFileDialog, LinkConfirmDialog, PasswordDialog, WarningsDialog } from "../components/dialogs.js";
 import { LoadingBar } from "../components/loading-bar.js";
+import { IconButton } from "../components/icon-button.js";
 import { ErrorState, HomeState, Skeleton } from "../components/states.js";
 import { ToastStack } from "../components/toast-stack.js";
 import { AppText } from "../components/app-text.js";
@@ -19,10 +20,11 @@ import { resolveTheme } from "../theme/theme.js";
 import { useTheme } from "../theme/theme-context.js";
 import type { HostBridge } from "./host.js";
 import { PagedTextScreen } from "./paged-text-screen.js";
+import { SettingsSheet } from "./settings-sheet.js";
 import { SheetScreen } from "./sheet-screen.js";
 import { SlidesScreen } from "./slides-screen.js";
 import { SlideshowScreen } from "../viewers/slideshow-screen.js";
-import { ScreenContext, type ScreenServices } from "./screen-context.js";
+import { ScreenContext, useScreenServices, type ScreenServices } from "./screen-context.js";
 
 /** Props of the root. */
 export interface ViewerRootProps {
@@ -215,19 +217,45 @@ function getRetry(file: OpenedFile | undefined, viewer: ViewerApi): (() => void)
   return () => { void viewer.openFiles([file]); };
 }
 
-/** The home screen: open button and recents. */
+/** The home screen: open button and recents, with a Settings button in the top bar (design "MobileHomeScreen"). */
 function HomeScreen({ snapshot, viewer }: { readonly snapshot: NonNullable<ReturnType<typeof useSnapshot>>; readonly viewer: ViewerApi }): ReactElement {
-  // A header with the app name, then the open button and the recent files
+  // A header with the app name and the Settings button, then the open button and the recent files
   // The time is read once, so every row in the list uses the same "today"
+  // The sheet is the screen's own state: opened by the button, closed by Done, the scrim or the back gesture
   const theme = useTheme();
   const now = useRef(Date.now()).current;
+  const services = useScreenServices();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: theme.colors.canvas }} testID="home-screen">
-      <View style={{ height: theme.size.topbar, justifyContent: "center", paddingHorizontal: theme.space[4], backgroundColor: theme.colors.topbar, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
-        <AppText variant="ui-title" testID="app-title">{t("ui.app-name")}</AppText>
+      <View style={{ height: theme.size.topbar, flexDirection: "row", alignItems: "center", paddingLeft: theme.space[4], paddingRight: theme.space[2], backgroundColor: theme.colors.topbar, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
+        <View style={{ flex: 1 }}>
+          <AppText variant="ui-title" testID="app-title">{t("ui.app-name")}</AppText>
+        </View>
+        <IconButton icon="settings" label={t("mobile.settings.title")} active={settingsOpen} onPress={() => { setSettingsOpen(true); }} testID="settings-button" />
       </View>
       <HomeState recents={snapshot.recents} now={now} onOpen={() => { void viewer.pickAndOpen(); }} onOpenRecent={(id) => { void viewer.openRecent(id); }} onClearRecents={() => { void viewer.clearRecents(); }} />
+      {renderSettings(settingsOpen, snapshot, viewer, services, () => { setSettingsOpen(false); })}
     </SafeAreaView>
+  );
+}
+
+/** The settings sheet, while it is open. Each change goes to the viewer at once and comes back in the next snapshot. */
+function renderSettings(open: boolean, snapshot: NonNullable<ReturnType<typeof useSnapshot>>, viewer: ViewerApi, services: ScreenServices, close: () => void): ReactElement | undefined {
+  // 1. Closed: nothing is drawn, so the sheet's own state (page, question) starts fresh the next time
+  if (!open) return undefined;
+  // 2. Every value shown is read from the snapshot and every change is sent through the viewer, so the sheet keeps no copy of the settings
+  return (
+    <SettingsSheet
+      view={snapshot.view}
+      recentCount={snapshot.recents.length}
+      tablet={services.tablet}
+      reduceMotion={services.reduceMotion}
+      about={services.host.about}
+      onChange={(patch) => { void viewer.updateView(patch); }}
+      onClearRecents={() => { void viewer.clearRecents(); }}
+      onClose={close}
+    />
   );
 }
 

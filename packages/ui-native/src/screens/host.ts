@@ -16,9 +16,29 @@ export interface HiddenSource {
   get(): boolean;
 }
 
+/** One bundled font family, as the About list shows it (the app builds these from the font pack's manifest). */
+export interface FontCredit {
+  readonly family: string;
+  /** How many styles of the family are bundled (regular, bold, italic, bold italic). */
+  readonly styles: number;
+  /** The licence identifier from the manifest, e.g. "OFL-1.1". */
+  readonly licence: string;
+  /** The names of the fonts this one stands in for (Carlito for Calibri); empty for a symbol fallback. */
+  readonly substitutes: readonly string[];
+}
+
+/** What the settings sheet's About group shows. */
+export interface AboutInfo {
+  /** The app's version name, the same on both platforms (`scripts/set-version.mjs` keeps it in step). */
+  readonly version: string;
+  readonly fonts: readonly FontCredit[];
+}
+
 /** Platform services the screens need beyond the viewer API. */
 export interface HostBridge {
   readonly hidden: HiddenSource;
+  /** The version and the bundled fonts for the settings sheet; without it the About group is left out. */
+  readonly about?: AboutInfo | undefined;
   /** Calls `listener` when the system warns that memory is low (iOS `memoryWarning`); returns the unsubscribe function. */
   onMemoryWarning?(listener: () => void): () => void;
   /** Overrides the system's reduce-motion setting (end-to-end builds ask for it: an endless animation keeps Detox from seeing the app idle). */

@@ -391,6 +391,8 @@ simulator (iPhone 17, iOS 26.5); Jest and Vitest ids run in `pnpm test`.
 | F-MOB-10 | parses plain JSON and the hex form the driver sends (iOS turns typed quotes into curly ones) | MOB-33 | `apps/mobile/test/` | done |
 | F-MOB-11 | executes each command against the app and answers with its own id so a stale answer is never mistaken for it | MOB-33 | `apps/mobile/test/` | done |
 | F-MOB-12 | queues picker answers in order and cancels when none is queued (system UI cannot be driven) | MOB-33 | `apps/mobile/test/` | done |
+| F-MOB-13 | the About credits list each bundled font family once, with its styles, licence and what it stands in for, read from the font pack's manifest | MOB-27 | `apps/mobile/test/` | done |
+| F-MOB-14 | the version the settings sheet shows is the Android versionName | MOB-27 | `apps/mobile/test/` | done |
 | F-MOB-20 | a fresh install shows the home screen with the open button, the supported formats and no recent files | MOB-35 | `apps/mobile/e2e/specs/` | done |
 | F-MOB-21 | the Open file button asks the picker and opens what it answers: the first page is drawn | MOB-35 | `apps/mobile/e2e/specs/` | done |
 | F-MOB-22 | a cancelled picker leaves the home screen as it was | MOB-35 | `apps/mobile/e2e/specs/` | done |
@@ -442,6 +444,11 @@ simulator (iPhone 17, iOS 26.5); Jest and Vitest ids run in `pnpm test`.
 | F-MOB-80 | cold starts of the shipping build show the home screen every time, with nothing recent and none of the test seam | MOB-35 | `apps/mobile/e2e/real/` | done |
 | F-MOB-81 | going to the background and coming back leaves the home screen as it was (shipping build) | MOB-35 | `apps/mobile/e2e/real/` | done |
 | F-MOB-82 | the formula bar's chevron opens the formula text to every line and closes it again | MOB-35 | `apps/mobile/e2e/specs/` | done |
+| F-MOB-83 | the home top bar opens the settings sheet with its four groups, and Done closes it | MOB-35 | `apps/mobile/e2e/specs/` | written, not run |
+| F-MOB-84 | the theme chips save the choice at once, and the saved theme is still there after the app restarts | MOB-35 | `apps/mobile/e2e/specs/` | written, not run |
+| F-MOB-85 | paper, layout and the three switches are saved as the stored settings they stand for; a phone offers no two-page layout | MOB-35 | `apps/mobile/e2e/specs/` | written, not run |
+| F-MOB-86 | clearing the recent files asks first: Cancel keeps the list, Clear empties it, and the files are not touched | MOB-35 | `apps/mobile/e2e/specs/` | written, not run |
+| F-MOB-87 | About shows the version and opens the bundled fonts with their licences; Back returns to the settings | MOB-35 | `apps/mobile/e2e/specs/` | written, not run |
 | F-NATIVE-01 | a theme carries every colour of its token set and the shared spacing, radii, sizes and type scale | MOB-20…28 | `packages/ui-native/test/` | done |
 | F-NATIVE-02 | with no saved choice the system decides, and a saved light or dark choice wins over it | MOB-20…28 | `packages/ui-native/test/` | done |
 | F-NATIVE-03 | fills placeholders and plural branches from the shared catalog; an unknown key shows itself | MOB-20…28 | `packages/ui-native/test/` | done |
@@ -454,6 +461,10 @@ simulator (iPhone 17, iOS 26.5); Jest and Vitest ids run in `pnpm test`.
 | F-NATIVE-10 | an error says what is wrong and offers Try again only while the file is known | MOB-20…28 | `packages/ui-native/test/` | done |
 | F-NATIVE-11 | the items depend on the kind, never exceed eight, and leave out the keyboard shortcuts on a phone | MOB-20…28 | `packages/ui-native/test/` | done |
 | F-NATIVE-12 | the formula is selectable text; the chevron opens it to the whole text and closes it again | MOB-20…28 | `packages/ui-native/test/` | done |
+| F-NATIVE-13 | a segmented control marks the chosen chip as checked and reports a different choice, never the chosen one again | MOB-27 | `packages/ui-native/test/` | done |
+| F-NATIVE-14 | a switch says whether it is on and reports the opposite when pressed | MOB-27 | `packages/ui-native/test/` | done |
+| F-NATIVE-15 | the settings sheet has the design's groups and rows, saves each choice at once as one stored setting, asks before clearing the recent list, and opens the bundled fonts and the version | MOB-27 | `packages/ui-native/test/` | done |
+| F-NATIVE-16 | the layout choices and the words of the fonts page come from the device and the catalog | MOB-27 | `packages/ui-native/test/` | done |
 
 ---
 
@@ -533,7 +544,7 @@ simulator (iPhone 17, iOS 26.5); nothing was run on a physical device, an iPad o
 | MOB-24 slides | done | pager, grid, notes, slide show with the engine's frames. No media (declared `none`) |
 | MOB-25 dialogs | done | password (wrong, cancel), link, large file, warnings, properties, failed open, opening progress |
 | MOB-26 search | partial | find bar, hits, stepping, did-you-mean, outline filter. The command palette and search across documents are not built |
-| MOB-27 home and settings | partial | home with open, recents (filter, clear), errors. Theme is in the More sheet; there is no settings screen or font-licence list |
+| MOB-27 home and settings | done, device run pending | home with open, recents (filter, clear), errors, and the settings sheet of the design (Settings button in the home top bar): theme, paper, layout, markup, gridlines, status bar, Clear recent files (asks first), About with the bundled fonts and the version (F-NATIVE-13…16, F-MOB-13, 14 pass; the Detox cases F-MOB-83…87 are written and not yet run on a device) |
 | MOB-28 accessibility | partial | labels and roles on every control, live regions for notices, reduced motion respected. Page text for screen readers and Dynamic Type checks are not done |
 | MOB-29 composition and navigation | partial | one shell and screens by kind; no navigation stack, no Android back handling, tablet layout only offers spreads |
 | MOB-30 iOS "Open in" | not done | |

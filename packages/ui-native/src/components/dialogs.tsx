@@ -91,9 +91,10 @@ interface ConfirmDialogProps {
   readonly icon: IconName;
   readonly tone: ModalTone;
   readonly message: string;
-  /** What the question is about (a URL, a file name and size). */
+  /** What the question is about (a URL, a file name and size); the box is left out when there is none. */
   readonly detail?: ReactElement | undefined;
-  readonly hint: string;
+  /** A line of reassurance under the question; left out when there is none. */
+  readonly hint?: string | undefined;
   readonly confirmLabel: string;
   readonly cancelLabel: string;
   readonly onAnswer: (confirmed: boolean) => void;
@@ -122,9 +123,47 @@ function ConfirmDialog(p: ConfirmDialogProps): ReactElement {
       )}
     >
       <AppText>{p.message}</AppText>
-      <View style={{ marginTop: 12, padding: 12, borderRadius: theme.radius.sm, backgroundColor: theme.colors.hover, borderWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.border }}>{p.detail}</View>
-      <AppText variant="ui-small" muted style={{ marginTop: 8 }}>{p.hint}</AppText>
+      {renderDetail(p.detail, theme)}
+      {renderConfirmHint(p.hint)}
     </CardModal>
+  );
+}
+
+/** The box that says what the question is about, when the caller has something to put in it. */
+function renderDetail(detail: ReactElement | undefined, theme: ReturnType<typeof useTheme>): ReactElement | undefined {
+  // Questions with nothing to name (clearing the recent list) get no empty box
+  if (detail === undefined) return undefined;
+  return <View style={{ marginTop: 12, padding: 12, borderRadius: theme.radius.sm, backgroundColor: theme.colors.hover, borderWidth: StyleSheet.hairlineWidth, borderColor: theme.colors.border }}>{detail}</View>;
+}
+
+/** The small reassurance line under a question, when there is one. */
+function renderConfirmHint(hint: string | undefined): ReactElement | undefined {
+  if (hint === undefined) return undefined;
+  return <AppText variant="ui-small" muted style={{ marginTop: 8 }}>{hint}</AppText>;
+}
+
+/** Props of the clear-recent-files question. */
+export interface ClearRecentsDialogProps {
+  readonly onAnswer: (clear: boolean) => void;
+}
+
+/** "Clear recent files?": asks first because the list cannot be brought back; only names are removed, never the files (design "ConfirmModal"). */
+export function ClearRecentsDialog({ onAnswer }: ClearRecentsDialogProps): ReactElement {
+  // A caution, not an alarm: nothing on the device is deleted, so the badge is the warning tone and the confirm button says "Clear"
+  // Cancel is the first answer and "Clear" the primary one placed last, like the other questions; the ids are the E2E handles
+  return (
+    <ConfirmDialog
+      title={t("mobile.settings.clear-title")}
+      icon="trash"
+      tone="warning"
+      message={t("mobile.settings.clear-text")}
+      hint={t("mobile.settings.clear-hint")}
+      confirmLabel={t("mobile.settings.clear-confirm")}
+      cancelLabel={t("ui.cancel")}
+      onAnswer={onAnswer}
+      testID="clear-recents-modal"
+      ids={{ cancel: "clear-recents-cancel", confirm: "clear-recents-confirm" }}
+    />
   );
 }
 

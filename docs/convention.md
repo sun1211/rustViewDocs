@@ -1216,8 +1216,8 @@ Done:
   bars transparent on Android 7 to 14) and react-native-screens `FormSheetDialog`. React Native 0.88.1 and screens 4.30.1 were the latest
   releases on 2026-11-17 and still contain them. Do not strip the calls with `-assumenosideeffects`: on Android 7 to 14 the status bar would
   turn opaque.
-- **Versions**: `pnpm --filter @viewdocs/mobile version:set <name> [build]` writes Android and iOS together; `version:check` (part of
-  `pnpm check:mobile`) fails when they differ.
+- **Versions**: `pnpm --filter @viewdocs/mobile version:set <name> [build]` writes Android, iOS and `src/app-version.ts` (the version the
+  settings sheet shows) together; `version:check` (part of `pnpm check:mobile`) fails when they differ.
 - **Privacy manifest** (`PrivacyInfo.xcprivacy`) and the Android **16 KB** check (`scripts/check-16kb.mjs <file.apk|file.aab>`).
 - **Store texts**: `scripts/check-store-text.mjs` (part of `pnpm check:mobile`) enforces the store limits and fails on a listing that
   promises "Open with" or another feature the app does not have.

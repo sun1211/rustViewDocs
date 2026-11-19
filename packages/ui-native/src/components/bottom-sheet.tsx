@@ -1,5 +1,5 @@
 import { useMemo, type ReactElement, type ReactNode } from "react";
-import { Modal, Pressable, StyleSheet, View, type ViewStyle } from "react-native";
+import { Modal, Pressable, StyleSheet, View, useWindowDimensions, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../theme/theme-context.js";
 import { AppText } from "./app-text.js";
@@ -9,21 +9,25 @@ export interface BottomSheetProps {
   readonly title?: string | undefined;
   readonly onClose: () => void;
   readonly testID?: string | undefined;
+  /** The tall variant (design `.vd-sheet--tall`): as high as the content, up to 56 pt below the top, so a long body scrolls under a fixed head. */
+  readonly tall?: boolean | undefined;
   readonly children?: ReactNode;
 }
 
 /** The phone replacement for popover menus (design "BottomSheet"): slides up over a scrim; tapping the scrim dismisses. */
-export function BottomSheet({ title, onClose, testID, children }: BottomSheetProps): ReactElement {
+export function BottomSheet({ title, onClose, testID, tall = false, children }: BottomSheetProps): ReactElement {
   // The sheet is a transparent modal: a full-screen scrim that dismisses on tap, and the panel anchored to the bottom edge
   // Bottom padding keeps the last row clear of the home indicator on phones with a gesture bar
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  // The window height only matters to the tall variant, which caps itself below the top of the screen
+  const { height } = useWindowDimensions();
   const styles = useMemo(() => createStyles(theme.colors.scrim, theme.colors.topbar, theme.colors["border-strong"], theme.radius.xl), [theme]);
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose} supportedOrientations={["portrait", "landscape"]}>
       <View style={styles.fill} testID={testID}>
         <Pressable style={styles.scrim} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" testID="sheet-scrim" />
-        <View style={[styles.sheet, { paddingBottom: insets.bottom + theme.space[2] }]} accessibilityViewIsModal>
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + theme.space[2] }, getTallStyle(tall, height, insets.top)]} accessibilityViewIsModal>
           <View style={styles.grab} />
           {renderTitle(title)}
           {children}
@@ -31,6 +35,13 @@ export function BottomSheet({ title, onClose, testID, children }: BottomSheetPro
       </View>
     </Modal>
   );
+}
+
+/** The tall variant's cap: the window height less the status bar inset and the design's 56 pt left uncovered at the top. */
+function getTallStyle(tall: boolean, windowHeight: number, topInset: number): ViewStyle {
+  // A normal sheet is as high as its rows; only the tall one is capped (its body scrolls inside the cap)
+  if (!tall) return {};
+  return { maxHeight: windowHeight - topInset - 56 };
 }
 
 /** The optional title row. */
