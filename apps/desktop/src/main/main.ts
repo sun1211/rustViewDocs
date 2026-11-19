@@ -3,6 +3,7 @@
 import { join } from "node:path";
 import { BrowserWindow, MessageChannelMain, app, clipboard, ipcMain, nativeTheme, powerMonitor, session, shell } from "electron";
 import { classifyLink } from "@viewdocs/core/formats";
+import { COLORS } from "@viewdocs/tokens";
 import { CHANNELS, type EngineStats, type FromEngine } from "../shared/messages.js";
 import { startEngine, type EngineProcess } from "./engine-process.js";
 import { filterOpenablePaths, pickFiles } from "./file-gateway.js";
@@ -130,8 +131,8 @@ function windowQuery(restarted: boolean): Record<string, string> {
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 480, minHeight: 360, show: false, title: "ViewDocs",
-    // No white flash before the page paints: match the system theme
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#2B2B2B" : "#F1F3F4",
+    // No white flash before the page paints: the canvas colour of the system theme (design token `canvas`)
+    backgroundColor: nativeTheme.shouldUseDarkColors ? COLORS.dark.canvas : COLORS.light.canvas,
     webPreferences: { preload: join(__dirname, "..", "preload", "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   win.once("ready-to-show", () => { win.show(); });

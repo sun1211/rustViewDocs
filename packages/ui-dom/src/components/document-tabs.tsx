@@ -1,6 +1,6 @@
 // DocumentTabs (design "DocumentTabs"): one tab per open document and a "+" right after the last tab that opens the
-// file picker. The active tab uses the selected-state rule (accent tint). Which tab takes over on close, and where
-// Ctrl+Tab goes, is core's (`features/tabs`); this component only draws tabs and reports clicks and keys.
+// file picker. Each tab is a pill on the canvas; the active one wears the brand gradient because it names the file being read.
+// Which tab takes over on close, and where Ctrl+Tab goes, is core's (`features/tabs`); this component only draws tabs and reports clicks and keys.
 import { useEffect, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
 import type { DocumentKind } from "@viewdocs/core/domain";
 import { stepTab } from "@viewdocs/core/features";
@@ -35,11 +35,19 @@ export interface DocumentTabsProps {
 export function DocumentTabs({ tabs, opening, onActivate, onClose, onAdd }: DocumentTabsProps): ReactElement {
   const [list, listRef] = useElement<HTMLDivElement>();
   const activeId = tabs.find((tab) => tab.active)?.id;
-  // A newly activated tab scrolls into view when the strip overflows
+  // A newly activated tab scrolls into view when the strip overflows: the whole pill (its close button included), not only its label button
   useEffect(() => {
-    const selected = list?.querySelector<HTMLElement>('[aria-selected="true"]');
-    // jsdom (unit tests) has no scrollIntoView; real browsers always do
-    if (selected && typeof selected.scrollIntoView === "function") selected.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const reveal = (): void => {
+      const selected = list?.querySelector<HTMLElement>('[aria-selected="true"]')?.closest<HTMLElement>(".vd-doctab");
+      // jsdom (unit tests) has no scrollIntoView; real browsers always do
+      if (selected && typeof selected.scrollIntoView === "function") selected.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    reveal();
+    // A narrower window can make the strip overflow after the tab was opened (the design's wider gaps do so sooner): reveal the active pill again when the strip is resized
+    if (!list || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => { observer.disconnect(); };
   }, [list, activeId]);
 
   // Arrow keys move between tabs (the strip is one tab stop), Home/End jump to the ends
@@ -112,7 +120,7 @@ function DocumentTabItem({ tab, onActivate, onClose }: TabItemProps): ReactEleme
   );
 }
 
-/** Active tab = accent tint; a changed file adds a marker class. */
+/** Active tab = brand gradient; a changed file adds a marker class. */
 function getTabClass(tab: DocumentTab): string {
   return classNames("vd-doctab", tab.active && "is-active", tab.changed && "is-changed");
 }

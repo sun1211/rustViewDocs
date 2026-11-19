@@ -368,7 +368,7 @@ function renderStatusText(text: string | undefined): ReactElement | undefined {
   return <span>{text}</span>;
 }
 
-/** 2 px progress bar under the top bar while a file opens (design "LoadingBar"). */
+/** 4 px progress bar under the top bar while a file opens, drawn with the brand gradient (design "LoadingBar"). */
 export function LoadingBar({ value }: { readonly value: number | undefined }): ReactElement {
   // The bar is decorative for assistive tech except its role and label
   return (

@@ -4,6 +4,11 @@
 follows it in `@viewdocs/tokens` (checked value for value by `[F-UI-02]`), `@viewdocs/ui-dom` (one component per design
 component, same names and class names) and `apps/desktop`.
 
+**Revision 2** (floating panels on a cool canvas, near-black `action`, brand gradient) is implemented. `[F-UI-02]` compares the colour tokens
+with the design's token export **and** every custom property of its `:root` and dark blocks (scales, sizes, fonts, `--brand-gradient`) with
+`themeVariables()`; `[F-UI-17]` compares every `.vd-*` rule and declaration of the design stylesheet with `viewdocs.css`. After changing the
+design file, update `packages/tokens/src/index.ts` and `viewdocs.css` until both pass.
+
 ## Deliberate deviations (each is a decision, not an omission)
 
 | Design says | Implementation | Why |
@@ -16,6 +21,11 @@ component, same names and class names) and `apps/desktop`.
 | Components are placeholders drawn from HTML | pages, slides and cells are drawn from the engine (bitmaps on canvas, a canvas grid painter) | design: "this component is a placeholder; the engine paints real content" |
 | Icons are hand-drawn placeholders | the same paths, drawn in code | no icon source exists in the repository (convention §11.7) |
 | Font not bundled | Inter when installed, otherwise the system font | design "Type" |
+| Drawer is a `.vd-drawer` wrapper around the sidebar | the sidebar itself is the drawer (`.vd-sidebar.is-drawer`), styled to the same result: full height, flat, panel colour, round on the right (`.vd-drawer` and `.vd-drawer .vd-sidebar` are still in the stylesheet for `[F-UI-17]`) | one element, so the thumbnail list's scroll and the outline state survive crossing the 1200 px breakpoint; the E2E ids (`sidebar`, `is-drawer`) stay valid |
+| Phone bars are flat through the `.vd-mobile` class | below 768 px a media query gives the top bar, search bar and banner the same flat, full-width look (margin 0, bottom hairline, no radius or shadow) | the desktop app has no phone frame to put the class on; the class would also switch on 44 px controls and hide the pager arrows, which the desktop app does not do |
+| Format hues "name the file type" | the five `hue-*` tokens exist (and feed the gradient); icons are not tinted | the design's own components do not tint icons; the hues appear only on its cover |
+| The file-changed banner is not in the design | a floating panel under the top bar (8 px margin, `radius-lg`, hairline) | the strip that was flat under a flat bar would look pasted on under a floating one |
+| The command palette is not in the design | `radius-xl` and `shadow-modal`, like a modal | it is a dialog layer |
 
 ## Components added to the design sheet after its first export
 
@@ -24,7 +34,7 @@ One rule is the app's own addition, mirrored into the design file so the two sta
 
 | Component | What it is |
 |---|---|
-| `DocumentTabs` | One tab per open file (format icon, name, close ×, dot when the file changed on disk, spinner tab while opening), "+" after the last tab. Active tab = accent tint. Keys: Ctrl/⌘ W close, Ctrl/⌘ Tab / Shift+Tab switch, Ctrl/⌘ T open; middle click closes. Closing selects the tab that slides into its place (core `features/tabs`) |
+| `DocumentTabs` | One tab per open file (format icon, name, close ×, dot when the file changed on disk, spinner tab while opening), "+" after the last tab. Each tab is a pill on the canvas; the active one wears the brand gradient (the design's one exception to the accent-tint rule), the "+" is a round pill, and the strip is 48 px (8 px gap, 40 px pills). The active pill is scrolled fully into view, also after the window is resized. Keys: Ctrl/⌘ W close, Ctrl/⌘ Tab / Shift+Tab switch, Ctrl/⌘ T open; middle click closes. Closing selects the tab that slides into its place (core `features/tabs`) |
 | `Toast` / `NotificationStack` | ShareX-style feedback in the bottom-right corner: level badge (success, info, warning, error), optional title, message, one action ("Try again"), close, countdown edge that pauses on hover or focus. Repeats fold into "×n"; at most four cards (core `features/notifications`). Errors stay 9 s, success 3 s |
 | `ConfirmModal` | Badge (info, caution, danger) + title, one-sentence message, a detail box for the subject (URL, file name and size), a hint line, Cancel and a named primary action. The safe button has the focus. Used by the link and large-file questions; the password, warnings, properties and shortcut dialogs share the badge |
 
@@ -34,7 +44,7 @@ One rule is the app's own addition, mirrored into the design file so the two sta
 |---|---|
 | ≥ 1200 px | full layout, sidebar beside the canvas |
 | 768–1199 px | sidebar is a drawer over a scrim; Fit options merge into the zoom dropdown |
-| < 768 px | top bar keeps toggle, name, page box, search, more; floating page indicator; no zoom controls (pinch) |
+| < 768 px | top bar keeps toggle, name, page box, search, more, flat and full width; floating page indicator; no zoom controls (pinch) |
 
 ## Mobile group (added to the design sheet)
 
@@ -44,7 +54,7 @@ The sheet has a "Mobile" group with 390 px phone frames: `MobileScreen` (Word), 
 
 The native screens follow the "Mobile" group of the design sheet (390 px frames). Where they differ or add:
 
-- **Touch targets are 44 pt** everywhere (the design's 36 px desktop control grows); the top bar is 48 pt plus the status-bar inset.
+- **Touch targets are 44 pt** everywhere (the design's 40 px desktop control grows); the top bar is `topbar-h` (52 pt) plus the status-bar inset, flat and full width.
 - **More is a bottom sheet** with 48 pt rows; the row's accessible name carries its value (`Paper, Dark`). The keyboard-shortcut item is left out. Items that
   cycle on desktop still cycle (layout, paper, theme).
 - **No zoom buttons or Fit menu on phones:** pinch zooms (the pages preview as a picture while the fingers move and are drawn again at the exact
@@ -55,3 +65,8 @@ The native screens follow the "Mobile" group of the design sheet (390 px frames)
 - **Sheets** keep the cell bar and put the sheet tabs along the bottom; quick statistics are not shown on phones.
 - **Reduced motion** is respected: the loading bar is a still line.
 - New strings live in `packages/i18n/catalogs/en/mobile.json` (one catalog per feature); icons come from `@viewdocs/tokens` and are drawn with `react-native-svg`.
+- **Revision 2 on the phone:** every token flows through `createTheme()` (new radii `xs` and `xl`, the `gradient` stops, display tracking). The primary button is `action` (near-black),
+  the others are panel-coloured with a hairline; the bottom sheet is `radius-xl`; the slide bar (`MobileNav`) is a floating card (60 pt, 12 pt from the sides, `radius-xl`, hairline);
+  dialogs are `radius-xl` with a 40 pt rounded-square badge; the home and error headlines are the light 24 pt display style over a 64 pt icon tile; the drawer is full height, flat, round on the
+  right, with the segmented Thumbs / Outline control; the loading bar is a 4 pt gradient stripe drawn with `react-native-svg` (no new native dependency).
+  Not mirrored exactly: `shadow-card` is one React Native shadow (the CSS one has two layers), and the 1 px `outline-offset` of the selected thumbnail has no native equivalent.

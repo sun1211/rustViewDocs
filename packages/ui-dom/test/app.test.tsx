@@ -187,7 +187,9 @@ describe("ViewerApp over the protocol", () => {
     await act(async () => { await app.remote.updateView({ appTheme: "dark" }); });
     await until(() => document.documentElement.dataset.theme === "dark", "dark theme");
     // Colours are CSS variables from the design tokens
-    expect(document.documentElement.style.getPropertyValue("--topbar")).toBe("#202124");
+    expect(document.documentElement.style.getPropertyValue("--topbar")).toBe("#171A22");
+    // The brand gradient is set on the same element as the hues it names, so it follows the theme
+    expect(document.documentElement.style.getPropertyValue("--brand-gradient")).toContain("var(--hue-rose)");
   });
 
   it("[F-UI-12] dropped files are resolved by the host and opened", async () => {

@@ -4,6 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { themeVariables } from "../src/theme.js";
 
 /** Rules by selector (with its `@media` or `@supports` prefix) and the declarations they set, as `property:value` without spaces. */
 type RuleMap = Map<string, Set<string>>;
@@ -64,5 +65,34 @@ describe("the app stylesheet follows the design system", () => {
       expect(design.has(selector), `${selector} in the design`).toBe(true);
       expect(app.has(selector), `${selector} in the app`).toBe(true);
     }
+  });
+
+  it("[F-UI-02] every custom property the design sheet defines on :root and for the dark theme equals the app's theme variable", () => {
+    // 1. The design defines its variables in two blocks: the shared and light ones on :root, the dark colours under [data-theme="dark"]
+    const html = readFileSync(join(import.meta.dirname, "../../../docs/design/viewdocs-design-system.html"), "utf8");
+    const designCss = /<style[^>]*>([\s\S]*?)<\/style>/.exec(html)?.[1] ?? "";
+    const readBlock = (head: string): Map<string, string> => {
+      // A block is one line `head{--a:1;--b:2}`; values may hold `;` only inside quotes or parentheses, which the design's do not
+      const body = new RegExp(`${head.replace(/[[\]"]/g, "\\$&")}\\{([^}]*)\\}`).exec(designCss)?.[1] ?? "";
+      const vars = new Map<string, string>();
+      // Split at the first colon only (a value may hold more), and collapse spaces so spelling does not matter
+      for (const part of body.split(";")) {
+        const at = part.indexOf(":");
+        if (at > 0) vars.set(part.slice(0, at).trim(), part.slice(at + 1).replace(/\s+/g, " ").trim());
+      }
+      return vars;
+    };
+    const light = readBlock(':root,[data-theme="light"]');
+    const dark = readBlock('[data-theme="dark"]');
+    expect(light.size, "the :root block was read").toBeGreaterThan(60);
+    expect(dark.size, "the dark block was read").toBeGreaterThan(30);
+    // 2. Light: every variable of the block (colours, scales, sizes, fonts and the brand gradient) is what the app sets
+    const appLight = themeVariables("light");
+    const mismatchLight = [...light].filter(([name, value]) => (appLight[name] ?? "").replace(/\s+/g, " ") !== value).map(([name, value]) => `${name}: design ${value}, app ${appLight[name]}`);
+    expect(mismatchLight, "light and shared variables").toEqual([]);
+    // 3. Dark: the colours that differ per theme
+    const appDark = themeVariables("dark");
+    const mismatchDark = [...dark].filter(([name, value]) => (appDark[name] ?? "").replace(/\s+/g, " ") !== value).map(([name, value]) => `${name}: design ${value}, app ${appDark[name]}`);
+    expect(mismatchDark, "dark variables").toEqual([]);
   });
 });

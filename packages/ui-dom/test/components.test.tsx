@@ -401,6 +401,24 @@ describe("tabs, notifications and confirmations", () => {
     expect(out.indexOf("tab-add")).toBeGreaterThan(out.indexOf("doc-tab-pending"));
   });
 
+  it("[F-UI-14] the active tab scrolls into view as a whole pill, close button included, so a crowded strip never clips it", () => {
+    // 1. jsdom has no scrollIntoView: record which element the strip asks to reveal
+    const revealed: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function record(this: Element): void { revealed.push(this.className); };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    // 2. Mount a strip whose second tab is active
+    act(() => { root.render(<DocumentTabs tabs={[{ id: "a", name: "A.docx", kind: "word", active: false, changed: false }, { id: "b", name: "B.xlsx", kind: "sheet", active: true, changed: false }]} opening={[]} onActivate={noop} onClose={noop} onAdd={noop} />); });
+    // 3. The element revealed is the pill (`vd-doctab`), not only its label button, so the close button is inside the visible part
+    expect(revealed.length).toBeGreaterThan(0);
+    expect(revealed.every((name) => name.includes("vd-doctab") && !name.includes("vd-doctab__main"))).toBe(true);
+    act(() => { root.unmount(); });
+    container.remove();
+    Element.prototype.scrollIntoView = original;
+  });
+
   it("[F-UI-15] a toast shows level, title, count, action and close; the stack draws nothing when empty", () => {
     // A fully loaded card: every optional part is present, so every part must be drawn
     const out = html(<Toast tone="warning" title="Careful" count={3} actionLabel="Fix" onAction={noop} onDismiss={noop} durationMs={6000}>Something</Toast>);

@@ -1,5 +1,5 @@
 // Tokens → CSS custom properties (convention §16). Components read `var(--name)`; nothing hard-codes a colour or size.
-import { BREAKPOINT, COLORS, FONT, RADIUS, SHADOW, SIZE, SPACE, Z, type ThemeName } from "@viewdocs/tokens";
+import { BRAND_GRADIENT, BREAKPOINT, COLORS, FONT, RADIUS, SHADOW, SIZE, SPACE, Z, type ThemeName } from "@viewdocs/tokens";
 
 /** The user's theme choice: follow the system or force one. */
 export type ThemePreference = "system" | "light" | "dark";
@@ -27,6 +27,8 @@ export function themeVariables(theme: ThemeName): Readonly<Record<string, string
   // 4. Font stacks
   vars["--font-sans"] = FONT.sans;
   vars["--font-mono"] = FONT.mono;
+  // 5. The brand gradient names hue tokens, so it is set with them on the same element and follows the theme
+  vars["--brand-gradient"] = `linear-gradient(${BRAND_GRADIENT.angle}deg,${BRAND_GRADIENT.stops.map((stop) => `var(--${stop.hue}) ${stop.at}%`).join(",")})`;
   return vars;
 }
 

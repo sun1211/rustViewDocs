@@ -88,10 +88,18 @@ describe("theme", () => {
     // Arrange the inputs, act, then assert on what a user or caller can observe
     // Scenario: turns tokens into CSS variables and follows the system theme
     const vars = themeVariables("dark");
-    expect(vars["--accent"]).toBe("#8AB4F8");
-    expect(vars["--topbar-h"]).toBe("48px");
+    expect(vars["--accent"]).toBe("#7DA2FF");
+    expect(vars["--topbar-h"]).toBe("52px");
+    expect(vars["--control"]).toBe("40px");
     expect(vars["--space-4"]).toBe("16px");
     expect(vars["--radius-pill"]).toBe("999px");
+    // Revision 2 of the design system: the new radius, shadow and colour roles reach the stylesheet as variables
+    expect(vars["--radius-xl"]).toBe("28px");
+    expect(vars["--shadow-card"]).toContain("#12141C0A");
+    expect(vars["--action"]).toBe("#ECEEF5");
+    expect(vars["--hue-rose"]).toBe("#F26BB2");
+    // The gradient names hue tokens in the design's order and positions, so it follows the theme
+    expect(vars["--brand-gradient"]).toBe("linear-gradient(110deg,var(--hue-rose) 0%,var(--hue-violet) 45%,var(--hue-sky) 100%)");
     expect(vars["--z-modal"]).toBe("50");
     expect(vars["--font-sans"]).toContain("Inter");
     expect(resolveTheme("system", true)).toBe("dark");

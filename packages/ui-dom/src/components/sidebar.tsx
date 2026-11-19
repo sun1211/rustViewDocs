@@ -1,4 +1,4 @@
-// Sidebar, SidebarTabs, OutlineTree and SheetList (design "Sidebar"): 240 px panel with a right border.
+// Sidebar, SidebarTabs, OutlineTree and SheetList (design "Sidebar"): a 240 px floating card with segmented tabs; as a drawer it fills the full height, flat.
 import type { ReactElement, ReactNode } from "react";
 import type { SheetSummary } from "@viewdocs/core/domain";
 import type { SidebarTab } from "@viewdocs/react";
@@ -27,7 +27,7 @@ export function Sidebar({ tabs, drawer, children }: SidebarProps): ReactElement 
   );
 }
 
-/** Below 1200 px the sidebar floats over the canvas. */
+/** Below 1200 px the sidebar is a drawer over the canvas (full height, flat, round on the right; see `.vd-sidebar.is-drawer`). */
 function getSidebarClass(drawer: boolean): string {
   return classNames("vd-sidebar", drawer && "is-drawer");
 }
@@ -49,7 +49,7 @@ export function SidebarTabs({ active, onChange }: { readonly active: SidebarTab;
   );
 }
 
-/** The active tab uses the selected-state look. */
+/** The active tab is a white chip with accent text (the segmented control of the design). */
 function getTabClass(active: boolean): string {
   return classNames("vd-tab", active && "is-active");
 }

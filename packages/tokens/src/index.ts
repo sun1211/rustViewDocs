@@ -29,23 +29,36 @@ export interface ThemeColors {
   readonly "stage-bar": string;
   readonly tooltip: string;
   readonly "on-tooltip": string;
+  /** The one primary button of a view (near-black in light, near-white in dark). */
+  readonly action: string;
+  readonly "on-action": string;
+  /** Text on the brand gradient: dark in both themes (white on the pastel stops is below 4.5:1). */
+  readonly "on-brand": string;
+  /** Hues of the brand gradient and the format colours (Word sky, Excel mint, PowerPoint amber, PDF rose). */
+  readonly "hue-sky": string;
+  readonly "hue-mint": string;
+  readonly "hue-amber": string;
+  readonly "hue-rose": string;
+  readonly "hue-violet": string;
 }
 
 /** Theme colours for the app chrome. Pages stay white in dark mode (the `page` token). */
 export const COLORS: { readonly light: ThemeColors; readonly dark: ThemeColors } = {
   light: {
-    topbar: "#FFFFFF", canvas: "#F1F3F4", sidebar: "#F8F9FA", accent: "#1A73E8", "on-accent": "#FFFFFF", "accent-tint": "#E8F0FE",
-    text: "#202124", "text-muted": "#5F6368", border: "#DADCE0", "border-strong": "#80868B", hover: "#2021240D", pressed: "#20212414",
-    hit: "#FFF475", "hit-current": "#FF9632", "hit-ink": "#202124", danger: "#C5221F", success: "#188038", page: "#FFFFFF",
-    "page-ink": "#202124", gridline: "#E0E0E0", scrim: "#00000066", stage: "#000000", "on-stage": "#FFFFFF", "stage-bar": "#202124D9",
-    tooltip: "#3C4043", "on-tooltip": "#FFFFFF",
+    topbar: "#FFFFFF", canvas: "#F2F3F8", sidebar: "#F7F8FB", accent: "#2559E8", "on-accent": "#FFFFFF", "accent-tint": "#E9EFFF",
+    text: "#12141C", "text-muted": "#596075", border: "#E4E6EE", "border-strong": "#868DA2", hover: "#12141C0D", pressed: "#12141C14",
+    hit: "#FFF475", "hit-current": "#FF9632", "hit-ink": "#12141C", danger: "#C62828", success: "#15803D", page: "#FFFFFF",
+    "page-ink": "#12141C", gridline: "#E3E5EB", scrim: "#0B0D1266", stage: "#000000", "on-stage": "#FFFFFF", "stage-bar": "#12141CD9",
+    tooltip: "#1B1E29", "on-tooltip": "#FFFFFF", action: "#12141C", "on-action": "#FFFFFF", "on-brand": "#12141C",
+    "hue-sky": "#5BC8FF", "hue-mint": "#34D399", "hue-amber": "#FFB45A", "hue-rose": "#FF7EC0", "hue-violet": "#A476FF",
   },
   dark: {
-    topbar: "#202124", canvas: "#2B2B2B", sidebar: "#292A2D", accent: "#8AB4F8", "on-accent": "#202124", "accent-tint": "#394457",
-    text: "#E8EAED", "text-muted": "#9AA0A6", border: "#3C4043", "border-strong": "#9AA0A6", hover: "#E8EAED1A", pressed: "#E8EAED26",
-    hit: "#FFF475", "hit-current": "#FF9632", "hit-ink": "#202124", danger: "#F28B82", success: "#81C995", page: "#FFFFFF",
-    "page-ink": "#202124", gridline: "#4A4D52", scrim: "#000000A6", stage: "#000000", "on-stage": "#FFFFFF", "stage-bar": "#202124D9",
-    tooltip: "#E8EAED", "on-tooltip": "#202124",
+    topbar: "#171A22", canvas: "#0D0F14", sidebar: "#12151C", accent: "#7DA2FF", "on-accent": "#0D0F14", "accent-tint": "#1D2745",
+    text: "#ECEEF5", "text-muted": "#A3A9BC", border: "#272B38", "border-strong": "#6C7389", hover: "#ECEEF51A", pressed: "#ECEEF526",
+    hit: "#FFF475", "hit-current": "#FF9632", "hit-ink": "#12141C", danger: "#FF8A80", success: "#5FD39A", page: "#FFFFFF",
+    "page-ink": "#12141C", gridline: "#3A3F4C", scrim: "#000000A6", stage: "#000000", "on-stage": "#FFFFFF", "stage-bar": "#12141CD9",
+    tooltip: "#ECEEF5", "on-tooltip": "#12141C", action: "#ECEEF5", "on-action": "#12141C", "on-brand": "#12141C",
+    "hue-sky": "#3DB4F2", "hue-mint": "#2FC48A", "hue-amber": "#F5A441", "hue-rose": "#F26BB2", "hue-violet": "#9468F5",
   },
 };
 
@@ -58,17 +71,30 @@ export const PAPER = {
 
 /** Spacing scale in CSS px (8 px grid): `space-1` … `space-6`. */
 export const SPACE = { "space-1": 4, "space-2": 8, "space-3": 12, "space-4": 16, "space-5": 24, "space-6": 32 } as const;
-/** Corner radius in CSS px; `radius-pill` is a very large value so ends are fully round. */
-export const RADIUS = { "radius-sm": 4, "radius-md": 8, "radius-lg": 12, "radius-pill": 999 } as const;
-/** The only shadows the design allows: pages and slides, floating menus, dialogs. */
+/**
+ * Corner radius in CSS px; it grows with the size of the object: `xs` hit marks and page corners, `sm` inputs and menu items,
+ * `md` buttons and menus, `lg` floating panels and cards, `xl` modals, bottom sheet and drop zone. `radius-pill` is a very large
+ * value so ends are fully round (document tabs, sheet tabs, badges, search field).
+ */
+export const RADIUS = { "radius-xs": 4, "radius-sm": 8, "radius-md": 12, "radius-lg": 20, "radius-xl": 28, "radius-pill": 999 } as const;
+/** The shadows the design allows: floating panels, pages and slides, menus and toasts, dialogs. */
 export const SHADOW = {
-  "shadow-page": "0 1px 3px #00000033",
-  "shadow-popover": "0 4px 16px #00000033",
-  "shadow-modal": "0 8px 32px #00000040",
+  "shadow-card": "0 1px 2px #12141C0A, 0 6px 20px #12141C0F",
+  "shadow-page": "0 1px 2px #12141C14, 0 4px 14px #12141C14",
+  "shadow-popover": "0 8px 28px #12141C26",
+  "shadow-modal": "0 20px 60px #12141C40",
 } as const;
-/** Fixed sizes in CSS px (bars, sidebar, controls). */
+/** Fixed sizes in CSS px (bars, sidebar, controls). The top bar floats: it sits 8 px from the window edge on top of this height. */
 export const SIZE = {
-  "topbar-h": 48, "statusbar-h": 28, "sidebar-w": 240, control: 36, icon: 20, "searchbar-h": 44, "cellbar-h": 32, "progress-h": 2,
+  "topbar-h": 52, "statusbar-h": 28, "sidebar-w": 240, control: 40, icon: 20, "searchbar-h": 48, "cellbar-h": 32, "progress-h": 4,
+} as const;
+/**
+ * The brand gradient (rose → violet → sky): it marks the document you are in (the active document tab) and progress (the loading
+ * bar). Never a button or a text background. Stops name colour tokens so the gradient follows the theme.
+ */
+export const BRAND_GRADIENT = {
+  angle: 110,
+  stops: [{ hue: "hue-rose", at: 0 }, { hue: "hue-violet", at: 45 }, { hue: "hue-sky", at: 100 }],
 } as const;
 /** Responsive breakpoints in CSS px: full layout from `desktop`, drawer sidebar from `tablet`, phone layout below. */
 export const BREAKPOINT = { desktop: 1200, tablet: 768 } as const;
@@ -85,9 +111,11 @@ export const TYPE = {
   "ui-label": { size: 13, line: 20, weight: 500 },
   "ui-small": { size: 12, line: 16, weight: 400 },
   "ui-title": { size: 16, line: 24, weight: 500 },
-  "ui-display": { size: 20, line: 28, weight: 500 },
+  "ui-display": { size: 24, line: 32, weight: 400 },
   "ui-mono": { size: 13, line: 20, weight: 400 },
 } as const;
+/** Letter spacing in em for the styles that are tracked tighter than normal (`ui-display`: -0.01em, big text is light and tight). */
+export const TYPE_TRACKING: Readonly<Partial<Record<keyof typeof TYPE, number>>> = { "ui-display": -0.01 };
 /** Gap between pages in the continuous paged viewer, CSS px (`space-4`). */
 export const PAGE_GAP = 16;
 /** Zoom-independent padding around the page column in the canvas, CSS px (`space-5`). */

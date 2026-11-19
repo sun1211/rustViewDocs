@@ -4,5 +4,5 @@
     "outDir": ".tsbuild/main", "rootDir": ".", "lib": ["ES2022"], "types": ["node"], "emitDeclarationOnly": true, "noEmit": false, "noUncheckedSideEffectImports": false
   },
   "include": ["src/main", "src/engine", "src/shared", "scripts", "e2e", "test"],
-  "references": [{ "path": "../../packages/core" }, { "path": "../../packages/engine-ts" }, { "path": "../../packages/node" }, { "path": "../../packages/protocol" }]
+  "references": [{ "path": "../../packages/core" }, { "path": "../../packages/engine-ts" }, { "path": "../../packages/node" }, { "path": "../../packages/protocol" }, { "path": "../../packages/tokens" }]
 }

@@ -202,7 +202,7 @@ baselines (review the images first).
 | F-DESK-149 | The large-file question | E2E `08-visual` | done |
 | F-DESK-150 | Tablet: Word with the sidebar drawer, a workbook, a deck | E2E `08-visual` | done |
 | F-DESK-151 | Phone: home, Word, a workbook, a deck, the More menu | E2E `08-visual` | done |
-| F-DESK-170 | Each open file is a tab in a 36 px strip above the top bar: format icon, name, the active one marked, the full name as tooltip; no strip on the home screen | E2E `13-tabs` | done |
+| F-DESK-170 | Each open file is a tab in a 48 px strip above the top bar: format icon, name, the active one marked, the full name as tooltip; no strip on the home screen | E2E `13-tabs` | done |
 | F-DESK-171 | A click, the arrow keys in the strip, Home and End, and Ctrl/⌘ Tab and Shift+Tab switch documents; stepping wraps around both ends | E2E `13-tabs` | done |
 | F-DESK-172 | The + after the last tab and Ctrl/⌘ T show the file picker; each chosen file is a new tab; a cancelled picker changes nothing | E2E `13-tabs` | done |
 | F-DESK-173 | Closing: the tab that slides into its place takes over, the last tab falls back to its left neighbour; ×, middle click and Ctrl/⌘ W close; the last close shows the home screen | E2E `13-tabs` | done |
