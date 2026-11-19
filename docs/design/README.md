@@ -50,6 +50,10 @@ One rule is the app's own addition, mirrored into the design file so the two sta
 
 The sheet has a "Mobile" group with 390 px phone frames: `MobileScreen` (Word), `MobileExcelScreen`, `MobileSlidesScreen`, `MobileSearchScreen`, `MobileDrawerScreen`, `MobileMenuScreen`, `MobileHomeScreen`, and the parts they use: `BottomSheet` (the More menu on phones), `MobileSearchBar` and `MobileNav` (slides: previous, position, next, all slides, Present). Phone rules: 44 px touch targets, no zoom buttons or page arrows (swipe and pinch), the sidebar is a drawer over the scrim, the sheet tabs scroll. The `.vd-sheet`, `.vd-search--mobile`, `.vd-mnav` and `.vd-mobile` rules are in the design sheet and mirrored into `viewdocs.css` (`[F-UI-17]`).
 
+## Settings on the phone home screen (added to the design sheet)
+
+`MobileHomeScreen` has a Settings icon button at the right of its top bar; it opens `SettingsSheet` (shown as `MobileSettingsScreen`). The sheet is built from `Segmented`, `Switch` and `SettingRow` (`.vd-seg`, `.vd-switch`, `.vd-setrow`, `.vd-setgroup`, `.vd-sheet--tall`), which must be mirrored into `viewdocs.css` (`[F-UI-17]`). Every row is an existing stored setting: Theme (`appTheme`, Light or Dark only; the first launch takes the system theme once and saves it), Word page paper (`paper`), Page layout (`layout`), Show markup (`showMarkup`), Show gridlines (`showGridlines`), Show status bar (`showStatusBar`). "Clear recent files" removes names only and asks first (`ConfirmModal`). The About rows use the existing `mobile.settings.*` strings (`about`, `fonts`, `version`); the other labels need new `mobile.json` keys.
+
 ## Mobile deviations (`@viewdocs/ui-native`)
 
 The native screens follow the "Mobile" group of the design sheet (390 px frames). Where they differ or add:
