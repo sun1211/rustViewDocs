@@ -402,3 +402,29 @@ body{overflow:hidden;-webkit-font-smoothing:antialiased}
 /* the filter field of the home screen's recent files */
 .vd-recent__filter{width:100%;height:30px;margin:0 0 4px;padding:0 10px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);background:var(--topbar);color:var(--text);font:400 13px/20px var(--font-sans)}
 .vd-recent__filter:focus{outline:2px solid var(--accent);border-color:var(--accent)}
+/* settings sheet (design "SettingsSheet"): mirrored rule for rule from the design file, [F-UI-17] */
+/* segmented control: a hover-tinted pill track, one chip per option, the chosen chip white with accent text */
+.vd-seg{display:flex;gap:4px;padding:4px;background:var(--hover);border-radius:var(--radius-pill)}
+.vd-seg button{flex:1;min-width:0;height:36px;padding:0 8px;border:0;border-radius:var(--radius-pill);background:transparent;color:var(--text-muted);font:500 13px/20px var(--font-sans);cursor:pointer;white-space:nowrap}
+.vd-seg button.is-active{background:var(--topbar);color:var(--accent);box-shadow:var(--shadow-card)}
+/* switch: 48 x 28 track (border-strong off, accent on) with a topbar knob that slides 20px */
+.vd-switch{position:relative;flex:none;width:48px;height:28px;padding:0;border:0;border-radius:var(--radius-pill);background:var(--border-strong);cursor:pointer}
+.vd-switch::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:var(--radius-pill);background:var(--topbar);box-shadow:var(--shadow-card);transition:transform 120ms}
+.vd-switch.is-on{background:var(--accent)}
+.vd-switch.is-on::after{transform:translateX(20px)}
+/* tall bottom sheet: title row and Done stay put while the body scrolls */
+.vd-sheet--tall{display:flex;flex-direction:column;max-height:calc(100% - 56px)}
+.vd-sheet__head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 16px 12px}
+.vd-sheet__head h3{margin:0;font:500 16px/24px var(--font-sans)}
+.vd-sheet__body{flex:1;min-height:0;overflow:auto;padding:0 12px 4px}
+/* grouped rows: an uppercase label, a sidebar well with a hairline, 56px rows separated by hairlines */
+.vd-setlabel{padding:12px 4px 6px;font:500 12px/16px var(--font-sans);letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted)}
+.vd-setgroup{background:var(--sidebar);border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden}
+.vd-setrow{display:flex;flex-direction:column;gap:10px;min-height:56px;padding:10px 16px;justify-content:center;color:var(--text)}
+.vd-setrow+.vd-setrow{border-top:1px solid var(--border)}
+.vd-setrow__main{display:flex;align-items:center;gap:12px}
+.vd-setrow__main .vd-icon{color:var(--text-muted)}
+.vd-setrow__text{flex:1;min-width:0;display:flex;flex-direction:column}
+.vd-setrow__label{font:400 14px/20px var(--font-sans)}
+.vd-setrow__text small{font:400 12px/16px var(--font-sans);color:var(--text-muted)}
+.vd-setrow__hint{color:var(--text-muted);font:400 13px/20px var(--font-sans)}
