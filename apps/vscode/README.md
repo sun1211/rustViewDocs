@@ -6,7 +6,7 @@ Open **Word, Excel, PowerPoint, PDF, VectorCraft and design files** (FigCraft, F
 
 Today VS Code says *"The file is not displayed in the text editor because it is either binary or uses an unsupported text encoding"* for a `.docx`, `.xlsx`, `.pptx` or `.fig`. With Doc View those files simply open.
 
-![A Word document in Doc View, dark theme: page thumbnails on the left, tabs for an Excel workbook, a PowerPoint deck and a PDF above](https://raw.githubusercontent.com/sun1211/images/refs/heads/main/docsview/word-dark.png)
+![A Word document in Doc View, dark theme: a floating top bar and a page-thumbnail panel, with tabs for an Excel workbook, a PowerPoint deck and a PDF above](https://raw.githubusercontent.com/sun1211/viewdocs/main/apps/vscode/screenshot/word-dark.png)
 
 ## What you get
 
@@ -19,15 +19,15 @@ Today VS Code says *"The file is not displayed in the text editor because it is 
 - **Stays current and clear.** A reload banner appears when the file changes on disk, and damaged or too-large files get a clear message with **Reopen with Text Editor**.
 - **Open it your way.** Click a file, use **Open With… → Doc View**, run **Doc View: Open File…**, or open a preview beside your text with **Doc View: Open Preview to the Side**.
 
-![An Excel workbook in Doc View: sheet grid with a header row, a read-only formula bar and sheet tabs](https://raw.githubusercontent.com/sun1211/images/refs/heads/main/docsview/sheet-dark.png)
+![An Excel workbook in Doc View: sheet grid with a header row, a read-only formula bar, sheet tabs and a status bar](https://raw.githubusercontent.com/sun1211/viewdocs/main/apps/vscode/screenshot/sheet-dark.png)
 
 Press `F1` and type *Doc View* for every command. In a Doc View editor, `Ctrl/⌘ K` opens the document palette, `F4` toggles the sidebar, and *Keyboard Shortcuts* lists the rest.
 
 ### Light and dark themes
 
-Doc View follows your VS Code theme (light, dark or high contrast), or you can pin it to light or dark with `docViewer.theme`.
+Doc View follows your VS Code theme (light, dark or high contrast), or you can pin it to light or dark with `docViewer.theme`. The top bar, sidebar, find bar and status bar are rounded floating panels, and pages stay white in the dark theme.
 
-![A Word document in Doc View, light theme](https://raw.githubusercontent.com/sun1211/images/refs/heads/main/docsview/word-light.png)
+![A Word document in Doc View, light theme](https://raw.githubusercontent.com/sun1211/viewdocs/main/apps/vscode/screenshot/word-light.png)
 
 ## What you can open
 
@@ -67,6 +67,10 @@ View preferences (sidebar, status bar, review markup, paper) are remembered by t
 ## Commands
 
 *Open File…*, *Open Preview to the Side*, *Reopen with Text Editor*, *Search Open Documents*, *Find*, *Go to Page…*, *Zoom In / Out*, *Actual Size*, *Fit Width / Page*, *Toggle Sidebar*, *Show Outline*, *Start Slide Show*, *Document Properties*, *Keyboard Shortcuts*, *Reload from Disk*, *Restart Engine*, *Show Logs*, *About*.
+
+## Contact
+
+Questions, bug reports and ideas are welcome: write to [ngoctam121191work@gmail.com](mailto:ngoctam121191work@gmail.com), or open an issue at [github.com/sun1211/viewdocs/issues](https://github.com/sun1211/viewdocs/issues). When you report a problem, please say which format and which VS Code and operating system version you use; never attach a document you cannot share.
 
 ## Licence
 
