@@ -17,4 +17,4 @@ test/               unit tests (Vitest): host, adapters, supervisor, the E2E sea
 ios/  android/      native projects (committed)
 ```
 
-Quick start (iOS simulator): `pnpm install && pnpm typecheck`, `cd ios && pod install`, `pnpm ios`.
+Quick start (iOS simulator), from the repo root: `pnpm mobile:ios:setup` (install, CocoaPods, build the packages' `dist/`), then `pnpm mobile:ios`.

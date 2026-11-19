@@ -88,6 +88,7 @@ Play needs a higher `versionCode` for every upload; App Store Connect a higher b
 ```bash
 # Android App Bundle (needs the upload key, step 4 above); the file is android/app/build/outputs/bundle/release/app-release.aab
 pnpm --filter @viewdocs/mobile build:android:aab          # the bundle
+pnpm android:release                                      # same as the line above, from the repo root
 pnpm --filter @viewdocs/mobile build:android:aab:check    # the bundle, then the 16 KB alignment check Play requires
 pnpm --filter @viewdocs/mobile build:android:aab:local    # signed with the DEBUG key, for local checks only: never upload it
 

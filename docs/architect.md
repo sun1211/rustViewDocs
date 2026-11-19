@@ -936,7 +936,7 @@ viewDocs/
 │   ├── core/  protocol/  react/  ui-dom/  ui-native/
 │   ├── engine-ts/  node/
 │   ├── fonts/  tokens/  i18n/
-├── tools/                    viewdocs-dev, check-comments, check-trace, check-assets; later gen-fixtures, golden-generator
+├── tools/                    viewdocs-dev, check-comments, check-trace, check-assets, clean; later gen-fixtures, golden-generator
 └── package.json / pnpm-workspace.yaml / tsconfig.base.json / turbo.json / .dependency-cruiser.cjs / eslint.config.js
 ```
 

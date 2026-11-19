@@ -139,7 +139,7 @@ viewDocs/
 │   ├── engine-ts/                   [now]    @viewdocs/engine-ts: the document engine (ADR 0018)
 │   ├── node/                        [now]    @viewdocs/node: Node adapters (desktop main + CLI)
 │   ├── fonts/  tokens/  i18n/       [now]    data packages
-├── tools/                           [now]    viewdocs-dev, check-comments, check-trace, check-assets; later gen-fixtures, golden-generator
+├── tools/                           [now]    viewdocs-dev, check-comments, check-trace, check-assets, clean; later gen-fixtures, golden-generator
 └── apps/
     ├── desktop/                     [Phase 3] Electron
     ├── web/                         [future] Phase 5
