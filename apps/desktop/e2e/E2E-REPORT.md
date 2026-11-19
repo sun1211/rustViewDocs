@@ -39,6 +39,20 @@ An earlier first run of `03-sheet`, while the field was still a plain read-only 
 
 | Case | What it checks | Latest result |
 |---|---|---|
-| `08-visual` (whole spec, not updated) | Screens against `visual/baselines/darwin/*.png`, limit 0.4% of pixels | **fail, 2026-11-16: 11/18 pass.** Seven scenarios fail: `[F-DESK-143]` (`word-continuous.dark` 0.52%), `[F-DESK-144]` (`word-single.light` 4.83%), `[F-DESK-145]` (`word-zoom-menu.light` 4.99%), `[F-DESK-146]` (`sheet-budget.dark` 0.45%), `[F-DESK-147]` (`slides-deck.dark` 0.80%), `[F-DESK-150]` (`tablet-word.dark` 0.67%), `[F-DESK-151]` (`phone-home.light` 6.12%). Only two were analysed: in `sheet-budget.dark` 4,675 of the 4,689 differing pixels are in the document tab strip (x 8 to 185, y 4 to 35) and `word-continuous.dark` differs in the same place (x 8 to 208, y 4 to 35), so that drift is not from the formula bar; the new chevron adds 14 pixels (0.0014%). The 4.8% to 6.1% light-theme differences were not investigated (a visual mismatch stops its scenario before it closes the document, so later scenarios can start on the wrong screen). Baselines were not refreshed. |
+| `08-visual` (whole spec, baselines refreshed) | Screens against `visual/baselines/darwin/*.png`, limit 0.4% of pixels | **pass, 2026-11-19: 18/18.** The baselines were regenerated for design revision 2 (floating panels, gradient tab, action button, 28 px dialogs): 84 PNGs changed across `08-visual` and the palette scenarios of `15-search`, all reviewed on screen (Word light and dark, tablet drawer, phone, home, dialog). Rerun without `--update-baselines` right after: 18/18 and `15-search` 9/9, so they are stable. The seven failures of 2026-11-16 (the old tab strip, which these baselines no longer contain) are gone with the refresh. |
+
+### Design revision 2: floating panels, gradient tab, action button (specs `05-dialogs`, `06-layout`, `13-tabs`)
+
+| Case | What it checks | Latest result |
+|---|---|---|
+| `[F-DESK-95]` to `[F-DESK-97]` Word, Excel and PowerPoint at every width (unchanged) | The drawer is still one element: `sidebar` has `is-drawer`, sits at x 0 and is 240 px wide, with the scrim closing it | pass, 2026-11-19 |
+| `[F-DESK-102]` the chrome is dark in the dark theme (changed) | The status bar is on the panel surface (`topbar`), no longer the sidebar well; canvas and sidebar keep their own | pass, 2026-11-19 |
+| `[F-DESK-104]` bars, controls and panels have the design sizes (changed) | Top bar 52, icon button 40 x 40, tab strip 48 with a 40 x 40 "+" and 40 px pills, file chip 40, search bar 48, page box 48 x 32 (status bar 28, cell bar and sheet tabs 32, sidebar 240 as before) | pass, 2026-11-19 (first run failed on the old numbers 48, 36, 44, 28; the spec was updated to the design) |
+| `[F-DESK-105]` type follows the design system (unchanged) | Sizes, weights and the mono face | pass, 2026-11-19 (failed once as a cascade of `[F-DESK-104]`, no document was open) |
+| `[F-DESK-170]` tab strip (changed) | The strip is 48 px and sits above the top bar's 8 px margin; the active tab is drawn with the brand gradient and an inactive one has none | pass, 2026-11-19 |
+| `[F-DESK-175]` the strip at phone width (code fix) | With five tabs at 480 px the strip overflows by 6 px (the design's 6 px gaps); the active pill, close button included, is scrolled into view, also after the window is resized. First run failed: the strip revealed only the label button and only on activation | pass, 2026-11-19 |
+| `[F-DESK-88]` large file progress (changed) | The loading bar is 4 px high and drawn with the brand gradient | pass, 2026-11-19 (failed once on the old 2 px) |
+
+Specs that were not changed and were run on the same build on 2026-11-19, all passing: `01-shell` 22/22, `02-word` 21/21, `03-sheet` 18/18, `04-slides` 14/14, `07-keyboard` 9/9, `10-pdf` 17/17, `11-vector` 14/14, `12-design` 15/15, `14-sharpness` 10/10. Not run: `09-performance` and `16-memory`.
 
 <!-- APPEND-HERE -->
