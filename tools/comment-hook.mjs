@@ -4,7 +4,7 @@
 // --hook   : Claude Code PostToolUse (.claude/settings.json) — checks the one edited file; exit 2 so Claude sees it.
 import { readFileSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { URL, fileURLToPath } from "node:url";
 
 // Run from the repository root wherever the hook was started (fileURLToPath keeps Windows drive letters right)
 process.chdir(fileURLToPath(new URL("..", import.meta.url)));
