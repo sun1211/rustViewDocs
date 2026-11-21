@@ -1,6 +1,13 @@
 # Changelog
 
-All notable changes to Doc View are listed here. The extension follows [Semantic Versioning](https://semver.org/); the first releases are pre-releases.
+All notable changes to Doc View are listed here. The extension follows [Semantic Versioning](https://semver.org/); the 0.x versions were pre-releases and 1.0.0 is the first stable release.
+
+## 1.0.0 (2026-11-21)
+
+- **The first stable release.** The version drops the pre-release label. Nothing was added or removed for the reader since 0.1.5: the formats, the look and the settings are the same.
+- **Still not checked, as in 0.1.0:** remote windows (Dev Container, SSH, WSL) and Restricted Mode have not been run, and the automated suites and the picture baselines were run on macOS only. The extension declares support for remote windows and untrusted workspaces.
+- **A long-run resource check found no leak.** In a soak of about 85 minutes (idle, opening and closing the six heaviest test documents, a back-to-back load, then recovery) the extension host's JavaScript heap stayed at 41–42 MB, and the engine worker stops five minutes after the last editor closes. Two things stay after that and are not Doc View's to free: up to 57 MB that the shared extension host's allocator keeps once the worker has stopped (148 MB after the hour, against 91 MB at the start), and the one webview process VS Code keeps after the last Doc View editor closes (115–290 MB). While a very large document is open the shared host can peak high (about 610 MB for a Word file with six 12-megapixel photos); it is bounded by the picture budget and given back as above, once the worker has stopped. The details are in `docs/issue/vscode-resource-use-long-run.md` in the repository.
+- For developers: the viewer code shared with the desktop and mobile apps now has only a light and a dark app theme, with no "Auto". The extension is unaffected: it follows the VS Code colour theme or the `docViewer.theme` pin, and shows no theme choice of its own. The soak is `apps/vscode/scripts/long-soak.mjs`; it is not part of the pass/fail suites and is not in the package.
 
 ## 0.1.5 (2026-11-19)
 
