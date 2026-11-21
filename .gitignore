@@ -15,3 +15,6 @@ docs/research/vectorcraft/
 docs/research/figcraft/
 docs/research/cadcraft/
 apps/desktop/release
+# Long-run soak output (apps/desktop/e2e/long-soak.mjs)
+apps/desktop/perf-results/
+apps/vscode/perf-results/

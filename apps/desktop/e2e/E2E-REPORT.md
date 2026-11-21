@@ -19,7 +19,7 @@ Run from `apps/desktop`:
 |---|---|
 | `pnpm e2e` | Builds the app, then runs the E2E specs in `e2e/specs/` through `e2e/run.mjs` |
 
-Shared helpers live in `e2e/lib/`: `harness.mjs` (launches the app and opens documents) and `visual.mjs` (screenshot comparison). `fixtures.mjs` and the `make-*.mjs` scripts generate the test documents. `perf.mjs`, `soak.mjs`, `startup.mjs` and the `bench-*.mjs` scripts are benchmarks, not tests, and are not documented here.
+Shared helpers live in `e2e/lib/`: `harness.mjs` (launches the app and opens documents) and `visual.mjs` (screenshot comparison). `fixtures.mjs` and the `make-*.mjs` scripts generate the test documents. `perf.mjs`, `soak.mjs`, `long-soak.mjs`, `startup.mjs` and the `bench-*.mjs` scripts are benchmarks, not tests, and are not documented here.
 
 ## Summary
 
