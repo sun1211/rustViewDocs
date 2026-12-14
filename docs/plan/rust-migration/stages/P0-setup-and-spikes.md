@@ -18,8 +18,8 @@ Port from: `tools/{check-trace,check-assets}.mjs`; `$SX` `xtask/` for the design
 `xtask/`, `.github/workflows/rust.yml`
 
 **Implement**
-1. `git switch -c rust_migrate main`; commit `docs/plan/rust-migration/` and the `docs/README.md` link to it (both are
-   uncommitted on `main` today; a step branch only contains committed files).
+1. Branch and plan: already done (`rust_migrate` from `main` @ `7ee47e8`, plan committed in `3911888`). Check
+   `git merge-base --is-ancestor 7ee47e8 HEAD`.
 2. Root `.gitignore`: add `/target`.
 3. Root `Cargo.toml` workspace with the crates of ARCHITECTURE Appendix A as empty crates (`publish = false`,
    `[lints] workspace = true`, no debug info for dependencies: the disk is small); `rust-toolchain.toml` (stable,

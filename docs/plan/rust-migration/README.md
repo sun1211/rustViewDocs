@@ -20,8 +20,7 @@ then stop and ask the owner (D12, [`WORKFLOW.md`](WORKFLOW.md)). No sub-agents.
 | `tools/test-map.json`, `tools/unit-cases.json` | the owner step of every `$SRC` test case, and every runtime case name | `plan.py cases <step>` |
 | `results/<step>.md` | the record of a step: each round's Implement, Test, Evaluate, then Handoff or Gap | `plan.py start` writes it |
 
-**Start:** P0-01 first commits this folder on a new branch `rust_migrate` (it is uncommitted on `main` today). Then open a
-Claude Code session in `viewDocs/` on `rust_migrate` and say: *"Do the next step of the Rust migration: follow
+**Start:** open a Claude Code session in `viewDocs/` on `rust_migrate` (branched from `main` @ `7ee47e8`) and say: *"Do the next step of the Rust migration: follow
 `docs/plan/rust-migration/WORKFLOW.md`."*
 
 ## 2. Names
