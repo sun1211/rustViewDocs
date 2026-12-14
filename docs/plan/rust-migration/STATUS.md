@@ -1,0 +1,99 @@
+# Status board
+
+Edit only with `python3 docs/plan/rust-migration/tools/plan.py start|set`. `plan.py next` prints what can start. How a
+step is done: [`WORKFLOW.md`](WORKFLOW.md).
+
+- **Status:** `TODO` · `IN-PROGRESS` · `CLOSED <commit>` · `GAP <first failing row>` (stopped; waiting for the owner).
+- **Runs on:** `any` = no display needed · `mac` / `win` / `linux` = that OS with a display · `owner` = a person.
+- **Risk:** S / M / L. Sets the Evaluate red-check scope (WORKFLOW E5): S and M ≥ 5 new tests; L every new test plus
+  `cargo mutants`.
+- **Reads:** what `plan.py brief` prints. `A7.4` = ARCHITECTURE §7.4 · `B:view` = its Appendix B row · `R:ui` =
+  `stages/RECIPES.md`.
+
+| Step | Title | Runs on | Risk | Depends on | Reads | Status |
+|---|---|---|---|---|---|---|
+| P0-01 | Branch, plan committed, workspace, crate skeletons, `xtask`, CI on 3 OSes | any | M | — | A5 AA | TODO |
+| P0-02 | Spike A: engine process, bitmap channel (pipe or shared memory), kill, restart | mac | M | P0-01 | A10 | TODO |
+| P0-03 | Spike B: pixel-exact textures at 1×, 2×, 1.5×; smooth scrolling; tiles | mac | M | P0-01 | A9.3 | TODO |
+| P0-04 | Spike C: fonts + raster + scene draw like `$SRC` (oracle bar, maths crate, speed) | any | M | P0-01, P0-07 | A17.3 R:engine | TODO |
+| P0-05 | Spike D: control channel drives egui by `$SRC` test ids, reads pixels, drops files | mac | M | P0-01 | A17.4 | TODO |
+| P0-06 | `$SRC` baselines: perf numbers, real v1.0 settings, data folder, E2E run | mac | M | P0-01 | A13 A16 | TODO |
+| P0-07 | Corpus and oracle export | mac | M | P0-01 | A17.3 | TODO |
+| P1-01 | Contracts, `engine-base` scene types + JS number helpers, test-support | any | M | P0-04 | A5 A7.1 A17.3 R:engine | TODO |
+| P1-02 | Package: bounded XML, OPC/ZIP with limits, CFB | any | M | P1-01, P4-01 | A5.4 R:engine | TODO |
+| P1-03 | Crypto: hashes, AES, ECMA-376 Agile/Standard, legacy RC4/XOR | any | S | P1-02 | A5.4 R:engine | TODO |
+| P1-04 | Images: PNG, JPEG (baseline, progressive, reduced), GIF, BMP, metafiles | any | M | P1-01 | A5.4 A17.3 R:engine | TODO |
+| P1-05 | Fonts: TrueType, font db, substitution, measurement, bidi; the font pack | any | M | P1-01 | A5.4 R:engine | TODO |
+| P1-06 | Raster, scene, paper themes, picture cache | any | M | P1-04, P1-05, P4-01 | A5.4 A17.3 R:engine | TODO |
+| P1-07 | Foundation hostile suite + proptest no-panic | any | S | P1-03, P1-06 | A12 R:engine | TODO |
+| P2-01 | `RustEngine` shell; Word model, layout, `WordHandle`; `.txt` files | any | M | P1-06 | A5.4 A7.1 A17.3 R:engine | TODO |
+| P2-02 | Drawing core: themes, preset shapes, shape rendering, charts | any | M | P1-02, P1-06 | A5.4 A17.3 R:engine | TODO |
+| P2-03 | `.docx` reader: styles, numbering, sections, tables, notes, fields, pictures | any | M | P2-01, P2-02 | A5.4 A17.3 R:engine | TODO |
+| P2-04 | Word drawing: text boxes, shapes, VML, math, charts, watermarks | any | M | P2-03 | A5.4 A17.3 R:engine | TODO |
+| P2-05 | Other Word inputs: doc, rtf, odt, html, md | any | M | P2-01, P1-03 | A5.4 A12 A17.3 R:engine | TODO |
+| P2-06 | Slides: pptx reader, renderer, effects, animations, show, media items | any | M | P2-01, P2-02, P1-03 | A5.4 A7.1 A17.3 R:engine | TODO |
+| P2-07 | Sheet readers: xlsx, xlsb, xls, ods, csv; number formats; lazy windows | any | M | P2-01, P2-02, P1-03 | A5.4 A7.1 A17.3 R:engine | TODO |
+| P2-08 | Formula engine, conditional formats, sheet objects (charts, images, shapes, notes) | any | M | P2-07 | A5.4 A17.3 R:engine | TODO |
+| P3-01 | PDF syntax, repair, filters, CCITT, security | any | M | P2-01, P1-03 | A5.4 A7.1 R:engine | TODO |
+| P3-02 | PDF font programs: CFF, Type 1, CMaps, encodings | any | S | P1-05, P3-01 | A5.4 R:engine | TODO |
+| P3-03 | PDF render: interpreter, colour, images, shadings, display list, rasteriser | any | M | P3-02 | A5.4 A12 A17.3 R:engine | TODO |
+| P3-04 | PDF text, find, outline, links, hostile files | any | M | P3-03 | A5.4 A12 A17.3 R:engine | TODO |
+| P3-05 | Vector (VectorCraft) | any | M | P3-03 | A5.4 A17.3 R:engine | TODO |
+| P3-06 | Design (FigCraft) | any | M | P3-05 | A5.4 A17.3 R:engine | TODO |
+| P3-07 | Figma `.fig`: container, kiwi, scene | any | M | P3-06 | A5.4 A12 A17.3 R:engine | TODO |
+| P3-08 | Whole engine: every kind, contract suite (in process and engine process), full oracle, `vd-dev` | any | M | P1-07, P2-04, P2-05, P2-06, P2-08, P3-04, P3-07, P4-08 | A5.4 A7.1 A17.3 | TODO |
+| P3-09 | Engine performance vs `$SRC` | mac | M | P3-08, P0-06 | A16 | TODO |
+| P4-01 | `doc-rules`, `formats`, `redact` | any | S | P1-01 | A5.3 A13 | TODO |
+| P4-02 | `paged-view` + `grid-view` | any | S | P4-01 | A5.3 A9.3 A9.4 | TODO |
+| P4-03 | `search` library | any | S | P4-01 | A5.3 | TODO |
+| P4-04 | `viewer-model`: outline, show rules, tabs, notifications, keymap, palette, menus | any | S | P4-02, P4-03 | A5.3 A14 | TODO |
+| P4-05 | Kernel + test kernel harness | any | L | P4-06 | A6 A7.1 A7.2 A8 A10 A20 | TODO |
+| P4-06 | Platform: traits + fakes; files, settings store, fonts, paths, log, child process | any | M | P4-01, P0-06 | A7.4 A13 R:platform | TODO |
+| P4-07 | Platform: macOS watcher, power, theme, clipboard, dialogs, menu, links, single instance | mac | M | P4-06 | A7.4 R:platform | TODO |
+| P4-08 | `ipc`, engine-host mode, `engine` feature (supervision, fonts, memory release) | mac | L | P2-01, P4-04, P4-05, P0-02 | A7.1 A7.4 A10 A11 A12 B:engine R:service | TODO |
+| P4-09 | Core features: settings, recents, interaction, notifications | any | M | P4-04, P4-05 | A13 A14 B:settings,recents,interaction,notifications R:service | TODO |
+| P4-10 | `documents`: open pipeline, password, limits, warnings, reload, tabs | any | L | P4-08, P4-09 | A6 A9.2 A11 A12 B:documents R:service | TODO |
+| P4-11 | `render` + `view`: queue, cache, tiles, thumbnails, zoom, memory release | any | M | P4-10, P4-02 | A9.3 A9.5 A16 B:render,view R:service | TODO |
+| P4-12 | `sheet`, `selection`, `find` | any | M | P4-11, P2-07 | A9.4 A9.5 B:sheet,selection,find R:service | TODO |
+| P4-13 | `outline`, `links`, `slide-show` | any | M | P4-11, P2-06 | A9.5 A12 B:outline,links,slide-show R:service | TODO |
+| P4-14 | `search` feature: indexing, hybrid search, suggestions | any | M | P4-12, P4-13 | A10 B:search R:service | TODO |
+| P5-01 | Tokens, i18n catalogs, fonts, icons, light/dark | any | S | P0-01 | A14 | TODO |
+| P5-02 | ui-kit part 1: controls, popovers, fields, menus, notifications, confirmations | mac | M | P5-01 | A7.3 R:widget | TODO |
+| P5-03 | ui-kit part 2: bars, sidebar, tab strip, cell bar, dialogs, states, palette panel | mac | M | P5-02, P4-04 | A7.3 R:widget | TODO |
+| P5-04 | Texture painter, virtual page list, thumbnail list | mac | M | P5-01, P0-03, P4-02 | A9.3 A16 R:widget | TODO |
+| P5-05 | Minimal shell + composition root: one window, home, one page | mac | L | P4-11, P5-04, P5-02 | A7.3 A9.1 A9.6 A13 A18 | TODO |
+| P5-06 | Control channel, `e2e-client`, `xtask e2e`, fixtures, E2E report | mac | M | P5-05, P0-05, P0-06 | A17.4 | TODO |
+| P5-07 | Walking skeleton: home → open → exact page → restart → recent | mac | M | P5-06 | A7.3 A9.2 A9.3 | TODO |
+| P5-08 | Full shell: menu bar, shortcuts, modals, drops, full screen, breakpoints | mac | L | P5-07, P5-03, P4-07, P4-12 | A7.3 A14 A9.6 B:shell R:widget | TODO |
+| P6-01 | Paged screen (Word): pager, thumbnails, zoom, tiles, layouts, paper, properties | mac | M | P5-08, P2-04 | A7.3 A9.3 B:view,render R:ui | TODO |
+| P6-02 | Outline, links, text selection + copy, markup and field codes | mac | M | P6-01, P4-13 | A7.3 A9.5 B:outline,links,selection R:ui | TODO |
+| P6-03 | Find bar | mac | M | P6-01 | A7.3 B:find R:ui | TODO |
+| P6-04 | PDF, vector and design screens | mac | M | P6-02, P6-03, P3-04, P3-07 | A7.3 B:view R:ui | TODO |
+| P6-05 | Sheet screen + grid painter | mac | M | P6-03, P2-08 | A7.3 A9.4 B:sheet R:ui | TODO |
+| P6-06 | Slides screen, slide grid, notes, slide show, media | mac | M | P6-03, P4-13 | A7.3 A9.5 B:slide-show R:ui | TODO |
+| P6-07 | Document tabs | mac | M | P6-04, P6-05, P6-06 | A7.3 B:documents R:ui | TODO |
+| P6-08 | Search palette, outline filter, home filter | mac | M | P6-07, P4-14 | A7.3 B:search R:ui | TODO |
+| P7-01 | Home, open, drops, routing, title, recents, menu, launch arguments, single instance | mac | M | P6-08, P2-05 | A9.1 A9.2 B:documents,recents R:ui | TODO |
+| P7-02 | Errors, limits, file changed, full screen, engine crash recovery | mac | L | P7-01 | A9.5 A10 A11 B:engine,documents R:ui | TODO |
+| P7-03 | Dialogs and notifications | mac | M | P7-01 | A7.3 B:interaction,notifications R:ui | TODO |
+| P7-04 | Responsive layouts, design tokens, themes, reduced motion | mac | M | P7-01 | A7.3 A14 R:ui | TODO |
+| P7-05 | Keyboard and accessibility | mac | M | P7-03, P7-04 | A7.3 A14 R:ui | TODO |
+| P7-06 | Pixel-exact display at 1×, 2× and fractional scales | mac | M | P7-04 | A9.3 R:ui | TODO |
+| P7-07 | Memory release and time budgets in the app | mac | M | P7-02, P3-09 | A9.5 A16 B:render,engine R:ui | TODO |
+| P8-01 | `$SRC` screenshots of every state (light, dark) | mac | S | P0-06 | A17.1 | TODO |
+| P8-02 | Visual parity: `08-visual` + every state | mac | M | P8-01, P7-05, P7-06, P7-07 | A14 A17.1 | TODO |
+| P8-03 | macOS integration: app menu, Finder open, document types, signing-ready bundle | mac | M | P7-07 | A7.4 A13 | TODO |
+| P8-04 | VoiceOver and keyboard-only pass | mac | M | P8-02 | A14 | TODO |
+| P8-05 | Owner visual sign-off | owner | S | P8-03, P8-04 | — | TODO |
+| P9-01 | Windows platform backends | win | L | P7-07 | A7.4 A10 R:platform | TODO |
+| P9-02 | Linux platform backends | linux | L | P7-07 | A7.4 A10 R:platform | TODO |
+| P9-03 | Every E2E spec on Windows | win | M | P9-01, P8-02 | A17.4 | TODO |
+| P9-04 | Every E2E spec on Linux | linux | M | P9-02, P8-02 | A17.4 | TODO |
+| P9-05 | Visual check on Windows and Linux | win, linux | M | P9-03, P9-04 | A17.1 | TODO |
+| P10-01 | Performance budgets vs `$SRC` benches | mac, win, linux | M | P9-05 | A16 | TODO |
+| P10-02 | Soak and long soak | mac | M | P8-05 | A16 | TODO |
+| P10-03 | Fuzz every reader | any | M | P3-08 | A12 | TODO |
+| P10-04 | Security and privacy review | any | L | P9-05 | A12 | TODO |
+| P10-05 | Installers, signing, notarization, file associations | mac, win, linux | M | P9-05, P8-05 | A13 A18 A19 | TODO |
+| P10-06 | Data continuity with a real v1.0 on 3 OSes | mac, win, linux | L | P10-05 | A13 | TODO |
+| P10-07 | Release candidate, merge, tag v2.0.0 | owner | L | P10-01, P10-02, P10-03, P10-04, P10-06 | — | TODO |
