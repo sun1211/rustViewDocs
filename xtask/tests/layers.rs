@@ -10,6 +10,7 @@ fn package(name: &str, dir: &str, deps: &[&str]) -> Package {
 
 /// The workspace folders the fixtures need, plus one edge under test.
 fn fixture(from: &str, to: &str) -> Vec<Package> {
+    // Only the folders matter to the rules; the dependencies are the real edges of the design
     let mut packages = vec![
         package("vd-contracts", "crates/contracts", &["serde"]),
         package("vd-engine-base", "engine/base", &["vd-contracts"]),

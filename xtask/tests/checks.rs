@@ -22,6 +22,7 @@ fn one_step_comment_satisfies_a_short_function_and_a_url_in_a_string_does_not_co
 
 #[test]
 fn a_render_branch_that_draws_two_things_is_reported() {
+    // Two labels in one branch is a second decision
     let source =
         "fn render_row(ui: &mut Ui, on: bool) {\n    if on {\n        ui.label(1);\n        ui.label(2);\n    }\n}\n";
     let found = ui_rule::check(source).unwrap();
@@ -36,6 +37,7 @@ fn render_calls_and_intent_pushes_pass_and_other_functions_are_not_judged() {
 
 #[test]
 fn an_asset_without_an_attribution_row_with_its_hash_is_reported() {
+    // A throwaway asset folder with one file
     let dir = std::env::temp_dir().join(format!("vd-assets-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("fonts")).unwrap();
     std::fs::write(dir.join("fonts/a.ttf"), b"abc").unwrap();

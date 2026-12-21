@@ -51,6 +51,7 @@ impl Branches<'_> {
 
 impl<'ast> Visit<'ast> for Branches<'_> {
     fn visit_expr_if(&mut self, node: &'ast syn::ExprIf) {
+        // The branch taken when true
         if !is_allowed_block(&node.then_branch) {
             self.report(node.then_branch.span().start().line, "an if branch");
         }

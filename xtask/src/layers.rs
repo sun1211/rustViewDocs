@@ -59,6 +59,7 @@ fn level_of(dir: &str) -> Option<Level> {
 fn engine_may_use(name: &str) -> &'static [&'static str] {
     // The graph of §5.4: engine-base imports no kind
     match name {
+        // Each kind builds on the base; vector and design also on the PDF display list
         "vd-engine-office" | "vd-engine-pdf" => &["vd-engine-base"],
         "vd-engine-vector" => &["vd-engine-base", "vd-engine-pdf"],
         "vd-engine-design" => &["vd-engine-base", "vd-engine-pdf", "vd-engine-vector"],
@@ -71,6 +72,7 @@ fn engine_may_use(name: &str) -> &'static [&'static str] {
 fn library_may_use(name: &str) -> &'static [&'static str] {
     // The graph of §5.3
     match name {
+        // The leaf libraries first: they use no other library
         "vd-formats" | "vd-doc-rules" | "vd-redact" | "vd-ipc" => &[],
         "vd-paged-view" => &["vd-doc-rules", "vd-formats"],
         "vd-grid-view" | "vd-search" => &["vd-doc-rules"],
