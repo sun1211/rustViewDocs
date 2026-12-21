@@ -14,7 +14,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 |---|---|---|---|---|---|---|
 | P0-01 | Branch, plan committed, workspace, crate skeletons, `xtask`, CI on 3 OSes | any | M | — | A5 AA | CLOSED 67a4349 |
 | P0-02 | Spike A: engine process, bitmap channel (pipe or shared memory), kill, restart | mac | M | P0-01 | A10 | CLOSED f54df03 |
-| P0-03 | Spike B: pixel-exact textures at 1×, 2×, 1.5×; smooth scrolling; tiles | mac | M | P0-01 | A9.3 | TODO |
+| P0-03 | Spike B: pixel-exact textures at 1×, 2×, 1.5×; smooth scrolling; tiles | mac | M | P0-01 | A9.3 | IN-PROGRESS |
 | P0-04 | Spike C: fonts + raster + scene draw like `$SRC` (oracle bar, maths crate, speed) | any | M | P0-01, P0-07 | A17.3 R:engine | TODO |
 | P0-05 | Spike D: control channel drives egui by `$SRC` test ids, reads pixels, drops files | mac | M | P0-01 | A17.4 | TODO |
 | P0-06 | `$SRC` baselines: perf numbers, real v1.0 settings, data folder, E2E run | mac | M | P0-01 | A13 A16 | TODO |
