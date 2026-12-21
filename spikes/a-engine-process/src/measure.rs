@@ -106,7 +106,8 @@ pub fn run() -> Result<bool, Box<dyn std::error::Error>> {
         let mut engine = Engine::spawn()?;
         engine.send(kind, &[]).map_err(lost)?;
         let outcome = engine.receive(SOON).err();
-        let status = engine.wait()?;
+        // Wait only for a child that is gone; one that answered is killed, so the check fails instead of hanging
+        let status = if outcome == Some(Failure::Exited) { engine.wait()? } else { engine.kill()? };
         println!("{name}: parent saw {outcome:?}, {status}");
         check(&format!("{name} ends as child exited"), outcome == Some(Failure::Exited) && !status.success(), &mut failed);
     }
