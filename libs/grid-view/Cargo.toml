@@ -1,0 +1,9 @@
+[package]
+name = "vd-grid-view"
+description = "L1: grid-view library"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

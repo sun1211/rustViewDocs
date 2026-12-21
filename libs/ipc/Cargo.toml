@@ -1,0 +1,9 @@
+[package]
+name = "vd-ipc"
+description = "L1: ipc library"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

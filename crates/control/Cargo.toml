@@ -1,0 +1,9 @@
+[package]
+name = "vd-control"
+description = "L4: test-only control channel"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+[package]
+name = "vd-platform"
+description = "L1: OS services behind traits, with fakes"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

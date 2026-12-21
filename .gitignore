@@ -18,3 +18,7 @@ apps/desktop/release
 # Long-run soak output (apps/desktop/e2e/long-soak.mjs)
 apps/desktop/perf-results/
 apps/vscode/perf-results/
+
+# Rust build output
+/target
+spikes/*/target

@@ -1,0 +1,9 @@
+[package]
+name = "vd-feature-documents"
+description = "L3: documents feature"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+[package]
+name = "vd-dev"
+description = "L5: developer CLI"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

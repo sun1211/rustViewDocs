@@ -1,0 +1,9 @@
+[package]
+name = "vd-feature-slide-show"
+description = "L3: slide-show feature"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

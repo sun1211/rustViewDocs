@@ -1,0 +1,9 @@
+[package]
+name = "vd-engine-vector"
+description = "L1: document engine, vector"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+[package]
+name = "vd-feature-view"
+description = "L3: view feature"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+[package]
+name = "vd-contracts"
+description = "L0: engine contract, shared models and ids"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

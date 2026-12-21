@@ -1,0 +1,9 @@
+//! Repository checks of the Rust workspace, run as `cargo xtask <command>` (ARCHITECTURE §5, RULES §2).
+
+pub mod assets;
+pub mod comments;
+pub mod files;
+pub mod i18n;
+pub mod layers;
+pub mod trace;
+pub mod ui_rule;

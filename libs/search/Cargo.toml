@@ -1,0 +1,9 @@
+[package]
+name = "vd-search"
+description = "L1: search library"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+[package]
+name = "vd-feature-notifications"
+description = "L3: notifications feature"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

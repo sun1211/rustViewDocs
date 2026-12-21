@@ -1,0 +1,9 @@
+[package]
+name = "vd-feature-links"
+description = "L3: links feature"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

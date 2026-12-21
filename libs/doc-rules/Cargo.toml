@@ -1,0 +1,9 @@
+[package]
+name = "vd-doc-rules"
+description = "L1: doc-rules library"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
