@@ -417,7 +417,8 @@ commands, draws from one read view, and sleeps. An idle app draws 0 frames.
 - **Yielding:** indexing gives way to foreground requests, in 4 ms steps and for at most 250 ms
   (`engine/yield-policy.ts`). It says nothing about hangs.
 - **Bitmaps** cross the boundary as raw RGBA bytes (no codec: `$SRC` ADR 0026 measured that a codec does not pay).
-  Pipe vs shared memory is decided by spike P0-02 with numbers.
+  They go over the child's stdin/stdout pipe, not shared memory (spike P0-02: 19.2 MiB in 9.6 ms p95; `$SRC` waits
+  48.9 ms for such a page; a mapped file was not clearly faster and puts page pixels on disk).
 - Tests and `vd-dev` use the in-process `RustEngine`; the feature code is the same (it sees only the trait).
 
 ## 11. Error model
