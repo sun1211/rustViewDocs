@@ -1,0 +1,24 @@
+# Spike D (card P0-05): a control channel that drives egui by `$SRC` test ids. Deleted by P10-07.
+[package]
+name = "spike-d"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+# The control server exists only in e2e builds
+e2e = ["dep:serde_json", "dep:png"]
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "wgpu"] }
+serde_json = { version = "1", optional = true }
+png = { version = "0.18", optional = true }
+
+[dev-dependencies]
+serde_json = "1"
+png = "0.18"
+
+[profile.release]
+debug = false
+
+[workspace]
