@@ -19,6 +19,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P0-05 | Spike D: control channel drives egui by `$SRC` test ids, reads pixels, drops files | mac | M | P0-01 | A17.4 | TODO |
 | P0-06 | `$SRC` baselines: perf numbers, real v1.0 settings, data folder, E2E run | mac | M | P0-01 | A13 A16 | TODO |
 | P0-07 | Corpus and oracle export | mac | M | P0-01 | A17.3 | TODO |
+| P0-08 | Spike E: look and footprint of an `egui` shell against the design | mac | M | P0-01, P0-06 | A16 A21 | TODO |
 | P1-01 | Contracts, `engine-base` scene types + JS number helpers, test-support | any | M | P0-04 | A5 A7.1 A17.3 R:engine | TODO |
 | P1-02 | Package: bounded XML, OPC/ZIP with limits, CFB | any | M | P1-01, P4-01 | A5.4 R:engine | TODO |
 | P1-03 | Crypto: hashes, AES, ECMA-376 Agile/Standard, legacy RC4/XOR | any | S | P1-02 | A5.4 R:engine | TODO |
@@ -57,14 +58,15 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P4-12 | `sheet`, `selection`, `find` | any | M | P4-11, P2-07 | A9.4 A9.5 B:sheet,selection,find R:service | TODO |
 | P4-13 | `outline`, `links`, `slide-show` | any | M | P4-11, P2-06 | A9.5 A12 B:outline,links,slide-show R:service | TODO |
 | P4-14 | `search` feature: indexing, hybrid search, suggestions | any | M | P4-12, P4-13 | A10 B:search R:service | TODO |
-| P5-01 | Tokens, i18n catalogs, fonts, icons, light/dark | any | S | P0-01 | A14 | TODO |
+| P5-01 | Tokens, component styles, i18n catalogs, fonts, icons, light/dark | any | M | P0-08 | A14 A21 | TODO |
 | P5-02 | ui-kit part 1: controls, popovers, fields, menus, notifications, confirmations | mac | M | P5-01 | A7.3 R:widget | TODO |
 | P5-03 | ui-kit part 2: bars, sidebar, tab strip, cell bar, dialogs, states, palette panel | mac | M | P5-02, P4-04 | A7.3 R:widget | TODO |
 | P5-04 | Texture painter, virtual page list, thumbnail list | mac | M | P5-01, P0-03, P4-02 | A9.3 A16 R:widget | TODO |
 | P5-05 | Minimal shell + composition root: one window, home, one page | mac | L | P4-11, P5-04, P5-02 | A7.3 A9.1 A9.6 A13 A18 | TODO |
 | P5-06 | Control channel, `e2e-client`, `xtask e2e`, fixtures, E2E report | mac | M | P5-05, P0-05, P0-06 | A17.4 | TODO |
 | P5-07 | Walking skeleton: home → open → exact page → restart → recent | mac | M | P5-06 | A7.3 A9.2 A9.3 | TODO |
-| P5-08 | Full shell: menu bar, shortcuts, modals, drops, full screen, breakpoints | mac | L | P5-07, P5-03, P4-07, P4-12 | A7.3 A14 A9.6 B:shell R:widget | TODO |
+| P5-09 | Resource harness and early visual check | mac | M | P5-07, P0-08 | A16 A17.1 | TODO |
+| P5-08 | Full shell: menu bar, shortcuts, modals, drops, full screen, breakpoints | mac | L | P5-09, P5-03, P4-07, P4-12 | A7.3 A14 A9.6 B:shell R:widget | TODO |
 | P6-01 | Paged screen (Word): pager, thumbnails, zoom, tiles, layouts, paper, properties | mac | M | P5-08, P2-04 | A7.3 A9.3 B:view,render R:ui | TODO |
 | P6-02 | Outline, links, text selection + copy, markup and field codes | mac | M | P6-01, P4-13 | A7.3 A9.5 B:outline,links,selection R:ui | TODO |
 | P6-03 | Find bar | mac | M | P6-01 | A7.3 B:find R:ui | TODO |

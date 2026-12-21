@@ -237,6 +237,8 @@ Port from: `src/services/{render-service,view-service}.ts`;
    `other-services` 2, `viewer-service` 2).
 2. Write: the cache never passes its budget while 200 pages scroll by; a page re-rendered after a release has the same
    pixels.
+3. Write (RS1): with a counting allocator, rendering one page peaks at ≤ 2 × its bytes in the app process, and no
+   RGBA copy is left after the upload.
 
 **Evaluate**
 1. Test command → pass.

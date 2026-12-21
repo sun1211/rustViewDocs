@@ -1,7 +1,7 @@
 # P0 · Setup, spikes and the oracle export
 
-**Goal:** the workspace builds with its own checks. The four risky parts are proven before any feature code: the engine
-process, pixel-exact textures, matching engine pixels, the control channel. `$SRC` is exported once into fixtures, so
+**Goal:** the workspace builds with its own checks. The five risky parts are proven before any feature code: the engine
+process, pixel-exact textures, matching engine pixels, the control channel, the look and footprint of the shell. `$SRC` is exported once into fixtures, so
 every later test has real expected values.
 
 **Paths:** `$SRC` paths are from the repo root. Run `$SRC` only in its own worktree (WORKFLOW §2).
@@ -144,6 +144,8 @@ Target: `fixtures/{perf,data}/`, `fixtures/src-e2e-baseline.md`, each with a `RE
    `fixtures/data/v1.0/packaged/`; never copy the owner's own recents.
 3. Record the data folder path of a packaged app (`ViewDocs`) and of a dev run (`@viewdocs/desktop`).
 4. `pnpm e2e` twice; record each case's result in `fixtures/src-e2e-baseline.md`.
+5. Resources: R1 of ARCHITECTURE §16.3 with the sampler of `long-soak.mjs` (3 runs), and the size on disk of the
+   installed v1.0 app (or `pnpm dist`), into `fixtures/perf/mac-primary.json`.
 
 **Test** · `bash fixtures/check.sh`
 1. Write `check.sh`: each file exists; the settings file is a JSON object whose key `settings.json` holds a JSON
@@ -179,9 +181,29 @@ Port from: `packages/engine-ts/test/fixtures/*.ts` and the inline builders in th
 2. `grep -rn "/Users/" fixtures/corpus fixtures/oracle` → empty.
 3. `du -sh fixtures/corpus fixtures/oracle` reported. Over 300 MB: a gap — the owner chooses Git LFS or fewer pixel files.
 
+### P0-08 · Spike E: look and footprint of an `egui` shell
+
+Port from: `docs/design/viewdocs-design-system.html`, `apps/desktop/e2e/long-soak.mjs` (sampler) · Target:
+`spikes/e-shell/` + `REPORT.md`
+
+**Implement**
+1. A window 1280×828 with the Word screen chrome (top bar, sidebar, document tabs, status bar, one menu, one dialog) and
+   one page texture, light and dark, covering every row of ARCHITECTURE §21.3.
+2. Variants: wgpu with defaults; wgpu with RS7 settings; glow. UI font: system (mapped) and bundled Inter.
+3. A scripted cycle: idle, upload 20 page textures of 13 MiB, drop them, idle.
+
+**Test** · `cargo run --release --manifest-path spikes/e-shell/Cargo.toml -- --measure`
+1. Write the harness: footprint at idle, with textures and 30 s after the drop; frames in 10 s idle; start → first
+   frame; stripped binary size; screenshots. Its control: a run that keeps the textures must show the higher footprint.
+
+**Evaluate**
+1. One variant: idle footprint + 39 MB (the `$SRC` engine) ≤ 131 MB; after the drop ≤ idle + 20 MB; 0 idle frames.
+2. `REPORT.md`: the table per variant, side-by-side with `word-single.{light,dark}.png`, the chosen backend, RS7 values
+   and font, and every §21.3 row as met or not. ARCHITECTURE §16.3 goals updated.
+
 ## Phase gate
 
 - [ ] README Q2 answered; if yes, `rust.yml` green on 3 OSes (run URL in `results/P0-gate.md`).
-- [ ] 4 spike reports with numbers, each passed or decided by the owner. Pipe or shared memory, and the maths source,
+- [ ] 5 spike reports with numbers, each passed or decided by the owner. Pipe or shared memory, and the maths source,
   are written in ARCHITECTURE §10 and §17.3.
 - [ ] `fixtures/{corpus,oracle,perf,data}` and the `$SRC` E2E baseline are committed.

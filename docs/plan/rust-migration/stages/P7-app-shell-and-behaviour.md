@@ -129,6 +129,7 @@ Port from: `apps/desktop/src/main/main.ts` (`watchPower`), `packages/react/src/u
 
 **Evaluate**
 1. Test command with `--repeat 3` in the release-mode e2e build → 7/7.
+2. `cargo xtask resource` with R2 and R3 added (the `long-soak.mjs` steps) → every hard gate of ARCHITECTURE §16.3.
 
 ## Phase gate
 

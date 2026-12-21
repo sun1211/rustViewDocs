@@ -18,7 +18,7 @@ diff.
 Port from: `specs/08-visual.spec.mjs`, `specs/15-search.spec.mjs`, `lib/visual.mjs` · Target: `fixtures/visual/`
 
 **Implement**
-1. Copy the 85 baselines to `fixtures/visual/src/darwin/`.
+1. Check the baselines of P5-09 are all 85 of `$SRC` in `fixtures/visual/src/darwin/`.
 2. In the `$SRC` worktree, capture the states that have none (every dialog, the More menu per kind, the palette, tabs,
    error and loading states, show controls, engine stopped), light and dark.
 3. Write `states.toml`: id, control-channel steps on `$SRC` test ids, window size, document mask.
@@ -36,7 +36,7 @@ Port from: `specs/08-visual.spec.mjs` · Target: `xtask/src/visual.rs`, `crates/
 sizes)
 
 **Implement**
-1. `cargo xtask visual` (capture, two masks, `sheet.html`).
+1. `cargo xtask visual` (P5-09) over every state.
 2. Run every state; fix tokens, padding, fonts and icon sizes. Never change behaviour here.
 
 **Test** · `cargo xtask e2e --spec 08-visual`

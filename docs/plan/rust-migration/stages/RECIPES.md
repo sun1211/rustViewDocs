@@ -58,6 +58,8 @@ How a `$SRC` core service becomes a feature (items 1–2 are Implement, 3–4 Te
 - Every widget takes a `TestId` with the `$SRC` `data-testid` value and writes it into its AccessKit node, with a role,
   a name and its state.
 - It draws only from its arguments, and has `egui_kittest` tests.
+- Every number and colour comes from `ui-kit::style` / `theme` (ARCHITECTURE §21.2). After a change to a shared widget,
+  run the whole `vd-ui-kit` tests and every visual state, not only the screen being built.
 - DOM-only checks of `$SRC` (class names, CSS variables) are ported as the behaviour they guard: size, colour token,
   focus, keyboard, disabled, role.
 
@@ -71,4 +73,6 @@ How a `$SRC` core service becomes a feature (items 1–2 are Implement, 3–4 Te
   to that step in `tools/test-map.json` (record why). It is never `#[ignore]`.
 - **Evaluate:** the cases with `--repeat 3`; red check ≥ 5 per step (remove a button, break a shortcut, shift a texture by
   one pixel); one screenshot per screen next to its `$SRC` baseline (`git show 7ee47e8:apps/desktop/e2e/visual/baselines/darwin/<name>.png`)
-  when one exists, with gross layout differences recorded. The visual bar applies in P8.
+  when one exists. Add each new state to `fixtures/visual/states.toml`, run `cargo xtask visual --state <id>` for it in
+  light and dark, and record both mask numbers and the cause of each difference; the bar applies in P8. Then run
+  `cargo xtask resource`: a hard gate broken, or a number more than 10 % worse than the last closed step, fails the row.

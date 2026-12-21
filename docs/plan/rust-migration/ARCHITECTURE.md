@@ -341,7 +341,7 @@ apps/viewdocs main
   3. data folder (§13); build platform (native; e2e build: fakes chosen by VIEWDOCS_* variables, §17.4)
   4. build kernel; install core features (settings, recents, interaction, notifications), then domain features
   5. settings loads settings.json (unknown keys kept; first launch takes the system theme once)
-  6. engine feature starts the engine process (EngineHost); registers the bundled font pack, then system fonts
+  6. engine feature starts the engine process (EngineHost); registers the bundled font pack only, as `$SRC` (`engine/host.ts`)
   7. shell: window 1280×860 (min 480×360), menu bar, home screen
   8. (e2e build + env) start the control channel
   9. enqueue launch paths (argv, open-file) with origin Launch; they wait for EngineStatus::Ready, as $SRC queues them
@@ -488,7 +488,7 @@ Cancellation is not an error. A failed open next to an open document is a messag
 | Metrics (control `app.metrics`) | frames drawn, textures and bytes, engine requests in flight and cancelled, engine RSS, app RSS, restarts |
 | Perf marks | `VIEWDOCS_PERF_LOG`: start-up phases, first page, render times (port of the `$SRC` probes) |
 
-## 16. Performance architecture
+## 16. Performance and resource architecture
 
 | Concern | Answer |
 |---|---|
@@ -496,21 +496,60 @@ Cancellation is not an error. A failed open next to an open document is a messag
 | Long documents | only pages near the viewport are mounted (`[F-DESK-22]`); layout on first use as `$SRC` |
 | High zoom | `render_area` tiles over the base bitmap |
 | Big sheets | band cache; no engine call on the paint path; 200,000 rows scroll without long frames (`[F-DESK-60]`) |
-| Memory | one byte-bounded page cache of 192 MiB (a page on a retina screen is 13–19 MiB, so `$SRC`'s 64 MiB host budget alone would thrash) + 24 MiB for thumbnails and small items; the engine keeps `$SRC`'s own budgets. `$SRC` holds up to 280 MiB in three caches |
+| Page memory | one byte-bounded page cache of 192 MiB (a retina page is 13–19 MiB, so `$SRC`'s 64 MiB host budget alone would thrash) + 24 MiB for thumbnails and small items; the engine keeps `$SRC`'s own budgets. `$SRC` holds up to 280 MiB in three caches |
 | Requests | at most 3 renders at once; background work waits until the foreground was quiet for 80 ms |
-| Idle | reactive repaint; hidden window never draws |
 
-**Budgets** (asserted in P10; `$SRC` numbers from P0-06, same machine):
+### 16.1 Resource rules (each has a test or a counter)
 
-| Metric | Rust target |
-|---|---|
-| Open → first page, 10-page < 5 MB Word | < 1.5 s and ≤ `$SRC` |
-| Cached page switch | < 16 ms |
-| Uncached page render at 1080p | < 150 ms and ≤ `$SRC` |
-| Long Word document (1,500 paragraphs): first page, jump to end, find | < 2 s, < 2 s, < 3 s (`[F-DESK-160..163]`) |
-| Memory, 200-page document | < 400 MB (both processes) and ≤ `$SRC` |
-| Engine phases (`bench:engine`: fonts, open, layout, render, thumbnail) | each ≤ `$SRC` median |
-| Idle CPU | ≈ 0 % |
+| # | Rule | Checked by |
+|---|---|---|
+| RS1 | **A page has one owner per stage.** Engine bitmap → channel → GPU texture. The app keeps no RGBA copy after upload (`Arc<[u8]>` moves, never `to_vec`); a re-upload asks the engine again | P4-11 allocation test: peak per page ≤ 2 × its bytes |
+| RS2 | **Every texture is in a budget** (page cache or small cache); no `egui` image loader and no `file://` image | `app.metrics` textures and bytes |
+| RS3 | **A frame needs a reason:** input, a result, a deadline (`request_repaint_after`: spinner, toast countdown, shake, transitions) or a change of state. No bare `request_repaint()`; hidden or fully covered window draws nothing | `app.metrics` frames; `cargo xtask ui-rule` |
+| RS4 | **Nothing polls when idle.** Threads block; a timer under 1 s exists only while something is animating or pending. The `$SRC` 60 s idle check is the one periodic timer | resource harness CPU and wake-ups |
+| RS5 | **Nothing optional at start:** only the bundled pack is registered; search index, dialogs, palette and thumbnails are built on first use | start time; counters |
+| RS6 | **Big blocks go back to the OS.** After the last document closes, the app and engine return to §16.3 R4. A custom large-block allocator is added only if the measurement shows retained blocks | R4 gate |
+| RS7 | **GPU set for a viewer:** one frame of latency, low-power adapter, memory-saving hints, glyph atlas side capped. Values and backend (wgpu or glow) come from spike P0-08, not from defaults | P0-08 numbers |
+
+### 16.2 What `$SRC` costs today (measured 2026-11-21, `docs/issue/desktop-resource-use-long-run.md`)
+
+macOS footprint, all processes, M1, 1× display. Start: 0.42 s to home, 156 MB 15 s after spawn. Idle CPU 0.07 %.
+
+| State | Total MB | Engine | Renderer + GPU + main |
+|---|---:|---:|---:|
+| R0 home, idle 30 min | 131 | 39 | 92 |
+| R2 reading, at most 2 documents | 346 | 98 | 248 |
+| R3 load, up to 4 documents (peak 1,143) | 964 | 574 | 390 |
+| R4 20 min after every document closed | 268 | 45 | 223 |
+
+The engine already gives memory back; the Electron cost is the renderer and GPU processes, which is what v2 removes.
+
+### 16.3 Budgets (Proposed until README Q4; hard = never worse than `$SRC`)
+
+R1 = one 4-page Word file open, idle; P0-06 measures its `$SRC` value. **Goals are estimates** and P0-08 corrects them.
+
+| Metric | Hard gate | Goal |
+|---|---|---|
+| R0 home idle, footprint of both processes | ≤ 131 MB | ≤ 70 MB |
+| R1 one document open, idle | ≤ `$SRC` | ≤ 120 MB |
+| R2 reading / R3 load | ≤ 346 / 964 MB | ≤ 220 / 750 MB |
+| R4 after all closed, minus R0 (`$SRC`: +137) | ≤ +60 MB | ≤ +20 MB |
+| Memory, 200-page document | < 400 MB and ≤ `$SRC` | — |
+| Idle: CPU over 5 min / frames in 10 s | ≤ 0.07 % / 0 | ≤ 0.02 % / 0 |
+| Start → home screen | ≤ 0.42 s | ≤ 0.25 s |
+| Open → first page, 10-page < 5 MB Word | < 1.5 s and ≤ `$SRC` | — |
+| Cached page switch / uncached render at 1080p | < 16 ms / < 150 ms and ≤ `$SRC` | — |
+| Long Word document: first page, jump to end, find | < 2 s, < 2 s, < 3 s (`[F-DESK-160..163]`) | — |
+| Engine phases (`bench:engine`) | each ≤ `$SRC` median | — |
+| Installed app on disk | ≤ `$SRC` (P0-06 measures it) | ≤ 25 % of it |
+
+**Measuring** (`cargo xtask resource`, P5-09): release build without the control channel for absolute numbers; same
+fixtures and steps as `apps/desktop/e2e/long-soak.mjs`; footprint summed over our processes, CPU time and wake-ups from
+the OS; median of 3 runs (10 for latency), min and max kept. A median within 10 % of a limit gets 7 more runs; the limit
+never moves. A retina footprint is NOT VERIFIED on `mac-primary` (both displays are 1×).
+
+Not taken from the ShareX resource plan: tearing the UI stack down while no window is wanted. ShareX lives in the tray;
+closing ViewDocs' window is not a long idle state that pays for an own frame loop.
 
 ## 17. Test system
 
@@ -635,7 +674,7 @@ settled or a condition; never for time, except where the behaviour is a delay (t
 
 | # | Decision | Rejected |
 |---|---|---|
-| SD1 | `egui`/`eframe` (wgpu), AccessKit; `egui_kittest` for UI tests | Tauri/webview (keeps a browser), iced, Slint |
+| SD1 | `egui`/`eframe` (wgpu unless spike P0-08 measures otherwise), AccessKit; `egui_kittest` for UI tests | Tauri/webview (keeps a browser), iced, Slint |
 | SD2 | The engine is a **port of `$SRC` `engine-ts`**, including its own image decoders, TrueType parser and rasteriser, so pixels match the oracle | `image`, `ttf-parser`/`rustybuzz`, `tiny-skia`, `pdfium` (different pixels); depending on the `$REF` crates (they carry editors and UIs, and differ from what `$SRC` ships) |
 | SD3 | No async runtime; Io and Cpu pools with `CancelToken`; a blocking framed channel to the engine process | `tokio` |
 | SD4 | OS glue: `muda` (menu bar), `rfd`, `notify` + debouncer, `arboard`, `dirs`, `open`/`webbrowser` (links), an instance lock (P4-07 picks one), `objc2`/`windows`/`nix` only where a trait needs it | helper processes |
@@ -643,7 +682,7 @@ settled or a condition; never for time, except where the behaviour is a delay (t
 | SD6 | Serialization `serde`, `serde_json` (`preserve_order`), `postcard` for IPC headers; errors `thiserror`; logs `tracing` | — |
 | SD7 | Tests: `cargo-nextest`, `pretty_assertions`, `proptest`, `cargo-fuzz`, `egui_kittest`, PNG compare (`png` crate) | — |
 | SD8 | Packaging: `cargo-packager` (DMG + zip, signed + notarized; NSIS; AppImage + deb) with the `$SRC` file associations | electron-builder |
-| SD9 | UI font: Inter (OFL), bundled, with an `ATTRIBUTION.md` row; document fonts stay the `@viewdocs/fonts` pack | system UI font through a font loader |
+| SD9 | UI font (chrome only, §21.3): the `$SRC` order, Inter when installed, else the system font, mapped and not copied; a bundled Inter (OFL, `ATTRIBUTION.md` row) is the fallback. Pending README Q3. Document fonts stay the `@viewdocs/fonts` pack | always the bundled Inter (chrome then differs from v1.0 on a Mac without Inter) |
 
 A new crate that is not in this table needs one line of reason in the Result note of the step that adds it.
 
@@ -667,6 +706,52 @@ A new crate that is not in this table needs one line of reason in the Result not
 | I14 | Release builds contain no control channel or fakes |
 | I15 | No document content, path or password appears in logs, settings (except recents as `$SRC`) or crash output |
 | I16 | An engine crash or hang never takes the app down |
+
+## 21. Design fidelity and UI quality
+
+### 21.1 Which source wins
+
+| Question | Source |
+|---|---|
+| How it looks | `docs/design/viewdocs-design-system.html` (revision 2 + the phone-only additions, which desktop ignores), with the deviations table of `docs/design/README.md` |
+| How it behaves | `$SRC` |
+| Proof on screen | the 85 `$SRC` baselines, refreshed for revision 2 on 2026-11-19. Design and baseline disagree and no deviation row explains it → ask the owner |
+
+### 21.2 The design is data, and a test reads it
+
+`[F-UI-02]` and `[F-UI-17]` compare the design with the stylesheet. Rust has no stylesheet, so they are ported as:
+
+- `ui-kit::theme`: every token of the design's `tokens-json`, both themes, compared value by value.
+- `ui-kit::style`: one named entry per `.vd-*` rule that the desktop shows (padding, gap, size, radius, fill, border,
+  shadow, type style, state variants). Widgets take every number and colour from it.
+- The test parses the design file: a rule or declaration with no entry fails; a rule that desktop does not show is in
+  an allow-list with its reason (phone frames, mobile sheet).
+- `cargo xtask ui-rule` rejects a colour or size literal in a widget or screen.
+
+### 21.3 What `egui` does not give for free
+
+Each row is a place where "same tokens" still looks different. P0-08 proves them; a row it cannot meet becomes a
+README §4 candidate with a picture.
+
+| Design uses | In `egui` |
+|---|---|
+| Floating panels: `radius-lg`, hairline, two-layer `shadow-card`, 8 px inset | two shadow shapes behind one rounded rect; the inset is layout |
+| Brand gradient on the active document tab and the loading bar | a vertex-coloured mesh clipped to the pill; text on it uses `on-brand` |
+| 1 px hairlines and the 2 px focus ring with offset | snapped to device pixels at 1×, 1.5×, 2× |
+| Type: 13/500 labels, 24/400 display at -0.01 em, tabular numbers | one face per weight (400, 500); extra letter spacing; tabular digits by fixed advance if the font API has no feature switch |
+| Ellipsis on file names and tabs | truncating galley with the full name in the tooltip |
+| 100–150 ms transitions, spinner, shake, reduced motion | deadline repaints only (RS3); reduced motion draws the end state |
+| UI font (SD9) | chrome text never matches Chromium pixel for pixel: D8 compares the chrome with a threshold |
+
+### 21.4 Component map
+
+| Design component | `ui-kit` | Step |
+|---|---|---|
+| `Button` (`action` = one per view), `IconButton`, `Menu`, `PageInput`, `SearchField`, `ZoomControls`, `ViewOnlyBadge` | controls | P5-02 |
+| `Toast`, `NotificationStack`, `ConfirmModal`, `LoadingBar` | feedback | P5-02 |
+| `TopBar`, `SearchBar`, `StatusBar`, `CellBar`, `SheetTabs`, `Sidebar`, `OutlineTree`, `DocumentTabs` | chrome | P5-03 |
+| Dialog bodies, `EmptyState`, error and engine-stopped states, `FileChip`, command palette, slide-show bar | dialogs, states | P5-03 |
+| Page, slide, thumbnail, grid | painters (engine pixels) | P5-04, P6-05 |
 
 ## Appendix A. Project structure
 

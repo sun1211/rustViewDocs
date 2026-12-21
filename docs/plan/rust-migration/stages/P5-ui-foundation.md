@@ -5,7 +5,7 @@ page with the oracle's pixels → quit → restart → the file is in Recent, 20
 shell.
 
 **Paths:** `$SRC` UI paths are under `packages/ui-dom/src/` unless they start with `packages/` or `apps/`. The design
-source is `docs/design/`. Widget steps follow recipe `R:widget`.
+source is `docs/design/` (ARCHITECTURE §21). Widget steps follow recipe `R:widget`.
 
 ## Steps
 
@@ -20,16 +20,18 @@ Port from: `packages/tokens/src/*`, `packages/i18n/catalogs/en/*.json` (not `mob
    `ui-kit::theme`.
 2. i18n catalogs `errors`, `search`, `ui`, `viewer`, `warnings` with the same keys, ICU plurals; `cargo xtask i18n`
    missing-key check in `ci`.
-3. Inter (OFL) and the icons, with `ATTRIBUTION.md` rows.
+3. Inter (OFL) and the icons, with `ATTRIBUTION.md` rows; the UI font order of SD9.
+4. `ui-kit::style` and the design parser of ARCHITECTURE §21.2; `cargo xtask ui-rule` rejects colour and size literals.
 
 **Test** · `cargo nextest run -p vd-ui-kit -p vd-kernel -E 'test(theme) | test(i18n)'`
-1. Port `design-styles` 3, `logic` cases 1–4 (**7**).
+1. Port `design-styles` 3 (as ARCHITECTURE §21.2), `logic` cases 1–4 (**7**).
 2. Write: every key of the 5 `$SRC` catalogs exists in Rust.
 
 **Evaluate**
 1. Test command → pass.
 2. Red check: remove one key → `cargo xtask i18n` fails → restore → green.
 3. `cargo xtask assets` → green.
+4. Red check: change one padding in a copy of the design file → the `[F-UI-17]` test names the rule.
 
 ### P5-02 · ui-kit part 1: controls, popovers, fields, menus, notifications, confirmations
 
@@ -40,6 +42,7 @@ the confirmation in `dialogs.tsx` · Target: `crates/ui-kit/src/widgets/`
 1. Button; icon button (tooltip with name and shortcut after 0.5 s); popover (one open at a time); menu.
 2. Page input and search field (shake on a wrong value); zoom controls.
 3. Notification card (countdown pauses under the pointer); confirmation dialog; progress.
+4. A `kit-gallery` example that draws each widget in each state, light and dark (not in the release binary).
 
 **Test** · `cargo nextest run -p vd-ui-kit`
 1. Port `components` cases 14, 15, 16, 18, 19, 22, 23 (**7**) as kittests.
@@ -58,6 +61,7 @@ Port from: `components/{top-bar,bars,sidebar,document-tabs,dialogs,states,comman
 2. Sidebar with outline tree; document tab strip.
 3. Dialog bodies (password, link, large file, warnings, properties, shortcuts).
 4. Home, loading, error and engine-stopped states; palette panel; slide-show parts.
+5. Add these to `kit-gallery`; `cargo xtask design` puts each next to the same component of the design file.
 
 **Test** · `cargo nextest run -p vd-ui-kit`
 1. Port `components` cases 1–13, 17, 20, 21 (**16**).
@@ -65,6 +69,7 @@ Port from: `components/{top-bar,bars,sidebar,document-tabs,dialogs,states,comman
 
 **Evaluate**
 1. Test command → pass.
+2. `target/design/sheet.html` has every row of ARCHITECTURE §21.4, light and dark; differences are listed in the record.
 
 ### P5-04 · Texture painter, virtual page list, thumbnail list
 
@@ -94,6 +99,7 @@ Port from: `apps/desktop/src/main/main.ts`, `apps/desktop/src/renderer/main.tsx`
 1. `crates/shell`: one window (1280×860, min 480×360), the frame loop of §9.6.
 2. Composition root of `apps/viewdocs` (§9.1): engine-host mode, home with Open and Recent, one page view,
    `--smoke-exit`. No menu bar, modals or drops yet.
+3. GPU options of P0-08 (RS7); `cargo xtask ui-rule` rejects a bare `request_repaint()` (RS3).
 
 **Test** · `cargo nextest run -p vd-shell -p viewdocs`
 1. Write: the app draws 0 frames in 10 s when nothing happens.
@@ -161,8 +167,29 @@ Port from: `apps/desktop/src/main/{menu,file-gateway}.ts`, `screens/{viewer-app,
 2. `cargo xtask e2e --spec walking_skeleton --repeat 3` → still green.
 3. Red check every new test (risk L).
 
+### P5-09 · Resource harness and early visual check
+
+Port from: `apps/desktop/e2e/{long-soak,startup}.mjs`, `lib/visual.mjs` · Target: `xtask/src/{resource,visual}.rs`,
+`fixtures/visual/`
+
+**Implement**
+1. `cargo xtask resource` (ARCHITECTURE §16.3): `start`, `idle-home` (R0), `idle-doc` (R1), `closed` (R4), `size`;
+   `app.metrics` gains textures, texture bytes, frames.
+2. `cargo xtask visual` (README D8) with `states.toml` rows and the copied `$SRC` baselines for the states that exist
+   now; `--state <id>` runs one.
+
+**Test** · `cargo nextest run -p xtask -E 'test(resource) | test(visual)'`
+1. Write: the parsers on recorded OS output; a result over a hard gate exits 1 and names it; one changed pixel block
+   over 0.4 % fails the document mask.
+
+**Evaluate**
+1. `cargo xtask resource` → R0, R4, start and size within the hard gates, pasted with min and max.
+2. Red check: a build that leaks one page texture per open fails R4.
+3. `cargo xtask visual --state home-empty` prints both mask numbers (recorded; the bar applies in P8).
+
 ## Phase gate
 
-- [ ] `plan.py cases` of P5-01…P5-08 all ported and passing (32).
+- [ ] `plan.py cases` of P5-01…P5-09 all ported and passing (32).
+- [ ] R0, R4, start and size within the hard gates of ARCHITECTURE §16.3.
 - [ ] `walking_skeleton` 20/20 on `mac-primary` (run record in `results/P5-07.md`).
 - [ ] CI on 3 OSes (README Q2).
