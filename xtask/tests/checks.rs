@@ -13,6 +13,7 @@ fn a_six_line_function_without_a_comment_is_reported() {
 
 #[test]
 fn one_step_comment_satisfies_a_short_function_and_a_url_in_a_string_does_not_count() {
+    // The same body with one comment passes
     let commented = UNCOMMENTED.replace("    let a = 1;", "    // The parts\n    let a = 1;");
     assert_eq!(comments::check(&commented).unwrap(), Vec::<String>::new());
     let url = UNCOMMENTED.replace("let a = 1;", "let a = \"http://x\";");

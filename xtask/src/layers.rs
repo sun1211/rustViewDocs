@@ -37,6 +37,7 @@ enum Level {
 
 /// Maps a folder to its level; an unknown folder is an error, so a new crate has to be placed on purpose.
 fn level_of(dir: &str) -> Option<Level> {
+    // Named crates first, then the folder families of Appendix A
     let level = match dir {
         "crates/contracts" => Level::Contracts,
         "crates/platform" => Level::Platform,
@@ -44,6 +45,7 @@ fn level_of(dir: &str) -> Option<Level> {
         "crates/ui-kit" | "crates/shell" | "crates/control" => Level::Ui,
         "crates/e2e-client" | "crates/test-support" => Level::Test,
         "xtask" => Level::Entry,
+        // Everything else is placed by its top folder
         _ if dir.starts_with("engine/") => Level::Engine,
         _ if dir.starts_with("libs/") => Level::Library,
         _ if dir.starts_with("features/") => Level::Feature,
@@ -55,6 +57,7 @@ fn level_of(dir: &str) -> Option<Level> {
 
 /// The engine crates another engine crate may use (§5.4).
 fn engine_may_use(name: &str) -> &'static [&'static str] {
+    // The graph of §5.4: engine-base imports no kind
     match name {
         "vd-engine-office" | "vd-engine-pdf" => &["vd-engine-base"],
         "vd-engine-vector" => &["vd-engine-base", "vd-engine-pdf"],
@@ -66,6 +69,7 @@ fn engine_may_use(name: &str) -> &'static [&'static str] {
 
 /// The libraries a library may use (§5.3).
 fn library_may_use(name: &str) -> &'static [&'static str] {
+    // The graph of §5.3
     match name {
         "vd-formats" | "vd-doc-rules" | "vd-redact" | "vd-ipc" => &[],
         "vd-paged-view" => &["vd-doc-rules", "vd-formats"],
@@ -136,10 +140,12 @@ pub fn check(packages: &[Package]) -> Vec<String> {
 
 /// Reads the workspace packages out of `cargo metadata --no-deps` JSON.
 pub fn packages_from_metadata(json: &str) -> Result<Vec<Package>, String> {
+    // The workspace root turns manifest paths into crate folders
     let root: Value = serde_json::from_str(json).map_err(|e| format!("cargo metadata is not JSON: {e}"))?;
     let workspace = root["workspace_root"].as_str().ok_or("cargo metadata has no workspace_root")?;
     let text = |value: &Value| value.as_str().map(str::to_owned).ok_or("cargo metadata: a string is missing");
     let mut packages = Vec::new();
+    // One entry per workspace member (--no-deps)
     for package in root["packages"].as_array().ok_or("cargo metadata has no packages")? {
         let manifest = text(&package["manifest_path"])?;
         // The folder is the manifest path without the root and without /Cargo.toml

@@ -24,6 +24,7 @@ const SRC_TESTS: &[&str] = &[
 /// The ids written as `[F-AREA-n]` in a text; mobile and native ids are out of scope (README §6).
 pub fn ids_in(text: &str) -> BTreeSet<String> {
     let mut ids = BTreeSet::new();
+    // Every `[F-AREA-n]`: the split leaves `AREA-n]…` at the start of each part
     for part in text.split("[F-").skip(1) {
         let Some((id, _)) = part.split_once(']') else { continue };
         let Some((area, number)) = id.split_once('-') else { continue };
@@ -47,6 +48,7 @@ fn names(source: &str, id: &str) -> bool {
 
 /// The ids of the `$SRC` desktop-scope tests, read at the pin.
 pub fn source_ids(root: &Path) -> Result<BTreeSet<String>, String> {
+    // git reads the pinned commit, so later edits of this branch cannot move the expected ids
     let output = Command::new("git")
         .current_dir(root)
         .args(["grep", "-ohE", r"\[F-[A-Z]+-[0-9]+\]", SRC, "--"])
@@ -62,6 +64,7 @@ pub fn source_ids(root: &Path) -> Result<BTreeSet<String>, String> {
 
 /// The total number of ids and those no Rust test names. The checker's own tests are not evidence.
 pub fn missing(root: &Path) -> Result<(usize, Vec<String>), String> {
+    // All Rust sources in one string: an id is covered when any of them names it
     let ids = source_ids(root)?;
     let mut sources = String::new();
     for path in rust_files(root).map_err(|e| e.to_string())? {
@@ -69,6 +72,7 @@ pub fn missing(root: &Path) -> Result<(usize, Vec<String>), String> {
             sources.push_str(&std::fs::read_to_string(&path).map_err(|e| e.to_string())?);
         }
     }
+    // What no source names is what is still to port
     let total = ids.len();
     Ok((total, ids.into_iter().filter(|id| !names(&sources, id)).collect()))
 }

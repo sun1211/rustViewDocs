@@ -27,6 +27,7 @@ fn is_allowed(expr: &syn::Expr) -> bool {
 
 /// A branch block holds at most one allowed statement.
 fn is_allowed_block(block: &syn::Block) -> bool {
+    // An empty branch draws nothing; one statement must be an allowed one
     match block.stmts.as_slice() {
         [] => true,
         [syn::Stmt::Expr(expr, _)] => is_allowed(expr),
@@ -62,6 +63,7 @@ impl<'ast> Visit<'ast> for Branches<'_> {
         syn::visit::visit_expr_if(self, node);
     }
     fn visit_arm(&mut self, node: &'ast syn::Arm) {
+        // Arm bodies follow the same rule as if branches
         if !is_allowed(&node.body) {
             self.report(node.body.span().start().line, "a match arm");
         }
@@ -77,6 +79,7 @@ struct Functions {
 impl Functions {
     /// Judges the body when the function draws.
     fn judge(&mut self, name: &syn::Ident, block: &syn::Block) {
+        // The name marks a drawing function (RULES §2.1 rule 5)
         let function = name.to_string();
         if function.starts_with("render_") {
             Branches { function, findings: &mut self.findings }.visit_block(block);
@@ -97,6 +100,7 @@ impl<'ast> Visit<'ast> for Functions {
 
 /// The findings of one source file, each as `line: message`.
 pub fn check(source: &str) -> Result<Vec<String>, String> {
+    // A file that does not parse cannot be judged, so it fails the check
     let file = syn::parse_file(source).map_err(|e| format!("cannot parse: {e}"))?;
     let mut functions = Functions { findings: Vec::new() };
     functions.visit_file(&file);

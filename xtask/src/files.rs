@@ -20,6 +20,7 @@ pub fn rust_files(root: &Path) -> std::io::Result<Vec<PathBuf>> {
 /// Adds the `.rs` files below `dir`, skipping build output and third-party packages.
 fn walk(dir: &Path, found: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
+        // One entry at a time: recurse into folders, keep Rust files
         let entry = entry?;
         let path = entry.path();
         let name = entry.file_name();

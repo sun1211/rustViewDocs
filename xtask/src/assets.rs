@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 /// Files below `dir`, sorted.
 fn files_below(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     let mut found = Vec::new();
+    // Walk one folder level; the sort below makes the report order stable
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
         // Sub-folders group fonts and icons

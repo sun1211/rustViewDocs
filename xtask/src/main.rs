@@ -41,6 +41,7 @@ fn sources(check: &str, run: fn(&str) -> Result<Vec<String>, String>) -> Result<
     let root = root();
     let paths = files::rust_files(&root).map_err(|e| e.to_string())?;
     let mut findings = Vec::new();
+    // Every file is read and judged; the first unreadable one stops the check
     for path in &paths {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let name = path.strip_prefix(&root).unwrap_or(path).display();
@@ -57,6 +58,7 @@ fn run_layers() -> Result<(), String> {
 }
 
 fn run_i18n() -> Result<(), String> {
+    // The count is printed, so a check of nothing is visible
     match i18n::check(&root())? {
         Some((count, missing)) => report("i18n", count, "keys", &missing),
         // Said out loud, so an empty check is never mistaken for a pass
@@ -74,6 +76,7 @@ fn run_assets() -> Result<(), String> {
 
 /// Reports only, until P8 makes every id covered (card P0-01).
 fn run_trace() -> Result<(), String> {
+    // A list, not a failure: most ids are ported in later phases
     let (total, missing) = trace::missing(&root())?;
     missing.iter().for_each(|id| println!("no Rust test: {id}"));
     println!("trace: {total} ids, {} missing", missing.len());
@@ -93,6 +96,7 @@ fn run_clean() -> Result<(), String> {
 }
 
 fn run_ci() -> Result<(), String> {
+    // Cheap static checks first, so a slip fails in seconds
     cargo(&["fmt", "--all", "--check"])?;
     cargo(&["clippy", "--workspace", "--all-targets", "--quiet", "--", "-D", "warnings"])?;
     run_layers()?;
@@ -100,12 +104,15 @@ fn run_ci() -> Result<(), String> {
     sources("ui-rule", ui_rule::check)?;
     run_i18n()?;
     run_assets()?;
+    // Then the tests, then the proof that the release build has no test hooks
     cargo(&["nextest", "run", "--workspace", "--status-level", "fail", "--no-tests", "pass"])?;
     run_release_check()
 }
 
 fn main() -> ExitCode {
+    // The first argument names the command; `cargo xtask` passes it through
     let command = std::env::args().nth(1).unwrap_or_default();
+    // Each arm returns a message on failure
     let result = match command.as_str() {
         "ci" => run_ci(),
         "layers" => run_layers(),
@@ -117,6 +124,7 @@ fn main() -> ExitCode {
         "clean" => run_clean(),
         _ => Err(USAGE.to_owned()),
     };
+    // CI reads the exit code, a person reads the message
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {

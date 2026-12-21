@@ -44,6 +44,7 @@ impl Visitor<'_> {
         if length < MIN_BODY_LINES {
             return;
         }
+        // Count the lines of the body, braces included, that carry a step comment
         let found = self.lines.iter().skip(start - 1).take(length).filter(|line| has_comment(line)).count();
         let needed = length / LINES_PER_COMMENT + 1;
         if found < needed {
@@ -72,6 +73,7 @@ impl<'ast> Visit<'ast> for Visitor<'_> {
 
 /// The findings of one source file, each as `line: message`.
 pub fn check(source: &str) -> Result<Vec<String>, String> {
+    // A file that does not parse cannot be judged, so it fails the check
     let file = syn::parse_file(source).map_err(|e| format!("cannot parse: {e}"))?;
     let mut visitor = Visitor { lines: source.lines().collect(), findings: Vec::new() };
     visitor.visit_file(&file);
