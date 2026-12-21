@@ -41,7 +41,8 @@ impl App {
         let reader = BufReader::new(writer.try_clone().unwrap());
         let mut app = Self { child, reader, writer };
         app.call("auth", json!({ "token": token }));
-        app.wait("the home screen", |ui| find(ui, "empty-state").is_some() && ui["settled"] == true);
+        app.call("ui.waitSettled", json!({}));
+        app.wait("the home screen", |ui| find(ui, "empty-state").is_some());
         app
     }
 

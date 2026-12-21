@@ -221,14 +221,29 @@ fn key_events(spec: &str) -> Result<Vec<Event>, String> {
     Ok([true, false].map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers }).to_vec())
 }
 
-/// The next frame of the framebuffer.
-fn screenshot(ctx: &egui::Context) -> Result<Arc<egui::ColorImage>, String> {
+/// The framebuffer of the next frame. eframe hands the pixels over in a later frame, so frames are drawn until it came.
+fn screenshot(shared: &Shared, ctx: &egui::Context) -> Result<Arc<egui::ColorImage>, String> {
     let (send, receive) = mpsc::channel();
     ctx.request_screenshot(move |image| {
         send.send(image).ok();
     });
-    ctx.request_repaint();
-    receive.recv_timeout(FRAME_LIMIT).map_err(|_| "no screenshot".to_owned())
+    // Bounded by frames: each round draws at least one
+    for _ in 0..60 {
+        if let Ok(image) = receive.try_recv() {
+            return Ok(image);
+        }
+        frame(shared, ctx)?;
+    }
+    Err("no screenshot".to_owned())
+}
+
+/// Waits until nothing is queued and no repaint is pending. It asks for no frame itself: asking would unsettle the app.
+fn settle(shared: &Shared) -> Result<(), String> {
+    let state = shared.lock();
+    let (state, timeout) =
+        shared.frame_done.wait_timeout_while(state, FRAME_LIMIT, |s| !settled(s)).map_err(|_| "poisoned")?;
+    drop(state);
+    if timeout.timed_out() { Err("never settled".to_owned()) } else { Ok(()) }
 }
 
 fn call(method: &str, params: &Value, shared: &Shared, ctx: &egui::Context) -> Result<Value, String> {
@@ -244,6 +259,7 @@ fn call(method: &str, params: &Value, shared: &Shared, ctx: &egui::Context) -> R
                 "title": state.title, "pixelsPerPoint": state.pixels_per_point }));
         }
         "ui.waitFrame" => return frame(shared, ctx).map(|()| Value::Null),
+        "ui.waitSettled" => return settle(shared).map(|()| Value::Null),
         "ui.clickId" => {
             let mut state = shared.lock();
             let pos = centre(&state, &text("id")?)?;
@@ -275,7 +291,7 @@ fn call(method: &str, params: &Value, shared: &Shared, ctx: &egui::Context) -> R
             _ => return Err("unknown command".to_owned()),
         },
         "ui.pixelAt" => {
-            let image = screenshot(ctx)?;
+            let image = screenshot(shared, ctx)?;
             let ppp = shared.lock().pixels_per_point;
             let at = |name: &str| params[name].as_f64().map(|v| (v * f64::from(ppp)) as usize);
             let (x, y) = (at("x").ok_or("missing x")?, at("y").ok_or("missing y")?);
@@ -285,7 +301,7 @@ fn call(method: &str, params: &Value, shared: &Shared, ctx: &egui::Context) -> R
             return Ok(json!(image.pixels[y * image.size[0] + x].to_array()));
         }
         "ui.screenshot" => {
-            let image = screenshot(ctx)?;
+            let image = screenshot(shared, ctx)?;
             let path = text("path")?;
             let file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
             let mut encoder = png::Encoder::new(file, image.size[0] as u32, image.size[1] as u32);
