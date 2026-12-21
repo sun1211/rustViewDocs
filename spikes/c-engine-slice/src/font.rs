@@ -1,8 +1,10 @@
 //! Port of `$SRC` `fonts/truetype.ts` and the part of `fonts/font-db.ts` the scenes use: exact family and style,
 //! advances, classic kerning and glyph outlines. No substitutes or glyph fallback (not needed by these scenes).
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
+use std::rc::Rc;
 
 /// One contour point in font units; `on` = on-curve.
 #[derive(Clone, Copy, Debug)]
@@ -11,6 +13,9 @@ pub struct Point {
     pub y: f64,
     pub on: bool,
 }
+
+/// A glyph's closed contours.
+pub type Outline = Vec<Vec<Point>>;
 
 /// A parsed font with `glyf` outlines.
 pub struct Font {
@@ -26,6 +31,9 @@ pub struct Font {
     cmap4: Option<usize>,
     cmap12: Option<usize>,
     kern: HashMap<u32, i32>,
+    // Read once and kept, as `$SRC` does: a page asks for the same few characters thousands of times
+    ids: RefCell<HashMap<u32, u32>>,
+    outlines: RefCell<HashMap<u32, Option<Rc<Outline>>>>,
 }
 
 /// Big-endian reads; `None` outside the file (font files are untrusted input).
@@ -110,14 +118,21 @@ impl Font {
             cmap4,
             cmap12,
             kern,
+            ids: RefCell::default(),
+            outlines: RefCell::default(),
             bytes,
         })
     }
 
     /// Glyph id for a code point (0 = .notdef).
     pub fn glyph_id(&self, cp: u32) -> u32 {
+        if let Some(g) = self.ids.borrow().get(&cp) {
+            return *g;
+        }
         let g = self.lookup(cp).unwrap_or(0);
-        if g >= self.num_glyphs { 0 } else { g }
+        let g = if g >= self.num_glyphs { 0 } else { g };
+        self.ids.borrow_mut().insert(cp, g);
+        g
     }
 
     fn lookup(&self, cp: u32) -> Option<u32> {
@@ -179,8 +194,14 @@ impl Font {
     }
 
     /// The glyph's closed contours; `None` for an empty or damaged glyph.
-    pub fn outline(&self, gid: u32) -> Option<Vec<Vec<Point>>> {
-        self.decode(gid, 0)
+    pub fn outline(&self, gid: u32) -> Option<Rc<Outline>> {
+        if let Some(o) = self.outlines.borrow().get(&gid) {
+            return o.clone();
+        }
+        // A glyph that does not decode is remembered as missing, so it is not tried again
+        let o = self.decode(gid, 0).map(Rc::new);
+        self.outlines.borrow_mut().insert(gid, o.clone());
+        o
     }
 
     fn decode(&self, gid: u32, depth: u32) -> Option<Vec<Vec<Point>>> {
