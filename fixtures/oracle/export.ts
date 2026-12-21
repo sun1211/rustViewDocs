@@ -170,7 +170,7 @@ async function document(file: string, name: string, password: string) {
 // The manifest gives each file its original name (the engine routes by it) and password
 const manifest = new Map(readFileSync(join(corpus, "MANIFEST.md"), "utf8").split("\n").filter((l) => l.includes("| ") && l.includes("/"))
   .map((l) => l.split(" | ").map((c) => c.replace(/^\| /, ""))).map((c) => [c[0], { name: c[1]!, password: c[2]! }]));
-const files = readdirSync(corpus, { recursive: true, encoding: "utf8" }).filter((f) => f.includes("/") && statSync(join(corpus, f)).isFile()).sort();
+const files = readdirSync(corpus, { recursive: true, encoding: "utf8" }).filter((f) => f.includes("/") && !f.split("/").pop()!.startsWith(".") && statSync(join(corpus, f)).isFile()).sort();
 let done = 0;
 for (const f of files) {
   const entry = manifest.get(f);
