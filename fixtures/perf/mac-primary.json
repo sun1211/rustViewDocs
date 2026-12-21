@@ -1,0 +1,197 @@
+{
+  "machine": "mac-primary (Apple M1, macOS 27)",
+  "date": "2026-12-22",
+  "source": "v1.0.0 @ 7ee47e8",
+  "displays": "1x only; see README.md",
+  "startupMedianMs (5 runs)": {
+    "launch (process up, debugger attached)": 273.0,
+    "first window object": 400.0,
+    "home screen visible (time to interactive)": 522.0,
+    "renderer: navigation start": 356.0,
+    "renderer: DOMContentLoaded": 423.0,
+    "renderer: first contentful paint": 483.0,
+    "open word 4 pages: click to first pixels": 69.0,
+    "open slides: click to first pixels": 16.0,
+    "open sheet: click to first pixels": 16.0,
+    "open word 90 pages: click to first pixels": 78.0
+  },
+  "engine (median of 5)": {
+    "docx 1 page: open": {
+      "value": 3.9,
+      "unit": "ms"
+    },
+    "docx 1 page: sizes": {
+      "value": 0.0,
+      "unit": "ms"
+    },
+    "docx 1 page: render": {
+      "value": 23.4,
+      "unit": "ms"
+    },
+    "docx 1 page: bytes": {
+      "value": 17040.0,
+      "unit": "KiB"
+    },
+    "docx 1 page: content": {
+      "value": 0.0,
+      "unit": "ms"
+    },
+    "docx 1 page: thumb": {
+      "value": 6.2,
+      "unit": "ms"
+    },
+    "docx 1 page: render2": {
+      "value": 15.9,
+      "unit": "ms"
+    },
+    "docx 12 pages: open": {
+      "value": 25.8,
+      "unit": "ms"
+    },
+    "docx 12 pages: sizes": {
+      "value": 0.0,
+      "unit": "ms"
+    },
+    "docx 12 pages: render": {
+      "value": 21.1,
+      "unit": "ms"
+    },
+    "docx 12 pages: bytes": {
+      "value": 17040.0,
+      "unit": "KiB"
+    },
+    "docx 12 pages: content": {
+      "value": 0.0,
+      "unit": "ms"
+    },
+    "docx 12 pages: thumb": {
+      "value": 5.7,
+      "unit": "ms"
+    },
+    "docx 12 pages: render2": {
+      "value": 25.8,
+      "unit": "ms"
+    },
+    "docx 177 pages: open": {
+      "value": 123.4,
+      "unit": "ms"
+    },
+    "docx 177 pages: sizes": {
+      "value": 0.1,
+      "unit": "ms"
+    },
+    "docx 177 pages: render": {
+      "value": 18.4,
+      "unit": "ms"
+    },
+    "docx 177 pages: bytes": {
+      "value": 17040.0,
+      "unit": "KiB"
+    },
+    "docx 177 pages: content": {
+      "value": 0.0,
+      "unit": "ms"
+    },
+    "docx 177 pages: thumb": {
+      "value": 5.9,
+      "unit": "ms"
+    },
+    "docx 177 pages: render2": {
+      "value": 26.3,
+      "unit": "ms"
+    },
+    "pptx 3 slides: open": {
+      "value": 1.9,
+      "unit": "ms"
+    },
+    "pptx 3 slides: sizes": {
+      "value": 0.0,
+      "unit": "ms"
+    },
+    "pptx 3 slides: render": {
+      "value": 17.2,
+      "unit": "ms"
+    },
+    "pptx 3 slides: bytes": {
+      "value": 13669.0,
+      "unit": "KiB"
+    },
+    "pptx 3 slides: content": {
+      "value": 0.0,
+      "unit": "ms"
+    },
+    "pptx 3 slides: thumb": {
+      "value": 0.5,
+      "unit": "ms"
+    },
+    "pptx 3 slides: render2": {
+      "value": 6.0,
+      "unit": "ms"
+    },
+    "xlsx small: open": {
+      "value": 2.9,
+      "unit": "ms"
+    },
+    "xlsx small: geometry": {
+      "value": 0.1,
+      "unit": "ms"
+    },
+    "xlsx small: window": {
+      "value": 0.2,
+      "unit": "ms"
+    },
+    "xlsx small: bytes": {
+      "value": 1.0,
+      "unit": "KiB"
+    }
+  },
+  "callsFirstPixelsMs": {
+    "word 4 pages": 384,
+    "pitch deck": 117,
+    "budget sheet": 92
+  },
+  "callsRetinaFirstPixelsMs": {
+    "word 4 pages": 127,
+    "pitch deck": 116,
+    "budget sheet": 88
+  },
+  "perf": {
+    "word3000ParagraphsFirstPageMs": 463,
+    "scrollSlowestFrameMs": 19,
+    "sheet200kGridMs": 791,
+    "jumpToRowMs": 203
+  },
+  "interactMedianOf3": {
+    "renderRequestsSent": 163,
+    "ranToTheEnd": 39,
+    "zoomWhileIndexingMs": 516,
+    "zoomAfterIndexingMs": 1062
+  },
+  "slideShowMedianOf5": {
+    "coldFadeFramesPerSecond": 27,
+    "warmFadeFramesPerSecond": 27
+  },
+  "R1OneWordFileIdle": {
+    "runs": [
+      {
+        "processes": 5,
+        "footprintMb": 234
+      },
+      {
+        "processes": 5,
+        "footprintMb": 234.8
+      },
+      {
+        "processes": 5,
+        "footprintMb": 233.9
+      }
+    ],
+    "footprintMbMedian": 234,
+    "note": "sum of footprint over the 5 processes after 20 s idle"
+  },
+  "installedSize (pnpm dist, arm64)": {
+    "appKiB": 269184,
+    "dmgBytes": 114574523,
+    "zipBytes": 120559933
+  }
+}
