@@ -171,7 +171,10 @@ fn frame(shared: &Shared, ctx: &egui::Context) -> Result<(), String> {
 }
 
 fn settled(state: &State) -> bool {
-    state.events.is_empty() && state.dropped.is_empty() && state.opens.is_empty() && state.repaint_delay == Duration::MAX
+    state.events.is_empty()
+        && state.dropped.is_empty()
+        && state.opens.is_empty()
+        && state.repaint_delay == Duration::MAX
 }
 
 fn nodes(state: &State) -> Value {
@@ -215,9 +218,7 @@ fn key_events(spec: &str) -> Result<Vec<Event>, String> {
     }
     let key = Key::from_name(name).or_else(|| Key::from_name(&name.to_uppercase()));
     let key = key.ok_or_else(|| format!("unknown key {name}"))?;
-    Ok([true, false]
-        .map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers })
-        .to_vec())
+    Ok([true, false].map(|pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers }).to_vec())
 }
 
 /// The next frame of the framebuffer.

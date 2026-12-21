@@ -44,7 +44,8 @@ impl FakeViewer {
 
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         // Files dropped by the OS (or by the control channel) open like picked ones
-        let dropped: Vec<_> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().display().to_string()).collect());
+        let dropped: Vec<_> =
+            ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().display().to_string()).collect());
         for path in dropped {
             self.open(&path);
         }
