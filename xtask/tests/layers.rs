@@ -26,6 +26,7 @@ fn fixture(from: &str, to: &str) -> Vec<Package> {
         added += 1;
     }
     // A misspelt fixture name would make the test check nothing
+    // Exactly one source package matched
     assert_eq!(added, 1, "no fixture package {from}");
     packages
 }
