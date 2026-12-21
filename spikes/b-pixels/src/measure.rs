@@ -45,6 +45,7 @@ pub struct Harness {
     last: Instant,
     idle_since: Option<Instant>,
     idle_frames: usize,
+    reported: bool,
     failed: Arc<Mutex<bool>>,
 }
 
@@ -63,6 +64,7 @@ impl Harness {
             last: Instant::now(),
             idle_since: None,
             idle_frames: 0,
+            reported: false,
             failed,
         }
     }
@@ -127,7 +129,11 @@ impl Harness {
             println!("framebuffer {}x{} device px, pixels_per_point {ppp}", shot.size[0], shot.size[1]);
             let checker_wrong = Self::differing(&shot, CHECKER_AT, [301, 211], checker);
             let lines_wrong = Self::differing(&shot, LINES_AT, [500, 700], lines);
-            println!("differing pixels: checkerboard {checker_wrong} of {}, lines {lines_wrong} of {}", 301 * 211, 500 * 700);
+            println!(
+                "differing pixels: checkerboard {checker_wrong} of {}, lines {lines_wrong} of {}",
+                301 * 211,
+                500 * 700
+            );
             self.check("0 differing pixels", checker_wrong == 0 && lines_wrong == 0 && ppp == self.scale);
             self.next(Phase::Scroll);
         }
@@ -161,6 +167,10 @@ impl Harness {
                 v[(v.len() * 95).div_ceil(100) - 1]
             };
             let (interval, cpu) = (p95(&mut self.intervals), p95(&mut self.cpu));
+            // The median tells whether the display paces the frames; a gap of 1.5 refreshes is a dropped one
+            let median = self.intervals[self.intervals.len() / 2];
+            let dropped = self.intervals.iter().filter(|i| **i > 25.0).count();
+            println!("interval p50 {median:.2} ms, {dropped} intervals over 25 ms");
             println!(
                 "scroll over {} frames, vsync off: frame interval p95 {interval:.2} ms, cpu p95 {cpu:.2} ms",
                 self.intervals.len()
@@ -195,16 +205,17 @@ impl Harness {
         draw(&painter, &self.textures[0], exact_rect(pos2(origin[0], origin[1]), [PAGE[0] * 4, PAGE[1] * 4], ppp));
         for row in 0..rows {
             for col in 0..cols {
-                let at = pos2(
-                    origin[0] + ((first_col + col) * TILE) as f32,
-                    origin[1] + ((first_row + row) * TILE) as f32,
-                );
+                let at =
+                    pos2(origin[0] + ((first_col + col) * TILE) as f32, origin[1] + ((first_row + row) * TILE) as f32);
                 draw(&painter, &self.textures[1 + row * cols + col], exact_rect(at, [TILE, TILE], ppp));
             }
         }
         if let Some(shot) = self.screenshot(ui.ctx()) {
             let wrong = Self::differing(&shot, TILES_AT, size, |x, y| lines(ZOOM_OFFSET[0] + x, ZOOM_OFFSET[1] + y));
-            println!("tiles: {cols}x{rows} of {TILE} px over a 4x base, {wrong} differing pixels of {}", size[0] * size[1]);
+            println!(
+                "tiles: {cols}x{rows} of {TILE} px over a 4x base, {wrong} differing pixels of {}",
+                size[0] * size[1]
+            );
             self.check("no seams between tiles", wrong == 0);
             self.next(Phase::Idle);
         }
@@ -212,6 +223,10 @@ impl Harness {
 
     /// Phase 4: after a second to settle, count the frames of ten untouched seconds.
     fn idle(&mut self, ctx: &egui::Context) {
+        // Frames still arrive while the window closes: report once
+        if self.reported {
+            return;
+        }
         let now = Instant::now();
         let Some(since) = self.idle_since else {
             self.idle_since = Some(now + Duration::from_secs(1));
@@ -229,6 +244,7 @@ impl Harness {
         if now.duration_since(since) < IDLE {
             self.idle_frames += 1;
         } else {
+            self.reported = true;
             println!("idle: {} frames in {} s", self.idle_frames, IDLE.as_secs());
             self.check("untouched window draws 0 frames", self.idle_frames == 0);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

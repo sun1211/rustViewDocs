@@ -15,11 +15,7 @@ pub fn checker(x: usize, y: usize) -> Color32 {
 
 /// A page of one-pixel lines, horizontal and vertical, with a colour ramp so a shifted tile cannot match by accident.
 pub fn lines(x: usize, y: usize) -> Color32 {
-    if y % 4 == 0 || x % 7 == 0 {
-        Color32::from_rgb((x % 251) as u8, (y % 241) as u8, 40)
-    } else {
-        Color32::WHITE
-    }
+    if y % 4 == 0 || x % 7 == 0 { Color32::from_rgb((x % 251) as u8, (y % 241) as u8, 40) } else { Color32::WHITE }
 }
 
 /// Uploads without filtering or mipmaps.
