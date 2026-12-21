@@ -1,0 +1,1 @@
+[{"query":"The","hits":[{"kind":"paged","index":0,"rect":{"x":20,"y":20,"w":27.1845703125,"h":22},"text":"The"},{"kind":"paged","index":0,"rect":{"x":20,"y":86,"w":24.4423828125,"h":22},"text":"the"}]},{"query":"The quick","matchCase":true,"hits":[{"kind":"paged","index":0,"rect":{"x":20,"y":20,"w":70.0927734375,"h":22},"text":"The quick"}]},{"query":"zqxjkv-none","hits":[]}]

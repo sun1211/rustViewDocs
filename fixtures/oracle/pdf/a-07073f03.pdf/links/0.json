@@ -1,0 +1,1 @@
+[{"rect":{"x":10,"y":30,"w":100,"h":20},"target":{"kind":"url","url":"https://example.org/x"}},{"rect":{"x":10,"y":60,"w":100,"h":20},"target":{"kind":"page","page":1}},{"rect":{"x":10,"y":90,"w":100,"h":20},"target":{"kind":"page","page":1}},{"rect":{"x":10,"y":120,"w":100,"h":20},"target":{"kind":"page","page":1}}]

@@ -1,0 +1,1 @@
+[{"row":0,"col":0,"text":"Hello","numeric":false,"styleId":0},{"row":0,"col":1,"text":"World","numeric":false,"styleId":0},{"row":1,"col":0,"text":"3.25","numeric":true,"styleId":0},{"row":1,"col":1,"text":"42","numeric":true,"styleId":0},{"row":2,"col":0,"text":"TRUE","numeric":false,"styleId":0}]

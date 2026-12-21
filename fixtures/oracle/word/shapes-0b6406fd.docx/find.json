@@ -1,0 +1,1 @@
+[{"query":"Hello","hits":[{"kind":"paged","index":0,"rect":{"x":107.2,"y":203.6,"w":23.176269531249986,"h":13.427734375},"text":"Hello"}]},{"query":"Hello box","matchCase":true,"hits":[{"kind":"paged","index":0,"rect":{"x":107.2,"y":203.6,"w":42.007324218749986,"h":13.427734375},"text":"Hello box"}]},{"query":"zqxjkv-none","hits":[]}]

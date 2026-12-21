@@ -1,0 +1,1 @@
+[{"query":"Fuzz","hits":[{"kind":"paged","index":0,"rect":{"x":-40,"y":85.6,"w":34.671875,"h":18.4},"text":"Fuzz"}]},{"query":"Fuzz text","matchCase":true,"hits":[{"kind":"paged","index":0,"rect":{"x":-40,"y":85.6,"w":64.90625,"h":18.4},"text":"Fuzz text"}]},{"query":"zqxjkv-none","hits":[]}]

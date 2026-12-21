@@ -1,0 +1,1 @@
+[{"query":"abc","hits":[{"kind":"paged","index":0,"rect":{"x":10,"y":90.4,"w":19.34765625,"h":12},"text":"abc"}]},{"query":"abc","matchCase":true,"hits":[{"kind":"paged","index":0,"rect":{"x":10,"y":90.4,"w":19.34765625,"h":12},"text":"abc"}]},{"query":"zqxjkv-none","hits":[]}]
