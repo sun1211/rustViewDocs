@@ -1,0 +1,14 @@
+# Spike A (card P0-02): engine child process, bitmap channel, kill, restart. Deleted by P10-07.
+[package]
+name = "spike-a"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+memmap2 = "0.9"
+
+[profile.release]
+debug = false
+
+[workspace]
