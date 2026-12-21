@@ -19,8 +19,13 @@ fn fixture(from: &str, to: &str) -> Vec<Package> {
         package("vd-kernel", "crates/kernel", &["vd-contracts"]),
         package("viewdocs", "apps/viewdocs", &["vd-engine"]),
     ];
-    let source = packages.iter_mut().find(|p| p.name == from).expect("fixture package");
-    source.deps.push(Dep { name: to.to_owned(), dev: false });
+    let mut added = 0;
+    for source in packages.iter_mut().filter(|p| p.name == from) {
+        source.deps.push(Dep { name: to.to_owned(), dev: false });
+        added += 1;
+    }
+    // A misspelt fixture name would make the test check nothing
+    assert_eq!(added, 1, "no fixture package {from}");
     packages
 }
 
