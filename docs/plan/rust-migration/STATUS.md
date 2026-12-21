@@ -17,7 +17,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P0-03 | Spike B: pixel-exact textures at 1×, 2×, 1.5×; smooth scrolling; tiles | mac | M | P0-01 | A9.3 | GAP scroll p95 17.08 ms in 1 of 9 runs, bar < 16.7; 'frame time' undefined |
 | P0-04 | Spike C: fonts + raster + scene draw like `$SRC` (oracle bar, maths crate, speed) | any | M | P0-01, P0-07 | A17.3 R:engine | TODO |
 | P0-05 | Spike D: control channel drives egui by `$SRC` test ids, reads pixels, drops files | mac | M | P0-01 | A17.4 | CLOSED 4942b5e |
-| P0-06 | `$SRC` baselines: perf numbers, real v1.0 settings, data folder, E2E run | mac | M | P0-01 | A13 A16 | IN-PROGRESS |
+| P0-06 | `$SRC` baselines: perf numbers, real v1.0 settings, data folder, E2E run | mac | M | P0-01 | A13 A16 | CLOSED 767a1b4 |
 | P0-07 | Corpus and oracle export | mac | M | P0-01 | A17.3 | TODO |
 | P0-08 | Spike E: look and footprint of an `egui` shell against the design | mac | M | P0-01, P0-06 | A16 A21 | TODO |
 | P1-01 | Contracts, `engine-base` scene types + JS number helpers, test-support | any | M | P0-04 | A5 A7.1 A17.3 R:engine | TODO |
