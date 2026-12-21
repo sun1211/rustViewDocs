@@ -1,0 +1,9 @@
+[package]
+name = "vd-ui-kit"
+description = "L4: widgets, theme, icons, texture painter"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

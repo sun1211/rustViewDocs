@@ -1,0 +1,9 @@
+[package]
+name = "vd-engine-base"
+description = "L1: document engine, base"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

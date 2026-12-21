@@ -1,0 +1,71 @@
+# Workspace of the Rust desktop app (docs/plan/rust-migration, ARCHITECTURE Appendix A).
+# The TypeScript apps and packages live beside it and are built with pnpm.
+[workspace]
+resolver = "3"
+members = [
+    "crates/contracts",
+    "crates/platform",
+    "crates/kernel",
+    "crates/ui-kit",
+    "crates/shell",
+    "crates/control",
+    "crates/e2e-client",
+    "crates/test-support",
+    "engine/base",
+    "engine/office",
+    "engine/pdf",
+    "engine/vector",
+    "engine/design",
+    "engine/engine",
+    "libs/doc-rules",
+    "libs/formats",
+    "libs/paged-view",
+    "libs/grid-view",
+    "libs/search",
+    "libs/viewer-model",
+    "libs/redact",
+    "libs/ipc",
+    "features/core/settings",
+    "features/core/recents",
+    "features/core/interaction",
+    "features/core/notifications",
+    "features/domain/engine",
+    "features/domain/documents",
+    "features/domain/render",
+    "features/domain/view",
+    "features/domain/sheet",
+    "features/domain/selection",
+    "features/domain/find",
+    "features/domain/search",
+    "features/domain/outline",
+    "features/domain/links",
+    "features/domain/slide-show",
+    "apps/viewdocs",
+    "tools/vd-dev",
+    "xtask",
+]
+# Throwaway spikes have their own workspaces (deleted by P10-07)
+exclude = ["spikes"]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2024"
+
+[workspace.dependencies]
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11"] }
+serde_json = "1"
+sha2 = "0.10"
+syn = { version = "2", features = ["full", "visit"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+# No debug info for dependencies: it is most of the size of target/, and the disk is small
+[profile.dev.package."*"]
+debug = false

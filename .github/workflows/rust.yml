@@ -1,0 +1,27 @@
+# The Rust desktop app: the same checks as a local `cargo xtask ci`, on the three desktop OSes (ARCHITECTURE §17.1).
+name: rust
+
+on:
+  push:
+    branches: [rust_migrate, main]
+  pull_request:
+
+jobs:
+  ci:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # `xtask trace` reads the pinned v1.0 commit, so the history is needed
+          fetch-depth: 0
+      # winit, wgpu and AccessKit need these headers on Linux
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev
+      # rust-toolchain.toml selects the pinned toolchain
+      - run: rustup show
+      - uses: taiki-e/install-action@nextest
+      - run: cargo xtask ci

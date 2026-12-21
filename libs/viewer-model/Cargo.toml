@@ -1,0 +1,9 @@
+[package]
+name = "vd-viewer-model"
+description = "L1: viewer-model library"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

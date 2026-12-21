@@ -1,0 +1,9 @@
+[package]
+name = "vd-engine-office"
+description = "L1: document engine, office"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

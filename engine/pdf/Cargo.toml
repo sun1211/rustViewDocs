@@ -1,0 +1,9 @@
+[package]
+name = "vd-engine-pdf"
+description = "L1: document engine, pdf"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

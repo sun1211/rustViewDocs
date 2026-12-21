@@ -1,0 +1,9 @@
+[package]
+name = "vd-formats"
+description = "L1: formats library"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

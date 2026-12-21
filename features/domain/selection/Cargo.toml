@@ -1,0 +1,9 @@
+[package]
+name = "vd-feature-selection"
+description = "L3: selection feature"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+[package]
+name = "vd-kernel"
+description = "L2: dispatcher, store, jobs, events"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+[package]
+name = "vd-feature-outline"
+description = "L3: outline feature"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

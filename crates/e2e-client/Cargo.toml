@@ -1,0 +1,9 @@
+[package]
+name = "vd-e2e-client"
+description = "Test: client of the control channel"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

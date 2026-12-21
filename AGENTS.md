@@ -2,7 +2,8 @@
 
 <!-- AGENTS.md is a byte-for-byte copy of this file: edit CLAUDE.md, then `cp CLAUDE.md AGENTS.md`. -->
 
-Read `docs/convention.md` (rules) and `docs/architect.md` (design) before changing code.
+Rust code: follow `docs/plan/rust-migration/README.md` and `WORKFLOW.md` only. TypeScript code: read
+`docs/convention.md` (rules) and `docs/architect.md` (design) first.
 
 ## Core rules
 
@@ -27,4 +28,4 @@ and what should be done about it**, with just enough context that someone new to
 
 ## Before finishing
 
-`pnpm check` then `pnpm test`.
+TypeScript: `pnpm check` then `pnpm test`. Rust: `cargo xtask ci`.

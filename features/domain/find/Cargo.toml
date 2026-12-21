@@ -1,0 +1,9 @@
+[package]
+name = "vd-feature-find"
+description = "L3: find feature"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

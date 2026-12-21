@@ -1,0 +1,9 @@
+[package]
+name = "vd-feature-search"
+description = "L3: search feature"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

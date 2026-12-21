@@ -1,0 +1,12 @@
+[package]
+name = "viewdocs"
+description = "L5: the desktop app"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+eframe = { workspace = true }
+
+[lints]
+workspace = true

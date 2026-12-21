@@ -1,0 +1,9 @@
+[package]
+name = "vd-shell"
+description = "L4: window, menus, shortcuts, modals"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

@@ -1,0 +1,9 @@
+[package]
+name = "vd-test-support"
+description = "Test: test kernel, corpus and oracle compare"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

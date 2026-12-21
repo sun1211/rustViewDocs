@@ -1,0 +1,9 @@
+[package]
+name = "vd-engine-design"
+description = "L1: document engine, design"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

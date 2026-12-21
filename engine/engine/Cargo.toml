@@ -1,0 +1,9 @@
+[package]
+name = "vd-engine"
+description = "L1: RustEngine, the only implementation of DocumentEngine"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

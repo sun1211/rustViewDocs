@@ -1,0 +1,135 @@
+//! `cargo xtask <command>`: see `USAGE`.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+use xtask::{assets, comments, files, i18n, layers, trace, ui_rule};
+
+const USAGE: &str = "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | clean";
+
+/// The workspace root: the parent of this crate's folder.
+fn root() -> PathBuf {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest.parent().unwrap_or(manifest).to_path_buf()
+}
+
+/// Runs cargo in the workspace root and returns its standard output; a failure carries the command line.
+fn cargo_output(args: &[&str]) -> Result<String, String> {
+    let output = Command::new(env!("CARGO")).current_dir(root()).args(args).output().map_err(|e| e.to_string())?;
+    // Show what cargo said: its message is the useful one
+    if !output.status.success() {
+        return Err(format!("cargo {}:\n{}", args.join(" "), String::from_utf8_lossy(&output.stderr)));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Runs cargo with its output on the terminal.
+fn cargo(args: &[&str]) -> Result<(), String> {
+    let status = Command::new(env!("CARGO")).current_dir(root()).args(args).status().map_err(|e| e.to_string())?;
+    status.success().then_some(()).ok_or_else(|| format!("cargo {} failed", args.join(" ")))
+}
+
+/// Prints the findings and turns any into a failure.
+fn report(check: &str, checked: usize, unit: &str, findings: &[String]) -> Result<(), String> {
+    findings.iter().for_each(|finding| println!("{finding}"));
+    println!("{check}: {checked} {unit} checked, {} problem(s)", findings.len());
+    findings.is_empty().then_some(()).ok_or_else(|| format!("{check} failed"))
+}
+
+/// Runs a per-file source check over every Rust file.
+fn sources(check: &str, run: fn(&str) -> Result<Vec<String>, String>) -> Result<(), String> {
+    let root = root();
+    let paths = files::rust_files(&root).map_err(|e| e.to_string())?;
+    let mut findings = Vec::new();
+    // Every file is read and judged; the first unreadable one stops the check
+    for path in &paths {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let name = path.strip_prefix(&root).unwrap_or(path).display();
+        // Prefix each finding with its file, so it can be opened from the terminal
+        findings.extend(run(&text).map_err(|e| format!("{name}: {e}"))?.iter().map(|f| format!("{name}:{f}")));
+    }
+    report(check, paths.len(), "files", &findings)
+}
+
+fn run_layers() -> Result<(), String> {
+    let json = cargo_output(&["metadata", "--no-deps", "--format-version", "1"])?;
+    let packages = layers::packages_from_metadata(&json)?;
+    report("layers", packages.len(), "packages", &layers::check(&packages))
+}
+
+fn run_i18n() -> Result<(), String> {
+    // The count is printed, so a check of nothing is visible
+    match i18n::check(&root())? {
+        Some((count, missing)) => report("i18n", count, "keys", &missing),
+        // Said out loud, so an empty check is never mistaken for a pass
+        None => {
+            println!("i18n: no Rust catalog in {} yet (step P5-01); 0 keys checked", i18n::RUST_DIR);
+            Ok(())
+        }
+    }
+}
+
+fn run_assets() -> Result<(), String> {
+    let (checked, problems) = assets::check(&root().join("assets")).map_err(|e| e.to_string())?;
+    report("assets", checked, "files", &problems)
+}
+
+/// Reports only, until P8 makes every id covered (card P0-01).
+fn run_trace() -> Result<(), String> {
+    // A list, not a failure: most ids are ported in later phases
+    let (total, missing) = trace::missing(&root())?;
+    missing.iter().for_each(|id| println!("no Rust test: {id}"));
+    println!("trace: {total} ids, {} missing", missing.len());
+    Ok(())
+}
+
+/// The shipped app must not contain the test-only control channel (ARCHITECTURE §18, I14).
+fn run_release_check() -> Result<(), String> {
+    let tree = cargo_output(&["tree", "-p", "viewdocs", "-e", "normal", "--prefix", "none"])?;
+    let found: Vec<String> = tree.lines().filter(|line| line.starts_with("vd-control ")).map(str::to_owned).collect();
+    report("release", tree.lines().count(), "dependency lines", &found)
+}
+
+/// Removes build output (`target/`), which fills the small project disk.
+fn run_clean() -> Result<(), String> {
+    cargo(&["clean"])
+}
+
+fn run_ci() -> Result<(), String> {
+    // Cheap static checks first, so a slip fails in seconds
+    cargo(&["fmt", "--all", "--check"])?;
+    cargo(&["clippy", "--workspace", "--all-targets", "--quiet", "--", "-D", "warnings"])?;
+    run_layers()?;
+    sources("comments", comments::check)?;
+    sources("ui-rule", ui_rule::check)?;
+    run_i18n()?;
+    run_assets()?;
+    // Then the tests, then the proof that the release build has no test hooks
+    cargo(&["nextest", "run", "--workspace", "--status-level", "fail", "--no-tests", "pass"])?;
+    run_release_check()
+}
+
+fn main() -> ExitCode {
+    // The first argument names the command; `cargo xtask` passes it through
+    let command = std::env::args().nth(1).unwrap_or_default();
+    // Each arm returns a message on failure
+    let result = match command.as_str() {
+        "ci" => run_ci(),
+        "layers" => run_layers(),
+        "comments" => sources("comments", comments::check),
+        "ui-rule" => sources("ui-rule", ui_rule::check),
+        "i18n" => run_i18n(),
+        "assets" => run_assets(),
+        "trace" => run_trace(),
+        "clean" => run_clean(),
+        _ => Err(USAGE.to_owned()),
+    };
+    // CI reads the exit code, a person reads the message
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("xtask: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}

@@ -1,0 +1,9 @@
+[package]
+name = "vd-feature-interaction"
+description = "L3: interaction feature"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true

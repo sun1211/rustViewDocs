@@ -1,0 +1,9 @@
+[package]
+name = "vd-paged-view"
+description = "L1: paged-view library"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lints]
+workspace = true
