@@ -402,8 +402,8 @@ fn sheet_search_stops_at_the_engine_cap_without_a_requested_one() {
 
 #[test]
 fn sheet_csv_byte_order_mark_is_not_text() {
-    // The mark stands before a quoted field, which must still be read as quoted
-    let book = open_with("b.csv", "\u{feff}\"a,b\",c\n".as_bytes().to_vec(), None).unwrap();
+    // Two marks before a quoted field: decoding drops one, the parser the other, and the field stays quoted
+    let book = open_with("b.csv", "\u{feff}\u{feff}\"a,b\",c\n".as_bytes().to_vec(), None).unwrap();
     assert_eq!(text_at(book.as_ref(), 0, 0, 0).unwrap(), "a,b");
 }
 
