@@ -5,5 +5,12 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[dependencies]
+vd-contracts = { path = "../contracts" }
+serde.workspace = true
+serde_json.workspace = true
+png.workspace = true
+thiserror.workspace = true
+
 [lints]
 workspace = true

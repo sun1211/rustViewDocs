@@ -5,5 +5,12 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[dependencies]
+vd-contracts = { path = "../../crates/contracts" }
+libm.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
 [lints]
 workspace = true

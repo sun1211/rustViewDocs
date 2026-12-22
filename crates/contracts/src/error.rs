@@ -69,6 +69,9 @@ impl EngineError {
     }
 
     fn names(&self) -> (&'static str, &'static str) {
+        // First name: the i18n key suffix; second: the `$SRC` class, which the oracle stores
+        // Kept together so the two cannot drift apart
+        // One arm per variant: a new error cannot be left without a name
         match self {
             Self::UnsupportedFormat { .. } => ("unsupported-format", "UnsupportedFormatError"),
             Self::NeedsPassword => ("needs-password", "NeedsPasswordError"),

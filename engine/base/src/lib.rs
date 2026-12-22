@@ -11,3 +11,7 @@
         clippy::panic
     )
 )]
+
+pub mod color;
+pub mod js;
+pub mod scene;

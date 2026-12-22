@@ -42,6 +42,8 @@ pub struct EngineCapabilities {
 impl EngineCapabilities {
     #[must_use]
     pub fn of(&self, kind: DocumentKind) -> &KindCapabilities {
+        // One field per kind rather than a map: a kind without an entry cannot exist
+        // The match is exhaustive, so a new kind fails to compile here
         match kind {
             DocumentKind::Word => &self.word,
             DocumentKind::Sheet => &self.sheet,

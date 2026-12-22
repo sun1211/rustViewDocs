@@ -2956,6 +2956,7 @@ name = "vd-contracts"
 version = "2.0.0"
 dependencies = [
  "serde",
+ "syn 2.0.119",
  "thiserror 2.0.21",
 ]
 
@@ -2984,6 +2985,7 @@ name = "vd-engine-base"
 version = "2.0.0"
 dependencies = [
  "libm",
+ "serde_json",
  "vd-contracts",
 ]
 
@@ -3106,6 +3108,7 @@ dependencies = [
  "png",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
  "vd-contracts",
 ]
 

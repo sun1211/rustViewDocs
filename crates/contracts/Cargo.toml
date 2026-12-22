@@ -9,5 +9,8 @@ publish = false
 serde.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+syn.workspace = true
+
 [lints]
 workspace = true
