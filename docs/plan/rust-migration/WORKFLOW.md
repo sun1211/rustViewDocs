@@ -1,7 +1,7 @@
 # Workflow · one step at a time, no agents
 
 One working session does each step by itself, in the main thread: **Implement → Test → Evaluate → Close**. No
-sub-agents, no orchestrator, no parallel steps (README D12). `plan.py` below means
+sub-agents, no orchestrator, no parallel steps (README D12), except as README D13 allows. `plan.py` below means
 `python3 docs/plan/rust-migration/tools/plan.py`.
 
 ## 1. The loop

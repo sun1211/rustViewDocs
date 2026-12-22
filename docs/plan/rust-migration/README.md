@@ -8,7 +8,7 @@ tests (the running app) prove each part. **Mobile and VS Code are not in this pl
 ## 1. How to use this folder
 
 One working session does one step at a time, by itself: **Implement → Test → Evaluate → Close**, with one fix round,
-then stop and ask the owner (D12, [`WORKFLOW.md`](WORKFLOW.md)). No sub-agents.
+then stop and ask the owner (D12, [`WORKFLOW.md`](WORKFLOW.md)). Sub-agents only as D12 says.
 
 | File | What it holds | When |
 |---|---|---|
@@ -87,6 +87,7 @@ P4-12..14 ─► P5-08 full shell ─► P6 viewer screens ─► P7 shell and b
 | D10 | Mobile and VS Code stay TypeScript on `main` and are later work (§6). `packages/*` and `apps/desktop` stay in the repo, because those apps import them | your scope |
 | D11 | Machines: `mac-primary` = this Mac (arm64). The owner names `win-ref` and `linux-ref` before P9 | E2E needs real displays |
 | D12 | No agents. One session does each step directly in the main thread: Implement → Test → Evaluate → Close. A failed evaluation goes back to Implement once (round 2); if round 2 cannot close either, the session stops and asks the owner what the gap is (WORKFLOW §1). Decided 2026-12-14 | independent, step-by-step work that any session can resume from the record |
+| D13 | Owner, 2026-12-22, amends D12: up to 3 sub-agents, one independent ready step each, own branch and worktree, Implement and Test only; the main session runs Evaluate and Close itself, one step at a time | speed, with every step still checked by the session that did not write it |
 
 ### Questions for the owner
 
