@@ -391,6 +391,51 @@ fn sheet_csv_past_the_field_limit_is_refused() {
 }
 
 #[test]
+fn sheet_search_stops_at_the_engine_cap_without_a_requested_one() {
+    // Nobody asks for a maximum, and every cell matches: the engine's own limit cuts the list
+    let max = vd_formats::limits_for(vd_formats::LimitsProfile::Desktop).max_search_results;
+    let rows = usize::try_from(max).unwrap() + 5;
+    let book = open_with("m.csv", "z\n".repeat(rows).into_bytes(), None).unwrap();
+    let hits = book.find("z", &FindOptions::default(), &CancelToken::default()).unwrap();
+    assert_eq!(hits.len(), usize::try_from(max).unwrap());
+}
+
+#[test]
+fn sheet_csv_byte_order_mark_is_not_text() {
+    // The mark stands before a quoted field, which must still be read as quoted
+    let book = open_with("b.csv", "\u{feff}\"a,b\",c\n".as_bytes().to_vec(), None).unwrap();
+    assert_eq!(text_at(book.as_ref(), 0, 0, 0).unwrap(), "a,b");
+}
+
+/// An xlsx whose A1 shares `formula` with the `children` cells below it.
+fn shared_book(formula: &str, children: usize) -> Box<dyn SheetHandle> {
+    // One master in A1, then a child in each following row
+    let mut body = format!("<sheetData><row r=\"1\"><c r=\"A1\"><f t=\"shared\" si=\"0\">{formula}</f></c></row>");
+    for row in 2..children + 2 {
+        body.push_str(&format!("<row r=\"{row}\"><c r=\"A{row}\"><f t=\"shared\" si=\"0\"/><v>1</v></c></row>"));
+    }
+    body.push_str("</sheetData>");
+    open_with("s.xlsx", xlsx_of(&[("Data", &body)]), None).unwrap()
+}
+
+#[test]
+fn sheet_shared_formulas_stop_at_the_operator_limit() {
+    // 1,024 operators are expanded, one more leaves the child without a formula
+    for (operators, expanded) in [(1024, true), (1025, false)] {
+        let book = shared_book(&format!("1{}", "+1".repeat(operators)), 1);
+        assert_eq!(book.cell_info(0, 1, 0).unwrap().formula.is_some(), expanded, "{operators}");
+    }
+}
+
+#[test]
+fn sheet_shared_formulas_stop_at_the_text_budget() {
+    // An 8,000-character formula copied 9,000 times passes the 64 MiB budget near the 8,400th copy
+    let book = shared_book(&format!("\"{}\"", "a".repeat(8000)), 9000);
+    assert!(book.cell_info(0, 1, 0).unwrap().formula.is_some());
+    assert!(book.cell_info(0, 9000, 0).unwrap().formula.is_none());
+}
+
+#[test]
 fn sheet_find_respects_the_limit_and_the_cancel_token() {
     // A limit of none gives none, of one gives one
     let book = matches_v1("csv");
