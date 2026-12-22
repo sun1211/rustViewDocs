@@ -6,6 +6,7 @@ mod translate;
 use std::collections::HashSet;
 use translate::t;
 use vd_contracts::*;
+use vd_paged_view::layout::{PagedOptions, VisiblePages, layout_pages};
 use vd_viewer_model::capabilities::*;
 use vd_viewer_model::fit::{FitMode, fit_reference_page, zoom_for_fit, zoom_label};
 use vd_viewer_model::format::*;
@@ -20,8 +21,10 @@ use vd_viewer_model::palette::*;
 use vd_viewer_model::recents::add_recent;
 use vd_viewer_model::screen_commands::{PagedAction, PagedState, paged_action};
 use vd_viewer_model::slide_show::{auto_advance_delay_ms, step_progress};
+use vd_viewer_model::tabs::step_tab;
 use vd_viewer_model::view_settings::*;
-use vd_viewer_model::virtual_list::{build_offsets, index_at_offset};
+use vd_viewer_model::viewport::{compute_viewport_state, mounted_pages};
+use vd_viewer_model::virtual_list::{ItemRange, build_offsets, index_at_offset, visible_items};
 
 #[test]
 fn paged_commands_drive_navigation_zoom_search_and_escape_in_order() {
@@ -371,4 +374,40 @@ fn lists_without_items_have_one_offset() {
     assert_eq!(index_at_offset(&[0.0], 50.0), 0);
     assert_eq!(index_at_offset(&[], 50.0), 0);
     assert_eq!(index_at_offset(&[0.0, 10.0, 20.0], -5.0), 0);
+}
+
+#[test]
+fn a_gap_in_the_middle_reads_the_first_visible_page_and_two_pages_stay_mounted_each_side() {
+    // Nine pages of 100 CSS px with gaps of 16: tops at 16, 132, 248, 364, 480; every expected value is `$SRC`'s
+    let size = SizePt { w: 75.0, h: 75.0 };
+    let mode = PageLayoutMode::Continuous;
+    let options = PagedOptions {
+        zoom: 1.0,
+        gap_css: 16.0,
+        viewport_width_css: 1000.0,
+        mode,
+        current: None,
+        device_pixel_ratio: None,
+    };
+    let layout = layout_pages(&[size; 9], &options);
+    // One page fills the viewport: two neighbours on each side
+    let one = compute_viewport_state(&layout, 480.0, 100.0);
+    assert_eq!((one.current, mounted_pages(&layout, one.visible)), (Some(4), vec![2, 3, 4, 5, 6]));
+    // The middle, 240, is in the gap between the second and the third page
+    let gap = compute_viewport_state(&layout, 180.0, 120.0);
+    assert_eq!(gap.visible, Some(VisiblePages { first: 1, last: 2 }));
+    assert_eq!((gap.current, mounted_pages(&layout, gap.visible)), (Some(1), vec![0, 1, 2, 3, 4]));
+    // Only a gap in view
+    let none = compute_viewport_state(&layout, 118.0, 10.0);
+    assert_eq!((none.visible, none.current, mounted_pages(&layout, none.visible)), (None, None, vec![]));
+}
+
+#[test]
+fn a_list_range_ends_with_the_last_item_and_a_step_of_zero_starts_at_the_first_tab() {
+    // Values of `$SRC` `visibleItems` for items of 10, 20 and 30 px with gaps of 5
+    let offsets = build_offsets(&[10.0, 20.0, 30.0], 5.0);
+    assert_eq!(visible_items(&offsets, 60.0, 50.0, 1), ItemRange { first: 1, last: 2 });
+    // `stepTab` without an active tab: zero counts as forward
+    assert_eq!(step_tab(&["a", "b", "c"], None, 0), Some("a"));
+    assert_eq!(step_tab(&["a", "b", "c"], Some("b"), 0), Some("b"));
 }
