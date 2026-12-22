@@ -15,6 +15,7 @@
 pub mod color;
 pub mod crypto;
 mod deflate;
+pub mod fonts;
 pub mod image;
 pub mod js;
 pub mod package;

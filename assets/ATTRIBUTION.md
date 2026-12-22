@@ -1,0 +1,36 @@
+# Asset attribution
+
+Every file under `assets/` has a row with its path and SHA-256 (`cargo xtask assets`). The fonts are the pack of
+`packages/fonts` of v1.0, all SIL Open Font License 1.1. Noto Sans Symbols 2 and Noto Sans Math are not substitutes: the
+engine draws from them the characters a text face lacks (dingbats, ballot boxes, maths operators).
+
+| File | Author | Source | Licence | SHA-256 |
+|---|---|---|---|---|
+| fonts/files/Caladea-Bold.ttf | Huerta Tipográfica (Andrés Torresi, Carolina Giovagnoli) | https://github.com/google/fonts/tree/main/ofl/caladea | OFL-1.1 (fonts/licenses/Caladea-OFL.txt) | `ae3cb2dcbc925809dd29d2a44e9802211cab66be541bacbfc9c08c74b27c3742` |
+| fonts/files/Caladea-BoldItalic.ttf | Huerta Tipográfica (Andrés Torresi, Carolina Giovagnoli) | https://github.com/google/fonts/tree/main/ofl/caladea | OFL-1.1 (fonts/licenses/Caladea-OFL.txt) | `ccabaa7b7e2fdf253d2b1a5fa699dd8a3df8d835a9eb285ad82631a677eb76c0` |
+| fonts/files/Caladea-Italic.ttf | Huerta Tipográfica (Andrés Torresi, Carolina Giovagnoli) | https://github.com/google/fonts/tree/main/ofl/caladea | OFL-1.1 (fonts/licenses/Caladea-OFL.txt) | `4359a8e24f748b6447b1ff6d7a174febe70961d29f8bb8634b56dacd740a3deb` |
+| fonts/files/Caladea-Regular.ttf | Huerta Tipográfica (Andrés Torresi, Carolina Giovagnoli) | https://github.com/google/fonts/tree/main/ofl/caladea | OFL-1.1 (fonts/licenses/Caladea-OFL.txt) | `f1e899278b7b4491aba5b6a8253c4b04c050cc59b21865be5c37559a775153cd` |
+| fonts/files/Carlito-Bold.ttf | Łukasz Dziedzic (Carlito, based on Lato) | https://github.com/google/fonts/tree/main/ofl/carlito | OFL-1.1 (fonts/licenses/Carlito-OFL.txt) | `bb5d20f79b82599ec72983597437373a80f2d2085fa91fc144fd74e876a594db` |
+| fonts/files/Carlito-BoldItalic.ttf | Łukasz Dziedzic (Carlito, based on Lato) | https://github.com/google/fonts/tree/main/ofl/carlito | OFL-1.1 (fonts/licenses/Carlito-OFL.txt) | `b32928186c119599e03ca6a1ffc680fdcb7fac95772f4b95d989cf6cd3861517` |
+| fonts/files/Carlito-Italic.ttf | Łukasz Dziedzic (Carlito, based on Lato) | https://github.com/google/fonts/tree/main/ofl/carlito | OFL-1.1 (fonts/licenses/Carlito-OFL.txt) | `0b019225e58d702bfedcbd35c21696769f8ee115cb6343f84c2f240312450d1c` |
+| fonts/files/Carlito-Regular.ttf | Łukasz Dziedzic (Carlito, based on Lato) | https://github.com/google/fonts/tree/main/ofl/carlito | OFL-1.1 (fonts/licenses/Carlito-OFL.txt) | `f6418f708baede9789daef5d458c0f53d2a888af9820e8062934e504fedc6595` |
+| fonts/files/LiberationMono-Bold.ttf | Red Hat, Inc.; digitized data by Google (Cousine) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (fonts/licenses/Liberation-OFL.txt) | `bd62a0672d0b9b6710b01df434c80ad54fa5f0835207eb7b17b7a761463067bb` |
+| fonts/files/LiberationMono-BoldItalic.ttf | Red Hat, Inc.; digitized data by Google (Cousine) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (fonts/licenses/Liberation-OFL.txt) | `79451f3c09fe25116098853b7a2ca6e2436220ccc11af022979adbcf195be130` |
+| fonts/files/LiberationMono-Italic.ttf | Red Hat, Inc.; digitized data by Google (Cousine) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (fonts/licenses/Liberation-OFL.txt) | `605c01c711b44480a7508d349dfbf3264e81fa43d69e61cfa7d10b86e764c4d1` |
+| fonts/files/LiberationMono-Regular.ttf | Red Hat, Inc.; digitized data by Google (Cousine) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (fonts/licenses/Liberation-OFL.txt) | `f2b83c763e8afd21709333370bed4774337fae82267937e2b5aea7e2fbd922c1` |
+| fonts/files/LiberationSans-Bold.ttf | Red Hat, Inc.; digitized data by Google (Arimo) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (fonts/licenses/Liberation-OFL.txt) | `788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173` |
+| fonts/files/LiberationSans-BoldItalic.ttf | Red Hat, Inc.; digitized data by Google (Arimo) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (fonts/licenses/Liberation-OFL.txt) | `698da70fc191cc5f33ad4d6d3fe830fe4624b898ea2e3169955928b7c491f1ee` |
+| fonts/files/LiberationSans-Italic.ttf | Red Hat, Inc.; digitized data by Google (Arimo) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (fonts/licenses/Liberation-OFL.txt) | `e5bae5c4cde31f22142753855f4f8fb86da6ff39955ed3c0a11248b0d16948b0` |
+| fonts/files/LiberationSans-Regular.ttf | Red Hat, Inc.; digitized data by Google (Arimo) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (fonts/licenses/Liberation-OFL.txt) | `76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8` |
+| fonts/files/LiberationSerif-Bold.ttf | Red Hat, Inc.; digitized data by Google (Tinos) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (fonts/licenses/Liberation-OFL.txt) | `d754ba427cfe0bca54ae052384baa8f842da5bd6550ad4da024ac441e7a7d5ce` |
+| fonts/files/LiberationSerif-BoldItalic.ttf | Red Hat, Inc.; digitized data by Google (Tinos) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (fonts/licenses/Liberation-OFL.txt) | `f17db8af71e24d2066b587546021d4f0b296be389512b658dec3c09affeb11a7` |
+| fonts/files/LiberationSerif-Italic.ttf | Red Hat, Inc.; digitized data by Google (Tinos) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (fonts/licenses/Liberation-OFL.txt) | `0e3dea9f8d613e006ccfa62201f33e265d19167bd0907725c3e145368b04fc2e` |
+| fonts/files/LiberationSerif-Regular.ttf | Red Hat, Inc.; digitized data by Google (Tinos) | https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5 | OFL-1.1 (fonts/licenses/Liberation-OFL.txt) | `058ea80864aef09a23f45cbec2bb5400bc3dfbdea01c3f10538a21fcb497fb74` |
+| fonts/files/NotoSansSymbols2-Regular.ttf | The Noto Project Authors | https://github.com/google/fonts/tree/main/ofl/notosanssymbols2 | OFL-1.1 (fonts/licenses/NotoSansSymbols2-OFL.txt) | `7d5fb73b7ca67a6798101741f5d280a3d016a56a197afcd4199dbb57b4b82a21` |
+| fonts/files/NotoSansMath-Regular.ttf | The Noto Project Authors | https://github.com/google/fonts/tree/main/ofl/notosansmath | OFL-1.1 (fonts/licenses/NotoSansMath-OFL.txt) | `3f495fe933c06786e4d5f6d86b8ee70b6753a68ee3b9d87528726de0f6e2c47d` |
+| fonts/licenses/Caladea-OFL.txt | the font's authors | licence text of the font | OFL-1.1 | `ccdab61d371d8c8683a128a92cd7d498dbdb1d37689f7cb21f1bf6b16658d213` |
+| fonts/licenses/Carlito-OFL.txt | the font's authors | licence text of the font | OFL-1.1 | `58402f82a7c332a700294988fe7554fbb0a63a8d27ccc1ee3bbc640311990a00` |
+| fonts/licenses/Liberation-OFL.txt | the font's authors | licence text of the font | OFL-1.1 | `93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b` |
+| fonts/licenses/NotoSansMath-OFL.txt | the font's authors | licence text of the font | OFL-1.1 | `403a95275b469061b7d4371c328e0ada3bc7d63328abe2e88aad5cd243b2fe21` |
+| fonts/licenses/NotoSansSymbols2-OFL.txt | the font's authors | licence text of the font | OFL-1.1 | `b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0` |
+| fonts/manifest.json | this project | v1.0 `packages/fonts/manifest.json` | same as the project | `228142346d7eb5607bd2580830e2e02cd307687e03d44f567cac58d325f3dff1` |

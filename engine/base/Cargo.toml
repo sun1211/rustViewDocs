@@ -9,6 +9,7 @@ publish = false
 vd-contracts = { path = "../../crates/contracts" }
 libm.workspace = true
 miniz_oxide.workspace = true
+thiserror.workspace = true
 aes.workspace = true
 md-5.workspace = true
 rc4.workspace = true
