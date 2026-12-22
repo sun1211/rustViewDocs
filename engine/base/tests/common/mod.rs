@@ -1,4 +1,4 @@
-//! Helpers of the image tests: the cases `$SRC` answered and their bytes.
+//! Helpers of the recorded-case tests: the cases `$SRC` answered and their bytes.
 // Test code: a broken fixture should stop the test at once; each test binary uses only some helpers
 #![allow(clippy::unwrap_used, dead_code)]
 
@@ -36,11 +36,15 @@ fn base64(text: &str) -> Vec<u8> {
     out
 }
 
-/// Every case of the committed sample.
-pub fn cases() -> Vec<Value> {
-    // One JSON object a line
-    let file = std::fs::read_to_string(data("images.jsonl")).unwrap();
+/// Every case of a data file: one JSON object a line.
+pub fn load(name: &str) -> Vec<Value> {
+    let file = std::fs::read_to_string(data(name)).unwrap();
     file.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+}
+
+/// Every case of the image sample.
+pub fn cases() -> Vec<Value> {
+    load("images.jsonl")
 }
 
 /// A base64 field of a case.
