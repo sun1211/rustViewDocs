@@ -134,3 +134,12 @@ fn cache_keys_tell_scale_view_tile_and_step_apart() {
     assert_eq!(cache_key("d1", 0, 8.0, "", Some(&tile), None), "d1:0:8.000000:@64.0,128.2");
     assert_eq!(cache_key("d1", 0, 1.0, "v", None, Some(2)), "d1:0:1.000000:v#2");
 }
+
+#[test]
+fn the_cover_lines_up_with_the_right_hand_page_below_it() {
+    // Pages of 96 px with a gap of 10: the spread is 202 wide, centred in 300
+    let l = layout_pages(&[PAGE, PAGE, PAGE], &options(PageLayoutMode::Facing));
+    let x: Vec<f64> = l.pages.iter().map(|p| p.rect.x).collect();
+    // The cover skips the empty left slot and the gap
+    assert_eq!(x, [155.0, 49.0, 155.0]);
+}

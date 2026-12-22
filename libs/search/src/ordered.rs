@@ -39,8 +39,10 @@ impl<V> OrderedMap<V> {
     where
         V: Default,
     {
+        // A known key keeps its slot, so updating a value never changes the order
         let slot = match self.at.get(key) {
             Some(&slot) => slot,
+            // A new key is appended: the index and the slot list are updated together
             None => {
                 self.at.insert(key.to_owned(), self.slots.len());
                 self.slots.push(Some((key.to_owned(), V::default())));
@@ -51,6 +53,7 @@ impl<V> OrderedMap<V> {
     }
 
     pub(crate) fn remove(&mut self, key: &str) -> Option<V> {
+        // The slot is emptied, not shifted out, so the other slot numbers stay valid
         let slot = self.at.remove(key)?;
         let removed = self.slots.get_mut(slot)?.take().map(|(_, v)| v);
         // Once holes outnumber entries, close them up (keeping the order) so scans stay proportional to the size

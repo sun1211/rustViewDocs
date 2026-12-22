@@ -16,9 +16,11 @@ fn is_space_unit(unit: u16) -> bool {
 
 /// Trims white space off both ends of a UTF-16 slice.
 fn trim_units(mut text: &[u16]) -> &[u16] {
+    // Only the two ends are looked at; the text between them is never decoded
     while let Some((_, rest)) = text.split_first().filter(|(u, _)| is_space_unit(**u)) {
         text = rest;
     }
+    // Then the same from the end; an all-space slice comes out empty
     while let Some((_, rest)) = text.split_last().filter(|(u, _)| is_space_unit(**u)) {
         text = rest;
     }
@@ -158,6 +160,7 @@ pub fn pack_text<S: AsRef<str>>(lines: &[S], max_chars: usize) -> Vec<String> {
     let mut length = 0usize;
     for raw in lines {
         let line = clean_text(raw.as_ref());
+        // Blank lines would only add stray spaces to a passage
         if line.is_empty() {
             continue;
         }

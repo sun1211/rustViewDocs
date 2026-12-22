@@ -35,7 +35,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P2-06 | Slides: pptx reader, renderer, effects, animations, show, media items | any | M | P2-01, P2-02, P1-03 | A5.4 A7.1 A17.3 R:engine | CLOSED 59a7bfb |
 | P2-07 | Sheet readers: xlsx, xlsb, xls, ods, csv; number formats; lazy windows | any | M | P2-01, P2-02, P1-03 | A5.4 A7.1 A17.3 R:engine | CLOSED 4b4e180 |
 | P2-08 | Formula engine, conditional formats, sheet objects (charts, images, shapes, notes) | any | M | P2-07 | A5.4 A17.3 R:engine | IN-PROGRESS |
-| P3-01 | PDF syntax, repair, filters, CCITT, security | any | M | P2-01, P1-03 | A5.4 A7.1 R:engine | IN-PROGRESS |
+| P3-01 | PDF syntax, repair, filters, CCITT, security | any | M | P2-01, P1-03 | A5.4 A7.1 R:engine | CLOSED a0b56da |
 | P3-02 | PDF font programs: CFF, Type 1, CMaps, encodings | any | S | P1-05, P3-01 | A5.4 R:engine | TODO |
 | P3-03 | PDF render: interpreter, colour, images, shadings, display list, rasteriser | any | M | P3-02 | A5.4 A12 A17.3 R:engine | TODO |
 | P3-04 | PDF text, find, outline, links, hostile files | any | M | P3-03 | A5.4 A12 A17.3 R:engine | TODO |
@@ -45,8 +45,8 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P3-08 | Whole engine: every kind, contract suite (in process and engine process), full oracle, `vd-dev` | any | M | P1-07, P2-04, P2-05, P2-06, P2-08, P3-04, P3-07, P4-08 | A5.4 A7.1 A17.3 | TODO |
 | P3-09 | Engine performance vs `$SRC` | mac | M | P3-08, P0-06 | A16 | TODO |
 | P4-01 | `doc-rules`, `formats`, `redact` | any | S | P1-01 | A5.3 A13 | CLOSED f5c0c09 |
-| P4-02 | `paged-view` + `grid-view` | any | S | P4-01 | A5.3 A9.3 A9.4 | IN-PROGRESS |
-| P4-03 | `search` library | any | S | P4-01 | A5.3 | IN-PROGRESS |
+| P4-02 | `paged-view` + `grid-view` | any | S | P4-01 | A5.3 A9.3 A9.4 | CLOSED b430ed0 |
+| P4-03 | `search` library | any | S | P4-01 | A5.3 | CLOSED c647791 |
 | P4-04 | `viewer-model`: outline, show rules, tabs, notifications, keymap, palette, menus | any | S | P4-02, P4-03 | A5.3 A14 | TODO |
 | P4-05 | Kernel + test kernel harness | any | L | P4-06 | A6 A7.1 A7.2 A8 A10 A20 | TODO |
 | P4-06 | Platform: traits + fakes; files, settings store, fonts, paths, log, child process | any | M | P4-01, P0-06 | A7.4 A13 R:platform | IN-PROGRESS |

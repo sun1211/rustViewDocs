@@ -8,6 +8,7 @@ use vd_contracts::SearchSignal;
 fn parts(id: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut rest = id;
+    // Digit runs are kept whole so that `compare_ids` can order them as numbers
     while let Some(first) = rest.chars().next() {
         let digits = first.is_ascii_digit();
         // The run ends where the class changes
