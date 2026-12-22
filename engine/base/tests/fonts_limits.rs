@@ -1,9 +1,9 @@
 //! Hostile fonts stay cheap, and the fast paths of measurement give the numbers of the plain definitions.
 // Test code: a broken fixture should stop the test at once
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use vd_contracts::{FontFile, FontStyle};
 use vd_engine_base::fonts::db::FontDb;
@@ -82,14 +82,13 @@ fn simple(ends: &[u16], points: usize) -> Vec<u8> {
     out
 }
 
-/// The outline of glyph 0, and a check that it did not take long.
+/// The points of glyph 0's outline; fails, and does not hang, when decoding takes long.
 fn outline_in_time(glyphs: &[Vec<u8>]) -> Option<usize> {
     let font = Font::parse(font(glyphs).into(), true).unwrap();
-    // Only the decoding is timed
-    let start = Instant::now();
-    let found = font.outline(0).map(|o| o.iter().map(Vec::len).sum());
-    assert!(start.elapsed() < Duration::from_secs(5), "the limits must stop it early");
-    found
+    let (done, wait) = std::sync::mpsc::channel();
+    // On its own thread, so a missing limit cannot stall the run
+    std::thread::spawn(move || done.send(font.outline(0).map(|o| o.iter().map(Vec::len).sum())));
+    wait.recv_timeout(Duration::from_secs(5)).expect("the limits must stop it early")
 }
 
 #[test]
@@ -116,6 +115,7 @@ fn fonts_contour_ends_that_go_backwards_cannot_multiply_the_points() {
     assert_eq!(outline_in_time(&[simple(&ends, 10_000)]), None);
     // Just under the limit of 20,000 points over all contours a glyph is read
     assert_eq!(outline_in_time(&[simple(&[9_999, 0, 9_999], 10_000)]), Some(19_999));
+    assert_eq!(outline_in_time(&[simple(&[9_999, 0, 9_999, 0, 9_999], 10_000)]), None);
     // One contour of the most points a glyph may have, and one more
     assert_eq!(outline_in_time(&[simple(&[20_000], 20_001)]), None);
     assert_eq!(outline_in_time(&[simple(&[19_999], 20_000)]), Some(20_000));
