@@ -46,7 +46,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P3-09 | Engine performance vs `$SRC` | mac | M | P3-08, P0-06 | A16 | TODO |
 | P4-01 | `doc-rules`, `formats`, `redact` | any | S | P1-01 | A5.3 A13 | CLOSED f5c0c09 |
 | P4-02 | `paged-view` + `grid-view` | any | S | P4-01 | A5.3 A9.3 A9.4 | CLOSED b430ed0 |
-| P4-03 | `search` library | any | S | P4-01 | A5.3 | IN-PROGRESS |
+| P4-03 | `search` library | any | S | P4-01 | A5.3 | CLOSED c647791 |
 | P4-04 | `viewer-model`: outline, show rules, tabs, notifications, keymap, palette, menus | any | S | P4-02, P4-03 | A5.3 A14 | TODO |
 | P4-05 | Kernel + test kernel harness | any | L | P4-06 | A6 A7.1 A7.2 A8 A10 A20 | TODO |
 | P4-06 | Platform: traits + fakes; files, settings store, fonts, paths, log, child process | any | M | P4-01, P0-06 | A7.4 A13 R:platform | IN-PROGRESS |
