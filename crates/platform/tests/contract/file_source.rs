@@ -262,3 +262,14 @@ fn the_fake_tells_watchers_of_that_file_until_dropped() {
     source.touch("a");
     assert_eq!(changes.try_iter().count(), 0);
 }
+
+#[test]
+fn a_file_over_the_limit_is_refused_by_its_size_before_it_is_read() {
+    let dir = TempDir::new();
+    let path = dir.path().join("huge.bin");
+    // A sparse 8 GiB file: the error carries its whole size, which only the check before the read knows
+    std::fs::File::create(&path).unwrap().set_len(8 << 30).unwrap();
+    let file = StdFileSource.describe(&path).unwrap();
+    let over = EngineError::Limit { limit: "maxFileBytes".into(), value: Some(8_589_934_592), max: Some(10) };
+    assert_eq!(StdFileSource.read(&file, 10, &no_cancel()), Err(over));
+}
