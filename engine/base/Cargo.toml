@@ -18,6 +18,7 @@ sha2.workspace = true
 vd-doc-rules = { path = "../../libs/doc-rules" }
 
 [dev-dependencies]
+proptest = "1"
 serde_json.workspace = true
 vd-formats = { path = "../../libs/formats" }
 vd-test-support = { path = "../../crates/test-support" }
