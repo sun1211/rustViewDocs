@@ -9,7 +9,7 @@ use vd_platform::fake::{FakePlatform, StoreCall};
 use vd_platform::{KeyValueStore, LinkLauncher, LogLevel};
 use vd_test_support::kernel::{FakeEngine, TestKernelBuilder};
 
-use crate::common::{NoteFeature, Written, add, kernel, notes, script};
+use crate::common::{NoteFeature, WAIT, Written, add, kernel, notes, script, settle};
 
 fn write(key: &str, value: &str) -> Effect {
     Effect::WriteValue { key: key.into(), value: value.into() }
@@ -91,9 +91,7 @@ fn a_failed_effect_is_logged_without_its_value_and_the_next_one_still_runs() {
     )
     .unwrap();
     // Without the test kernel the test pumps on its own
-    while !k.is_settled() {
-        k.pump();
-    }
+    settle(&mut k);
     // The effect after the failed one ran, and the log names neither URL nor text
     assert_eq!(fakes.clipboard.text(), "after");
     let warnings: Vec<_> = fakes.log.lines().into_iter().filter(|(level, _)| *level == LogLevel::Warn).collect();
@@ -126,7 +124,7 @@ impl KeyValueStore for SlowStore {
         // Says that it started, then blocks like a slow disk
         if value == "slow" {
             self.started.send(()).unwrap();
-            self.gate.lock().unwrap().recv().unwrap();
+            self.gate.lock().unwrap().recv_timeout(WAIT).unwrap();
         }
         self.values.lock().unwrap().push(value.to_owned());
         Ok(())
@@ -155,7 +153,7 @@ fn settings_asked_for_just_before_quitting_are_still_written() {
     )
     .unwrap();
     // The app quits while the disk is slow: the drop waits for both writes, in order
-    starts.recv().unwrap();
+    starts.recv_timeout(WAIT).unwrap();
     assert!(!k.is_settled());
     open.send(()).unwrap();
     // Dropping the kernel is quitting

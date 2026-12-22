@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
+use std::time::Instant;
 
 use vd_contracts::Origin;
 use vd_kernel::{CommandRequest, JobEnv, JobKey, JobSpec, Kernel, KernelParts, Pool, Progress};
@@ -9,7 +10,7 @@ use vd_platform::LogLevel;
 use vd_platform::fake::FakePlatform;
 use vd_test_support::kernel::FakeEngine;
 
-use crate::common::{Done, NoteFeature, Notes, job, kernel, notes, script};
+use crate::common::{Done, NoteFeature, Notes, WAIT, job, kernel, notes, script, settle};
 
 /// A job that says when it runs and then waits; returns the job, "it runs" and the button that lets it end.
 fn held(key: Option<&str>, pool: Pool, name: &'static str) -> (CommandRequest, mpsc::Receiver<()>, mpsc::Sender<()>) {
@@ -20,7 +21,7 @@ fn held(key: Option<&str>, pool: Pool, name: &'static str) -> (CommandRequest, m
     // Its text tells whether it was cancelled meanwhile
     let request = job(key, pool, move |env| {
         started.send(()).unwrap();
-        gate.lock().unwrap().recv().unwrap();
+        gate.lock().unwrap().recv_timeout(WAIT).unwrap();
         format!("{name} cancelled={}", env.cancel.is_cancelled())
     });
     (request, starts, open)
@@ -57,8 +58,8 @@ fn i9_a_thousand_commands_that_ask_for_one_key_behind_a_busy_pool_run_one_job() 
     let (second, second_runs, open_second) = held(None, Pool::Cpu, "b");
     k.kernel.dispatch(first, Origin::Ui).unwrap();
     k.kernel.dispatch(second, Origin::Ui).unwrap();
-    first_runs.recv().unwrap();
-    second_runs.recv().unwrap();
+    first_runs.recv_timeout(WAIT).unwrap();
+    second_runs.recv_timeout(WAIT).unwrap();
     let runs = Arc::new(AtomicUsize::new(0));
     // Each command replaces the job of the one before
     for n in 0..1000 {
@@ -83,10 +84,11 @@ fn i9_a_running_job_that_is_replaced_is_cancelled_and_its_completion_is_dropped(
     // The old one is certainly running, so it cannot just be skipped
     let (old, old_runs, open_old) = held(Some("render/1/0"), Pool::Io, "old");
     k.kernel.dispatch(old, Origin::Ui).unwrap();
-    old_runs.recv().unwrap();
+    old_runs.recv_timeout(WAIT).unwrap();
     // The new one finishes first, and only then may the old one end
     k.kernel.dispatch(job(Some("render/1/0"), Pool::Io, |_| "new".into()), Origin::Ui).unwrap();
-    while notes(&k).is_empty() {
+    let start = Instant::now();
+    while notes(&k).is_empty() && start.elapsed() < WAIT {
         k.kernel.pump();
     }
     open_old.send(()).unwrap();
@@ -106,12 +108,10 @@ fn i9_a_completion_that_already_waits_is_dropped_when_a_newer_job_starts() {
     })
     .unwrap();
     kernel.dispatch(job(Some("hit"), Pool::Io, |_| "stale".into()), Origin::Ui).unwrap();
-    rings.recv().unwrap();
+    rings.recv_timeout(WAIT).unwrap();
     // The completion waits in the inbox when the newer job is asked for
     kernel.dispatch(job(Some("hit"), Pool::Io, |_| "fresh".into()), Origin::Ui).unwrap();
-    while !kernel.is_settled() {
-        kernel.pump();
-    }
+    settle(&mut kernel);
     assert_eq!(kernel.read().slice::<Notes>().unwrap().0, ["fresh"]);
 }
 
@@ -121,7 +121,7 @@ fn i9_a_cancelled_job_sends_no_completion_and_frees_its_key() {
     // Cancelled while it runs
     let (request, runs, open) = held(Some("k"), Pool::Io, "gone");
     k.kernel.dispatch(request, Origin::Ui).unwrap();
-    runs.recv().unwrap();
+    runs.recv_timeout(WAIT).unwrap();
     let cancel = script(|ctx| {
         ctx.cancel_job(&JobKey("k".into()));
         Ok(())
@@ -183,11 +183,11 @@ fn a_job_reports_its_progress_while_it_is_the_current_one() {
     let request = job(Some("index/1"), Pool::Cpu, move |env| {
         env.progress.set(Progress { done: 3, total: 10 });
         started.send(()).unwrap();
-        gate.lock().unwrap().recv().unwrap();
+        gate.lock().unwrap().recv_timeout(WAIT).unwrap();
         "indexed".into()
     });
     k.kernel.dispatch(request, Origin::Ui).unwrap();
-    starts.recv().unwrap();
+    starts.recv_timeout(WAIT).unwrap();
     // Asked while the job runs, from another thread
     assert_eq!(k.kernel.progress(&JobKey("index/1".into())), Some(Progress { done: 3, total: 10 }));
     assert_eq!(k.kernel.progress(&JobKey("index/2".into())), None);
@@ -207,15 +207,15 @@ fn dropping_the_kernel_cancels_its_jobs_and_does_not_wait_for_them() {
     let (started, starts) = mpsc::channel();
     let request = job(None, Pool::Io, move |env| {
         started.send(()).unwrap();
-        gate.lock().unwrap().recv().unwrap();
+        gate.lock().unwrap().recv_timeout(WAIT).unwrap();
         told.send(env.cancel.is_cancelled()).unwrap();
         String::new()
     });
     k.kernel.dispatch(request, Origin::Ui).unwrap();
-    starts.recv().unwrap();
+    starts.recv_timeout(WAIT).unwrap();
     // Nothing will read the completion any more
     // The job still blocks, so a drop that waited for it would hang here
     drop(k);
     open.send(()).unwrap();
-    assert!(tells.recv().unwrap());
+    assert!(tells.recv_timeout(WAIT).unwrap());
 }

@@ -11,7 +11,7 @@ use vd_kernel::{
 };
 use vd_test_support::kernel::TestKernelBuilder;
 
-use crate::common::{Add, NoteFeature, Notes, Page, Written, add, job, kernel, notes, off, page, script};
+use crate::common::{Add, NoteFeature, Notes, Page, WAIT, Written, add, job, kernel, notes, off, page, script};
 
 const ALL_ORIGINS: [Origin; 14] = [
     Origin::Ui,
@@ -105,7 +105,7 @@ fn i2_a_failed_command_leaves_state_events_jobs_timers_and_effects_as_they_were(
     k.kernel
         .dispatch(
             job(Some("kept"), Pool::Io, move |env| {
-                gate.lock().unwrap().recv().unwrap();
+                gate.lock().unwrap().recv_timeout(WAIT).unwrap();
                 format!("job cancelled: {}", env.cancel.is_cancelled())
             }),
             Origin::Ui,
@@ -280,7 +280,7 @@ fn i6_a_command_returns_while_its_job_and_effect_still_wait() {
     // The job blocks until the test lets it go; the command that asked for it must not
     // A read of a file, held until the test allows it
     let request = job(None, Pool::Io, move |env| {
-        gate.lock().unwrap().recv().unwrap();
+        gate.lock().unwrap().recv_timeout(WAIT).unwrap();
         let file = env.platform.files.describe(std::path::Path::new("/a.docx")).unwrap();
         let bytes = env.platform.files.read(&file, 100, env.cancel).unwrap();
         format!("{} bytes on {}", bytes.len(), std::thread::current().name().unwrap())

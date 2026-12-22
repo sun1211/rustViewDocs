@@ -1,12 +1,13 @@
 //! One small feature the kernel tests share. `note.*` writes its own slices and asks for whatever a test needs.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use vd_contracts::DocId;
 use vd_kernel::{
     Command, CommandError, CommandMeta, CommandRequest, Ctx, Event, Feature, InstallError, Installer, JobEnv, JobKey,
-    JobSpec, Message, Origins, Outcome, Pool, ReadView,
+    JobSpec, Kernel, Message, Origins, Outcome, Pool, ReadView,
 };
 use vd_test_support::kernel::{TestKernel, TestKernelBuilder};
 
@@ -144,4 +145,16 @@ pub fn job(
 
 pub fn failures(outcomes: &[Outcome]) -> Vec<(String, CommandError)> {
     outcomes.iter().filter_map(|o| o.result.clone().err().map(|e| (o.id.clone(), e))).collect()
+}
+
+/// Longest wait for something that must happen: a broken kernel fails a test instead of hanging it.
+pub const WAIT: Duration = Duration::from_secs(10);
+
+/// Pumps a kernel that has no test kernel around it.
+pub fn settle(kernel: &mut Kernel) {
+    let start = Instant::now();
+    while !kernel.is_settled() {
+        assert!(start.elapsed() < WAIT, "the kernel did not settle");
+        kernel.pump();
+    }
 }
