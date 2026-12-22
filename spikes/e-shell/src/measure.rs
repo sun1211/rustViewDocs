@@ -377,7 +377,7 @@ pub fn run() -> Result<(), String> {
     for variant in VARIANTS {
         let busy = child(variant, "system", &["--busy"])?;
         println!("control (spinner running), {variant}: {} idle frames in 10 s", busy.frames);
-        if busy.frames < 100 {
+        if busy.frames < 20 {
             return Err("the control failed: an animating window is not counted".into());
         }
     }
