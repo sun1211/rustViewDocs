@@ -435,6 +435,99 @@ mod syntax {
         }
     }
 
+    // F-PDF-05: the R6 hash stops at "last byte ≤ rounds − 32", not one round earlier or later (vectors from the standard)
+    #[test]
+    fn f_pdf_05_the_r6_hash_stops_exactly_at_its_bound() {
+        let vectors: Vec<Value> = serde_json::from_str(include_str!("data/r6-stop.json")).unwrap();
+        assert_eq!(vectors.len(), 2);
+        let r6 = encrypted().pop().unwrap();
+        let file = String::from_utf8_lossy(&unhex(&r6["pdf"])).into_owned();
+        for v in vectors {
+            // The same file with another user password: only /U and /UE change, and keep their length
+            let mut bytes = unhex(&r6["pdf"]);
+            for (key, value) in [("/U <", &v["u"]), ("/UE <", &v["ue"])] {
+                // Both keys are in the plain ASCII /Encrypt dictionary at the end of the file
+                let hex = value.as_str().unwrap();
+                let tail = file.len() - file.rfind(key).unwrap() - key.len();
+                let at = bytes.len() - tail;
+                bytes.splice(at..at + hex.len(), hex.bytes());
+            }
+            // The right key is found, so the metadata decrypts
+            let h = open_pdf(bytes.into(), v["password"].as_str(), &desktop());
+            assert_eq!(h.unwrap().info().title.as_deref(), Some("Test Title"), "{}", v["name"]);
+        }
+    }
+
+    // F-PDF-04: codes grow to 10 and 11 bits one code early, or on time with /EarlyChange 0 (ISO 32000 §7.4.4.3)
+    #[test]
+    fn f_pdf_04_lzw_code_widths_follow_early_change() {
+        // 1500 codes pass both growth points (512 and 1024 entries) and no byte repeats its neighbour
+        let plain: Vec<u8> = (0..1500_u32).map(|i| (i * 7 % 251) as u8).collect();
+        for early in [1, 0] {
+            // Literal codes only: the decoder's table still grows by one entry after every code but the first
+            let (mut packed, mut bits, mut count) = (Vec::new(), 0_u64, 0);
+            for (i, code) in plain.iter().map(|&b| u64::from(b)).chain([257]).enumerate() {
+                let next_free = 258 + i.saturating_sub(1) + early;
+                let width = if next_free >= 1024 {
+                    11
+                } else if next_free >= 512 {
+                    10
+                } else {
+                    9
+                };
+                (bits, count) = ((bits << width) | code, count + width);
+                // Whole bytes leave from the top
+                while count >= 8 {
+                    count -= 8;
+                    packed.push((bits >> count) as u8);
+                    bits &= (1 << count) - 1;
+                }
+            }
+            packed.push((bits << (8 - count)) as u8);
+            // One early is the default, so it is also what a missing entry means
+            let parms = [("EarlyChange", early as f64)];
+            assert_eq!(run(&stream(&["LZWDecode"], &packed, Some(&parms))), plain, "EarlyChange {early}");
+            if early == 1 {
+                assert_eq!(run(&stream(&["LZWDecode"], &packed, None)), plain);
+            }
+        }
+    }
+
+    // F-PDF-03: without a table, the last definition of a number wins, as after an incremental update
+    #[test]
+    fn f_pdf_03_repair_keeps_the_newest_definition_of_an_object() {
+        // Object 3 is defined twice and nothing says where either is
+        let bytes = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+            2 0 obj\n<< /Type /Pages /Kids [3 0 R] >>\nendobj\n\
+            3 0 obj\n<< /Type /Page /MediaBox [0 0 10 20] >>\nendobj\n\
+            3 0 obj\n<< /Type /Page /MediaBox [0 0 50 60] >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n";
+        let h = open(bytes).unwrap();
+        // The second page box, and the user is told the file was repaired
+        assert_eq!(size(&*h, 0), SizePt { w: 50.0, h: 60.0 });
+        assert_eq!(h.warnings(), [Warning { code: WarningCode::Repaired, count: 1 }]);
+    }
+
+    // F-PDF-03: an incremental update lists only what changed; the rest comes from the table /Prev names
+    #[test]
+    fn f_pdf_03_an_incremental_update_is_read_over_the_older_table() {
+        let mut bytes = simple(0);
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        let old: usize = text[text.rfind("startxref").unwrap() + 10..].lines().next().unwrap().parse().unwrap();
+        // Page 3 again with another box, in a table of its own
+        let page = bytes.len();
+        bytes.extend_from_slice(b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 50 60] >>\nendobj\n");
+        let table = bytes.len();
+        let update = format!(
+            "xref\n3 1\n{page:010} 00000 n \ntrailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R /Prev {old} >>\nstartxref\n{table}\n%%EOF\n"
+        );
+        bytes.extend_from_slice(update.as_bytes());
+        // The new page over the old catalog and metadata, with nothing to repair
+        let h = open(&bytes).unwrap();
+        assert_eq!(size(&*h, 0), SizePt { w: 50.0, h: 60.0 });
+        assert_eq!(h.info().title.as_deref(), Some("Test Title"));
+        assert_eq!(h.warnings(), Vec::new());
+    }
+
     // F-PDF-03: a cross-reference chain that comes back to itself ends
     #[test]
     fn f_pdf_03_an_xref_loop_is_cut() {
