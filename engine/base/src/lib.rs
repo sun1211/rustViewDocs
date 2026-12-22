@@ -13,6 +13,8 @@
 )]
 
 pub mod color;
+mod deflate;
+pub mod image;
 pub mod js;
 pub mod package;
 pub mod scene;
