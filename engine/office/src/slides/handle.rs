@@ -18,7 +18,7 @@ use vd_engine_base::scene::{BoxPt, ImageCache, RenderError, RenderOptions, Scene
 use super::anim::shape_states;
 use super::deck::{Deck, add_warning, read_pptx};
 use super::morph::morph_scene;
-use super::render::{SlideRender, render_slide};
+use super::render::{SlideRender, draw_slide};
 use super::transition::composite_transition;
 use crate::drawing::color_of;
 use crate::word::handle::units;
@@ -148,7 +148,7 @@ impl Handle {
             return Ok(held.clone());
         }
         let mut package = self.package.lock().unwrap_or_else(PoisonError::into_inner);
-        let drawn = render_slide(&mut package, &self.deck, slide, &self.fonts, self.deps.max_media_bytes)?;
+        let drawn = draw_slide(&mut package, &self.deck, slide, &self.fonts, self.deps.max_media_bytes)?;
         // What the drawing skipped and the families it asked for belong to the document
         for &(code, count) in &drawn.drawn.warnings {
             add_warning(&mut rendered.warnings, code, count);

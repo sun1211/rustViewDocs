@@ -45,7 +45,7 @@ fn templates(part: Option<&XNode>) -> Vec<&XNode> {
 ///
 /// # Errors
 /// A part the slide needs that is corrupt or over a limit.
-pub fn render_slide(
+pub fn draw_slide(
     pkg: &mut OpcPackage,
     deck: &Deck,
     index: usize,
