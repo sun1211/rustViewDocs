@@ -3610,6 +3610,8 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "vd-contracts",
+ "vd-engine",
+ "vd-formats",
  "vd-kernel",
  "vd-platform",
 ]

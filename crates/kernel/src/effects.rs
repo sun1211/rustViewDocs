@@ -36,6 +36,7 @@ impl Effect {
             Self::DeleteValue { .. } => "delete-value",
             Self::OpenUrl(_) => "open-url",
             Self::CopyText(_) => "copy-text",
+            // Never queued, named so that the match stays complete
             Self::FullScreen(_) => "full-screen",
         }
     }

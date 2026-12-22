@@ -241,6 +241,7 @@ impl Drop for Jobs {
         let mut table = lock(&self.0.table);
         // Closed first: a waiting thread that wakes up finds nothing to start
         table.closed = true;
+        // Forgotten and cancelled: a completion that still comes reaches nobody
         table.current.clear();
         for (_, live) in table.live.drain() {
             live.cancel.cancel();
