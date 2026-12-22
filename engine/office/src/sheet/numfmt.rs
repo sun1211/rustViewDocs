@@ -872,7 +872,7 @@ impl NumFormat {
                 .position(|s| s.cond.is_some_and(|(op, b)| holds(op, value, b)))
                 .or_else(|| numeric.iter().position(|s| s.cond.is_none()))
                 .unwrap_or_else(|| numeric.len().saturating_sub(1))
-        } else if numeric.len() <= 1 {
+        } else if numeric.len() == 1 {
             0
         } else {
             own_negative = value < 0.0;
