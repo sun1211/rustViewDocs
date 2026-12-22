@@ -13,22 +13,24 @@ pub struct FakeClock {
 
 impl Default for FakeClock {
     fn default() -> Self {
-        todo!()
+        Self { state: Mutex::new((1000, Duration::ZERO)) }
     }
 }
 
 impl FakeClock {
     pub fn advance(&self, by: Duration) {
-        todo!()
+        let mut state = lock(&self.state);
+        state.0 += u64::try_from(by.as_millis()).unwrap_or(u64::MAX);
+        state.1 += by;
     }
 }
 
 impl Clock for FakeClock {
     fn now_ms(&self) -> u64 {
-        todo!()
+        lock(&self.state).0
     }
 
     fn monotonic(&self) -> Duration {
-        todo!()
+        lock(&self.state).1
     }
 }

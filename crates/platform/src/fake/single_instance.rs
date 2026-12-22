@@ -14,12 +14,20 @@ pub struct FakeSingleInstance {
 impl FakeSingleInstance {
     /// The arguments of every launch.
     pub fn calls(&self) -> Vec<Vec<String>> {
-        todo!()
+        lock(&self.calls).clone()
     }
 }
 
 impl SingleInstance for FakeSingleInstance {
     fn acquire(&self, args: &[String], on_args: ArgsListener) -> Result<InstanceRole> {
-        todo!()
+        lock(&self.calls).push(args.to_vec());
+        let holder = lock(&self.holder).clone();
+        let Some(holder) = holder else {
+            // Nobody holds the lock yet
+            *lock(&self.holder) = Some(Arc::new(on_args));
+            return Ok(InstanceRole::Primary);
+        };
+        holder(args.to_vec());
+        Ok(InstanceRole::Secondary)
     }
 }

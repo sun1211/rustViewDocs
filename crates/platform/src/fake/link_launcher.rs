@@ -12,12 +12,13 @@ pub struct FakeLinkLauncher {
 
 impl FakeLinkLauncher {
     pub fn opened(&self) -> Vec<String> {
-        todo!()
+        lock(&self.opened).clone()
     }
 }
 
 impl LinkLauncher for FakeLinkLauncher {
     fn open(&self, url: &str) -> Result<()> {
-        todo!()
+        lock(&self.opened).push(url.to_owned());
+        Ok(())
     }
 }

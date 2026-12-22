@@ -16,7 +16,15 @@ struct State {
 
 /// Ends a child once: the output closes and the listener hears how it ended.
 fn end(state: &Mutex<State>, exit: EngineExit) {
-    todo!()
+    // The listener runs outside the lock
+    let on_exit = {
+        let mut state = lock(state);
+        state.input = None;
+        state.on_exit.take()
+    };
+    if let Some(on_exit) = on_exit {
+        on_exit(exit);
+    }
 }
 
 #[derive(Default)]
@@ -28,23 +36,35 @@ pub struct FakeEngineHost {
 impl FakeEngineHost {
     /// How many engines were started; ids are 1, 2, …
     pub fn spawned(&self) -> usize {
-        todo!()
+        lock(&self.children).len()
     }
 
     /// The ids `kill` was called for, in order.
     pub fn killed(&self) -> Vec<u32> {
-        todo!()
+        lock(&self.killed).clone()
     }
 
     /// The engine `id` ends on its own with `code`, as a crash does.
     pub fn exit(&self, id: u32, code: i32) {
-        todo!()
+        let child = lock(&self.children).get(id.wrapping_sub(1) as usize).cloned();
+        if let Some(child) = child {
+            end(&child, EngineExit::Code(code));
+        }
     }
 }
 
 impl EngineHost for FakeEngineHost {
     fn spawn(&self, on_exit: ExitListener) -> Result<EngineChild> {
-        todo!()
+        let (send, receive) = channel();
+        let state = Arc::new(Mutex::new(State { input: Some(send), on_exit: Some(on_exit) }));
+        let mut children = lock(&self.children);
+        children.push(state.clone());
+        let id = children.len() as u32;
+        Ok(EngineChild {
+            to_engine: Box::new(Input { state: state.clone() }),
+            from_engine: Box::new(Output { receive, pending: VecDeque::new() }),
+            process: Box::new(Process { state, id, killed: self.killed.clone() }),
+        })
     }
 }
 
@@ -54,17 +74,22 @@ struct Input {
 
 impl Write for Input {
     fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
-        todo!()
+        // Writing to an ended engine is a broken pipe, as with a real child
+        let state = lock(&self.state);
+        let input = state.input.as_ref().ok_or_else(|| Error::from(ErrorKind::BrokenPipe))?;
+        input.send(buffer.to_vec()).map_err(|_| Error::from(ErrorKind::BrokenPipe))?;
+        Ok(buffer.len())
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
-        todo!()
+        Ok(())
     }
 }
 
 impl Drop for Input {
     fn drop(&mut self) {
-        todo!()
+        // The host exits at end of input (§9.1)
+        end(&self.state, EngineExit::Code(0));
     }
 }
 
@@ -75,7 +100,12 @@ struct Output {
 
 impl Read for Output {
     fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-        todo!()
+        // Wait for the next chunk; a closed channel is end of stream
+        while self.pending.is_empty() {
+            let Ok(chunk) = self.receive.recv() else { return Ok(0) };
+            self.pending.extend(chunk);
+        }
+        self.pending.read(buffer)
     }
 }
 
@@ -87,16 +117,19 @@ struct Process {
 
 impl EngineProcess for Process {
     fn id(&self) -> u32 {
-        todo!()
+        self.id
     }
 
     fn kill(&self) -> Result<()> {
-        todo!()
+        lock(&self.killed).push(self.id);
+        end(&self.state, EngineExit::Killed);
+        Ok(())
     }
 }
 
 impl Drop for Process {
     fn drop(&mut self) {
-        todo!()
+        // Like the native host, a dropped engine does not stay
+        end(&self.state, EngineExit::Killed);
     }
 }

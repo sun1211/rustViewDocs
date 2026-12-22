@@ -12,20 +12,20 @@ pub struct FakePaths {
 
 impl Default for FakePaths {
     fn default() -> Self {
-        todo!()
+        Self { data_dir: "/fake/data".into(), temp_dir: "/fake/temp".into(), executable: "/fake/viewdocs".into() }
     }
 }
 
 impl Paths for FakePaths {
     fn data_dir(&self) -> Result<PathBuf> {
-        todo!()
+        Ok(self.data_dir.clone())
     }
 
     fn temp_dir(&self) -> PathBuf {
-        todo!()
+        self.temp_dir.clone()
     }
 
     fn executable(&self) -> Result<PathBuf> {
-        todo!()
+        Ok(self.executable.clone())
     }
 }

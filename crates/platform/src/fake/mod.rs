@@ -36,7 +36,7 @@ use crate::Platform;
 
 /// A panicking test thread must not hide the calls recorded before it.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    todo!()
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Every fake by its own type, so a test can script it and read what was called.
@@ -62,6 +62,22 @@ impl FakePlatform {
     /// The bundle over these same fakes.
     #[must_use]
     pub fn platform(&self) -> Platform {
-        todo!()
+        // Clones share the fakes, so what the app does is visible here
+        Platform {
+            files: self.files.clone(),
+            dialogs: self.dialogs.clone(),
+            engine_host: self.engine_host.clone(),
+            fonts: self.fonts.clone(),
+            links: self.links.clone(),
+            clipboard: self.clipboard.clone(),
+            store: self.store.clone(),
+            single_instance: self.single_instance.clone(),
+            power: self.power.clone(),
+            theme: self.theme.clone(),
+            menu: self.menu.clone(),
+            log: self.log.clone(),
+            clock: self.clock.clone(),
+            paths: self.paths.clone(),
+        }
     }
 }

@@ -13,16 +13,17 @@ pub struct FakeClipboard {
 impl FakeClipboard {
     /// What the clipboard holds now.
     pub fn text(&self) -> String {
-        todo!()
+        lock(&self.writes).last().cloned().unwrap_or_default()
     }
 
     pub fn writes(&self) -> Vec<String> {
-        todo!()
+        lock(&self.writes).clone()
     }
 }
 
 impl Clipboard for FakeClipboard {
     fn write_text(&self, text: &str) -> Result<()> {
-        todo!()
+        lock(&self.writes).push(text.to_owned());
+        Ok(())
     }
 }

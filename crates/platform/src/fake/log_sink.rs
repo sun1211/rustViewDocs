@@ -12,12 +12,12 @@ pub struct FakeLogSink {
 
 impl FakeLogSink {
     pub fn lines(&self) -> Vec<(LogLevel, String)> {
-        todo!()
+        lock(&self.lines).clone()
     }
 }
 
 impl LogSink for FakeLogSink {
     fn write(&self, level: LogLevel, line: &str) {
-        todo!()
+        lock(&self.lines).push((level, line.to_owned()));
     }
 }

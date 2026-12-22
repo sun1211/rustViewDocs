@@ -14,28 +14,34 @@ pub struct FakePower {
 
 impl FakePower {
     pub fn emit(&self, event: PowerEvent) {
-        todo!()
+        // Called outside the lock, so a listener may subscribe
+        let listeners = lock(&self.listeners).clone();
+        for listener in listeners {
+            listener(event);
+        }
     }
 
     pub fn set_idle_seconds(&self, seconds: u64) {
-        todo!()
+        *lock(&self.idle_seconds) = seconds;
     }
 
     pub fn subscriptions(&self) -> usize {
-        todo!()
+        lock(&self.listeners).len()
     }
 
     pub fn idle_reads(&self) -> usize {
-        todo!()
+        *lock(&self.idle_reads)
     }
 }
 
 impl Power for FakePower {
     fn subscribe(&self, listener: PowerListener) -> Result<()> {
-        todo!()
+        lock(&self.listeners).push(Arc::new(listener));
+        Ok(())
     }
 
     fn idle_seconds(&self) -> Result<u64> {
-        todo!()
+        *lock(&self.idle_reads) += 1;
+        Ok(*lock(&self.idle_seconds))
     }
 }

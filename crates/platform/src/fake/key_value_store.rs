@@ -21,20 +21,25 @@ pub struct MemoryKeyValueStore {
 
 impl MemoryKeyValueStore {
     pub fn calls(&self) -> Vec<StoreCall> {
-        todo!()
+        lock(&self.calls).clone()
     }
 }
 
 impl KeyValueStore for MemoryKeyValueStore {
     fn get(&self, key: &str) -> Option<String> {
-        todo!()
+        lock(&self.calls).push(StoreCall::Get(key.to_owned()));
+        lock(&self.data).get(key).cloned()
     }
 
     fn set(&self, key: &str, value: &str) -> Result<()> {
-        todo!()
+        lock(&self.calls).push(StoreCall::Set(key.to_owned(), value.to_owned()));
+        lock(&self.data).insert(key.to_owned(), value.to_owned());
+        Ok(())
     }
 
     fn delete(&self, key: &str) -> Result<()> {
-        todo!()
+        lock(&self.calls).push(StoreCall::Delete(key.to_owned()));
+        lock(&self.data).remove(key);
+        Ok(())
     }
 }

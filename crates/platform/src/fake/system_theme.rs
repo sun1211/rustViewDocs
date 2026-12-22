@@ -15,16 +15,18 @@ pub struct FakeSystemTheme {
 
 impl FakeSystemTheme {
     pub fn set(&self, theme: AppTheme) {
-        todo!()
+        *lock(&self.theme) = Some(theme);
     }
 
     pub fn reads(&self) -> usize {
-        todo!()
+        *lock(&self.reads)
     }
 }
 
 impl SystemTheme for FakeSystemTheme {
     fn theme(&self) -> Result<AppTheme> {
-        todo!()
+        *lock(&self.reads) += 1;
+        // Light until a test says otherwise
+        Ok(lock(&self.theme).unwrap_or(AppTheme::Light))
     }
 }
