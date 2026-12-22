@@ -1,0 +1,128 @@
+//! The card's edges (empty query, unicode query, a document of 0 passages) and the parts of `$SRC` `features/search`
+//! that the three ported files do not reach: anchor, session and filters.
+
+// Test helpers unwrap too: a failing unwrap is a failing test
+#![allow(clippy::unwrap_used)]
+
+use vd_contracts::{ChunkLocation, DocumentKind, FindHit, RectPt, SearchFilters, SearchScope};
+use vd_search::*;
+
+/// Indexes one text.
+fn index_of(text: &str) -> HybridIndex<()> {
+    let mut index = HybridIndex::new();
+    index.add("d", IndexedChunk { text: text.into(), title: None, meta: () });
+    index
+}
+
+#[test]
+fn f_search_02_an_empty_query_parses_to_nothing_and_finds_nothing() {
+    let q = parse_search_query("");
+    assert_eq!((q.raw.as_str(), q.terms.len(), q.has_positive, q.free_phrase), ("", 0, false, None));
+    let result = index_of("text").search(&parse_search_query(""), &HybridSearchOptions::default()).unwrap();
+    assert_eq!((result.total, result.hits.len()), (0, 0));
+    assert!(tokenize("").is_empty());
+}
+
+#[test]
+fn f_search_01_a_unicode_query_matches_across_compatibility_forms() {
+    // Half-width katakana with a voiced mark composes to one full-width letter (NFKC)
+    assert_eq!(fold_text("ｶﾞｲﾄﾞ"), "ガイド");
+    // Conjoining jamo compose to the Hangul syllable
+    assert_eq!(fold_text("\u{1112}\u{1161}\u{11AB}"), "한");
+    let index = index_of("ガイド 𠮷野家 ﬁnal ΟΔΟΣ");
+    let found = |q: &str| index.search(&parse_search_query(q), &HybridSearchOptions::default()).unwrap().total;
+    assert_eq!(found("ｶﾞｲﾄﾞ"), 1);
+    // A character outside the BMP is one term, two UTF-16 units long
+    assert_eq!(found("𠮷"), 1);
+    assert_eq!(found("final"), 1);
+    assert_eq!(found("οδος"), 1);
+    let first = tokenize("𠮷野").remove(0);
+    assert_eq!((first.term.as_str(), first.start, first.end), ("𠮷", 0, 2));
+}
+
+#[test]
+fn f_search_03_a_document_of_0_passages_adds_nothing_and_finds_nothing() {
+    let mut index: HybridIndex<()> = HybridIndex::new();
+    // A document with no text produces no chunks, so it never reaches the index
+    for text in pack_text(&[""], MAX_CHUNK_CHARS) {
+        index.add("empty", IndexedChunk { text, title: None, meta: () });
+    }
+    assert_eq!((index.size(), index.segment_size("empty"), index.segment_ids().len()), (0, 0, 0));
+    let result = index.search(&parse_search_query("anything"), &HybridSearchOptions::default()).unwrap();
+    assert_eq!(result.total, 0);
+    assert!(index.suggest("anything", Some("empty"), 3).is_empty());
+}
+
+#[test]
+fn f_search_04_a_prefix_needs_two_characters() {
+    let index = index_of("zebra");
+    let total = |q: &str| index.search(&parse_search_query(q), &HybridSearchOptions::default()).unwrap().total;
+    assert_eq!((total("z"), total("ze")), (0, 1));
+}
+
+#[test]
+fn f_search_26_find_starts_at_the_first_hit_not_before_the_anchor() {
+    let paged = |index| FindHit::Paged { index, rect: RectPt { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, text: String::new() };
+    let cell = |sheet, row, col| FindHit::Cell { sheet, row, col, text: String::new() };
+    let page = ChunkLocation::Slide { index: 2 };
+    let anchor = ChunkLocation::Cell { sheet: 1, row: 4, col: 2 };
+    assert!(!is_at_or_after(&paged(1), &page));
+    assert!(is_at_or_after(&paged(2), &page));
+    assert!(is_at_or_after(&paged(0), &anchor));
+    assert!(is_at_or_after(&cell(0, 0, 0), &page));
+    // Sheet first, then row, then column
+    assert!(!is_at_or_after(&cell(0, 9, 9), &anchor));
+    assert!(!is_at_or_after(&cell(1, 3, 9), &anchor));
+    assert!(!is_at_or_after(&cell(1, 4, 1), &anchor));
+    assert!(is_at_or_after(&cell(1, 4, 2), &anchor));
+    assert!(is_at_or_after(&cell(2, 0, 0), &anchor));
+}
+
+#[test]
+fn f_search_27_a_session_wraps_and_seeks() {
+    let mut session = SearchSession::new("q".into(), vec![10, 20, 30]);
+    assert_eq!((session.current(), session.position()), (None, None));
+    assert_eq!(session.previous_hit(), Some(&30));
+    assert_eq!(session.next_hit(), Some(&10));
+    session.seek(|&h| h == 30);
+    assert_eq!(session.next_hit(), Some(&30));
+    session.seek(|&h| h == 10);
+    assert_eq!(session.position(), None);
+    // No match leaves the cursor where it was
+    session.next_hit();
+    session.seek(|&h| h == 99);
+    assert_eq!(session.current(), Some(&10));
+    let mut empty: SearchSession<u8> = SearchSession::new(String::new(), Vec::new());
+    assert_eq!(empty.next_hit(), None);
+    assert_eq!(empty.previous_hit(), None);
+}
+
+#[test]
+fn f_search_02_filters_narrow_by_scope_name_kind_page_and_sheet() {
+    let subject = |location| ChunkSubject {
+        doc_id: "1".into(),
+        doc_name: "Résumé.pdf".into(),
+        doc_kind: DocumentKind::Pdf,
+        location,
+        sheet_name: Some("Totals".into()),
+    };
+    let page = subject(ChunkLocation::Page { index: 1 });
+    let cell = subject(ChunkLocation::Cell { sheet: 0, row: 0, col: 0 });
+    let accepts = |query: &str, scope: &SearchScope, s: &ChunkSubject| {
+        let filters: SearchFilters = parse_search_query(query).filters;
+        make_chunk_filter(scope, &filters)(s)
+    };
+    let all = SearchScope::All;
+    assert!(accepts("", &SearchScope::Document { doc_id: "1".into() }, &page));
+    assert!(!accepts("", &SearchScope::Document { doc_id: "2".into() }, &page));
+    assert!(accepts("in:resume kind:pdf", &all, &page));
+    assert!(!accepts("in:budget", &all, &page));
+    assert!(!accepts("kind:word", &all, &page));
+    // Page 2 is index 1; a cell has no page
+    assert!(accepts("page:2", &all, &page));
+    assert!(!accepts("page:3", &all, &page));
+    assert!(!accepts("page:2", &all, &cell));
+    assert!(accepts("sheet:tot", &all, &cell));
+    assert!(!accepts("sheet:other", &all, &cell));
+    assert!(!accepts("sheet:tot", &all, &page));
+}

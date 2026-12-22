@@ -1,0 +1,63 @@
+//! The labelled set of `$SRC` `packages/core/test/fixtures/search-labelled.ts`: invented passages and queries.
+
+/// (label, document, text)
+#[rustfmt::skip]
+pub const PASSAGES: &[(&str, &str, &str)] = &[
+    ("c1", "lease.docx", "The tenant shall give sixty days written notice prior to the anniversary date to renew the lease."),
+    ("c2", "lease.docx", "Rent is due on the first day of each month and late payments incur a fee of five percent."),
+    ("c3", "lease.docx", "The landlord may terminate this agreement upon thirty days notice if the tenant breaches any clause."),
+    ("c4", "lease.docx", "Security deposit equals two months rent and is refundable within forty five days after move out."),
+    ("c5", "lease.docx", "Pets are not allowed on the premises without prior written consent from the landlord."),
+    ("c6", "lease.docx", "Maintenance requests must be submitted in writing and the landlord will respond within five business days."),
+    ("c7", "lease.docx", "Utilities including water electricity and internet are the responsibility of the tenant."),
+    ("c8", "lease.docx", "Subletting is prohibited unless approved in advance by the landlord in writing."),
+    ("b1", "budget.xlsx", "Q3 marketing spend 48,200 over budget by 3,100"),
+    ("b2", "budget.xlsx", "Cloud hosting AWS invoice INV-20931 paid 12,480"),
+    ("b3", "budget.xlsx", "Travel and conferences 7,950 under budget"),
+    ("b4", "budget.xlsx", "Payroll engineering team 214,000 per quarter"),
+    ("b5", "budget.xlsx", "Office supplies stationery printer toner 1,260"),
+    ("b6", "budget.xlsx", "Contractor design agency invoice INV-20944 pending approval"),
+    ("b7", "budget.xlsx", "Revenue forecast next quarter growth 8 percent"),
+    ("b8", "budget.xlsx", "Software license renewal due in December annual cost 9,600"),
+    ("d1", "roadmap.pptx", "Product roadmap 2027 launch the mobile app in March"),
+    ("d2", "roadmap.pptx", "Customer retention improved after the onboarding redesign"),
+    ("d3", "roadmap.pptx", "Security review found two critical vulnerabilities in the login flow"),
+    ("d4", "roadmap.pptx", "Performance goal reduce page load time below two seconds"),
+    ("d5", "roadmap.pptx", "Hiring plan five engineers and two designers by June"),
+    ("d6", "roadmap.pptx", "Support tickets decreased thirty percent since the new help center"),
+    ("d7", "roadmap.pptx", "Competitive analysis shows pricing pressure from three rivals"),
+    ("d8", "roadmap.pptx", "Please notice the new logo on the title slide"),
+];
+
+/// (query, relevant labels)
+#[rustfmt::skip]
+pub const QUERIES: &[(&str, &[&str])] = &[
+    ("renewal notice period", &["c1"]),
+    ("late fee", &["c2"]),
+    ("security deposit refund", &["c4"]),
+    ("pets allowed", &["c5"]),
+    ("INV-20944", &["b6"]),
+    ("invoice 20931", &["b2"]),
+    ("sublet", &["c8"]),
+    ("utilties", &["c7"]),
+    ("maintanence request", &["c6"]),
+    ("mobile app march", &["d1"]),
+    ("page load speed", &["d4"]),
+    ("vulnerabilities login", &["d3"]),
+    ("hiring engineers designers", &["d5"]),
+    ("pricing rivals", &["d7"]),
+    ("help center tickets", &["d6"]),
+    ("customer onboarding", &["d2"]),
+    ("terminate agreement", &["c3"]),
+    ("hosting AWS", &["b2"]),
+    ("marketing budget", &["b1"]),
+    ("payroll", &["b4"]),
+    ("stationery toner", &["b5"]),
+    ("forecast growth", &["b7"]),
+    ("licence renewal december", &["b8"]),
+    ("new logo", &["d8"]),
+    ("within five business days", &["c6"]),
+    ("writen consent landlord", &["c5"]),
+    ("\"written notice\"", &["c1"]),
+    ("landlord", &["c3", "c5", "c6", "c8"]),
+];
