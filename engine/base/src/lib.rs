@@ -13,6 +13,7 @@
 )]
 
 pub mod color;
+pub mod crypto;
 mod deflate;
 pub mod image;
 pub mod js;

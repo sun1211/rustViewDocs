@@ -9,11 +9,15 @@ publish = false
 vd-contracts = { path = "../../crates/contracts" }
 libm.workspace = true
 miniz_oxide.workspace = true
+aes.workspace = true
+md-5.workspace = true
+rc4.workspace = true
+sha1.workspace = true
+sha2.workspace = true
 vd-doc-rules = { path = "../../libs/doc-rules" }
 
 [dev-dependencies]
 serde_json.workspace = true
-sha2.workspace = true
 vd-formats = { path = "../../libs/formats" }
 vd-test-support = { path = "../../crates/test-support" }
 
