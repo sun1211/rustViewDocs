@@ -158,6 +158,7 @@ fn crypto_rc4_headers_open_or_fail_as_v1() {
                 json!({ "end": header_end, "blocks": blocks })
             }
         };
+        // Recorded keys are turned into the same keystream
         let want = match case["out"].get("keys") {
             None => case["out"].clone(),
             Some(keys) => {
@@ -267,10 +268,13 @@ fn crypto_wrong_empty_and_missing_passwords_are_typed() {
     {
         assert_eq!(decrypt_ooxml(&cf, password, 1 << 30).unwrap_err().class_name(), want, "{password:?}");
     }
+    // The right password still opens the same file
     assert_eq!(decrypt_ooxml(&cf, Some("s3cret"), 1 << 30).unwrap().len(), 9000);
 }
 
 #[test]
+// The deadline needs `expect` to say what went wrong
+#[allow(clippy::expect_used)]
 fn crypto_unknown_algorithm_and_huge_spin_count_are_refused() {
     let bytes = bases()["agile ascii"].clone();
     let replace = |from: &str, to: &str| {
@@ -284,7 +288,11 @@ fn crypto_unknown_algorithm_and_huge_spin_count_are_refused() {
     assert_eq!(decrypt_ooxml(&unknown, Some("s3cret"), 1 << 30).unwrap_err().class_name(), "UnsupportedFormatError");
     // A count over ten million is refused before any hashing
     let spin = replace("spinCount=\"500\"", "spinCount=\"1e8\"");
-    let error = decrypt_ooxml(&spin, Some("s3cret"), 1 << 30).unwrap_err();
+    // With a deadline: without the limit this would hash a hundred million times rather than fail
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || done.send(decrypt_ooxml(&spin, Some("s3cret"), 1 << 30)));
+    let error =
+        wait.recv_timeout(std::time::Duration::from_secs(20)).expect("the spin limit was not applied").unwrap_err();
     assert_eq!(
         error,
         EngineError::Limit { limit: "spinCount".to_owned(), value: Some(100_000_000), max: Some(10_000_000) }
