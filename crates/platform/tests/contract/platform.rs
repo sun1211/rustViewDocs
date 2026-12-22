@@ -20,6 +20,9 @@ fn the_native_bundle_stores_in_the_data_folder_and_refuses_later_services() {
     // The store is settings.json under the override
     platform.store.set("k", "v").unwrap();
     assert_eq!(std::fs::read_to_string(dir.path().join("data/settings.json")).unwrap(), "{\n  \"k\": \"v\"\n}");
+    // The log is a file beside it
+    platform.log.write(LogLevel::Warn, "w");
+    assert_eq!(std::fs::read_to_string(dir.path().join("data/viewdocs.log")).unwrap(), "w\n");
     assert_eq!(platform.fonts.bundled_fonts().unwrap().len(), 22);
     // Later services say which one is missing
     assert_eq!(platform.links.open("https://example.org/"), unsupported("links"));

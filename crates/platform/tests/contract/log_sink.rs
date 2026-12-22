@@ -7,8 +7,10 @@ use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Level, Metadata, Subscriber};
 use vd_platform::fake::FakeLogSink;
-use vd_platform::native::TracingLogSink;
+use vd_platform::native::{FileLogSink, TracingLogSink};
 use vd_platform::{LogLevel, LogSink};
+
+use crate::TempDir;
 
 type Lines = Arc<Mutex<Vec<(Level, String, String)>>>;
 
@@ -53,7 +55,7 @@ fn write_one_of_each(sink: &dyn LogSink) {
     sink.write(LogLevel::Error, "e");
 }
 
-fn captured(sink: &TracingLogSink) -> Vec<(Level, String, String)> {
+fn captured(sink: &dyn LogSink) -> Vec<(Level, String, String)> {
     let lines = Lines::default();
     // The subscriber holds for this thread only
     tracing::subscriber::with_default(Capture(lines.clone()), || write_one_of_each(sink));
@@ -84,6 +86,9 @@ fn the_fake_keeps_every_line_with_its_level() {
 fn the_tracing_sink_writes_info_and_above_by_default() {
     let want = [line(Level::INFO, "i {\"braces\": 1}"), line(Level::WARN, "w"), line(Level::ERROR, "e")];
     assert_eq!(captured(&TracingLogSink::default()), want);
+    // The file sink passes the same lines on
+    let dir = TempDir::new();
+    assert_eq!(captured(&FileLogSink::new(dir.path().to_owned())), want);
 }
 
 #[test]

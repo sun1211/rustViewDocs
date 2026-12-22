@@ -6,6 +6,7 @@ mod clipboard;
 mod clock;
 mod dialogs;
 mod engine_host;
+mod file_log_sink;
 mod file_source;
 mod font_provider;
 mod key_value_store;
