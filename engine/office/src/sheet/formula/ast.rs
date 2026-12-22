@@ -177,7 +177,8 @@ impl Scan<'_> {
     }
 
     fn text(&self, from: usize, to: usize) -> String {
-        self.0.get(from..to).unwrap_or_default().iter().collect()
+        // A range past the end is cut there
+        self.0.get(from..to.min(self.0.len())).unwrap_or_default().iter().collect()
     }
 }
 

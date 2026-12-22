@@ -233,7 +233,7 @@ fn read_row(
             // The producer's text is kept where the value is not text
             let display = paragraphs(cell);
             let raw = raw_value(cell, &display);
-            let formula = cell.attr("formula").filter(|f| !f.is_empty()).map(odf_formula);
+            let formula = cell.attr("formula").map(odf_formula).filter(|f| !f.is_empty());
             // Every cell with content spends from the budget
             if filled || formula.is_some() {
                 *budget = budget.checked_sub(1).ok_or(EngineError::Limit {
