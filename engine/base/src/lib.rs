@@ -14,4 +14,5 @@
 
 pub mod color;
 pub mod js;
+pub mod package;
 pub mod scene;
