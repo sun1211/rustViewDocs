@@ -21,6 +21,7 @@ const RATIO_CHECK_ABOVE: u64 = 1024 * 1024;
 /// A 32-bit field that says "see the ZIP64 extra field".
 const IN_ZIP64: u64 = 0xffff_ffff;
 
+#[derive(Clone)]
 struct Entry {
     name: String,
     /// ZIP compression method: 0 stored, 8 deflate.
@@ -124,9 +125,15 @@ fn decode_utf8(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes)).into_owned()
 }
 
+/// The cache of inflated media parts, within the total limit.
+fn media_cache(limits: OpenLimits) -> LruCache<Arc<[u8]>> {
+    let size_of: fn(&Arc<[u8]>) -> u64 = |bytes| bytes.len() as u64;
+    LruCache::new(MEDIA_BUDGET_BYTES.min(limits.max_total_bytes), size_of)
+}
+
 /// An open package. Nothing is inflated until a part is asked for.
 pub struct OpcPackage {
-    zip: Vec<u8>,
+    zip: Arc<Vec<u8>>,
     limits: OpenLimits,
     /// In directory order.
     entries: Vec<Entry>,
@@ -138,6 +145,21 @@ pub struct OpcPackage {
 }
 
 impl OpcPackage {
+    /// A second handle on the same bytes and limits, with its own caches.
+    #[must_use]
+    pub fn fork(&self) -> Self {
+        // The directory is copied; parts are inflated again only when this handle asks for them
+        Self {
+            // The bytes are shared, not copied
+            zip: self.zip.clone(),
+            limits: self.limits,
+            entries: self.entries.clone(),
+            lower: self.lower.clone(),
+            xml_cache: HashMap::new(),
+            media: media_cache(self.limits),
+        }
+    }
+
     /// Reads the central directory.
     ///
     /// # Errors
@@ -146,11 +168,15 @@ impl OpcPackage {
     pub fn open(zip: Vec<u8>, limits: OpenLimits) -> Result<Self, EngineError> {
         // Every limit is checked here, before anything is inflated
         // The media budget never exceeds what the package may hold in total
-        let budget = MEDIA_BUDGET_BYTES.min(limits.max_total_bytes);
-        let size_of: fn(&Arc<[u8]>) -> u64 = |bytes| bytes.len() as u64;
-        let media = LruCache::new(budget, size_of);
-        let mut package =
-            Self { zip, limits, entries: Vec::new(), lower: HashMap::new(), xml_cache: HashMap::new(), media };
+        let media = media_cache(limits);
+        let mut package = Self {
+            zip: Arc::new(zip),
+            limits,
+            entries: Vec::new(),
+            lower: HashMap::new(),
+            xml_cache: HashMap::new(),
+            media,
+        };
         package.read_directory()?;
         Ok(package)
     }

@@ -1,12 +1,18 @@
 //! The `.docx` reader (`$SRC` `word/docx.ts`): document, styles, numbering, notes, comments, headers/footers and
-//! relationships into the Word model. Shapes, VML, charts, SmartArt, equations, metafiles and watermarks are not drawn
-//! yet (P2-04); each is reported as a warning.
+//! relationships into the Word model, with its drawings: shapes, VML, charts, SmartArt, equations and metafiles.
 
 mod blocks;
 mod inline;
+mod math;
+mod math_layout;
+#[cfg(test)]
+mod math_tests;
 mod section;
+mod shapes;
 mod styles;
 mod table;
+mod vml;
+mod vml_path;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -14,12 +20,14 @@ use std::sync::Arc;
 use vd_contracts::{EngineError, FontFile, FontStyle, OpenLimits, WarningCode};
 use vd_engine_base::color::{hex6, twip_to_pt};
 use vd_engine_base::fonts::embedded::{MAX_EMBEDDED_FONT_BYTES, deobfuscate_font, font_key};
+use vd_engine_base::image::MetaPicture;
 use vd_engine_base::package::opc::{OpcPackage, Relationship};
 use vd_engine_base::package::xml::{XNode, attr, kid, kids, num_attr, on_off, text_of};
 
 use super::hyphenate::HyphenSettings;
-use super::model::{Block, Blocks, Comment, LiveField, Para, RunStyle, SectionProps, WordModel};
+use super::model::{Block, Blocks, Comment, LiveField, Para, RunStyle, SectionProps, Watermark, WordModel};
 use crate::drawing::Theme;
+use shapes::{Chains, Source};
 use styles::{NumLevel, StyleDef};
 
 /// Largest picture accepted (bytes).
@@ -93,6 +101,15 @@ struct Reader<'a, 'p> {
     rels: HashMap<String, Rels>,
     /// One allocation per picture part, however often it is shown.
     pictures: HashMap<String, Arc<[u8]>>,
+    /// Metafile and SmartArt parts, each parsed once.
+    metafiles: HashMap<String, Option<Arc<MetaPicture>>>,
+    diagrams: HashMap<String, Option<Arc<XNode>>>,
+    /// The package as drawings read it after the document has been read.
+    source: Arc<Source>,
+    chains: Chains,
+    /// How many text boxes the one being read is inside.
+    shape_depth: u32,
+    watermark: Option<Watermark>,
 }
 
 impl<'a> Reader<'a, '_> {
@@ -275,7 +292,18 @@ fn read_settings(settings: Option<&XNode>) -> (bool, Option<HyphenSettings>) {
 ///
 /// # Errors
 /// `CorruptDocument` without a main document or for damaged XML, `Limit` past a package limit.
-pub fn read_docx(pkg: &mut OpcPackage, limits: &OpenLimits) -> Result<WordModel, EngineError> {
+pub fn read_docx(mut pkg: OpcPackage, limits: &OpenLimits) -> Result<WordModel, EngineError> {
+    let source = Arc::new(Source::default());
+    let model = read_model(&mut pkg, limits, source.clone())?;
+    // Only a document with drawings that read parts later keeps the package
+    if Arc::strong_count(&source) > 1 {
+        source.keep(pkg);
+    }
+    Ok(model)
+}
+
+/// The model of the package; drawings that need parts later hold `source`.
+fn read_model(pkg: &mut OpcPackage, limits: &OpenLimits, source: Arc<Source>) -> Result<WordModel, EngineError> {
     // 1. Main part from the package relationships (a bad target falls back to the conventional path)
     let declared = pkg.rels_of_type("", "officeDocument")?.into_iter().next().map(|r| r.target);
     let root = declared.filter(|t| pkg.has(t)).unwrap_or_else(|| "word/document.xml".to_owned());
@@ -295,6 +323,7 @@ pub fn read_docx(pkg: &mut OpcPackage, limits: &OpenLimits) -> Result<WordModel,
     let numbering = part(pkg, "numbering")?;
     let comments_part = part(pkg, "comments")?;
     let mut reader = Reader::new(pkg, root.clone());
+    reader.source = source;
     reader.load_styles(styles.as_deref());
     reader.load_numbering(numbering.as_deref());
     let mut comments = BTreeMap::new();
@@ -339,7 +368,7 @@ pub fn read_docx(pkg: &mut OpcPackage, limits: &OpenLimits) -> Result<WordModel,
         fonts: reader.fonts,
         source_format: "docx".to_owned(),
         encrypted: false,
-        watermark: None,
+        watermark: reader.watermark,
         even_and_odd,
         body_page_count: reader.body_page_count,
         hyphenation,

@@ -140,9 +140,7 @@ impl DocumentEngine for RustEngine {
             }
         }
         let model = match self.supported(&detection) {
-            Some((DocumentKind::Word, "docx")) => {
-                read_docx(&mut OpcPackage::open(bytes, request.limits)?, &request.limits)?
-            }
+            Some((DocumentKind::Word, "docx")) => read_docx(OpcPackage::open(bytes, request.limits)?, &request.limits)?,
             Some((DocumentKind::Word, "txt")) => read_text(&bytes),
             _ => return Err(unsupported(&detection)),
         };

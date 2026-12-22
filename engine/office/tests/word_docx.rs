@@ -966,19 +966,21 @@ fn word_maps_symbol_fonts_and_text_set_in_them() {
     }
 }
 
-/// A turned text box is a drawing shape: the shape reader is P2-04's.
+/// A turned text box is a drawing shape, so its text layer turns with it.
 #[test]
-#[ignore = "needs the text boxes of P2-04"]
 fn word_selects_turned_text_in_its_own_direction() {
-    // A text box whose text reads from bottom to top
+    // A 40 × 200 pt box anchored at (100, 100), its text reading from bottom to top
     let boxed = format!(
-        "<w:p><w:r><w:drawing><wp:anchor><wp:extent cx=\"508000\" cy=\"2540000\"/><a:graphic><a:graphicData \
-         uri=\"x/wordprocessingShape\"><wps:wsp><wps:txbx><w:txbxContent>{}</w:txbxContent></wps:txbx><wps:bodyPr \
-         vert=\"vert270\"/></wps:wsp></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r></w:p>",
+        "<w:p><w:r><w:drawing><wp:anchor><wp:positionH relativeFrom=\"page\"><wp:posOffset>1270000</wp:posOffset>\
+         </wp:positionH><wp:positionV relativeFrom=\"page\"><wp:posOffset>1270000</wp:posOffset></wp:positionV>\
+         <wp:extent cx=\"508000\" cy=\"2540000\"/><a:graphic><a:graphicData uri=\"x/wordprocessingShape\"><wps:wsp>\
+         <wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"508000\" cy=\"2540000\"/></a:xfrm></wps:spPr><wps:txbx>\
+         <w:txbxContent>{}</w:txbxContent></wps:txbx><wps:bodyPr vert=\"vert270\"/></wps:wsp></a:graphicData></a:graphic>\
+         </wp:anchor></w:drawing></w:r></w:p>",
         para("Sideways text", "", "")
     );
     let (h, _) = simple(boxed);
-    // Its run records the turn
+    // Its run records the turn, and its place on the page is inside the box: tall, not wide
     let runs = h.text_runs(0);
     let found = runs.iter().find(|r| r.text == "Sideways text").unwrap();
     assert_eq!(found.turn.map(|t| t.deg), Some(270.0));
