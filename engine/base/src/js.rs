@@ -217,6 +217,7 @@ pub fn number_to_string(x: f64) -> String {
     }
     let (digits, exponent) = shortest(x.abs());
     // JavaScript switches to an exponent below 1e-6 and from 1e21
+    // Then lay the digits out as ECMAScript does
     let body = if (-7 < exponent) && (exponent < 21) {
         positional(&digits, exponent)
     } else {
