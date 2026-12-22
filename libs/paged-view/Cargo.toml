@@ -11,3 +11,9 @@ workspace = true
 [dependencies]
 vd-contracts = { path = "../../crates/contracts" }
 vd-doc-rules = { path = "../doc-rules" }
+
+[dev-dependencies]
+proptest = "1"
+# The handle helpers are tested on documents the real engine opens
+vd-engine = { path = "../../engine/engine" }
+vd-formats = { path = "../formats" }

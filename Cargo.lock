@@ -3372,6 +3372,7 @@ name = "vd-grid-view"
 version = "2.0.0"
 dependencies = [
  "libm",
+ "proptest",
  "vd-contracts",
  "vd-doc-rules",
 ]
@@ -3388,8 +3389,11 @@ version = "2.0.0"
 name = "vd-paged-view"
 version = "2.0.0"
 dependencies = [
+ "proptest",
  "vd-contracts",
  "vd-doc-rules",
+ "vd-engine",
+ "vd-formats",
 ]
 
 [[package]]
