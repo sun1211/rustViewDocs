@@ -140,8 +140,8 @@ pub fn desktop() -> OpenLimits {
 pub fn open_with(bytes: Vec<u8>, fonts: Arc<FontDb>) -> Box<dyn WordHandle> {
     // The same steps the engine takes for a package
     let limits = desktop();
-    let mut package = OpcPackage::open(bytes, limits).unwrap();
-    let model = read_docx(&mut package, &limits).unwrap();
+    let package = OpcPackage::open(bytes, limits).unwrap();
+    let model = read_docx(package, &limits).unwrap();
     let pictures = Arc::new(Mutex::new(PictureCache::new(DEFAULT_PICTURE_BYTES)));
     let images = ImageCache::new(pictures, true);
     open_model(model, WordDeps { fonts, images, max_pages: limits.max_pages, encrypted: false })

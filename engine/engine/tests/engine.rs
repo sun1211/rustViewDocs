@@ -11,7 +11,6 @@ use vd_contracts::{
     FindOptions, FontFile, OpenLimits, PageRenderRequest, RectPt, Secret, WordHandle,
 };
 use vd_engine::RustEngine;
-use vd_engine_base::package::opc::OpcPackage;
 use vd_formats::{LimitsProfile, limits_for};
 use vd_test_support::corpus::{CorpusFile, manifest};
 use vd_test_support::oracle::{Oracle, differences};
@@ -168,31 +167,13 @@ fn oracle_text_every_txt_file_matches_v1() {
     assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
 }
 
-/// True when a package holds something only the drawing step draws: shapes, VML, equations, charts, metafiles.
-fn has_drawings(file: &CorpusFile) -> bool {
-    // A file that is not a package has nothing to draw
-    let Ok(mut pkg) = OpcPackage::open(file.bytes().unwrap(), desktop()) else { return false };
-    let names: Vec<String> = pkg.names().map(str::to_owned).collect();
-    // Metafile parts give themselves away by name
-    if names.iter().any(|n| n.ends_with(".emf") || n.ends_with(".wmf")) {
-        return true;
-    }
-    let marks = ["<wps:", "<w:pict", "<m:oMath", "<c:chart ", "<dgm:relIds"];
-    // The markup of each kind of drawing
-    let parts = names.iter().filter(|n| n.starts_with("word/") && n.ends_with(".xml"));
-    parts.into_iter().any(|n| {
-        let text = pkg.text(n).unwrap().unwrap_or_default();
-        marks.iter().any(|m| text.contains(m))
-    })
-}
-
 fn word_files() -> Vec<CorpusFile> {
     let endings = [".docx", ".docm", ".dotx", ".dotm"];
     manifest().unwrap().into_iter().filter(|f| endings.iter().any(|e| f.path.ends_with(e))).collect()
 }
 
 #[test]
-fn oracle_word_every_docx_file_without_drawings_matches_v1() {
+fn oracle_word_every_docx_file_matches_v1() {
     // Every Word file of the corpus, drawings left to the next step
     let engine = engine();
     let mut found = Vec::new();
@@ -211,7 +192,7 @@ fn oracle_word_every_docx_file_without_drawings_matches_v1() {
                 found.push(format!("{}: v1.0 {class}, here {got:?}", file.path));
             }
             refused += 1;
-        } else if recorded["kind"] == "word" && !has_drawings(&file) {
+        } else if recorded["kind"] == "word" {
             found.extend(compare(&engine, &file));
             compared.push(file.path.clone());
         }
