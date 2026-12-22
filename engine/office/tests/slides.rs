@@ -864,47 +864,12 @@ fn slides_animation_that_triggers_itself_opens_and_plays_to_the_end() {
 fn slides_listed_past_the_limit_are_left_out() {
     // One slide part listed again and again
     let listed = |count: usize| {
-        let mut bytes_of = pptx(&[slide("")]);
-        let package = OpcPackage::open(bytes_of.clone(), docx::desktop()).unwrap();
-        bytes_of = relist(package, count);
-        open(bytes_of).slide_count()
+        let entry = "<p:sldId id=\"256\" r:id=\"rId2\"/>";
+        open(repacked(pptx(&[slide("")]), 1, entry, &entry.repeat(count))).slide_count()
     };
     // At the limit all are read, one past it is dropped
     assert_eq!(listed(10_000), 10_000);
     assert_eq!(listed(10_001), 10_000);
-}
-
-/// The package with its only slide listed `count` times.
-fn relist(mut package: OpcPackage, count: usize) -> Vec<u8> {
-    // Every part of the built package
-    let names = [
-        "[Content_Types].xml",
-        "_rels/.rels",
-        "ppt/presentation.xml",
-        "ppt/_rels/presentation.xml.rels",
-        "ppt/slideMasters/slideMaster1.xml",
-        "ppt/slideMasters/_rels/slideMaster1.xml.rels",
-        "ppt/slideLayouts/slideLayout1.xml",
-        "ppt/slideLayouts/_rels/slideLayout1.xml.rels",
-        "ppt/slides/slide1.xml",
-        "ppt/slides/_rels/slide1.xml.rels",
-    ];
-    // Copied over, the slide list rewritten
-    let parts: Vec<(&str, Vec<u8>)> = names
-        .into_iter()
-        .map(|name| {
-            let mut data = package.bytes(name).unwrap().unwrap().to_vec();
-            // The one entry is repeated
-            if name == "ppt/presentation.xml" {
-                let entry = "<p:sldId id=\"256\" r:id=\"rId2\"/>";
-                let text = String::from_utf8(data).unwrap().replace(entry, &entry.repeat(count));
-                data = text.into_bytes();
-            }
-            (name, data)
-        })
-        .collect();
-    // Stored again as one package
-    docx::zip(&parts)
 }
 
 #[test]
@@ -936,4 +901,141 @@ fn slides_motion_path_of_any_length_is_bounded() {
     for text in ["é漢😀", "M + - . e", "M 1e999 1e999 L 0 0"] {
         let _ = motion_at(&parse_motion_path(text), 0.5);
     }
+}
+
+/// The package with `from` replaced by `to` in its presentation part.
+fn repacked(bytes: Vec<u8>, slides: usize, from: &str, to: &str) -> Vec<u8> {
+    // The built package is read back part by part
+    let mut package = OpcPackage::open(bytes, docx::desktop()).unwrap();
+    // Every part the builder writes, the slides last
+    let mut names: Vec<String> = [
+        "[Content_Types].xml",
+        "_rels/.rels",
+        "ppt/presentation.xml",
+        "ppt/_rels/presentation.xml.rels",
+        "ppt/slideMasters/slideMaster1.xml",
+        "ppt/slideMasters/_rels/slideMaster1.xml.rels",
+        "ppt/slideLayouts/slideLayout1.xml",
+        "ppt/slideLayouts/_rels/slideLayout1.xml.rels",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    // Each slide and its relationships
+    for i in 1..=slides {
+        names.push(format!("ppt/slides/slide{i}.xml"));
+        names.push(format!("ppt/slides/_rels/slide{i}.xml.rels"));
+    }
+    // Copied over, the presentation part edited
+    let parts: Vec<(&str, Vec<u8>)> = names
+        .iter()
+        .map(|name| {
+            let mut data = package.bytes(name).unwrap().unwrap().to_vec();
+            if name == "ppt/presentation.xml" {
+                data = String::from_utf8(data).unwrap().replace(from, to).into_bytes();
+            }
+            (name.as_str(), data)
+        })
+        .collect();
+    docx::zip(&parts)
+}
+
+/// Three slides in two sections, with one custom show of the third and first.
+fn listed_deck() -> Deck {
+    // Sections name slide ids, the custom show relationship ids
+    let lists = "<p:sectionLst><p:section name=\"Start\"><p:sldIdLst><p:sldId id=\"256\"/></p:sldIdLst></p:section>\
+        <p:section name=\"Rest\"><p:sldIdLst><p:sldId id=\"257\"/><p:sldId id=\"258\"/></p:sldIdLst></p:section>\
+        </p:sectionLst><p:custShowLst><p:custShow name=\"Short\"><p:sldLst><p:sld r:id=\"rId4\"/>\
+        <p:sld r:id=\"rId2\"/></p:sldLst></p:custShow></p:custShowLst></p:presentation>";
+    let slides = [slide(""), slide(""), slide("")];
+    open(repacked(pptx(&slides), 3, "</p:presentation>", lists))
+}
+
+#[test]
+fn slides_sections_group_the_outline_and_custom_shows_play_in_their_order() {
+    let mut h = listed_deck();
+    // Each slide knows its section, and the outline is grouped by it
+    let section = |h: &Deck, i| h.slide_info(i).unwrap().section.unwrap();
+    assert_eq!((section(&h, 0), section(&h, 2)), ("Start".to_owned(), "Rest".to_owned()));
+    let outline = h.outline();
+    let shape: Vec<(&str, usize)> = outline.iter().map(|o| (o.title.as_str(), o.children.len())).collect();
+    assert_eq!(shape, [("Start", 1), ("Rest", 2)]);
+    assert_eq!(h.show().custom_shows(), ["Short"]);
+    // The custom show plays the third slide, then the first
+    let options = ShowStartOptions { custom_show: Some("Short".into()), ..ShowStartOptions::default() };
+    assert_eq!(h.show().start(&options).unwrap().slide, 2);
+    assert_eq!(h.show().next().unwrap().slide, 0);
+    assert!(h.show().next().is_none());
+}
+
+#[test]
+fn slides_speaker_notes_come_from_the_notes_slide() {
+    // A notes slide with a body placeholder
+    let notes = format!(
+        "<p:notes {P_NS}><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"N\"/><p:cNvSpPr/><p:nvPr>\
+         <p:ph type=\"body\"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:t>Say hello</a:t></a:r>\
+         </a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>"
+    );
+    let one = Slide {
+        rels: vec![("rId2", "notesSlide", "../notesSlides/notesSlide1.xml")],
+        parts: vec![("ppt/notesSlides/notesSlide1.xml", notes.into_bytes())],
+        ..slide("")
+    };
+    // Only the slide that links notes has them
+    let h = open(pptx(&[one, slide("")]));
+    assert_eq!(h.slide_info(0).unwrap().notes.as_deref(), Some("Say hello"));
+    assert_eq!(h.slide_info(1).unwrap().notes, None);
+}
+
+#[test]
+fn slides_comment_limit_holds_across_several_parts() {
+    let part = |count: usize| {
+        let list = "<p:cm authorId=\"0\"><p:text>note</p:text></p:cm>".repeat(count);
+        format!("<p:cmLst {P_NS}>{list}</p:cmLst>").into_bytes()
+    };
+    // Two parts of 600: the limit is per slide, not per part
+    let one = Slide {
+        rels: vec![("rId2", "comments", "../comments/a.xml"), ("rId3", "comments", "../comments/b.xml")],
+        parts: vec![("ppt/comments/a.xml", part(600)), ("ppt/comments/b.xml", part(600))],
+        ..slide("")
+    };
+    // The thousand first comments are kept
+    assert_eq!(open(pptx(&[one])).slide_info(0).unwrap().comments.len(), 1000);
+}
+
+#[test]
+fn slides_search_stops_at_the_asked_number_of_hits() {
+    let h = sample();
+    // The number of hits for a letter the deck is full of
+    let found = |max_results| {
+        let options = FindOptions { max_results, ..FindOptions::default() };
+        h.find("e", &options, &CancelToken::default()).unwrap().len()
+    };
+    // Many hits, several of them within one run
+    assert!(found(None) > 3);
+    assert_eq!((found(Some(1)), found(Some(2))), (1, 2));
+}
+
+#[test]
+fn slides_substituted_fonts_are_counted_in_the_warnings() {
+    let h = open(corpus("a-aa6eae8f.pptx"));
+    render(&h, 0, 0.1, None);
+    // One count for all the families that had to be replaced
+    let counted = h.warnings().into_iter().find(|w| w.code == WarningCode::FontsSubstituted).unwrap();
+    assert_eq!(counted.count as usize, h.missing_fonts().len());
+}
+
+#[test]
+fn slides_morph_fades_the_old_outline_out_in_the_second_half() {
+    let morph = "<p:transition spd=\"slow\"><p159:morph \
+        xmlns:p159=\"http://schemas.microsoft.com/office/powerpoint/2015/09/main\" option=\"byObject\"/></p:transition>";
+    // A red square becomes a blue ellipse in the same box: only the square covers the corners
+    let square = rect(7, 100, 100, 200, 200, "FF0000");
+    let ellipse = rect(7, 100, 100, 200, 200, "0000FF").replace("prst=\"rect\"", "prst=\"ellipse\"");
+    let mut h = open(pptx(&[slide(square), Slide { transition: morph.to_owned(), ..slide(ellipse) }]));
+    // A quarter in the old corner is whole, three quarters in it is fading
+    started(&mut h);
+    let corner = |h: &mut Deck, t| pixel(&frame(h, t, 1.0), 105.0, 105.0);
+    assert_eq!(corner(&mut h, 250.0), [255, 0, 0]);
+    let [r, g, _] = corner(&mut h, 750.0);
+    assert!(r == 255 && g > 100 && g < 240, "{g}");
 }
