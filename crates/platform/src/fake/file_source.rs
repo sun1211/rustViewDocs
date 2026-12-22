@@ -76,6 +76,7 @@ impl FileSource for FakeFileSource {
         let files = lock(&self.files);
         let (_, bytes) = files.get(&file.id).ok_or_else(not_found)?;
         let size = bytes.len() as u64;
+        // At the limit is allowed, one byte over is not
         if size > max_bytes {
             return Err(EngineError::Limit { limit: "maxFileBytes".into(), value: Some(size), max: Some(max_bytes) });
         }

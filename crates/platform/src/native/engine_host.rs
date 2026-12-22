@@ -90,12 +90,14 @@ fn wait_without_reaping(id: u32) {
 /// Without `waitid` the status is polled, so the lock stays free for `kill` between looks.
 #[cfg(not(unix))]
 fn wait_for_exit(child: &Mutex<Child>, _id: u32) -> EngineExit {
+    // Look, release the lock, pause
     loop {
         match lock(child).try_wait() {
             Ok(Some(status)) => return exit_of(status),
             Ok(None) => {}
             Err(_) => return EngineExit::Killed,
         }
+        // Short enough that an exit is seen promptly
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }

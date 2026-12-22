@@ -64,6 +64,7 @@ impl FakePlatform {
     pub fn platform(&self) -> Platform {
         // Clones share the fakes, so what the app does is visible here
         Platform {
+            // One line per trait of §7.4
             files: self.files.clone(),
             dialogs: self.dialogs.clone(),
             engine_host: self.engine_host.clone(),
@@ -77,6 +78,7 @@ impl FakePlatform {
             menu: self.menu.clone(),
             log: self.log.clone(),
             clock: self.clock.clone(),
+            // Time and folders last
             paths: self.paths.clone(),
         }
     }

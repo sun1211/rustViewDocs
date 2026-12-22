@@ -22,6 +22,7 @@ fn end(state: &Mutex<State>, exit: EngineExit) {
         state.input = None;
         state.on_exit.take()
     };
+    // Taking the listener makes a second end silent
     if let Some(on_exit) = on_exit {
         on_exit(exit);
     }
@@ -46,6 +47,7 @@ impl FakeEngineHost {
 
     /// The engine `id` ends on its own with `code`, as a crash does.
     pub fn exit(&self, id: u32, code: i32) {
+        // Ids count from 1; an unknown one is ignored
         let child = lock(&self.children).get(id.wrapping_sub(1) as usize).cloned();
         if let Some(child) = child {
             end(&child, EngineExit::Code(code));
@@ -55,11 +57,13 @@ impl FakeEngineHost {
 
 impl EngineHost for FakeEngineHost {
     fn spawn(&self, on_exit: ExitListener) -> Result<EngineChild> {
+        // The input channel doubles as the echo: what goes in comes out
         let (send, receive) = channel();
         let state = Arc::new(Mutex::new(State { input: Some(send), on_exit: Some(on_exit) }));
         let mut children = lock(&self.children);
         children.push(state.clone());
         let id = children.len() as u32;
+        // Ids are the position in the list, from 1
         Ok(EngineChild {
             to_engine: Box::new(Input { state: state.clone() }),
             from_engine: Box::new(Output { receive, pending: VecDeque::new() }),

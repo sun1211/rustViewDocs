@@ -49,6 +49,7 @@ impl FontProvider for FakeFontProvider {
 
     fn font_bytes(&self, family: &str, style: FontStyle) -> Result<Option<Vec<u8>>> {
         lock(&self.calls).push(FontCall::Bytes(family.to_owned(), style));
+        // Family without case, style exact
         let wanted = family.to_lowercase();
         let system = lock(&self.system);
         let found = system.iter().find(|f| f.family.to_lowercase() == wanted && f.style == style);

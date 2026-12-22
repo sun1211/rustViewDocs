@@ -18,6 +18,7 @@ const MAX_FAMILIES: usize = 5000;
 /// Per-OS font folders as data (`$SRC` `SYSTEM_FONT_DIRS`); `os` is `std::env::consts::OS`.
 #[must_use]
 pub fn system_font_dirs(os: &str) -> &'static [&'static str] {
+    // An OS without a list has no system fonts
     match os {
         "macos" => &["/System/Library/Fonts", "/Library/Fonts", "~/Library/Fonts"],
         "windows" => &["C:\\Windows\\Fonts"],
@@ -69,6 +70,7 @@ impl PackFontProvider {
         self.index.get_or_init(|| {
             // Folders in order, so the first face found for a family and style wins
             let mut index = FontIndex::new();
+            // Missing folders contribute nothing
             for dir in &self.system_dirs {
                 walk(dir, 0, &mut index);
             }
@@ -120,6 +122,7 @@ fn parse_name(stem: &str) -> (String, FontStyle) {
     };
     // Words are runs of ASCII letters, digits and `_`, as JavaScript's `\b` sees them
     let is_word = |c: char| c.is_ascii_alphanumeric();
+    // Rebuild the name from the runs that stay
     let mut family = String::new();
     let mut rest = base.as_str();
     while let Some(first) = rest.chars().next() {

@@ -23,6 +23,7 @@ impl TracingLogSink {
 
 impl LogSink for TracingLogSink {
     fn write(&self, level: LogLevel, line: &str) {
+        // Filtered before anything is formatted
         if level < self.min_level {
             return;
         }

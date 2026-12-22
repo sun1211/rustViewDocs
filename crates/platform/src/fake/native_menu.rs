@@ -25,6 +25,7 @@ impl FakeNativeMenu {
         });
         // Called outside the lock, so a click may install another menu
         let listener = lock(&self.listener).clone();
+        // Only an entry of the menu reaches the listener
         if let Some(listener) = listener.filter(|_| has_entry) {
             listener(id.to_owned());
         }

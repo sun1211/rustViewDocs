@@ -27,6 +27,7 @@ impl SingleInstance for FakeSingleInstance {
             *lock(&self.holder) = Some(Arc::new(on_args));
             return Ok(InstanceRole::Primary);
         };
+        // A later launch: hand over and report it
         holder(args.to_vec());
         Ok(InstanceRole::Secondary)
     }

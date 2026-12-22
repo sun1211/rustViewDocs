@@ -44,6 +44,7 @@ impl Platform {
         let store = JsonKeyValueStore::new(paths.data_dir()?.join("settings.json"));
         // The engine host is this executable in another mode
         let engine_host = ProcessEngineHost::new(paths.executable()?, vec![ENGINE_HOST_ARG.into()]);
+        // Services of later steps are the unsupported ones
         Ok(Self {
             files: Arc::new(StdFileSource),
             dialogs: Arc::new(UnsupportedDialogs),
