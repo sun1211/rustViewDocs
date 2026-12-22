@@ -38,15 +38,15 @@ type Sprms<'a> = BTreeMap<u16, &'a [u8]>;
 
 /// The properties of one paragraph or run: its style index (paragraphs only) and its modifiers.
 #[derive(Clone, Default)]
-struct Props<'a> {
-    istd: u16,
-    sprms: Sprms<'a>,
+pub(super) struct Props<'a> {
+    pub(super) istd: u16,
+    pub(super) sprms: Sprms<'a>,
 }
 
-struct Run<'a> {
-    from: u32,
-    to: u32,
-    props: Props<'a>,
+pub(super) struct Run<'a> {
+    pub(super) from: u32,
+    pub(super) to: u32,
+    pub(super) props: Props<'a>,
 }
 
 fn u16_at(data: &[u8], at: usize) -> u16 {
@@ -176,7 +176,7 @@ fn find_run(runs: &[Run<'_>], at: u32) -> Option<usize> {
 
 /// One style-sheet entry: kind (1 paragraph, 2 character), base style, name and its modifiers.
 #[derive(Default)]
-struct Style<'a> {
+pub(super) struct Style<'a> {
     base: usize,
     name: String,
     paragraph: Sprms<'a>,
@@ -328,7 +328,7 @@ fn run_style(sprms: &Sprms<'_>, fonts: &[String]) -> RunStyle {
 
 /// Paragraph properties with the table marks of its paragraph.
 struct Marks {
-    props: ParaProps,
+    pub(super) props: ParaProps,
     in_table: bool,
     row_end: bool,
 }
@@ -370,7 +370,7 @@ fn para_props(sprms: &Sprms<'_>, istd: u16, name: &str) -> Marks {
 }
 
 /// One field being read: its instruction until the separator, then its result.
-struct Field {
+pub(super) struct Field {
     result: bool,
     instruction: String,
     link: Option<Arc<str>>,
@@ -399,7 +399,7 @@ fn hyperlink(instruction: &str) -> Option<&str> {
 struct Streams {
     word: Vec<u8>,
     table: Vec<u8>,
-    data: Option<Vec<u8>>,
+    pub(super) data: Option<Vec<u8>>,
     encrypted: bool,
 }
 
@@ -495,30 +495,30 @@ fn characters(word: &[u8], table: &[u8]) -> Result<Vec<Unit>, EngineError> {
 }
 
 /// The formatting tables and what has been built from the text.
-struct Builder<'a> {
-    characters: Vec<Run<'a>>,
-    paragraphs: Vec<Run<'a>>,
-    styles: Vec<Style<'a>>,
-    fonts: Vec<String>,
-    data: Option<&'a [u8]>,
-    blocks: Vec<Block>,
-    inlines: Vec<Inline>,
-    cell: Vec<Block>,
-    row: Vec<Vec<Block>>,
-    rows: Vec<TableRow>,
-    fields: Vec<Field>,
-    deeper: usize,
+pub(super) struct Builder<'a> {
+    pub(super) characters: Vec<Run<'a>>,
+    pub(super) paragraphs: Vec<Run<'a>>,
+    pub(super) styles: Vec<Style<'a>>,
+    pub(super) fonts: Vec<String>,
+    pub(super) data: Option<&'a [u8]>,
+    pub(super) blocks: Vec<Block>,
+    pub(super) inlines: Vec<Inline>,
+    pub(super) cell: Vec<Block>,
+    pub(super) row: Vec<Vec<Block>>,
+    pub(super) rows: Vec<TableRow>,
+    pub(super) fields: Vec<Field>,
+    pub(super) deeper: usize,
     /// The style of the run being read, where it was computed and for which paragraph style.
-    style: Option<(Arc<RunStyle>, u32, u16)>,
-    used: Vec<String>,
-    named: HashSet<String>,
-    skipped: u32,
+    pub(super) style: Option<(Arc<RunStyle>, u32, u16)>,
+    pub(super) used: Vec<String>,
+    pub(super) named: HashSet<String>,
+    pub(super) skipped: u32,
     /// The first half of a surrogate pair.
-    high: Option<u16>,
+    pub(super) high: Option<u16>,
 }
 
 impl<'a> Builder<'a> {
-    fn flush_table(&mut self) {
+    pub(super) fn flush_table(&mut self) {
         // Equal columns over the text width
         if self.rows.is_empty() {
             return;
@@ -672,7 +672,7 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn unit(&mut self, unit: u16, at: u32) {
+    pub(super) fn unit(&mut self, unit: u16, at: u32) {
         // Field characters come before everything else
         if self.field(unit) {
             // Paragraph and cell marks, then pictures
