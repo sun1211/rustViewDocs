@@ -4,19 +4,25 @@
 use std::collections::HashMap;
 
 use vd_contracts::{
-    BorderEdge, Borders, CellAlign, EngineError, Freeze, SheetComment, SheetLink, SheetSummary, SheetVisibility,
-    StyleRecord, WarningCode,
+    BorderEdge, Borders, CellAlign, CfLook, EngineError, Freeze, SheetComment, SheetLink, SheetSummary, SheetTable,
+    SheetVisibility, SparklineKind, StyleRecord, WarningCode,
 };
 use vd_doc_rules::a1::{MAX_COLS, MAX_ROWS, parse_a1, parse_range_ref};
+use vd_doc_rules::find::is_js_space;
 use vd_engine_base::color::{apply_tint, hex6};
 use vd_engine_base::js;
-use vd_engine_base::package::opc::{OpcPackage, Relationship};
-use vd_engine_base::package::xml::{XNode, XmlLimits, kid, kids, num_attr, parse_xml, path, text_of};
+use vd_engine_base::package::opc::{OpcPackage, Relationship, mime_for_part};
+use vd_engine_base::package::xml::{XNode, XmlLimits, attr, kid, kids, num_attr, on_off, parse_xml, path, text_of};
 
+use super::cf::{CfKind, CfRule, DEFAULT_BAR, DEFAULT_ICONS, Threshold};
 use super::formula::ast::{Node, parse_formula, print_node, shift_node};
 use super::formula::dates::{days_from_civil, parse_iso};
-use super::model::{Cell, MAX_MERGES, MAX_SHEETS, Raw, Rng, Sheet, SheetModel, SheetSource, Workbook, base_font};
+use super::model::{
+    Anchor, AnchorPoint, Cell, Drawn, DrawnKind, Level, MAX_MERGES, MAX_SHEETS, Raw, Rng, Sheet, SheetModel,
+    SheetSource, Spark, Workbook, base_font,
+};
 use super::numfmt::builtin_format;
+use super::shapes::{MAX_SHAPES_PER_SHEET, picture_needs_drawing, picture_relation, read_shapes, theme_from_colors};
 
 /// The legacy 64-colour palette of indexed colours.
 pub const INDEXED: [&str; 64] = [
@@ -37,6 +43,12 @@ const PX_PER_CHAR: f64 = 7.0;
 const MAX_COLUMN_RUN: i64 = 2048;
 /// Text that expanding shared formulas may add to one sheet: a small file cannot be made to fill memory.
 const MAX_SHARED_TEXT: usize = 64 * 1024 * 1024;
+/// The colour of sparklines that name none.
+const DEFAULT_SPARK: &str = "#376092";
+/// Sparklines kept per sheet: each may show 512 values, so a small file cannot be made to fill memory.
+const MAX_SPARKLINES: usize = 10_000;
+/// A picture of this size or more is not shown.
+const MAX_PICTURE_BYTES: usize = 32 * 1024 * 1024;
 /// How much of a sheet part is read to find its tab colour.
 const TAB_COLOR_HEAD: usize = 8192;
 /// Sheets with no grid to show.
@@ -269,6 +281,10 @@ impl Rows<'_> {
         if row.attr("hidden") == Some("1") {
             self.model.hidden_rows.insert(r);
         }
+        // Grouping applies to a row without cells too
+        if let Some(level) = level_of(row) {
+            self.model.row_levels.insert(r, level);
+        }
         let mut cursor: Option<u32> = None;
         for cell in kids(Some(row), Some("c")) {
             // A cell without an address follows the one before it
@@ -283,7 +299,7 @@ impl Rows<'_> {
             let raw = self.value(cell);
             let style = index(num_attr(Some(cell), "s")).and_then(|s| u32::try_from(s).ok()).unwrap_or(0);
             let formula = self.formula(cell, i64::from(r), i64::from(col));
-            self.model.set(r, col, Cell { raw, style, formula, display: None });
+            self.model.set(r, col, Cell { raw, style, formula, display: None, spilled: false });
         }
     }
 
@@ -348,9 +364,9 @@ impl Rows<'_> {
 
 /// Parses a worksheet part. Each row of the first `sheetData` is read and dropped as soon as it closes, so a huge
 /// sheet never exists as a tree; the rest is kept and read afterwards.
-fn read_sheet(pkg: &mut OpcPackage, part: &str, strings: &[String], date1904: bool) -> Result<SheetModel, EngineError> {
-    let model = SheetModel::default();
-    let mut rows = Rows { model, strings, date1904, shared: HashMap::new(), expanded: 0, cursor: -1 };
+fn read_sheet(pkg: &mut OpcPackage, part: &str, shared: &Shared) -> Result<SheetModel, EngineError> {
+    let (model, strings) = (SheetModel::default(), shared.strings.as_slice());
+    let mut rows = Rows { model, strings, date1904: shared.date1904, shared: HashMap::new(), expanded: 0, cursor: -1 };
     // Later `sheetData` elements are not rows of this sheet
     let mut finished = false;
     // Chart and dialog sheets have another root and no grid
@@ -367,7 +383,11 @@ fn read_sheet(pkg: &mut OpcPackage, part: &str, strings: &[String], date1904: bo
     // What surrounds the rows is read from the small tree
     let mut model = rows.model;
     read_settings(&tree, &mut model);
+    model.cf = read_rules(&tree, &shared.looks, &shared.theme);
+    model.auto_filter = kid(Some(&tree), "autoFilter").and_then(|f| range_of(f.attr("ref")?));
+    model.sparks = read_sparklines(&tree, &shared.theme);
     read_relations(pkg, part, &tree, &mut model)?;
+    read_objects(pkg, part, &shared.theme, &mut model)?;
     model.cover_merges();
     Ok(model)
 }
@@ -400,7 +420,7 @@ fn read_settings(tree: &XNode, model: &mut SheetModel) {
     for col in kids(kid(Some(tree), "cols"), Some("col")) {
         let bound = |name| (num_attr(Some(col), name).unwrap_or(1.0) - 1.0).floor() as i64;
         let (min, max) = (bound("min"), bound("max").min(i64::from(MAX_COLS).saturating_sub(1)));
-        let width = num_attr(Some(col), "width");
+        let (width, level) = (num_attr(Some(col), "width"), level_of(col));
         for c in min..=max.min(min.saturating_add(MAX_COLUMN_RUN - 1)) {
             let Ok(c) = u32::try_from(c) else { continue };
             if let Some(w) = width {
@@ -408,6 +428,9 @@ fn read_settings(tree: &XNode, model: &mut SheetModel) {
             }
             if col.attr("hidden") == Some("1") {
                 model.hidden_cols.insert(c);
+            }
+            if let Some(level) = level {
+                model.col_levels.insert(c, level);
             }
         }
         // A range to the end of the sheet sets the default for the columns not materialised
@@ -461,6 +484,251 @@ fn read_relations(pkg: &mut OpcPackage, part: &str, tree: &XNode, model: &mut Sh
     Ok(())
 }
 
+/// The outline level of a row or column; `None` when it is in no group.
+fn level_of(node: &XNode) -> Option<Level> {
+    let level = num_attr(Some(node), "outlineLevel").unwrap_or(0.0);
+    let collapsed = node.attr("collapsed") == Some("1");
+    (level > 0.0 || collapsed).then_some(Level { level: level.max(0.0) as u32, collapsed })
+}
+
+/// The differential formats that conditional formats apply.
+fn parse_looks(sheet: Option<&XNode>, theme: &[String]) -> Vec<CfLook> {
+    // A pattern's background is what a solid fill shows; some writers state only the foreground
+    let look = |dxf: &&XNode| {
+        let (fill, font) = (path(Some(dxf), &["fill", "patternFill"]), kid(Some(dxf), "font"));
+        CfLook {
+            fill: color_of(kid(fill, "bgColor"), theme).or_else(|| color_of(kid(fill, "fgColor"), theme)),
+            font_color: color_of(kid(font, "color"), theme),
+            bold: on_off(kid(font, "b")),
+            italic: on_off(kid(font, "i")),
+            ..CfLook::default()
+        }
+    };
+    // Rules refer to them by position
+    kids(kid(sheet, "dxfs"), Some("dxf")).iter().map(look).collect()
+}
+
+/// Defined names in small letters; one of a single sheet is stored as `sheet!name`.
+fn read_names(wb: &XNode, sheets: &[Sheet]) -> HashMap<String, String> {
+    let mut names = HashMap::new();
+    for node in kids(kid(Some(wb), "definedNames"), Some("definedName")) {
+        let Some(name) = node.attr("name").filter(|n| !n.is_empty()) else { continue };
+        // The scope is an index into the list of sheets
+        let scope = index(num_attr(Some(node), "localSheetId")).and_then(|i| sheets.get(i));
+        let key = scope.map_or_else(|| name.to_owned(), |s| format!("{}!{name}", s.summary.name));
+        // A later one of the same name wins
+        names.insert(key.to_lowercase(), text_of(Some(node)));
+    }
+    names
+}
+
+/// The conditional formats of a sheet, by priority.
+fn read_rules(tree: &XNode, looks: &[CfLook], theme: &[String]) -> Vec<CfRule> {
+    let mut rules = Vec::new();
+    // Each block applies its rules to a list of ranges
+    for block in kids(Some(tree), Some("conditionalFormatting")) {
+        let listed = block.attr("sqref").unwrap_or("").split(is_js_space).filter(|r| !r.is_empty());
+        let ranges: Vec<Rng> = listed.filter_map(range_of).collect();
+        for node in kids(Some(block), Some("cfRule")) {
+            let look = index(num_attr(Some(node), "dxfId")).and_then(|i| looks.get(i)).cloned();
+            rules.push(CfRule { ranges: ranges.clone(), look, ..read_rule(node, theme) });
+        }
+    }
+    // Rules of one priority keep their order
+    rules.sort_by(|a, b| a.priority.total_cmp(&b.priority));
+    rules
+}
+
+/// One rule, without its ranges and look.
+fn read_rule(node: &XNode, theme: &[String]) -> CfRule {
+    let kind = node.attr("type").unwrap_or("");
+    let text = |name| node.attr(name).unwrap_or("").to_owned();
+    // The element of a scale, bar or icon set is named like the type
+    let part = kid(Some(node), kind);
+    let threshold = |t: &&XNode| Threshold {
+        kind: t.attr("type").unwrap_or("min").to_owned(),
+        value: t.attr("val").map(str::to_owned),
+        gte: t.attr("gte") != Some("0"),
+    };
+    let color = |c: &XNode| color_of(Some(c), theme);
+    // What most rules have in common
+    let mut rule = CfRule {
+        priority: num_attr(Some(node), "priority").unwrap_or(1_000_000.0),
+        formulas: kids(Some(node), Some("formula")).iter().map(|f| text_of(Some(f))).collect(),
+        operator: text("operator"),
+        text: text("text"),
+        thresholds: kids(part, Some("cfvo")).iter().map(threshold).collect(),
+        ..CfRule::default()
+    };
+    rule.kind = match kind {
+        "cellIs" => CfKind::CellIs,
+        "containsText" | "notContainsText" | "beginsWith" | "endsWith" => {
+            // The type says how the text is compared
+            kind.clone_into(&mut rule.operator);
+            CfKind::Text
+        }
+        // The drawing kinds, with their colours and settings
+        "colorScale" => {
+            let colors = kids(part, Some("color")).into_iter();
+            rule.colors = colors.map(|c| color(c).unwrap_or_else(|| "#ffffff".to_owned())).collect();
+            CfKind::ColorScale
+        }
+        "dataBar" => {
+            rule.bar_color = kid(part, "color").and_then(color).unwrap_or_else(|| DEFAULT_BAR.to_owned());
+            rule.hide_value = attr(part, "showValue") == Some("0");
+            CfKind::DataBar
+        }
+        "iconSet" => {
+            attr(part, "iconSet").unwrap_or(DEFAULT_ICONS).clone_into(&mut rule.icon_set);
+            rule.reverse = attr(part, "reverse") == Some("1");
+            rule.hide_value = attr(part, "showValue") == Some("0");
+            CfKind::IconSet
+        }
+        // Ranks: by number unless the share is asked for
+        "top10" => {
+            rule.rank = num_attr(Some(node), "rank").unwrap_or(10.0);
+            rule.bottom = node.attr("bottom") == Some("1");
+            rule.percent = node.attr("percent") == Some("1");
+            CfKind::Top10
+        }
+        // Above unless switched off
+        "aboveAverage" => {
+            rule.below = node.attr("aboveAverage") == Some("0");
+            CfKind::AboveAverage
+        }
+        // The rest carry no settings
+        "duplicateValues" => CfKind::Duplicates,
+        "uniqueValues" => CfKind::Uniques,
+        "containsBlanks" => CfKind::Blanks,
+        "notContainsBlanks" => CfKind::NotBlanks,
+        "containsErrors" => CfKind::Errors,
+        "notContainsErrors" => CfKind::NoErrors,
+        "expression" => CfKind::Expression,
+        _ => CfKind::Unsupported,
+    };
+    rule
+}
+
+/// The sparklines, which live in an extension of the sheet.
+fn read_sparklines(tree: &XNode, theme: &[String]) -> Vec<Spark> {
+    let mut out = Vec::new();
+    // Walked with a stack, last child first, as in v1.0
+    let mut stack: Vec<&XNode> = kid(Some(tree), "extLst").into_iter().collect();
+    while let Some(node) = stack.pop() {
+        if node.name != "sparklineGroup" {
+            stack.extend(node.elements());
+            continue;
+        }
+        // A group shares its kind and colour
+        let kind = match node.attr("type") {
+            Some("column") => SparklineKind::Column,
+            Some("stacked") => SparklineKind::Winloss,
+            _ => SparklineKind::Line,
+        };
+        let color = color_of(kid(Some(node), "colorSeries"), theme).unwrap_or_else(|| DEFAULT_SPARK.to_owned());
+        for item in kids(kid(Some(node), "sparklines"), Some("sparkline")) {
+            let source = text_of(kid(Some(item), "f"));
+            // The range may name its sheet, in quotes
+            let (sheet, range) = source.rsplit_once('!').map_or((None, source.as_str()), |(s, r)| (Some(s), r));
+            let sheet = sheet.map(|s| {
+                let open = s.strip_prefix('\'').unwrap_or(s);
+                open.strip_suffix('\'').unwrap_or(open).replace("''", "'")
+            });
+            // It is drawn in the first cell of its range
+            let at = anchor_of(Some(&text_of(kid(Some(item), "sqref"))));
+            if let Some(((row, col), range)) = at.zip(range_of(range)).filter(|_| out.len() < MAX_SPARKLINES) {
+                out.push(Spark { kind, color: color.clone(), row, col, sheet, range });
+            }
+        }
+    }
+    out
+}
+
+/// Drawings and tables, which are parts of their own.
+fn read_objects(pkg: &mut OpcPackage, part: &str, theme: &[String], model: &mut SheetModel) -> Result<(), EngineError> {
+    // A relationship to outside the package is never followed
+    let rels = pkg.rels(part)?;
+    if let Some(rel) = rels.iter().find(|r| r.kind == "drawing").filter(|r| !r.external) {
+        model.drawings = read_drawing(pkg, &rel.target, theme)?;
+    }
+    // Tables are shown, not applied
+    for rel in rels.iter().filter(|r| r.kind == "table" && !r.external) {
+        let Some(table) = pkg.xml(&rel.target)? else { continue };
+        // A table without a readable range is left out
+        let Some(range) = table.attr("ref").and_then(parse_range_ref) else { continue };
+        let style = attr(kid(Some(&table), "tableStyleInfo"), "name").filter(|s| !s.is_empty());
+        model.tables.push(SheetTable {
+            name: table.attr("displayName").or_else(|| table.attr("name")).unwrap_or("Table").to_owned(),
+            range,
+            header_row: table.attr("headerRowCount") != Some("0"),
+            style: style.map(str::to_owned),
+        });
+    }
+    Ok(())
+}
+
+fn anchor_point(node: &XNode) -> AnchorPoint {
+    // What is no number places the object nowhere
+    let number = |name| js::to_number(&text_of(kid(Some(node), name)));
+    AnchorPoint { col: number("col"), row: number("row"), col_off: number("colOff"), row_off: number("rowOff") }
+}
+
+/// The objects of a drawing part. Nothing outside the package is read.
+fn read_drawing(pkg: &mut OpcPackage, part: &str, colors: &[String]) -> Result<Vec<Drawn>, EngineError> {
+    let Some(root) = pkg.xml(part)? else { return Ok(Vec::new()) };
+    let rels = pkg.rels(part)?;
+    let theme = theme_from_colors(colors);
+    // All shapes of the part share one budget
+    let mut budget = MAX_SHAPES_PER_SHEET;
+    let mut out = Vec::new();
+    let internal = |id: &str| rels.iter().find(|r| r.id == id).filter(|r| !r.external);
+    // A damaged picture part ends the reading of the sheet, as in v1.0
+    let mut damage = None;
+    // An anchor may stand inside a choice between two forms: the first is taken, or the fallback without one
+    let anchors = root.elements().flat_map(|node| match node.name.as_str() {
+        "AlternateContent" => kids(kid(Some(node), "Choice").or_else(|| kid(Some(node), "Fallback")), None),
+        _ => vec![node],
+    });
+    let kinds = ["twoCellAnchor", "oneCellAnchor", "absoluteAnchor"];
+    for node in anchors.filter(|a| kinds.contains(&a.name.as_str())) {
+        let pair = |name, x, y| {
+            let part = kid(Some(node), name)?;
+            Some([num_attr(Some(part), x).unwrap_or(0.0), num_attr(Some(part), y).unwrap_or(0.0)])
+        };
+        // Which of these an anchor has depends on its kind
+        let anchor = Anchor {
+            from: kid(Some(node), "from").map(anchor_point),
+            to: kid(Some(node), "to").map(anchor_point),
+            pos: pair("pos", "x", "y"),
+            ext: pair("ext", "cx", "cy"),
+        };
+        let mut load = |id: &str| {
+            let rel = internal(id)?;
+            let mime = mime_for_part(&rel.target)?;
+            let bytes = pkg.bytes(&rel.target).unwrap_or_else(|e| {
+                damage = Some(e);
+                None
+            })?;
+            (bytes.len() < MAX_PICTURE_BYTES).then_some((mime, bytes))
+        };
+        // A plain picture stays as it is; a turned or cropped one is drawn like a shape
+        let picture = kid(Some(node), "pic").filter(|p| !picture_needs_drawing(p));
+        // A chart is a part of its own
+        let chart = path(Some(node), &["graphicFrame", "graphic", "graphicData", "chart"]);
+        let kind = if let Some(picture) = picture {
+            picture_relation(picture).and_then(load).map(|(mime, bytes)| DrawnKind::Image { mime, bytes })
+        } else if let Some(chart) = chart {
+            let rel = relation_id(chart).and_then(internal);
+            rel.map(|r| pkg.xml(&r.target)).transpose()?.flatten().map(DrawnKind::Chart)
+        } else {
+            let shapes = read_shapes(node, &theme, &mut budget, &mut load);
+            (!shapes.is_empty()).then_some(DrawnKind::Shapes(shapes))
+        };
+        out.extend(kind.map(|kind| Drawn { anchor, kind }));
+    }
+    damage.map_or(Ok(out), Err)
+}
+
 /// The first `sheetPr` element with content, or empty, in the head of a sheet part.
 fn sheet_properties(head: &str) -> Option<&str> {
     let mut from = 0_usize;
@@ -499,14 +767,22 @@ fn tab_color(pkg: &mut OpcPackage, part: &str, theme: &[String]) -> Option<Strin
 struct Source {
     pkg: OpcPackage,
     parts: Vec<String>,
+    shared: Shared,
+}
+
+/// What all sheets of a workbook share.
+struct Shared {
     strings: Vec<String>,
     date1904: bool,
+    theme: Vec<String>,
+    /// The formats that rules apply, by index.
+    looks: Vec<CfLook>,
 }
 
 impl SheetSource for Source {
     fn load(&mut self, sheet: usize) -> Result<SheetModel, EngineError> {
         let part = self.parts.get(sheet).ok_or_else(|| corrupt("no such sheet"))?;
-        read_sheet(&mut self.pkg, part, &self.strings, self.date1904)
+        read_sheet(&mut self.pkg, part, &self.shared)
     }
 }
 
@@ -532,6 +808,7 @@ pub fn read_xlsx(mut pkg: OpcPackage) -> Result<Workbook, EngineError> {
         None => None,
     };
     let styles = parse_styles(styles_tree.as_deref(), &theme);
+    let looks = parse_looks(styles_tree.as_deref(), &theme);
     // The date system is a workbook setting
     let date1904 = kid(Some(&wb), "workbookPr").and_then(|p| p.attr("date1904")) == Some("1");
     let (mut sheets, mut parts, mut skipped) = (Vec::new(), Vec::new(), 0_u32);
@@ -560,6 +837,7 @@ pub fn read_xlsx(mut pkg: OpcPackage) -> Result<Workbook, EngineError> {
     }
     let mut book = Workbook::new("xlsx", sheets, styles);
     book.date1904 = date1904;
+    book.names = read_names(&wb, &book.sheets);
     // Title and author come from the document properties
     let core = pkg.xml("docProps/core.xml")?;
     let property = |name| Some(text_of(kid(core.as_deref(), name))).filter(|t| !t.is_empty());
@@ -567,7 +845,7 @@ pub fn read_xlsx(mut pkg: OpcPackage) -> Result<Workbook, EngineError> {
     for _ in 0..skipped {
         book.warn(WarningCode::SheetSkipped);
     }
-    book.set_source(Box::new(Source { pkg, parts, strings, date1904 }));
+    book.set_source(Box::new(Source { pkg, parts, shared: Shared { strings, date1904, theme, looks } }));
     // The first sheet is shown at once: parse it while the file is still opening
     let _ = book.model(0);
     Ok(book)

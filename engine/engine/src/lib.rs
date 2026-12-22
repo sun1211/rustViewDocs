@@ -54,7 +54,7 @@ fn finished_formats() -> EngineCapabilities {
         formats: ["xlsx", "xlsb", "xls", "ods", "csv", "tsv"].map(str::to_owned).to_vec(),
         password: true,
         legacy: vec!["xls".to_owned()],
-        ..KindCapabilities::default()
+        recalc: true,
     };
     // Only .doc and .xls can ask for a password among the old formats
     EngineCapabilities { word, slides, sheet, pdf, ..EngineCapabilities::default() }
@@ -204,7 +204,7 @@ impl DocumentEngine for RustEngine {
         // Workbooks have their own readers and handle
         if let Some((DocumentKind::Sheet, format)) = self.supported(&detection) {
             let password = request.password.as_ref().map(|p| p.expose());
-            let open = SheetOpen { limits: request.limits, password, encrypted };
+            let open = SheetOpen { limits: request.limits, password, encrypted, now: request.today };
             return Ok(EngineDocument::Sheet(open_sheet(format, bytes, open)?));
         }
         let model = match self.supported(&detection) {

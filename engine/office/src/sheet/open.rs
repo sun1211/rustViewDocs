@@ -1,6 +1,6 @@
 //! Which reader a sheet format goes to (`$SRC` `sheet/open.ts`).
 
-use vd_contracts::{EngineError, OpenLimits, SheetHandle};
+use vd_contracts::{CivilDateTime, EngineError, OpenLimits, SheetHandle};
 use vd_engine_base::package::cfb::CompoundFile;
 use vd_engine_base::package::opc::OpcPackage;
 
@@ -14,6 +14,8 @@ pub struct SheetOpen<'a> {
     pub password: Option<&'a str>,
     /// A wrapper around the file was already decrypted.
     pub encrypted: bool,
+    /// Now, for the formulas of a recalculation: the engine has no clock.
+    pub now: CivilDateTime,
 }
 
 /// Opens a workbook. `format` is the detected one: "xlsx", "xlsb", "xls", "ods", "csv" or "tsv".
@@ -34,5 +36,5 @@ pub fn open_sheet(format: &str, bytes: Vec<u8>, open: SheetOpen<'_>) -> Result<B
         "tsv" => csv::read_csv("tsv", &bytes, limits.max_cell_window.saturating_mul(100))?,
         other => return Err(EngineError::UnsupportedFormat { format: other.to_owned(), legacy: false }),
     };
-    Ok(create_sheet_handle(book, limits, open.encrypted))
+    Ok(create_sheet_handle(book, limits, open.encrypted, open.now))
 }

@@ -10,6 +10,7 @@ mod text;
 mod theme;
 
 pub use query::{Placeholder, all_desc, find_desc, ph_of};
+pub(crate) use shapes::coord;
 pub use shapes::{Placement, Pt, ellipse_path, is_ellipse, is_line, is_round, poly_path, polygon, polygon_names};
 pub use theme::{Fill, FillCrop, LineSpec, Theme, color_of, fill_of, line_of};
 

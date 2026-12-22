@@ -34,7 +34,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P2-05 | Other Word inputs: doc, rtf, odt, html, md | any | M | P2-01, P1-03 | A5.4 A12 A17.3 R:engine | CLOSED 747bd2f |
 | P2-06 | Slides: pptx reader, renderer, effects, animations, show, media items | any | M | P2-01, P2-02, P1-03 | A5.4 A7.1 A17.3 R:engine | CLOSED 59a7bfb |
 | P2-07 | Sheet readers: xlsx, xlsb, xls, ods, csv; number formats; lazy windows | any | M | P2-01, P2-02, P1-03 | A5.4 A7.1 A17.3 R:engine | CLOSED 4b4e180 |
-| P2-08 | Formula engine, conditional formats, sheet objects (charts, images, shapes, notes) | any | M | P2-07 | A5.4 A17.3 R:engine | IN-PROGRESS |
+| P2-08 | Formula engine, conditional formats, sheet objects (charts, images, shapes, notes) | any | M | P2-07 | A5.4 A17.3 R:engine | CLOSED 9357234 |
 | P3-01 | PDF syntax, repair, filters, CCITT, security | any | M | P2-01, P1-03 | A5.4 A7.1 R:engine | CLOSED a0b56da |
 | P3-02 | PDF font programs: CFF, Type 1, CMaps, encodings | any | S | P1-05, P3-01 | A5.4 R:engine | TODO |
 | P3-03 | PDF render: interpreter, colour, images, shadings, display list, rasteriser | any | M | P3-02 | A5.4 A12 A17.3 R:engine | TODO |
@@ -58,7 +58,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P4-12 | `sheet`, `selection`, `find` | any | M | P4-11, P2-07 | A9.4 A9.5 B:sheet,selection,find R:service | TODO |
 | P4-13 | `outline`, `links`, `slide-show` | any | M | P4-11, P2-06 | A9.5 A12 B:outline,links,slide-show R:service | TODO |
 | P4-14 | `search` feature: indexing, hybrid search, suggestions | any | M | P4-12, P4-13 | A10 B:search R:service | TODO |
-| P5-01 | Tokens, component styles, i18n catalogs, fonts, icons, light/dark | any | M | P0-08 | A14 A21 | IN-PROGRESS |
+| P5-01 | Tokens, component styles, i18n catalogs, fonts, icons, light/dark | any | M | P0-08 | A14 A21 | CLOSED 81f3dc7 |
 | P5-02 | ui-kit part 1: controls, popovers, fields, menus, notifications, confirmations | mac | M | P5-01 | A7.3 R:widget | TODO |
 | P5-03 | ui-kit part 2: bars, sidebar, tab strip, cell bar, dialogs, states, palette panel | mac | M | P5-02, P4-04 | A7.3 R:widget | TODO |
 | P5-04 | Texture painter, virtual page list, thumbnail list | mac | M | P5-01, P0-03, P4-02 | A9.3 A16 R:widget | TODO |
@@ -82,7 +82,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P7-05 | Keyboard and accessibility | mac | M | P7-03, P7-04 | A7.3 A14 R:ui | TODO |
 | P7-06 | Pixel-exact display at 1×, 2× and fractional scales | mac | M | P7-04 | A9.3 R:ui | TODO |
 | P7-07 | Memory release and time budgets in the app | mac | M | P7-02, P3-09 | A9.5 A16 B:render,engine R:ui | TODO |
-| P8-01 | `$SRC` screenshots of every state (light, dark) | mac | S | P0-06 | A17.1 | TODO |
+| P8-01 | `$SRC` screenshots of every state (light, dark) | mac | S | P0-06 | A17.1 | GAP BLOCKED: needs a Mac, none is connected; its baselines come from P5-09, which is not done |
 | P8-02 | Visual parity: `08-visual` + every state | mac | M | P8-01, P7-05, P7-06, P7-07 | A14 A17.1 | TODO |
 | P8-03 | macOS integration: app menu, Finder open, document types, signing-ready bundle | mac | M | P7-07 | A7.4 A13 | TODO |
 | P8-04 | VoiceOver and keyboard-only pass | mac | M | P8-02 | A14 | TODO |

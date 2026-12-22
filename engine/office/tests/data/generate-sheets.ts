@@ -248,8 +248,7 @@ for (const c of cases) {
     const objects = h.objects(i);
     sheets.push({
       geometry: h.geometry(i),
-      // Conditional formats are a later step's
-      window: cells.map(({ cf: _, ...rest }: { cf?: unknown }) => rest),
+      window: cells,
       cells: cells.map((x: { row: number; col: number }) => h.cellInfo(i, x.row, x.col)),
       comments: objects.comments,
       links: objects.links,

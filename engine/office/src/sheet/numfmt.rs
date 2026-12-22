@@ -3,6 +3,8 @@
 
 use vd_engine_base::js;
 
+use super::formula::dates::civil_from_days;
+
 /// Fraction denominators are searched one by one; a code of nine `?` would mean a billion tries.
 pub const MAX_FRACTION_DEN: f64 = 99_999.0;
 
@@ -657,22 +659,6 @@ struct DateParts {
     s: i64,
     ms: i64,
     weekday: i64,
-}
-
-/// Year, month and day of a day count from 1970-01-01.
-fn civil_from_days(days: i64) -> (i64, i64, i64) {
-    // Howard Hinnant's algorithm; the inputs are at most a few million days
-    // Counted from the first of March so that the leap day comes last
-    let z = days.saturating_add(719_468);
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe.saturating_sub(doe / 1460).saturating_add(doe / 36_524).saturating_sub(doe / 146_096)) / 365;
-    let doy = doe.saturating_sub((365_i64.saturating_mul(yoe)).saturating_add(yoe / 4).saturating_sub(yoe / 100));
-    let mp = (5_i64.saturating_mul(doy).saturating_add(2)) / 153;
-    let d = doy.saturating_sub((153_i64.saturating_mul(mp).saturating_add(2)) / 5).saturating_add(1);
-    let m = if mp < 10 { mp.saturating_add(3) } else { mp.saturating_sub(9) };
-    let y = yoe.saturating_add(era.saturating_mul(400)).saturating_add(i64::from(m <= 2));
-    (y, m, d)
 }
 
 /// A float already known to be a small whole number.

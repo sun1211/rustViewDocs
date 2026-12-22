@@ -1,0 +1,13 @@
+{
+  "warning.image-skipped": "{count, plural, one {# picture} other {# pictures}} couldn't be shown.",
+  "warning.object-not-drawn": "{count, plural, one {# object} other {# objects}} couldn't be drawn.",
+  "warning.chart-not-drawn": "{count, plural, one {# chart} other {# charts}} couldn't be drawn.",
+  "warning.part-missing": "Part of the file is missing and was skipped.",
+  "warning.sheet-skipped": "{count, plural, one {# sheet} other {# sheets}} couldn't be shown.",
+  "warning.pages-truncated": "Only the first pages are shown.",
+  "warning.fonts-substituted": "{count, plural, one {# font was} other {# fonts were}} replaced with similar fonts.",
+  "warning.effect-not-drawn": "Some visual effects aren't shown.",
+  "warning.feature-not-supported": "Some content isn't supported and is shown simplified.",
+  "warning.repaired": "The file had problems that were repaired for viewing.",
+  "warning.font-not-loaded": "{count, plural, one {# embedded font} other {# embedded fonts}} couldn't be loaded; similar fonts are used."
+}
