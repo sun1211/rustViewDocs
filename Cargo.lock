@@ -2995,6 +2995,7 @@ dependencies = [
  "vd-contracts",
  "vd-doc-rules",
  "vd-formats",
+ "vd-test-support",
 ]
 
 [[package]]
