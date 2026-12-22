@@ -7,3 +7,9 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+indexmap.workspace = true
+miniz_oxide.workspace = true
+vd-contracts = { path = "../../crates/contracts" }
+vd-engine-base = { path = "../base" }
