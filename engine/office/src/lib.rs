@@ -16,4 +16,5 @@ pub mod chart;
 pub mod drawing;
 pub mod formats;
 pub mod sheet;
+pub mod slides;
 pub mod word;
