@@ -188,6 +188,9 @@ mod i18n {
         let name = [("name", Param::Text("{name} #1 Báo cáo 报告.docx"))];
         assert_eq!(t("ui.tabs.close", &name), "Close {name} #1 Báo cáo 报告.docx");
         assert_eq!(t("ui.tabs.close", &[("name", Param::Text(""))]), "Close ");
+        // Text that looks like a plural is a name too, so the message's own plural is resolved first
+        let plural = "{name, plural, one {a} other {b}}.docx";
+        assert_eq!(t("ui.tabs.close", &[("name", Param::Text(plural))]), format!("Close {plural}"));
         // A parameter the message does not use changes nothing; an empty message stays empty
         assert_eq!(t("ui.close", &[("name", Param::Text("x"))]), "Close");
         assert_eq!(t("error.cancelled", &[]), "");
