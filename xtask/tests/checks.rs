@@ -63,3 +63,103 @@ fn the_pinned_source_has_402_desktop_ids() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
     assert_eq!(trace::source_ids(&root).unwrap().len(), 402);
 }
+
+/// The literal findings of a source, as `line: what`.
+fn literals(source: &str) -> Vec<String> {
+    let found = ui_rule::check_literals(source).unwrap_or_else(|e| vec![e]);
+    found.iter().map(|f| f.split(": take it from").next().unwrap_or_default().to_owned()).collect()
+}
+
+#[test]
+fn a_widget_with_colour_or_size_literals_is_reported_line_by_line() {
+    // Colours: constructor, named constant, macro, hex string
+    let source = r##"fn button(ui: &mut Ui) {
+    let a = Color32::from_rgb(1, 2, 3);
+    let b = Color32::WHITE;
+    let c = hex_color!("#fff");
+    let d = "#12141C0D";
+    ui.add_space(8.0);
+    let e = Margin::same(4);
+    frame.corner_radius(12).inner_margin(-2);
+    let f = CornerRadius { nw: 3, ne: 0, sw: 0, se: 0 };
+    let g = vec![vec2(40.0, 0.0)];
+    let h = Stroke::new(1.5, Rgba(0xFF00_00FF));
+    let i = width + 2.0;
+}
+"##;
+    // Sizes: a float, constructors, methods, a struct, a macro and an added offset
+    let size = |line: u8| format!("{line}: a size literal");
+    // One finding per literal, so a line may appear twice
+    let colour = |line: u8| format!("{line}: a colour literal");
+    // The expected lines are those of the sample above
+    let wanted = vec![
+        colour(2),
+        colour(3),
+        colour(4),
+        colour(5),
+        size(6),
+        size(7),
+        size(8),
+        size(8),
+        size(9),
+        size(10),
+        size(11),
+        colour(11),
+        size(12),
+    ];
+    assert_eq!(literals(source), wanted);
+}
+
+#[test]
+fn a_widget_that_takes_its_values_from_the_tokens_passes() {
+    let source = "fn button(ui: &mut Ui, theme: AppTheme, rows: &[u8]) {\n    let half = style::VD_BTN.gap().unwrap_or(0.0) / 2.0;\n    let twice = 2.0 * half * 0.5 * 1.0;\n    ui.add_space(theme::SPACE_2);\n    let clear = Color32::TRANSPARENT;\n    let c = Color32::from_rgba_unmultiplied(r, g, b, a);\n    let first = rows.get(1).map(|v| v + 2);\n    let id = \"#header\";\n}\n#[cfg(test)]\nmod tests {\n    const EXPECTED: f32 = 36.0;\n}\n";
+    assert_eq!(literals(source), Vec::<String>::new());
+}
+
+#[test]
+fn only_widget_and_screen_files_are_held_to_the_tokens() {
+    // UI crates and feature `ui` modules
+    for widget in [
+        "crates/ui-kit/src/button.rs",
+        "crates/ui-kit/src/icons/mod.rs",
+        "crates/shell/src/lib.rs",
+        "features/domain/view/src/ui.rs",
+        "features/domain/sheet/src/ui/grid.rs",
+    ] {
+        assert!(ui_rule::is_widget_or_screen(widget), "{widget}");
+    }
+    // The value tables, curve maths, tests and headless code
+    for other in [
+        "crates/ui-kit/src/theme/tokens.rs",
+        "crates/ui-kit/src/style/rules.rs",
+        "crates/ui-kit/src/icons/path.rs",
+        "crates/ui-kit/tests/theme.rs",
+        "features/domain/view/src/lib.rs",
+        "engine/office/src/lib.rs",
+    ] {
+        assert!(!ui_rule::is_widget_or_screen(other), "{other}");
+    }
+    // The same literal fails in one place and passes in the other
+    let literal = "fn pad() -> f32 {\n    8.0\n}\n";
+    assert_eq!(ui_rule::check_file("crates/shell/src/lib.rs", literal).unwrap().len(), 1);
+    assert_eq!(ui_rule::check_file("libs/paged-view/src/lib.rs", literal).unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn a_key_removed_from_a_rust_catalog_is_reported_by_i18n() {
+    // A throwaway workspace with the five catalogs on both sides
+    let root = std::env::temp_dir().join(format!("vd-i18n-{}", std::process::id()));
+    for folder in [xtask::i18n::SOURCE_DIR, xtask::i18n::RUST_DIR] {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+        for name in xtask::i18n::CATALOGS {
+            std::fs::write(root.join(folder).join(format!("{name}.json")), r#"{"a": "A", "b": "B"}"#).unwrap();
+        }
+    }
+    assert_eq!(xtask::i18n::check(&root).unwrap(), Some((10, Vec::new())));
+    std::fs::write(root.join(xtask::i18n::RUST_DIR).join("viewer.json"), r#"{"a": "A"}"#).unwrap();
+    assert_eq!(xtask::i18n::check(&root).unwrap(), Some((10, vec!["viewer.b".to_owned()])));
+    // A catalog that is gone is an error, never an empty list
+    std::fs::remove_file(root.join(xtask::i18n::RUST_DIR).join("ui.json")).unwrap();
+    assert!(xtask::i18n::check(&root).unwrap_err().contains("ui.json"));
+    std::fs::remove_dir_all(root).unwrap();
+}
