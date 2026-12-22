@@ -1,8 +1,9 @@
 # Asset attribution
 
-Every file under `assets/` has a row with its path and SHA-256 (`cargo xtask assets`). The fonts are the pack of
+Every file under `assets/` has a row with its path and SHA-256 (`cargo xtask assets`). The document fonts are the pack of
 `packages/fonts` of v1.0, all SIL Open Font License 1.1. Noto Sans Symbols 2 and Noto Sans Math are not substitutes: the
-engine draws from them the characters a text face lacks (dingbats, ballot boxes, maths operators).
+engine draws from them the characters a text face lacks (dingbats, ballot boxes, maths operators). Inter is not part of
+that pack: it is the bundled fallback of the UI font (ARCHITECTURE SD9).
 
 | File | Author | Source | Licence | SHA-256 |
 |---|---|---|---|---|
@@ -34,3 +35,12 @@ engine draws from them the characters a text face lacks (dingbats, ballot boxes,
 | fonts/licenses/NotoSansMath-OFL.txt | the font's authors | licence text of the font | OFL-1.1 | `403a95275b469061b7d4371c328e0ada3bc7d63328abe2e88aad5cd243b2fe21` |
 | fonts/licenses/NotoSansSymbols2-OFL.txt | the font's authors | licence text of the font | OFL-1.1 | `b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0` |
 | fonts/manifest.json | this project | v1.0 `packages/fonts/manifest.json` | same as the project | `228142346d7eb5607bd2580830e2e02cd307687e03d44f567cac58d325f3dff1` |
+| i18n/en/errors.json | this project | v1.0 `packages/i18n/catalogs/en/errors.json` | same as the project | `22c7031f930c49b7c8edf452c9441cb8e035130842a3f9ebeccf75fc586b7ed7` |
+| i18n/en/search.json | this project | v1.0 `packages/i18n/catalogs/en/search.json` | same as the project | `5365b0dcdf726be2895d917e875134022e8008d7f7faa58971adf6410b8e16ec` |
+| i18n/en/ui.json | this project | v1.0 `packages/i18n/catalogs/en/ui.json` | same as the project | `09f46cf8167cec987e752deb78605a4166ae232d9939abe4b37a4d9d66e2a887` |
+| i18n/en/viewer.json | this project | v1.0 `packages/i18n/catalogs/en/viewer.json` | same as the project | `f1c5d5be5c2b32df304fe2ffc79bacc4557a48af903476221518f08e55c907fd` |
+| i18n/en/warnings.json | this project | v1.0 `packages/i18n/catalogs/en/warnings.json` | same as the project | `416c183b3e69884f9ea60e89e5a7431eabded7101548bce1280c626c1d62cabf` |
+| fonts/inter/Inter-Regular.ttf | The Inter Project Authors (Rasmus Andersson) | https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip `extras/ttf/Inter-Regular.ttf`, version 4.1, zip SHA-256 `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e` | OFL-1.1 (fonts/inter/LICENSE.txt) | `40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82` |
+| fonts/inter/Inter-Medium.ttf | The Inter Project Authors (Rasmus Andersson) | https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip `extras/ttf/Inter-Medium.ttf`, version 4.1, zip SHA-256 `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e` | OFL-1.1 (fonts/inter/LICENSE.txt) | `97ad806f526e41546d46365bb3a393145f75b7b1568913db74549ad8b8dba872` |
+| fonts/inter/LICENSE.txt | The Inter Project Authors | `LICENSE.txt` of the Inter 4.1 release | OFL-1.1 | `262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a` |
+| icons/icons.json | this project | v1.0 `packages/tokens/src/icons.ts` (`ICON_PATHS`), the design system's hand-drawn set | same as the project | `9a151658d68ddf8929dd33ab02c2d76f79f84563108745bbce9983591fc4abe6` |

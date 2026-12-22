@@ -1,0 +1,17 @@
+{
+  "viewer.open": "Open",
+  "viewer.page-of": "Page {page} of {count}",
+  "viewer.slide-of": "Slide {slide} of {count}",
+  "viewer.zoom-in": "Zoom in",
+  "viewer.zoom-out": "Zoom out",
+  "viewer.fit-width": "Fit width",
+  "viewer.search": "Find",
+  "viewer.outline": "Outline",
+  "viewer.markup": "Show markup",
+  "viewer.field-codes": "Show field codes",
+  "viewer.paper": "Paper",
+  "viewer.start-show": "Start slide show",
+  "viewer.recalc": "Recalculate",
+  "viewer.password-title": "Password required",
+  "viewer.link-confirm": "Open this link in your browser?"
+}

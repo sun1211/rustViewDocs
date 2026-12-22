@@ -36,17 +36,17 @@ fn report(check: &str, checked: usize, unit: &str, findings: &[String]) -> Resul
     findings.is_empty().then_some(()).ok_or_else(|| format!("{check} failed"))
 }
 
-/// Runs a per-file source check over every Rust file.
-fn sources(check: &str, run: fn(&str) -> Result<Vec<String>, String>) -> Result<(), String> {
+/// Runs a per-file source check over every Rust file; `run` gets the path from the root (`/` separated) and the text.
+fn sources(check: &str, run: fn(&str, &str) -> Result<Vec<String>, String>) -> Result<(), String> {
     let root = root();
     let paths = files::rust_files(&root).map_err(|e| e.to_string())?;
     let mut findings = Vec::new();
     // Every file is read and judged; the first unreadable one stops the check
     for path in &paths {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let name = path.strip_prefix(&root).unwrap_or(path).display();
+        let name = path.strip_prefix(&root).unwrap_or(path).to_string_lossy().replace('\\', "/");
         // Prefix each finding with its file, so it can be opened from the terminal
-        findings.extend(run(&text).map_err(|e| format!("{name}: {e}"))?.iter().map(|f| format!("{name}:{f}")));
+        findings.extend(run(&name, &text).map_err(|e| format!("{name}: {e}"))?.iter().map(|f| format!("{name}:{f}")));
     }
     report(check, paths.len(), "files", &findings)
 }
@@ -72,6 +72,11 @@ fn run_i18n() -> Result<(), String> {
 fn run_assets() -> Result<(), String> {
     let (checked, problems) = assets::check(&root().join("assets")).map_err(|e| e.to_string())?;
     report("assets", checked, "files", &problems)
+}
+
+fn run_comments() -> Result<(), String> {
+    // The comment rule does not depend on where the file is
+    sources("comments", |_, text| comments::check(text))
 }
 
 /// Reports only, until P8 makes every id covered (card P0-01).
@@ -100,8 +105,8 @@ fn run_ci() -> Result<(), String> {
     cargo(&["fmt", "--all", "--check"])?;
     cargo(&["clippy", "--workspace", "--all-targets", "--quiet", "--", "-D", "warnings"])?;
     run_layers()?;
-    sources("comments", comments::check)?;
-    sources("ui-rule", ui_rule::check)?;
+    run_comments()?;
+    sources("ui-rule", ui_rule::check_file)?;
     run_i18n()?;
     run_assets()?;
     // Then the tests, then the proof that the release build has no test hooks
@@ -116,8 +121,8 @@ fn main() -> ExitCode {
     let result = match command.as_str() {
         "ci" => run_ci(),
         "layers" => run_layers(),
-        "comments" => sources("comments", comments::check),
-        "ui-rule" => sources("ui-rule", ui_rule::check),
+        "comments" => run_comments(),
+        "ui-rule" => sources("ui-rule", ui_rule::check_file),
         "i18n" => run_i18n(),
         "assets" => run_assets(),
         "trace" => run_trace(),
