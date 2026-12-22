@@ -18,17 +18,21 @@ use vd_contracts::{
     CancelToken, DocumentEngine, DocumentKind, ENGINE_API_VERSION, EngineCapabilities, EngineDetection, EngineDocument,
     EngineError, EngineOpenRequest, FontFile, KindCapabilities,
 };
+use vd_engine_base::crypto::ooxml::decrypt_ooxml;
 use vd_engine_base::fonts::db::FontDb;
 use vd_engine_base::image::PictureCache;
+use vd_engine_base::package::cfb::CompoundFile;
+use vd_engine_base::package::opc::OpcPackage;
 use vd_engine_base::scene::{DEFAULT_PICTURE_BYTES, ImageCache};
 use vd_engine_office::formats::text::read_text;
+use vd_engine_office::word::docx::read_docx;
 use vd_engine_office::word::handle::WordDeps;
 use vd_engine_office::word::open_model;
 use vd_formats::{Container, Detection, detect_kind};
 
 /// The formats that have a reader. A format is listed, detected and opened only once it is here.
 fn finished_formats() -> EngineCapabilities {
-    let word = KindCapabilities { formats: vec!["txt".to_owned()], ..KindCapabilities::default() };
+    let word = KindCapabilities { formats: vec!["docx".to_owned(), "txt".to_owned()], ..KindCapabilities::default() };
     EngineCapabilities { word, ..EngineCapabilities::default() }
 }
 
@@ -122,16 +126,31 @@ impl DocumentEngine for RustEngine {
             return Err(EngineError::Limit { limit: "maxFileBytes".into(), value: Some(size), max: Some(max) });
         }
         // The content decides the reader; the name is only a hint
-        let detection = detect_kind(&request.bytes, &request.name);
+        let mut detection = detect_kind(&request.bytes, &request.name);
+        let mut bytes = request.bytes.to_vec();
+        // An encrypted OOXML file is an OLE wrapper around the ZIP: decrypt, then route what is inside
+        let encrypted = detection.container == Container::Ole && detection.encrypted;
+        if encrypted {
+            let cf = CompoundFile::parse(bytes, request.limits.max_part_bytes)?;
+            bytes = decrypt_ooxml(&cf, request.password.as_ref().map(|p| p.expose()), request.limits.max_total_bytes)?;
+            detection = detect_kind(&bytes, &request.name);
+            // One layer only: a wrapper inside a wrapper is damage
+            if detection.container == Container::Ole && detection.encrypted {
+                return Err(EngineError::CorruptDocument { reason: "nested encryption".into() });
+            }
+        }
         let model = match self.supported(&detection) {
-            Some((DocumentKind::Word, "txt")) => read_text(&request.bytes),
+            Some((DocumentKind::Word, "docx")) => {
+                read_docx(&mut OpcPackage::open(bytes, request.limits)?, &request.limits)?
+            }
+            Some((DocumentKind::Word, "txt")) => read_text(&bytes),
             _ => return Err(unsupported(&detection)),
         };
         let deps = WordDeps {
             fonts: self.fonts.read().unwrap_or_else(PoisonError::into_inner).db.clone(),
             images: ImageCache::new(self.pictures.clone(), true),
             max_pages: request.limits.max_pages,
-            encrypted: false,
+            encrypted,
         };
         Ok(EngineDocument::Word(open_model(model, deps)))
     }
