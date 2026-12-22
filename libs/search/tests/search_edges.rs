@@ -4,7 +4,7 @@
 // Test helpers unwrap too: a failing unwrap is a failing test
 #![allow(clippy::unwrap_used)]
 
-use vd_contracts::{ChunkLocation, DocumentKind, FindHit, RectPt, SearchFilters, SearchScope};
+use vd_contracts::{ChunkLocation, DocumentKind, FindHit, RectPt, SearchFilters, SearchScope, TextRange};
 use vd_search::*;
 
 /// Indexes one text.
@@ -132,4 +132,27 @@ fn f_search_02_filters_narrow_by_scope_name_kind_page_and_sheet() {
     assert!(accepts("sheet:tot", &all, &cell));
     assert!(!accepts("sheet:other", &all, &cell));
     assert!(!accepts("sheet:tot", &all, &page));
+}
+
+#[test]
+fn f_search_07_shows_the_first_of_two_equally_dense_places() {
+    // Two matches of one word each, too far apart for one excerpt
+    let text = format!("needle first {}needle second {}", "pad ".repeat(100), "pad ".repeat(50));
+    let second = u32::try_from(text.rfind("needle").unwrap()).unwrap();
+    let marks = [TextRange { start: 0, end: 6 }, TextRange { start: second, end: second + 6 }];
+    // Equal counts keep the earlier place, so the excerpt starts at the head of the text
+    let snippet = build_snippet(&text, &marks, SNIPPET_CHARS);
+    assert!(snippet.text.starts_with("needle first"));
+    assert_eq!((snippet.cut_before, snippet.cut_after), (false, true));
+}
+
+#[test]
+fn f_search_01_keeps_a_hash_of_7_to_64_digits_whole() {
+    let terms = |text: &str| tokenize(text).into_iter().map(|t| t.term).collect::<Vec<_>>();
+    // A capital after a digit starts a new part, but not inside a hash: seven digits is a short commit id
+    assert_eq!(terms("a3F9c21"), ["a3f9c21"]);
+    assert_eq!(terms(&"a1B2".repeat(16)).len(), 1);
+    // Six digits is no hash and sixty-five is longer than a SHA-256, so both are cut as usual
+    assert_eq!(terms("a3F9c2"), ["a3f9c2", "a3", "f9c2"]);
+    assert!(terms(&format!("{}a", "a1B2".repeat(16))).len() > 1);
 }
