@@ -7,3 +7,13 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+vd-contracts = { path = "../../crates/contracts" }
+vd-engine-base = { path = "../base" }
+vd-engine-office = { path = "../office" }
+vd-formats = { path = "../../libs/formats" }
+
+[dev-dependencies]
+serde_json.workspace = true
+vd-test-support = { path = "../../crates/test-support" }
