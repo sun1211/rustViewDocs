@@ -22,7 +22,7 @@ fn roles(command: char) -> &'static [u8] {
 }
 
 /// The length of the number at the start of `text`: `-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?`, 0 when there is none.
-fn number_len(text: &[u8]) -> usize {
+pub(crate) fn number_len(text: &[u8]) -> usize {
     // Written by hand instead of a regex crate: the pattern is this small
     let digits = |from: usize| text.get(from..).map_or(0, |t| t.iter().take_while(|b| b.is_ascii_digit()).count());
     let at = |i: usize| text.get(i).copied();
@@ -51,7 +51,7 @@ fn number_len(text: &[u8]) -> usize {
 }
 
 /// Command letters and numbers, in order; everything else separates them.
-fn tokens(d: &str) -> Vec<&str> {
+pub(crate) fn tokens(d: &str) -> Vec<&str> {
     // Numbers may touch ("1-2", ".5.5"), so they are matched, not split on spaces
     // A byte that starts no token is a separator and is skipped
     let bytes = d.as_bytes();

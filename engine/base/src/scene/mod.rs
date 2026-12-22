@@ -2,8 +2,15 @@
 //! rasterised inside the engine and never crosses the `DocumentEngine` contract.
 
 mod offset;
+mod paper;
+mod render;
+mod tint;
 
+pub(crate) use offset::{number_len, tokens};
 pub use offset::{offset_item, scale_path, translate_path, turn_item, turn_point};
+pub use paper::{map_color, paper_colors};
+pub use render::{DEFAULT_PICTURE_BYTES, ImageCache, RenderError, RenderOptions, render_scene};
+pub use tint::{recolor, tint_item};
 
 use std::sync::Arc;
 pub use vd_contracts::FontFile;
