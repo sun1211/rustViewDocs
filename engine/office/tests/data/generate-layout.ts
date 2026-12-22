@@ -211,6 +211,25 @@ function boxed(): any {
 
 // Only names ending in .jsonl are outputs: vite-node drops the "--", and an argument taken by position would be the
 // program itself
+/** Models for what random ones rarely reach: decimal tabs, the hyphen limit, balloons that would overlap. */
+function targeted(): any[] {
+  const plain = { font: "Calibri", size: 11, bold: false, italic: false, underline: false, strike: false, caps: false };
+  const props = (extra: object = {}): any => ({ align: "left", left: 0, right: 0, firstLine: 0, before: 0, after: 0, lineMul: 1, keepNext: false, keepLines: false, pageBreakBefore: false, widowControl: true, tabs: [], ...extra });
+  const p = (inlines: any[], extra?: object): any => ({ t: "p", props: props(extra), inlines, bookmarks: [] });
+  const text = (t: string, style = 0): any => ({ t: "text", text: t, style });
+  const base = (styles: any[], blocks: any[], more: object = {}, page: object = {}): any => ({
+    styles, blocks, finalSection: { w: 612, h: 792, top: 36, bottom: 36, left: 36, right: 36, continuous: false, columns: { count: 1, space: 36 }, ...page },
+    footnotes: [], endnotes: [], comments: [], view: { mode: "print", markup: true, fieldCodes: false, paper: "light" }, maxPages: 60, ...more,
+  });
+  const decimal = { tabs: [{ pos: 200, align: "decimal", leader: "dot" }] };
+  const figures = ["3.14", "1234.5", "no point", ".5", "12"].map((n) => p([{ t: "tab", style: 0 }, text(`${n} units`)], decimal));
+  const long = "information representation internationalization information representation internationalization ".repeat(4);
+  const hyphens = [1, 2, 0].map((limit) => base([{ ...plain, lang: "en-US" }], [p([text(long)], { align: "justify" })], { hyphenation: { auto: true, zone: 0, caps: true, limit } }, { w: 150 }));
+  const comments = [0, 1, 2].map((n) => [n, { author: "Reader", text: "a remark long enough to wrap over several lines of the balloon ".repeat(3) }]);
+  const balloons = base([{ ...plain, comment: 0 }, { ...plain, comment: 1 }, { ...plain, comment: 2 }], [p([text("first", 0)]), p([text("second", 1)]), p([text("third", 2)])], { comments }, { right: 150 });
+  return [base([plain], figures), ...hyphens, balloons];
+}
+
 const [sample, full] = process.argv.filter((a) => a.endsWith(".jsonl"));
 if (!sample) throw new Error("no output file (*.jsonl) given");
 const all: string[] = [];
@@ -221,6 +240,7 @@ for (let i = 0; i < 4000; i++) {
 }
 // The committed sample: the first cases that stay small enough to keep in the repository
 const kept = all.filter((l) => l.length < 20_000).slice(0, 160);
+for (const [n, s] of targeted().entries()) kept.push(json({ i: 100_000 + n, spec: s, paged: await paged(s) }));
 writeFileSync(sample!, `${kept.join("\n")}\n`);
 // Line by line: the whole set is larger than a JavaScript string may be
 if (full) {
