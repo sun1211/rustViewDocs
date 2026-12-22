@@ -32,10 +32,17 @@ fn finished_formats() -> EngineCapabilities {
     EngineCapabilities { word, ..EngineCapabilities::default() }
 }
 
+/// Everything registered, and the database built from it.
+#[derive(Default)]
+struct Fonts {
+    files: Vec<FontFile>,
+    db: Arc<FontDb>,
+}
+
 /// The document engine. Documents share its fonts and its decoded-picture budget.
 pub struct RustEngine {
     capabilities: EngineCapabilities,
-    fonts: RwLock<Arc<FontDb>>,
+    fonts: RwLock<Fonts>,
     pictures: Arc<Mutex<PictureCache>>,
 }
 
@@ -121,7 +128,7 @@ impl DocumentEngine for RustEngine {
             _ => return Err(unsupported(&detection)),
         };
         let deps = WordDeps {
-            fonts: self.fonts.read().unwrap_or_else(PoisonError::into_inner).clone(),
+            fonts: self.fonts.read().unwrap_or_else(PoisonError::into_inner).db.clone(),
             images: ImageCache::new(self.pictures.clone(), true),
             max_pages: request.limits.max_pages,
             encrypted: false,
@@ -132,7 +139,12 @@ impl DocumentEngine for RustEngine {
     /// Documents opened from now on see the added faces; ones already open keep the set they were laid out with.
     fn register_fonts(&self, fonts: &[FontFile]) -> Result<(), EngineError> {
         let mut held = self.fonts.write().unwrap_or_else(PoisonError::into_inner);
-        *held = held.with_document_fonts(fonts);
+        held.files.extend_from_slice(fonts);
+        // One database over everything, not a layer on the old one: a layer answers only for its own family names, so
+        // substitutes (Calibri by Carlito) would be lost
+        let mut db = FontDb::new();
+        db.add(&held.files);
+        held.db = Arc::new(db);
         Ok(())
     }
 

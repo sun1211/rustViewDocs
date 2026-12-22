@@ -3284,6 +3284,8 @@ version = "2.0.0"
 name = "vd-engine-office"
 version = "2.0.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "vd-contracts",
  "vd-doc-rules",
  "vd-engine-base",

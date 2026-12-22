@@ -21,7 +21,9 @@ fn decode_utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
     let (pairs, rest) = bytes.as_chunks::<2>();
     let units = pairs.iter().map(|&p| unit(p));
     let mut out: String = char::decode_utf16(units).map(|c| c.unwrap_or('\u{fffd}')).collect();
-    if !rest.is_empty() {
+    // An odd last byte is one error; after an unpaired high surrogate the two are reported together
+    let open = pairs.last().is_some_and(|&p| (0xd800..0xdc00).contains(&unit(p)));
+    if !rest.is_empty() && !open {
         out.push('\u{fffd}');
     }
     // The mark that chose the encoding is gone; a second one is dropped as a decoder does
@@ -35,7 +37,11 @@ pub fn decode_text(bytes: &[u8]) -> String {
     match bytes {
         [0xff, 0xfe, rest @ ..] => decode_utf16(rest, u16::from_le_bytes),
         [0xfe, 0xff, rest @ ..] => decode_utf16(rest, u16::from_be_bytes),
-        [0xef, 0xbb, 0xbf, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        [0xef, 0xbb, 0xbf, rest @ ..] => {
+            // A decoder drops one mark of its own, so a doubled mark leaves nothing behind
+            let text = String::from_utf8_lossy(rest);
+            text.strip_prefix('\u{feff}').unwrap_or(&text).to_owned()
+        }
         // Invalid UTF-8 means a legacy single-byte file
         _ => std::str::from_utf8(bytes).map_or_else(|_| decode_cp1252(bytes), str::to_owned),
     }

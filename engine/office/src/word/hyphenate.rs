@@ -100,15 +100,16 @@ impl Hyphenator {
     /// out of the analysis; words of fewer than five letters are never broken.
     #[must_use]
     pub fn points(&self, word: &str, language: Option<&str>) -> Vec<usize> {
-        // "(information)," → "information"; a letter outside the core means this is not one word
-        let core = word.trim_start_matches(|c| !is_word_letter(c));
-        let lead = word.len().saturating_sub(core.len());
-        let core = core.trim_end_matches(|c| !is_word_letter(c));
-        let plain = core.chars().all(is_word_letter);
-        if !plain || core.chars().count() < 5 || word.encode_utf16().count() > MAX_WORD {
+        // As `$SRC` splits it: non-letters, then letters and apostrophes (trailing ones included), then non-letters
+        let rest = word.trim_start_matches(|c: char| !c.is_alphabetic());
+        let lead = word.len().saturating_sub(rest.len());
+        let end = rest.find(|c| !is_word_letter(c)).unwrap_or(rest.len());
+        let Some((core, trail)) = rest.split_at_checked(end) else { return Vec::new() };
+        // A letter after the core means this is not one word
+        let one = !trail.chars().any(char::is_alphabetic);
+        if !one || core.chars().count() < 5 || word.encode_utf16().count() > MAX_WORD {
             return Vec::new();
         }
-        let chars: Vec<char> = core.chars().collect();
         let (key, source, left, right) = patterns_for(language);
         let set = {
             let mut sets = self.sets.lock().unwrap_or_else(PoisonError::into_inner);
@@ -117,11 +118,29 @@ impl Hyphenator {
         let lower = core.to_lowercase();
         // Exception words give their points directly
         let found = set.exceptions.get(&lower).cloned().unwrap_or_else(|| liang(&set, &lower));
-        // The language's shortest fragments, then offsets into the original word
-        let offset = |n: usize| lead.saturating_add(chars.iter().take(n).map(|c| c.len_utf8()).sum::<usize>());
-        let kept = found.into_iter().filter(|&i| i >= left && chars.len().saturating_sub(i) >= right);
+        // The language's shortest fragments, counted on the lower-cased letters as `$SRC` does ("İ" becomes two)
+        let letters: Vec<char> = lower.chars().collect();
+        let kept = found.into_iter().filter(|&i| i >= left && letters.len().saturating_sub(i) >= right);
+        let lead_units = word.get(..lead).map_or(0, |l| l.encode_utf16().count());
+        let offset = |n: usize| {
+            let units = lead_units.saturating_add(letters.iter().take(n).map(|c| c.len_utf16()).sum::<usize>());
+            byte_of(word, units)
+        };
         kept.map(offset).collect()
     }
+}
+
+/// The byte offset of a UTF-16 offset, the end of the string when past it.
+fn byte_of(text: &str, units: usize) -> usize {
+    let mut seen = 0usize;
+    // The first character at or past the offset
+    let found = text.char_indices().find(|(_, c)| {
+        let here = seen;
+        seen = seen.saturating_add(c.len_utf16());
+        here >= units
+    });
+    // Past the last character is the end
+    found.map_or(text.len(), |(i, _)| i)
 }
 
 /// Every substring of ".word." that is a pattern raises the values between its letters; odd values break.
