@@ -34,10 +34,12 @@ fn item_at(text: &str) -> Option<(Item<'_>, usize)> {
         if negative && !text.starts_with('-') {
             continue;
         }
+        // A key is a run of ASCII letters followed at once by a colon
         let rest = text.get(skip..).unwrap_or_default();
         let letters = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_alphabetic()).len();
         let key =
             rest.get(..letters).filter(|k| !k.is_empty() && rest.get(letters..).is_some_and(|r| r.starts_with(':')));
+        // Read `key:value` first; without a usable value the whole run is a plain value
         let keyed = key.and_then(|k| value_at(rest.get(k.len() + 1..)?).map(|v| (Some(k), v, k.len() + 1)));
         let found = keyed.or_else(|| value_at(rest).map(|v| (None, v, 0)));
         if let Some((key, (quoted, value, used), prefix)) = found {
@@ -51,6 +53,7 @@ fn item_at(text: &str) -> Option<(Item<'_>, usize)> {
 /// Every item of the normalised query, left to right.
 fn items(raw: &str) -> Vec<Item<'_>> {
     let mut out = Vec::new();
+    // `item_at` expects no leading space, so spaces are stripped before every item
     let mut rest = raw.trim_start_matches(is_js_space);
     // Each item uses at least one byte, so the walk ends
     while let Some((item, length)) = item_at(rest) {
@@ -96,6 +99,7 @@ fn to_phrase(key: String) -> PhraseQuery {
 
 /// The kind a `kind:` value names, aliases included.
 fn kind_of(name: &str) -> Option<DocumentKind> {
+    // Names arrive folded, so lower-case spellings are enough
     Some(match name {
         "word" | "doc" | "docx" | "document" | "text" => DocumentKind::Word,
         "sheet" | "xlsx" | "excel" | "spreadsheet" | "xls" | "csv" => DocumentKind::Sheet,
@@ -103,6 +107,7 @@ fn kind_of(name: &str) -> Option<DocumentKind> {
         "pdf" => DocumentKind::Pdf,
         "vector" => DocumentKind::Vector,
         "design" | "figma" | "fig" => DocumentKind::Design,
+        // An unknown name is not guessed; the caller reports the filter as ignored
         _ => return None,
     })
 }
@@ -126,6 +131,7 @@ impl ParseState {
     /// Adds the terms of a text to the BM25 term list, deduplicated and capped.
     fn add_terms(&mut self, text: &str) {
         for token in tokenize(text) {
+            // A repeated word adds nothing to the term list
             if self.terms.contains(&token.term) {
                 continue;
             }
@@ -140,6 +146,7 @@ impl ParseState {
 
     /// Adds an exclusion unless the list is full.
     fn add_exclude(&mut self, key: String) {
+        // A hostile query cannot grow the list; the caller is told the query was cut
         if self.excludes.len() >= MAX_EXCLUSIONS {
             self.truncated = true;
         } else {
@@ -213,9 +220,11 @@ impl ParseState {
 
     /// Adds a filter value unless the list is full.
     fn push_limited(truncated: &mut bool, list: &mut Vec<String>, value: &str) {
+        // A repeated value changes nothing, so it does not count against the cap
         if list.iter().any(|v| v == value) {
             return;
         }
+        // Past the cap the value is dropped and the query is marked as cut
         if list.len() >= MAX_FILTER_VALUES {
             *truncated = true;
             return;

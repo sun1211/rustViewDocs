@@ -38,6 +38,7 @@ pub fn edit_distance(a: &str, b: &str, max: usize) -> usize {
     let mut two_back: Vec<usize> = Vec::new();
     let mut prev: Vec<usize> = (0..=b.len()).collect();
     let at = |row: &[usize], j: usize| row.get(j).copied().unwrap_or(0);
+    // `left` is the cell just filled; `row_min` is the lowest cell of this row
     for (i, &x) in a.iter().enumerate() {
         let mut row = vec![i + 1];
         let (mut left, mut row_min) = (i + 1, i + 1);

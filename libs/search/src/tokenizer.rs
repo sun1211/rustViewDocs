@@ -16,6 +16,7 @@ fn is_joiner(c: char) -> bool {
 fn words(text: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut chars = text.char_indices().peekable();
+    // A word starts at a word character; anything before it is skipped
     while let Some((start, first)) = chars.next() {
         if !is_word(first) {
             continue;
@@ -31,6 +32,7 @@ fn words(text: &str) -> Vec<(usize, usize)> {
             end = at + c.len_utf8();
             chars.next();
         }
+        // A byte range, always on character boundaries
         out.push((start, end));
     }
     out
