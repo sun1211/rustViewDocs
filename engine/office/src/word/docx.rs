@@ -5,6 +5,8 @@ mod blocks;
 mod inline;
 mod math;
 mod math_layout;
+#[cfg(test)]
+mod math_tests;
 mod section;
 mod shapes;
 mod styles;
