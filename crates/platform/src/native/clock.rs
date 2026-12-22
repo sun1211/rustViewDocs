@@ -11,22 +11,24 @@ pub struct StdClock {
 impl StdClock {
     #[must_use]
     pub fn new() -> Self {
-        todo!()
+        Self { start: Instant::now() }
     }
 }
 
 impl Default for StdClock {
     fn default() -> Self {
-        todo!()
+        Self::new()
     }
 }
 
 impl Clock for StdClock {
     fn now_ms(&self) -> u64 {
-        todo!()
+        // A clock set before 1970 reads as 0
+        let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
     }
 
     fn monotonic(&self) -> Duration {
-        todo!()
+        self.start.elapsed()
     }
 }
