@@ -1,0 +1,1 @@
+[{"query":"Hello","hits":[{"kind":"paged","index":0,"rect":{"x":72,"y":72.8,"w":54.69140625,"h":24},"text":"Hello"}]},{"query":"Hello PDF","matchCase":true,"hits":[{"kind":"paged","index":0,"rect":{"x":72,"y":72.8,"w":109.359375,"h":24},"text":"Hello PDF"}]},{"query":"zqxjkv-none","hits":[]}]

@@ -531,7 +531,7 @@ R1 = one 4-page Word file open, idle; P0-06 measures its `$SRC` value. **Goals a
 
 | Metric | Hard gate | Goal |
 |---|---|---|
-| R0 home idle, footprint of both processes | ≤ 131 MB | ≤ 70 MB |
+| R0 home idle, footprint of both processes | ≤ 131 MB | ≤ 105 MB (P0-08: the `wgpu` shell alone is 66 MB; v1.0's engine is 39 MB) |
 | R1 one document open, idle | ≤ `$SRC` | ≤ 120 MB |
 | R2 reading / R3 load | ≤ 346 / 964 MB | ≤ 220 / 750 MB |
 | R4 after all closed, minus R0 (`$SRC`: +137) | ≤ +60 MB | ≤ +20 MB |
@@ -614,9 +614,13 @@ from the frozen corpus.
 **Bar** (D5): strings, counts and kinds equal; numbers within 1e-6; per image ≤ 0.1 % of pixels differ by more than 2 levels
 in any channel. A file over the bar is a bug unless the owner approves a row in README §4.
 
-**Why not byte-equal:** `sin`, `cos`, `exp`, `log` and `pow` may differ from V8 in the last bit. Measured on this Mac over 2,000
-arguments: Rust `std` differs in 46–176 of them (0 for `pow`), the `libm` crate in 3–31 (169 for `pow`), always by 1 ulp. `std` also
-differs between OSes. P0-04 picks the source, and the engine calls only `engine-base::js`.
+**Why not byte-equal:** `sin`, `cos`, `tan`, `atan2`, `exp` and `log` may differ from V8 in the last bit. P0-04 measured
+this Mac against V8 (`spikes/c-engine-slice/REPORT.md`) and picked the source. The engine calls only `engine-base::js`,
+which uses:
+
+- the `libm` crate for `sin`, `cos`, `tan`, `atan2`, `exp`, `log` (at most 1 ulp from V8);
+- Rust `std` `powf` for `pow` (0 differences on macOS; not yet measured on Windows or Linux);
+- V8's own `Math.hypot` algorithm (neither `std` nor `libm` matches it; the port matches every case).
 
 ### 17.4 Control channel, E2E client and fixtures
 

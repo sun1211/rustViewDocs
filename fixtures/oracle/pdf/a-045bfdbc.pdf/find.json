@@ -1,0 +1,1 @@
+[{"query":"one","hits":[{"kind":"paged","index":0,"rect":{"x":10,"y":40.4,"w":20.021484375,"h":12},"text":"one"}]},{"query":"one two","matchCase":true,"hits":[]},{"query":"zqxjkv-none","hits":[]}]

@@ -15,12 +15,12 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P0-01 | Branch, plan committed, workspace, crate skeletons, `xtask`, CI on 3 OSes | any | M | — | A5 AA | CLOSED 67a4349 |
 | P0-02 | Spike A: engine process, bitmap channel (pipe or shared memory), kill, restart | mac | M | P0-01 | A10 | CLOSED f54df03 |
 | P0-03 | Spike B: pixel-exact textures at 1×, 2×, 1.5×; smooth scrolling; tiles | mac | M | P0-01 | A9.3 | IN-PROGRESS |
-| P0-04 | Spike C: fonts + raster + scene draw like `$SRC` (oracle bar, maths crate, speed) | any | M | P0-01, P0-07 | A17.3 R:engine | TODO |
-| P0-05 | Spike D: control channel drives egui by `$SRC` test ids, reads pixels, drops files | mac | M | P0-01 | A17.4 | TODO |
-| P0-06 | `$SRC` baselines: perf numbers, real v1.0 settings, data folder, E2E run | mac | M | P0-01 | A13 A16 | TODO |
-| P0-07 | Corpus and oracle export | mac | M | P0-01 | A17.3 | TODO |
-| P0-08 | Spike E: look and footprint of an `egui` shell against the design | mac | M | P0-01, P0-06 | A16 A21 | TODO |
-| P1-01 | Contracts, `engine-base` scene types + JS number helpers, test-support | any | M | P0-04 | A5 A7.1 A17.3 R:engine | TODO |
+| P0-04 | Spike C: fonts + raster + scene draw like `$SRC` (oracle bar, maths crate, speed) | any | M | P0-01, P0-07 | A17.3 R:engine | CLOSED 94b5e30 |
+| P0-05 | Spike D: control channel drives egui by `$SRC` test ids, reads pixels, drops files | mac | M | P0-01 | A17.4 | CLOSED 4942b5e |
+| P0-06 | `$SRC` baselines: perf numbers, real v1.0 settings, data folder, E2E run | mac | M | P0-01 | A13 A16 | CLOSED 767a1b4 |
+| P0-07 | Corpus and oracle export | mac | M | P0-01 | A17.3 | CLOSED 21406a1 |
+| P0-08 | Spike E: look and footprint of an `egui` shell against the design | mac | M | P0-01, P0-06 | A16 A21 | CLOSED 25e42fe |
+| P1-01 | Contracts, `engine-base` scene types + JS number helpers, test-support | any | M | P0-04 | A5 A7.1 A17.3 R:engine | CLOSED 8ad4db2 |
 | P1-02 | Package: bounded XML, OPC/ZIP with limits, CFB | any | M | P1-01, P4-01 | A5.4 R:engine | TODO |
 | P1-03 | Crypto: hashes, AES, ECMA-376 Agile/Standard, legacy RC4/XOR | any | S | P1-02 | A5.4 R:engine | TODO |
 | P1-04 | Images: PNG, JPEG (baseline, progressive, reduced), GIF, BMP, metafiles | any | M | P1-01 | A5.4 A17.3 R:engine | TODO |
@@ -44,7 +44,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P3-07 | Figma `.fig`: container, kiwi, scene | any | M | P3-06 | A5.4 A12 A17.3 R:engine | TODO |
 | P3-08 | Whole engine: every kind, contract suite (in process and engine process), full oracle, `vd-dev` | any | M | P1-07, P2-04, P2-05, P2-06, P2-08, P3-04, P3-07, P4-08 | A5.4 A7.1 A17.3 | TODO |
 | P3-09 | Engine performance vs `$SRC` | mac | M | P3-08, P0-06 | A16 | TODO |
-| P4-01 | `doc-rules`, `formats`, `redact` | any | S | P1-01 | A5.3 A13 | TODO |
+| P4-01 | `doc-rules`, `formats`, `redact` | any | S | P1-01 | A5.3 A13 | CLOSED f5c0c09 |
 | P4-02 | `paged-view` + `grid-view` | any | S | P4-01 | A5.3 A9.3 A9.4 | TODO |
 | P4-03 | `search` library | any | S | P4-01 | A5.3 | TODO |
 | P4-04 | `viewer-model`: outline, show rules, tabs, notifications, keymap, palette, menus | any | S | P4-02, P4-03 | A5.3 A14 | TODO |
