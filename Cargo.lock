@@ -3252,6 +3252,7 @@ dependencies = [
  "vd-contracts",
  "vd-engine-base",
  "vd-engine-office",
+ "vd-engine-pdf",
  "vd-formats",
  "vd-test-support",
 ]

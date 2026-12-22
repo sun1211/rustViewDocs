@@ -66,6 +66,7 @@ impl<'a> Lexer<'a> {
     /// Skips white space and `%` comments.
     pub fn skip_ws(&mut self) {
         while let Some(c) = self.peek() {
+            // Every branch but the last consumes a byte
             if is_ws(c) {
                 self.pos = next(self.pos);
             } else if c == b'%' {
@@ -135,6 +136,7 @@ impl<'a> Lexer<'a> {
     fn read_name(&mut self) -> String {
         // Skip the slash, then take regular characters
         self.pos = next(self.pos);
+        // One character per byte, so no encoding is assumed
         let mut s = String::new();
         while let Some(c) = self.peek().filter(|&c| is_regular(c)) {
             // "#xx" with two hex digits is one byte
@@ -165,6 +167,7 @@ impl<'a> Lexer<'a> {
             self.pos = next(self.pos);
         }
         let word: String = self.data.get(start..self.pos).unwrap_or_default().iter().map(|&b| char::from(b)).collect();
+        // Three words are values; the rest are operators or structure
         match word.as_str() {
             "true" => PdfObj::Bool(true),
             "false" => PdfObj::Bool(false),
@@ -270,6 +273,7 @@ impl<'a> Lexer<'a> {
     /// Reads a `( … )` string with escapes and balanced parentheses.
     fn read_literal_string(&mut self) -> Vec<u8> {
         let mut out = Vec::new();
+        // Balanced parentheses nest without escapes
         let mut depth = 1_usize;
         self.pos = next(self.pos);
         // Walk to the matching close parenthesis; an unterminated string ends at the end of the window
@@ -343,11 +347,13 @@ impl<'a> Lexer<'a> {
                 break;
             }
             let Some(v) = hex_val(c) else { continue };
+            // The first digit of a pair waits for the second
             match hi.take() {
                 None => hi = Some(v),
                 Some(h) => out.push(h.wrapping_mul(16).wrapping_add(v)),
             }
         }
+        // A lone last digit is the high half of a byte
         if let Some(h) = hi {
             out.push(h.wrapping_mul(16));
         }
@@ -375,6 +381,7 @@ impl<'a> Lexer<'a> {
                 self.pos = save;
                 break;
             }
+            // References and nested containers are elements like any other
             out.push(o);
         }
         Ok(out)
@@ -387,7 +394,8 @@ impl<'a> Lexer<'a> {
 
     /// Reads dictionary entries up to `>>`; damaged entries (a non-name key, a missing value) are skipped.
     fn read_dict_body(&mut self, refs: bool, depth: u32) -> Result<PdfDict, EngineError> {
-        let structural = |o: &PdfObj| matches!(o, PdfObj::Keyword(w) if matches!(&**w, "endobj" | "stream" | "endstream"));
+        let structural =
+            |o: &PdfObj| matches!(o, PdfObj::Keyword(w) if matches!(&**w, "endobj" | "stream" | "endstream"));
         let mut map = PdfDict::new();
         loop {
             self.skip_ws();
@@ -419,6 +427,7 @@ impl<'a> Lexer<'a> {
                 self.pos = value_start;
                 break;
             }
+            // A repeated key keeps its first place and takes the newest value
             map.insert(key.to_string(), value);
         }
         Ok(map)
@@ -428,6 +437,7 @@ impl<'a> Lexer<'a> {
 /// Finds `pattern` in `data` from `from` (inclusive) before `to` (exclusive).
 #[must_use]
 pub fn index_of_bytes(data: &[u8], pattern: &[u8], from: usize, to: usize) -> Option<usize> {
+    // An empty or inverted range finds nothing
     let window = data.get(from..to.min(data.len()))?;
     let first = *pattern.first()?;
     let mut at = 0;
@@ -487,14 +497,15 @@ pub fn read_indirect_object(
     if let PdfObj::Dict(dict) = &obj {
         lex.skip_ws();
         let after = lex.pos.saturating_add(6);
-        let is_stream = data.get(lex.pos..after) == Some(b"stream".as_slice())
-            && !data.get(after).is_some_and(|&c| is_regular(c));
+        let is_stream =
+            data.get(lex.pos..after) == Some(b"stream".as_slice()) && !data.get(after).is_some_and(|&c| is_regular(c));
         if is_stream {
             let length = resolve_length(crate::objects::entry(dict, "Length"))?;
             let raw = read_stream_bytes(data, after, length);
             obj = PdfObj::Stream(Arc::new(PdfStream { dict: dict.clone(), raw, num, gen_num }));
         }
     }
+    // Anything else is returned as it was read
     Ok(Some(IndirectObject { num, gen_num, obj }))
 }
 
@@ -530,5 +541,6 @@ fn read_stream_bytes(data: &Arc<[u8]>, from: usize, length: Option<f64>) -> Byte
     if stop > start && data.get(stop.wrapping_sub(1)) == Some(&13) {
         stop = stop.saturating_sub(1);
     }
+    // The data runs up to the end marker
     Bytes::slice(data, start, stop)
 }

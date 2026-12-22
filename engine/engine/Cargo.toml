@@ -12,6 +12,7 @@ workspace = true
 vd-contracts = { path = "../../crates/contracts" }
 vd-engine-base = { path = "../base" }
 vd-engine-office = { path = "../office" }
+vd-engine-pdf = { path = "../pdf" }
 vd-formats = { path = "../../libs/formats" }
 
 [dev-dependencies]

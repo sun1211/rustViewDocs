@@ -138,6 +138,7 @@ fn position(offset: f64, len: usize) -> Option<usize> {
 impl PdfDocument {
     /// Opens a file. Typed errors only: corrupt, needs a password, wrong password, limit, unsupported.
     pub fn open(data: Arc<[u8]>, password: Option<&str>, limits: PdfLimits) -> Result<Self, EngineError> {
+        // Empty caches and no security handler until the file is read
         let doc = Self {
             data,
             limits,
@@ -153,7 +154,9 @@ impl PdfDocument {
             encrypt_num: Cell::new(-1),
             rebuilt: Cell::new(false),
         };
+        // Reading, authenticating and repairing happen in one pass
         doc.init(password)?;
+        // Only a fully opened document is handed out
         Ok(doc)
     }
 
@@ -182,6 +185,7 @@ impl PdfDocument {
     /// Records a warning (repeats are counted).
     pub fn warn(&self, code: WarningCode) {
         let mut warnings = self.warnings.borrow_mut();
+        // One entry per code, counting repeats
         match warnings.iter_mut().find(|w| w.code == code) {
             Some(w) => w.count = w.count.saturating_add(1),
             None => warnings.push(Warning { code, count: 1 }),
@@ -309,6 +313,7 @@ impl PdfDocument {
     fn object_at(&self, num: i64, at: usize) -> Result<Option<PdfObj>, EngineError> {
         let length = |o: &PdfObj| Ok(self.resolve(o)?.int());
         let found = read_indirect_object(&self.data, at, &length)?;
+        // A header naming another number means the offset is wrong
         match found.filter(|r| r.num == num) {
             Some(r) => self.decrypt_object(&r.obj, num, r.gen_num).map(Some),
             None => Ok(None),
@@ -339,7 +344,9 @@ impl PdfDocument {
 
     /// Loads an object after a rebuild: the offsets come from the scan, so they are exact and need no second try.
     fn reload(&self, num: i64) -> Result<PdfObj, EngineError> {
+        // The borrow ends before loading, which may look up other objects
         let found = self.xref.borrow().map.get(&num).copied();
+        // Only listed, used entries have anything to load
         match found {
             Some(XrefEntry::At(offset)) => match position(offset, self.data.len()) {
                 Some(at) => Ok(self.object_at(num, at)?.unwrap_or_default()),
@@ -377,6 +384,7 @@ impl PdfDocument {
         // Guard against a cycle (an object stream listed inside itself) while loading it
         self.obj_stms.borrow_mut().insert(stream, None);
         let mut result = None;
+        // Anything but a stream stays cached as unusable
         if let PdfObj::Stream(s) = self.get(stream)? {
             let data = self.bytes(&s)?;
             let n = self.num(&s.dict, "N")?.unwrap_or(0.0);
@@ -415,6 +423,7 @@ impl PdfDocument {
 
     /// Recursive worker (the parser bounds the nesting): rebuilds containers around decrypted strings.
     fn decrypt_value(&self, sec: &SecurityHandler, o: &PdfObj, num: i64, gen_num: i64) -> Result<PdfObj, EngineError> {
+        // Only strings and stream data are ever encrypted
         Ok(match o {
             PdfObj::String(s) => PdfObj::String(sec.decrypt_string(num, gen_num, s).into()),
             PdfObj::Array(a) => {
@@ -468,6 +477,7 @@ impl PdfDocument {
             _ => -1,
         });
         let dict = self.dict(&encrypt)?.ok_or_else(|| corrupt("unreadable /Encrypt dictionary"))?;
+        // The first file identifier is part of the key in revisions 2 to 4
         let ids = self.resolve(entry(&trailer, "ID"))?;
         let first_id = match ids.as_array().and_then(<[PdfObj]>::first) {
             Some(id) => self.resolve(id)?.as_string().map(<[u8]>::to_vec).unwrap_or_default(),
@@ -501,11 +511,13 @@ impl PdfDocument {
             return Ok(r);
         }
         let deeper = depth.saturating_add(1);
+        // Containers are rebuilt with their entries resolved one level deeper
         Ok(match &r {
             PdfObj::Array(a) => {
                 let items: Result<Vec<_>, _> = a.iter().map(|x| self.resolve_deep(x, deeper, budget)).collect();
                 PdfObj::Array(items?.into())
             }
+            // Keys are names and stay as they are
             PdfObj::Dict(d) => {
                 let mut map = PdfDict::new();
                 for (k, v) in d.iter() {
@@ -586,6 +598,7 @@ impl PdfDocument {
             } else {
                 self.read_xref_stream(lex.pos)?
             };
+            // An unreadable reading of the offset lets the other one be tried
             if section.is_some() {
                 return Ok(section);
             }
@@ -595,6 +608,7 @@ impl PdfDocument {
 
     /// Refuses one entry more than the cap.
     fn check_room(&self, size: usize) -> Result<(), EngineError> {
+        // The table may reach the cap but not pass it
         if size < self.limits.max_objects {
             return Ok(());
         }
@@ -605,10 +619,12 @@ impl PdfDocument {
     /// Adds an entry only when the number has none yet (sections are read newest first, so the first one wins).
     fn add_entry(&self, num: i64, e: XrefEntry) -> Result<(), EngineError> {
         let mut xref = self.xref.borrow_mut();
+        // A newer section already listed this number
         if xref.map.contains_key(&num) {
             return Ok(());
         }
         self.check_room(xref.order.len())?;
+        // The cap holds for every listing path
         xref.set(num, e);
         Ok(())
     }
@@ -622,7 +638,8 @@ impl PdfDocument {
             if lex.peek_byte() == Some(b't') {
                 break;
             }
-            let (PdfObj::Num(mut start), PdfObj::Num(count)) = (lex.read_object(false)?, lex.read_object(false)?) else {
+            let (PdfObj::Num(mut start), PdfObj::Num(count)) = (lex.read_object(false)?, lex.read_object(false)?)
+            else {
                 return Ok(None);
             };
             if start.fract() != 0.0 || count.fract() != 0.0 || count < 0.0 {
@@ -650,6 +667,7 @@ impl PdfDocument {
                 }
             }
         }
+        // The trailer dictionary ends the table
         let keyword = lex.read_object(false)?;
         if !matches!(&keyword, PdfObj::Keyword(w) if &**w == "trailer") {
             return Ok(None);
@@ -693,14 +711,15 @@ impl PdfDocument {
                 let Some(bytes) = rows.next() else { break };
                 let mut at = 0_usize;
                 // Big-endian field of width n; a zero width means the default value
-                let [kind, second, third] = [(widths[0], 1.0), (widths[1], 0.0), (widths[2], 0.0)].map(|(n, default)| {
-                    if n == 0 {
-                        return default;
-                    }
-                    let field = bytes.get(at..at.saturating_add(n)).unwrap_or_default();
-                    at = at.saturating_add(n);
-                    field.iter().fold(0.0_f64, |v, &b| v * 256.0 + f64::from(b))
-                });
+                let [kind, second, third] =
+                    [(widths[0], 1.0), (widths[1], 0.0), (widths[2], 0.0)].map(|(n, default)| {
+                        if n == 0 {
+                            return default;
+                        }
+                        let field = bytes.get(at..at.saturating_add(n)).unwrap_or_default();
+                        at = at.saturating_add(n);
+                        field.iter().fold(0.0_f64, |v, &b| v * 256.0 + f64::from(b))
+                    });
                 let num = (first as i64).saturating_add(i64::try_from(i).unwrap_or(i64::MAX));
                 // Types 0, 1 and 2: free, at an offset, inside an object stream (others are ignored)
                 if kind == 0.0 {
@@ -745,12 +764,14 @@ impl PdfDocument {
                 found.push(dict);
             }
         }
+        // Walked newest first, so a key keeps the value of the latest trailer
         let mut trailer = PdfDict::new();
         for dict in found.iter().rev() {
             for (k, v) in dict.iter() {
                 trailer.entry(k.clone()).or_insert_with(|| v.clone());
             }
         }
+        // Cross-reference-stream files have no trailer keyword at all
         let has_root = trailer.contains_key("Root");
         self.trailer.replace(Arc::new(trailer));
         // 3. No usable trailer (cross-reference-stream files): take it from an /XRef stream, else find the catalog
@@ -770,6 +791,7 @@ impl PdfDocument {
         for (num, e) in entries.into_iter().filter(|(_, e)| matches!(e, XrefEntry::At(_))).take(500_000) {
             let XrefEntry::At(offset) = e else { continue };
             let Some(at) = position(offset, self.data.len()) else { continue };
+            // No length lookups here: there is no trusted table yet
             let found = read_indirect_object(&self.data, at, &|_| Ok(None))?;
             let Some(dict) = found.and_then(|r| r.obj.as_dict().cloned()) else { continue };
             let kind = entry(&dict, "Type").as_name();
@@ -784,6 +806,7 @@ impl PdfDocument {
                 catalog = Some(num);
             }
         }
+        // A /Root already named wins over the scanned catalog
         if let Some(num) = catalog {
             trailer.entry("Root".to_owned()).or_insert(PdfObj::Ref(PdfRef { num, gen_num: 0 }));
         }
@@ -807,6 +830,7 @@ impl PdfDocument {
             }
         }
         for stream in streams {
+            // A stream that cannot be decoded lists nothing
             let Some(os) = self.object_stream(stream)? else { continue };
             let mut xref = self.xref.borrow_mut();
             // Each listed number maps to (stream, index) unless the scan found a top-level object of that number
@@ -825,6 +849,7 @@ impl PdfDocument {
         if self.trailer().contains_key("Root") {
             return Ok(());
         }
+        // Only compressed entries: top-level objects were already searched
         let entries = self.xref.borrow().entries();
         let compressed = entries.into_iter().filter(|(_, e)| matches!(e, XrefEntry::Within { .. }));
         for (num, _) in compressed.take(200_000) {

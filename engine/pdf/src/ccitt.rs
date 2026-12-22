@@ -68,6 +68,7 @@ fn table(term: &'static str, makeup: &'static str) -> Table {
             (key, first.saturating_add(step.saturating_mul(i)))
         })
     };
+    // Terminating, colour make-up and shared extended codes make one table
     list(term, 0, 1).chain(list(makeup, 64, 64)).chain(list(EXT_MAKEUP, 1792, 64)).collect()
 }
 
@@ -85,7 +86,7 @@ impl Bits<'_> {
     /// The bit at `p`, if the data reaches it.
     fn at(&self, p: usize) -> Option<u32> {
         let byte = self.data.get(p >> 3)?;
-        Some(u32::from(byte >> (7 - (p & 7))) & 1)
+        Some(u32::from(byte >> (!p & 7)) & 1)
     }
 
     /// Next bit, `None` past the end.
@@ -150,6 +151,7 @@ impl Tables {
 #[must_use]
 pub fn decode_ccitt(data: &[u8], p: &CcittParams, expected_rows: f64) -> Option<Vec<u8>> {
     let columns = p.columns;
+    // Both numbers come from the file: refused before anything is allocated
     if columns.fract() != 0.0 || !(1.0..=MAX_COLUMNS).contains(&columns) {
         return None;
     }
@@ -167,7 +169,7 @@ pub fn decode_ccitt(data: &[u8], p: &CcittParams, expected_rows: f64) -> Option<
     let tables = Tables { white: table(WHITE_TERM, WHITE_MAKEUP), black: table(BLACK_TERM, BLACK_MAKEUP) };
     let mut b = Bits { data, pos: 0 };
     let mut reference = vec![columns, columns];
-    let mut rows = 0;
+    let mut rows = 0_usize;
     // One iteration per row; a bad code ends the picture (remaining rows stay white)
     for row in out.chunks_mut(row_bytes).take(wanted) {
         let Some(one_d) = row_header(&mut b, p) else { break };
@@ -188,7 +190,7 @@ pub fn decode_ccitt(data: &[u8], p: &CcittParams, expected_rows: f64) -> Option<
         if !closed {
             reference.push(columns);
         }
-        rows += 1;
+        rows = rows.saturating_add(1);
         if !ok {
             break;
         }
@@ -202,6 +204,7 @@ fn row_header(b: &mut Bits, p: &CcittParams) -> Option<bool> {
     if p.byte_align {
         b.align();
     }
+    // K = 0 is always one-dimensional, K < 0 never
     let mut one_d = p.k == 0.0;
     if p.k >= 0.0 {
         // Skip fill zeros then an EOL (000000000001); with K > 0 a tag bit then says 1-D (1) or 2-D (0)
@@ -321,6 +324,7 @@ fn decode_2d(b: &mut Bits, tables: &Tables, columns: usize, reference: &[usize],
     let width = columns as i64;
     let mut black = false;
     let mut bi = 0_usize;
+    // A reference position past the list is the right edge
     let at = |i: usize| reference.get(i).map_or(width, |&x| x as i64);
     // Reads mode codes until the row is complete; the count bounds codes that do not move forward
     for _ in 0..columns.saturating_mul(4).saturating_add(16) {
@@ -328,11 +332,11 @@ fn decode_2d(b: &mut Bits, tables: &Tables, columns: usize, reference: &[usize],
             break;
         }
         // b1: first reference change right of a0 whose colour is opposite to the current one (even = white→black)
-        while bi > 0 && at(bi - 1) > a0 {
-            bi -= 1;
+        while bi > 0 && at(bi.wrapping_sub(1)) > a0 {
+            bi = bi.saturating_sub(1);
         }
         while bi < reference.len() && (at(bi) <= a0 || (bi & 1) != usize::from(black)) {
-            bi += 1;
+            bi = bi.saturating_add(1);
         }
         let (b1, b2) = (at(bi), at(bi.saturating_add(1)));
         let mut push = |x: i64| changes.push(x.clamp(0, width) as usize);

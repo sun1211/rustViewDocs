@@ -92,6 +92,7 @@ impl PdfObj {
     /// The dictionary of a dictionary or of a stream.
     #[must_use]
     pub fn as_dict(&self) -> Option<&Arc<PdfDict>> {
+        // A stream answers with its own dictionary
         match self {
             Self::Dict(d) => Some(d),
             Self::Stream(s) => Some(&s.dict),
@@ -102,6 +103,7 @@ impl PdfObj {
     /// The elements of an array.
     #[must_use]
     pub fn as_array(&self) -> Option<&[PdfObj]> {
+        // No other object counts as an array
         match self {
             Self::Array(a) => Some(a),
             _ => None,
@@ -111,6 +113,7 @@ impl PdfObj {
     /// The text of a name object.
     #[must_use]
     pub fn as_name(&self) -> Option<&str> {
+        // Strings are not names
         match self {
             Self::Name(n) => Some(n),
             _ => None,
@@ -120,6 +123,7 @@ impl PdfObj {
     /// The bytes of a string object.
     #[must_use]
     pub fn as_string(&self) -> Option<&[u8]> {
+        // Names are not strings
         match self {
             Self::String(s) => Some(s),
             _ => None,
@@ -129,6 +133,7 @@ impl PdfObj {
     /// A finite number.
     #[must_use]
     pub fn number(&self) -> Option<f64> {
+        // Overflowed numbers are treated as absent
         match self {
             Self::Num(n) if n.is_finite() => Some(*n),
             _ => None,
@@ -180,8 +185,8 @@ fn pdf_doc_char(byte: u8) -> char {
     // 0x80..=0x9e: punctuation, ligatures and extended letters
     const HIGH: [u16; 31] = [
         0x2022, 0x2020, 0x2021, 0x2026, 0x2014, 0x2013, 0x192, 0x2044, 0x2039, 0x203a, 0x2212, 0x2030, 0x201e, 0x201c,
-        0x201d, 0x2018, 0x2019, 0x201a, 0x2122, 0xfb01, 0xfb02, 0x141, 0x152, 0x160, 0x178, 0x17d, 0x131, 0x142,
-        0x153, 0x161, 0x17e,
+        0x201d, 0x2018, 0x2019, 0x201a, 0x2122, 0xfb01, 0xfb02, 0x141, 0x152, 0x160, 0x178, 0x17d, 0x131, 0x142, 0x153,
+        0x161, 0x17e,
     ];
     let mapped = match byte {
         0x18..=0x1f => LOW.get(usize::from(byte.wrapping_sub(0x18))).copied(),

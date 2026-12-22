@@ -61,6 +61,7 @@ const MAX_FILTERS: usize = 16;
 /// Full filter name for an inline-image abbreviation (ISO 32000-2 Table 93); other names pass through.
 #[must_use]
 pub fn filter_name(name: &str) -> &str {
+    // Inline images abbreviate filter names
     match name {
         "Fl" => "FlateDecode",
         "LZW" => "LZWDecode",
@@ -69,6 +70,7 @@ pub fn filter_name(name: &str) -> &str {
         "RL" => "RunLengthDecode",
         "CCF" => "CCITTFaxDecode",
         "DCT" => "DCTDecode",
+        // Full names are used everywhere else
         _ => name,
     }
 }
@@ -92,6 +94,7 @@ pub(crate) fn filter_chain(dict: &PdfDict, resolve: &Resolve) -> Result<Vec<Filt
     let (names, parms) = (listed(&f)?, listed(&p)?);
     // A single parameter dictionary belongs to a single filter; arrays are matched by position
     let parms_at = |i: usize| if f.as_array().is_some() || i == 0 { parms.get(i) } else { None };
+    // Entries that are not names are skipped but keep their position
     Ok(names
         .iter()
         .enumerate()
@@ -129,6 +132,7 @@ pub fn decode_stream(stream: &PdfStream, resolve: &Resolve, max_output: usize) -
             data = Some(out.data);
         }
     }
+    // With no filter applied the raw bytes are the result
     Ok(DecodedStream { data: data.unwrap_or_else(|| stream.raw.to_vec()), image, partial })
 }
 
@@ -140,6 +144,7 @@ fn apply_filter(
     resolve: &Resolve,
     max: usize,
 ) -> Result<Option<Decoded>, EngineError> {
+    // Only Flate and LZW take a predictor
     Ok(Some(match name {
         "FlateDecode" => {
             let r = inflate(data, max)?;
@@ -160,6 +165,7 @@ fn apply_filter(
 
 /// A resolved number of the decode parameters.
 fn number(parms: Option<&PdfDict>, key: &str, resolve: &Resolve) -> Result<Option<f64>, EngineError> {
+    // No parameter dictionary means every default
     match parms {
         Some(p) => Ok(resolve(entry(p, key))?.number()),
         None => Ok(None),
@@ -174,6 +180,7 @@ fn too_long(value: usize, max: usize) -> EngineError {
 /// Appends to a decoder's output, refusing to pass the cap before anything grows.
 fn append(out: &mut Vec<u8>, bytes: &[u8], max: usize) -> Result<(), EngineError> {
     let need = out.len().saturating_add(bytes.len());
+    // The cap is checked before the buffer grows
     if need > max {
         return Err(too_long(need, max));
     }
@@ -221,7 +228,11 @@ pub fn inflate(data: &[u8], max: usize) -> Result<Decoded, EngineError> {
     // 1. Skip a valid two-byte zlib header (six bytes with a preset dictionary); otherwise the bytes are raw deflate
     let start = match data {
         [method, flags, ..] if method & 0x0f == 8 && u16::from_be_bytes([*method, *flags]).is_multiple_of(31) => {
-            if flags & 0x20 != 0 { 6 } else { 2 }
+            if flags & 0x20 != 0 {
+                6
+            } else {
+                2
+            }
         }
         _ => 0,
     };
@@ -256,7 +267,9 @@ impl LzwTable {
     }
 
     fn set(&mut self, code: usize, prefix: usize, suffix: u8) {
+        // A string is one byte longer than its prefix
         let length = self.length.get(prefix).copied().unwrap_or(0).wrapping_add(1);
+        // All three arrays have one slot per code
         if let (Some(p), Some(s), Some(l)) =
             (self.prefix.get_mut(code), self.suffix.get_mut(code), self.length.get_mut(code))
         {
@@ -275,6 +288,7 @@ impl LzwTable {
             *slot = self.suffix.get(c).copied().unwrap_or(0);
             c = usize::from(self.prefix.get(c).copied().unwrap_or(0));
         }
+        // The finished string counts against the cap like any output
         append(out, &tmp, max)?;
         Ok(tmp.first().copied().unwrap_or(0))
     }
@@ -282,6 +296,7 @@ impl LzwTable {
 
 /// LZW decoding (§7.4.4): 9–12 bit codes, clear = 256, end = 257, optional early change.
 pub fn lzw_decode(data: &[u8], early: bool, max: usize) -> Result<Decoded, EngineError> {
+    // Codes start at 9 bits with 258 as the first free entry
     let mut table = LzwTable::new();
     let mut out = Vec::new();
     let (mut next_code, mut code_len) = (258_usize, 9_u32);
@@ -352,6 +367,7 @@ pub fn lzw_decode(data: &[u8], early: bool, max: usize) -> Result<Decoded, Engin
 
 /// ASCII85 decoding (§7.4.3): five characters make four bytes; `z` is four zero bytes; `~>` ends the data.
 fn ascii85(data: &[u8], max: usize) -> Result<Decoded, EngineError> {
+    // Output grows only through `append`, which holds the cap
     let mut out = Vec::new();
     let mut group = Vec::with_capacity(5);
     // A group of n characters (2..5) yields n-1 bytes after padding with 'u' (84)
@@ -398,6 +414,7 @@ fn ascii_hex(data: &[u8], max: usize) -> Result<Decoded, EngineError> {
             Some(h) => append(&mut out, &[h.wrapping_mul(16).wrapping_add(v)], max)?,
         }
     }
+    // An odd last digit is the high half of a byte
     if let Some(h) = hi {
         append(&mut out, &[h.wrapping_mul(16)], max)?;
     }
@@ -465,6 +482,7 @@ fn predict(data: Vec<u8>, parms: Option<&PdfDict>, resolve: &Resolve, max: usize
 
 /// Undoes the PNG row filters into `size` bytes.
 fn png_predict(data: &[u8], row: usize, step: usize, size: usize) -> Vec<u8> {
+    // The caller checked `size` against the cap
     let mut out = vec![0_u8; size];
     for (r, filtered) in data.chunks(row.saturating_add(1)).enumerate() {
         let (done, rest) = out.split_at_mut(r.saturating_mul(row));
@@ -474,10 +492,12 @@ fn png_predict(data: &[u8], row: usize, step: usize, size: usize) -> Vec<u8> {
         // The last row of a truncated stream may be short: missing bytes read as 0
         for i in 0..row {
             let x = filtered.get(i.saturating_add(1)).copied().unwrap_or(0);
+            // Neighbours outside the picture read as 0
             let left = i.checked_sub(step);
             let a = left.and_then(|l| cur.get(l)).copied().unwrap_or(0);
             let b = prev.and_then(|p| p.get(i)).copied().unwrap_or(0);
             let c = left.and_then(|l| prev?.get(l)).copied().unwrap_or(0);
+            // Sub, Up, Average, Paeth; any other type stores the byte as it is
             let add = match kind {
                 1 => a,
                 2 => b,
@@ -495,9 +515,11 @@ fn png_predict(data: &[u8], row: usize, step: usize, size: usize) -> Vec<u8> {
 
 /// Paeth: the neighbour closest to a + b - c.
 fn paeth(a: u8, b: u8, c: u8) -> u8 {
+    // The estimate from the left, upper and upper-left neighbours
     let p = i16::from(a).wrapping_add(b.into()).wrapping_sub(c.into());
     let distance = |v: u8| p.wrapping_sub(v.into()).unsigned_abs();
     let (pa, pb, pc) = (distance(a), distance(b), distance(c));
+    // Ties go to the left, then the upper neighbour
     if pa <= pb && pa <= pc {
         a
     } else if pb <= pc {
@@ -510,6 +532,7 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
 /// TIFF predictor 2: each sample is the difference to the one `colors` samples to its left. Only 8 and 16 bit samples
 /// are handled; packed samples are left as they are.
 fn tiff_predict(mut data: Vec<u8>, row: usize, colors: usize, bpc: usize) -> Vec<u8> {
+    // Every whole row restarts from its own first samples
     for line in data.chunks_exact_mut(row.max(1)) {
         if bpc == 8 {
             for i in colors..line.len() {
@@ -526,6 +549,7 @@ fn tiff_predict(mut data: Vec<u8>, row: usize, colors: usize, bpc: usize) -> Vec
                     Some(&[hi, lo]) => u16::from_be_bytes([hi, lo]),
                     _ => 0,
                 };
+                // Sixteen-bit samples add modulo 2^16
                 let sum = pair(line, o).wrapping_add(pair(line, o.wrapping_sub(back)));
                 if let Some(slot) = line.get_mut(o..o.saturating_add(2)) {
                     slot.copy_from_slice(&sum.to_be_bytes());

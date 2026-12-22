@@ -171,6 +171,7 @@ fn crypt_filters(dict: &PdfDict) -> (Method, Method) {
             _ => Method::None,
         }
     };
+    // Streams and strings may name different filters
     (method_of("StmF"), method_of("StrF"))
 }
 
@@ -215,12 +216,14 @@ fn file_key_r234(p: &Legacy, padded_user: &[u8]) -> Vec<u8> {
             hash = md5(&hash);
         }
     }
+    // The key is the first `length` bytes
     hash.truncate(p.length);
     hash
 }
 
 /// True when the first `n` bytes of both exist and are equal, compared without stopping early.
 fn same(a: &[u8], b: &[u8], n: usize) -> bool {
+    // A value shorter than asked for never matches
     match (a.get(..n), b.get(..n)) {
         (Some(a), Some(b)) => a.iter().zip(b).fold(0, |all, (a, b)| all | (a ^ b)) == 0,
         _ => false,
@@ -265,6 +268,7 @@ fn auth_r234(p: &Legacy, password: &str) -> Option<Vec<u8>> {
             recovered = rc4(&xored(&hash, pass), &recovered);
         }
     }
+    // What /O decrypted to is tried as the user password
     let key = file_key_r234(p, &recovered);
     user_matches(p, &key).then_some(key)
 }
@@ -279,7 +283,7 @@ fn hash_r56(revision: f64, password: &[u8], salt: &[u8], udata: &[u8]) -> Result
         return Ok(k);
     }
     // R6: at least 64 rounds of AES-128-CBC over 64 copies of (password, K, udata)
-    let mut round = 0;
+    let mut round = 0_usize;
     loop {
         let repeated = [password, &k, udata].concat().repeat(64);
         // K is at least 32 bytes: the first 16 are the key, the next 16 the vector
@@ -293,9 +297,9 @@ fn hash_r56(revision: f64, password: &[u8], salt: &[u8], udata: &[u8]) -> Result
             1 => sha384(&e),
             _ => sha512(&e),
         };
-        round += 1;
+        round = round.saturating_add(1);
         // Stop after round 64 once the last byte of E is no more than (rounds − 32)
-        if round >= 64 && usize::from(e.last().copied().unwrap_or(0)) <= round - 32 {
+        if round >= 64 && usize::from(e.last().copied().unwrap_or(0)) <= round.saturating_sub(32) {
             break;
         }
         if round > MAX_HASH_ROUNDS {
