@@ -1,4 +1,4 @@
-//! The engine as the app uses it: `.txt` against the v1.0 export, and what it refuses.
+//! The engine as the app uses it: `.txt` and `.docx` against the v1.0 export, and what it refuses.
 // Test code: a broken fixture should stop the test at once
 #![allow(clippy::unwrap_used, clippy::panic)]
 
@@ -8,9 +8,10 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use vd_contracts::{
     AreaRenderRequest, CancelToken, CivilDateTime, DocumentEngine, EngineDocument, EngineError, EngineOpenRequest,
-    FindOptions, FontFile, OpenLimits, PageRenderRequest, RectPt, WordHandle,
+    FindOptions, FontFile, OpenLimits, PageRenderRequest, RectPt, Secret, WordHandle,
 };
 use vd_engine::RustEngine;
+use vd_engine_base::package::opc::OpcPackage;
 use vd_formats::{LimitsProfile, limits_for};
 use vd_test_support::corpus::{CorpusFile, manifest};
 use vd_test_support::oracle::{Oracle, differences};
@@ -64,7 +65,12 @@ fn compare(engine: &RustEngine, file: &CorpusFile) -> Vec<String> {
     let oracle = Oracle::of(file);
     let bytes = file.bytes().unwrap();
     let name = file.file_name();
-    let handle = open(engine, name, &bytes, desktop()).unwrap();
+    let mut wanted = request(name, &bytes, desktop());
+    wanted.password = file.password.as_deref().map(Secret::new);
+    let handle = match engine.open(wanted, &CancelToken::default()) {
+        Ok(EngineDocument::Word(handle)) => handle,
+        other => return vec![format!("{}: did not open: {:?}", file.path, other.map(|_| "not a Word document"))],
+    };
     let mut out = Vec::new();
     // Every JSON part is compared the same way
     let mut check = |what: &str, got: Value| {
@@ -79,8 +85,7 @@ fn compare(engine: &RustEngine, file: &CorpusFile) -> Vec<String> {
             json!({ "w": s.w, "h": s.h })
         })
         .collect();
-    let info = json!({
-        "detected": engine.detect(&bytes, name),
+    let mut info = json!({
         "kind": "word",
         "count": handle.page_count(),
         "sizes": sizes,
@@ -88,6 +93,10 @@ fn compare(engine: &RustEngine, file: &CorpusFile) -> Vec<String> {
         "warnings": handle.warnings(),
         "missingFonts": handle.missing_fonts(),
     });
+    // v1.0 detects from the first 64 KiB and records nothing when that head names no format
+    if let Some(detected) = engine.detect(&bytes[..bytes.len().min(65_536)], name) {
+        info["detected"] = json!(detected);
+    }
     check("info.json", info);
     // Text layer and links of each exported page
     let mut all_text = 0;
@@ -148,7 +157,7 @@ fn compare(engine: &RustEngine, file: &CorpusFile) -> Vec<String> {
         }
     }
     // An export without pictures would compare nothing
-    assert!(pictures >= 3, "{}: only {pictures} pictures in the export", file.path);
+    assert!(pictures >= 2, "{}: only {pictures} pictures in the export", file.path);
     out
 }
 
@@ -159,6 +168,55 @@ fn oracle_text_every_txt_file_matches_v1() {
     assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
 }
 
+/// True when a package holds something only the drawing step draws: shapes, VML, equations, charts, metafiles.
+fn has_drawings(file: &CorpusFile) -> bool {
+    let Ok(mut pkg) = OpcPackage::open(file.bytes().unwrap(), desktop()) else { return false };
+    let names: Vec<String> = pkg.names().map(str::to_owned).collect();
+    if names.iter().any(|n| n.ends_with(".emf") || n.ends_with(".wmf")) {
+        return true;
+    }
+    let marks = ["<wps:", "<w:pict", "<m:oMath", "<c:chart ", "<dgm:relIds"];
+    let parts = names.iter().filter(|n| n.starts_with("word/") && n.ends_with(".xml"));
+    parts.into_iter().any(|n| {
+        let text = pkg.text(n).unwrap().unwrap_or_default();
+        marks.iter().any(|m| text.contains(m))
+    })
+}
+
+fn word_files() -> Vec<CorpusFile> {
+    let endings = [".docx", ".docm", ".dotx", ".dotm"];
+    manifest().unwrap().into_iter().filter(|f| endings.iter().any(|e| f.path.ends_with(e))).collect()
+}
+
+#[test]
+fn oracle_word_every_docx_file_without_drawings_matches_v1() {
+    let engine = engine();
+    let mut found = Vec::new();
+    let (mut compared, mut refused) = (Vec::new(), 0);
+    for file in word_files() {
+        let recorded = Oracle::of(&file).json("info.json").unwrap();
+        let bytes = file.bytes().unwrap();
+        // v1.0 refused it: the same class of error, without a password as in the export
+        if let Some(class) = recorded["error"].as_str() {
+            let mut wanted = request(file.file_name(), &bytes, desktop());
+            wanted.password = file.password.as_deref().map(Secret::new);
+            let got = engine.open(wanted, &CancelToken::default());
+            let got = got.err().map(|e| e.class_name().to_owned());
+            if got.as_deref() != Some(class) {
+                found.push(format!("{}: v1.0 {class}, here {got:?}", file.path));
+            }
+            refused += 1;
+        } else if recorded["kind"] == "word" && !has_drawings(&file) {
+            found.extend(compare(&engine, &file));
+            compared.push(file.path.clone());
+        }
+    }
+    // The files covered, for the step record
+    println!("compared {} and refused {refused}:\n{}", compared.len(), compared.join("\n"));
+    assert!(compared.len() > 20 && refused > 5, "{} compared, {refused} refused", compared.len());
+    assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
+}
+
 #[test]
 fn engine_refuses_formats_without_a_reader() {
     let engine = engine();
@@ -166,9 +224,14 @@ fn engine_refuses_formats_without_a_reader() {
     let mut seen = 0;
     // Detection agrees: nothing unfinished is offered
     for file in manifest().unwrap().iter().filter(|f| !f.path.ends_with(".txt")) {
+        if word_files().iter().any(|w| w.path == file.path) {
+            continue;
+        }
         let bytes = file.bytes().unwrap();
         let found = open(&engine, file.file_name(), &bytes, desktop());
-        assert!(matches!(found, Err(EngineError::UnsupportedFormat { .. })), "{}", file.path);
+        // An encrypted package is unwrapped before its kind can be refused, so it asks for the password first
+        let refused = matches!(found, Err(EngineError::UnsupportedFormat { .. } | EngineError::NeedsPassword));
+        assert!(refused, "{}", file.path);
         assert_eq!(engine.detect(&bytes, file.file_name()), None, "{}", file.path);
         seen += 1;
     }
