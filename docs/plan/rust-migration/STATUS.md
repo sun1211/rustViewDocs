@@ -24,7 +24,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P1-02 | Package: bounded XML, OPC/ZIP with limits, CFB | any | M | P1-01, P4-01 | A5.4 R:engine | CLOSED 2575d99 |
 | P1-03 | Crypto: hashes, AES, ECMA-376 Agile/Standard, legacy RC4/XOR | any | S | P1-02 | A5.4 R:engine | CLOSED 503664f |
 | P1-04 | Images: PNG, JPEG (baseline, progressive, reduced), GIF, BMP, metafiles | any | M | P1-01 | A5.4 A17.3 R:engine | CLOSED ead12e0 |
-| P1-05 | Fonts: TrueType, font db, substitution, measurement, bidi; the font pack | any | M | P1-01 | A5.4 R:engine | IN-PROGRESS |
+| P1-05 | Fonts: TrueType, font db, substitution, measurement, bidi; the font pack | any | M | P1-01 | A5.4 R:engine | CLOSED ff9cf20 |
 | P1-06 | Raster, scene, paper themes, picture cache | any | M | P1-04, P1-05, P4-01 | A5.4 A17.3 R:engine | TODO |
 | P1-07 | Foundation hostile suite + proptest no-panic | any | S | P1-03, P1-06 | A12 R:engine | TODO |
 | P2-01 | `RustEngine` shell; Word model, layout, `WordHandle`; `.txt` files | any | M | P1-06 | A5.4 A7.1 A17.3 R:engine | TODO |
