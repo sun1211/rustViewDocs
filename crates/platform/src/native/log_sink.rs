@@ -19,12 +19,17 @@ impl TracingLogSink {
     pub fn new(min_level: LogLevel) -> Self {
         Self { min_level }
     }
+
+    /// Whether a line of `level` is kept.
+    pub(super) fn keeps(&self, level: LogLevel) -> bool {
+        level >= self.min_level
+    }
 }
 
 impl LogSink for TracingLogSink {
     fn write(&self, level: LogLevel, line: &str) {
         // Filtered before anything is formatted
-        if level < self.min_level {
+        if !self.keeps(level) {
             return;
         }
         // One event per line, under one target so a subscriber can pick them out
