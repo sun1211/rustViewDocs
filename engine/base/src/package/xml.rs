@@ -130,6 +130,22 @@ fn local(name: &str) -> &str {
     name.split_once(':').map_or(name, |(_, rest)| rest)
 }
 
+/// Names every JavaScript object already has: `$SRC` asks `name in attrs`, so it never stores these as a local name.
+const INHERITED: [&str; 12] = [
+    "__defineGetter__",
+    "__defineSetter__",
+    "__lookupGetter__",
+    "__lookupSetter__",
+    "__proto__",
+    "constructor",
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "toLocaleString",
+    "toString",
+    "valueOf",
+];
+
 /// Stores one attribute the way every reader expects it; namespace declarations are dropped.
 fn add_attr(attrs: &mut Vec<(String, String)>, key: &str, value: &str) {
     if key == "xmlns" || key.starts_with("xmlns:") {
@@ -137,7 +153,7 @@ fn add_attr(attrs: &mut Vec<(String, String)>, key: &str, value: &str) {
     }
     let short = local(key);
     // The first attribute with a local name wins
-    if !attrs.iter().any(|(k, _)| k == short) {
+    if !INHERITED.contains(&short) && !attrs.iter().any(|(k, _)| k == short) {
         attrs.push((short.to_owned(), value.to_owned()));
     }
     // The qualified spelling stays addressable, and a later one of the same spelling replaces it
