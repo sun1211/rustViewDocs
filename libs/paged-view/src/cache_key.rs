@@ -13,5 +13,9 @@ pub fn cache_key(
     tile: Option<&RectPt>,
     step: Option<u32>,
 ) -> String {
-    todo!()
+    // Tiles differ by their corner; one decimal of a point is finer than any tile
+    let tile = tile.map(|t| format!("@{:.1},{:.1}", t.x, t.y)).unwrap_or_default();
+    // Steps of one slide are different pictures
+    let step = step.map(|s| format!("#{s}")).unwrap_or_default();
+    format!("{doc_id}:{index}:{scale:.6}:{view_hash}{tile}{step}")
 }
