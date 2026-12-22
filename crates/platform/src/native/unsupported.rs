@@ -10,7 +10,7 @@ use crate::{
 };
 
 fn unsupported<T>(feature: &str) -> Result<T> {
-    todo!()
+    Err(EngineError::UnsupportedOnPlatform { feature: feature.to_owned() })
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -18,7 +18,7 @@ pub struct UnsupportedDialogs;
 
 impl Dialogs for UnsupportedDialogs {
     fn pick_files(&self, _request: &PickRequest) -> Result<Option<Vec<PathBuf>>> {
-        todo!()
+        unsupported("dialogs")
     }
 }
 
@@ -27,7 +27,7 @@ pub struct UnsupportedLinkLauncher;
 
 impl LinkLauncher for UnsupportedLinkLauncher {
     fn open(&self, _url: &str) -> Result<()> {
-        todo!()
+        unsupported("links")
     }
 }
 
@@ -36,7 +36,7 @@ pub struct UnsupportedClipboard;
 
 impl Clipboard for UnsupportedClipboard {
     fn write_text(&self, _text: &str) -> Result<()> {
-        todo!()
+        unsupported("clipboard")
     }
 }
 
@@ -45,7 +45,7 @@ pub struct UnsupportedSingleInstance;
 
 impl SingleInstance for UnsupportedSingleInstance {
     fn acquire(&self, _args: &[String], _on_args: ArgsListener) -> Result<InstanceRole> {
-        todo!()
+        unsupported("single-instance")
     }
 }
 
@@ -54,11 +54,11 @@ pub struct UnsupportedPower;
 
 impl Power for UnsupportedPower {
     fn subscribe(&self, _listener: PowerListener) -> Result<()> {
-        todo!()
+        unsupported("power")
     }
 
     fn idle_seconds(&self) -> Result<u64> {
-        todo!()
+        unsupported("power")
     }
 }
 
@@ -67,7 +67,7 @@ pub struct UnsupportedSystemTheme;
 
 impl SystemTheme for UnsupportedSystemTheme {
     fn theme(&self) -> Result<AppTheme> {
-        todo!()
+        unsupported("system-theme")
     }
 }
 
@@ -76,6 +76,6 @@ pub struct UnsupportedNativeMenu;
 
 impl NativeMenu for UnsupportedNativeMenu {
     fn install(&self, _menu: &MenuModel, _on_click: MenuListener) -> Result<()> {
-        todo!()
+        unsupported("menu")
     }
 }

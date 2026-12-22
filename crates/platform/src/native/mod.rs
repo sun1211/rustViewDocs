@@ -39,6 +39,26 @@ pub struct NativeConfig {
 impl Platform {
     /// The bundle of native services; fails when the OS has no data folder or executable path.
     pub fn native(config: NativeConfig) -> Result<Self> {
-        todo!()
+        // The data folder decides where settings live, so it is resolved first
+        let paths = NativePaths::new(config.is_e2e, config.data_override);
+        let store = JsonKeyValueStore::new(paths.data_dir()?.join("settings.json"));
+        // The engine host is this executable in another mode
+        let engine_host = ProcessEngineHost::new(paths.executable()?, vec![ENGINE_HOST_ARG.into()]);
+        Ok(Self {
+            files: Arc::new(StdFileSource),
+            dialogs: Arc::new(UnsupportedDialogs),
+            engine_host: Arc::new(engine_host),
+            fonts: Arc::new(PackFontProvider::for_this_os(config.font_pack_dir)),
+            links: Arc::new(UnsupportedLinkLauncher),
+            clipboard: Arc::new(UnsupportedClipboard),
+            store: Arc::new(store),
+            single_instance: Arc::new(UnsupportedSingleInstance),
+            power: Arc::new(UnsupportedPower),
+            theme: Arc::new(UnsupportedSystemTheme),
+            menu: Arc::new(UnsupportedNativeMenu),
+            log: Arc::new(TracingLogSink::default()),
+            clock: Arc::new(StdClock::new()),
+            paths: Arc::new(paths),
+        })
     }
 }
