@@ -2971,6 +2971,10 @@ version = "2.0.0"
 [[package]]
 name = "vd-doc-rules"
 version = "2.0.0"
+dependencies = [
+ "libm",
+ "vd-contracts",
+]
 
 [[package]]
 name = "vd-e2e-client"
@@ -3068,6 +3072,9 @@ version = "2.0.0"
 [[package]]
 name = "vd-formats"
 version = "2.0.0"
+dependencies = [
+ "vd-contracts",
+]
 
 [[package]]
 name = "vd-grid-view"
@@ -3092,6 +3099,9 @@ version = "2.0.0"
 [[package]]
 name = "vd-redact"
 version = "2.0.0"
+dependencies = [
+ "vd-contracts",
+]
 
 [[package]]
 name = "vd-search"
