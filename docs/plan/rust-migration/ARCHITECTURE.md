@@ -531,7 +531,7 @@ R1 = one 4-page Word file open, idle; P0-06 measures its `$SRC` value. **Goals a
 
 | Metric | Hard gate | Goal |
 |---|---|---|
-| R0 home idle, footprint of both processes | ≤ 131 MB | ≤ 70 MB |
+| R0 home idle, footprint of both processes | ≤ 131 MB | ≤ 105 MB (P0-08: the `wgpu` shell alone is 66 MB; v1.0's engine is 39 MB) |
 | R1 one document open, idle | ≤ `$SRC` | ≤ 120 MB |
 | R2 reading / R3 load | ≤ 346 / 964 MB | ≤ 220 / 750 MB |
 | R4 after all closed, minus R0 (`$SRC`: +137) | ≤ +60 MB | ≤ +20 MB |
