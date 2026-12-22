@@ -513,3 +513,7 @@ impl SlidesHandle for Handle {
         self
     }
 }
+
+#[cfg(test)]
+#[path = "handle_tests.rs"]
+mod tests;

@@ -422,3 +422,82 @@ fn engine_handle_checks_pages_and_render_requests() {
     assert_eq!(at(0, 1.0), Err(EngineError::Cancelled));
     assert!(handle.text_runs(9).is_empty() && handle.links(9).is_empty());
 }
+
+fn corpus_deck(name: &str) -> Vec<u8> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/corpus/slides");
+    std::fs::read(root.join(name)).unwrap()
+}
+
+fn open_deck(engine: &RustEngine, wanted: EngineOpenRequest) -> Result<Box<dyn SlidesHandle>, EngineError> {
+    // Every file these tests open is a presentation
+    match engine.open(wanted, &CancelToken::default())? {
+        EngineDocument::Slides(handle) => Ok(handle),
+        _ => panic!("not a presentation"),
+    }
+}
+
+fn slide_pixels(deck: &dyn SlidesHandle, slide: u32) -> Vec<u8> {
+    let request = SlideRenderRequest { slide, scale: 0.5, step: None };
+    deck.render(&request, &CancelToken::default()).unwrap().rgba.to_vec()
+}
+
+// `picture-cache.test.ts` 9
+#[test]
+fn slides_release_memory_drops_media_of_open_decks_and_forgets_closed_ones() {
+    let engine = engine();
+    let open = |name: &str| open_deck(&engine, request("d.pptx", &corpus_deck(name), desktop())).unwrap();
+    let (deck, other) = (open("d-d76dc6e4.pptx"), open("e-df7e6b6c.pptx"));
+    let before: Vec<Vec<u8>> = (0..3).map(|i| slide_pixels(&*deck, i)).collect();
+    let deck_only = engine.media_bytes();
+    slide_pixels(&*other, 0);
+    assert!(deck_only > 0 && engine.media_bytes() > deck_only);
+    // Closing a document forgets its package
+    drop(other);
+    assert_eq!(engine.media_bytes(), deck_only);
+    engine.release_memory();
+    assert_eq!((engine.media_bytes(), engine.picture_bytes()), (0, 0));
+    // Everything is read and decoded again with the same result
+    for (i, wanted) in (0..).zip(&before) {
+        assert!(slide_pixels(&*deck, i) == *wanted, "slide {i}");
+    }
+}
+
+#[test]
+fn slides_encrypted_deck_opens_with_its_password_only() {
+    let engine = engine();
+    let locked = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/pitch-encrypted.pptx")).unwrap();
+    let with = |password: Option<&str>| {
+        let mut wanted = request("p.pptx", &locked, desktop());
+        wanted.password = password.map(Secret::new);
+        open_deck(&engine, wanted)
+    };
+    // No password asks for one, a wrong one is refused
+    assert!(matches!(with(None), Err(EngineError::NeedsPassword)));
+    assert!(matches!(with(Some("wrong")), Err(EngineError::NeedsPassword | EngineError::WrongPassword)));
+    // The right one gives the same deck as the unencrypted file
+    let opened = with(Some("s3cret")).unwrap();
+    let plain = open_deck(&engine, request("p.pptx", &corpus_deck("Pitch deck-2f55b89b.pptx"), desktop())).unwrap();
+    assert!(opened.info().encrypted && !plain.info().encrypted);
+    assert_eq!(opened.slide_count(), plain.slide_count());
+    assert!(slide_pixels(&*opened, 0) == slide_pixels(&*plain, 0));
+}
+
+#[test]
+fn slides_file_size_limit_is_exact_and_damaged_files_are_typed_errors() {
+    let engine = engine();
+    let bytes = corpus_deck("Pitch deck-2f55b89b.pptx");
+    let size = bytes.len() as u64;
+    let under = |max: u64, data: &[u8]| {
+        open_deck(&engine, request("p.pptx", data, OpenLimits { max_file_bytes: max, ..desktop() }))
+    };
+    // At the limit it opens, one byte under it does not
+    assert!(under(size, &bytes).is_ok());
+    assert!(matches!(under(size - 1, &bytes), Err(EngineError::Limit { max: Some(m), .. }) if m == size - 1));
+    // A file cut anywhere gives a typed answer, never a panic
+    for cut in [0, 1, 4, size as usize / 2, size as usize - 1] {
+        let found = under(size, &bytes[..cut]);
+        let typed =
+            matches!(found, Ok(_) | Err(EngineError::CorruptDocument { .. } | EngineError::UnsupportedFormat { .. }));
+        assert!(typed, "{cut}: {:?}", found.err());
+    }
+}
