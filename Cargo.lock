@@ -3619,6 +3619,14 @@ dependencies = [
 [[package]]
 name = "vd-viewer-model"
 version = "2.0.0"
+dependencies = [
+ "vd-contracts",
+ "vd-doc-rules",
+ "vd-grid-view",
+ "vd-kernel",
+ "vd-paged-view",
+ "vd-search",
+]
 
 [[package]]
 name = "vello_common"
