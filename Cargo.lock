@@ -2954,6 +2954,10 @@ dependencies = [
 [[package]]
 name = "vd-contracts"
 version = "2.0.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "vd-control"
@@ -2978,6 +2982,10 @@ version = "2.0.0"
 [[package]]
 name = "vd-engine-base"
 version = "2.0.0"
+dependencies = [
+ "libm",
+ "vd-contracts",
+]
 
 [[package]]
 name = "vd-engine-design"
@@ -3094,6 +3102,12 @@ version = "2.0.0"
 [[package]]
 name = "vd-test-support"
 version = "2.0.0"
+dependencies = [
+ "png",
+ "serde",
+ "serde_json",
+ "vd-contracts",
+]
 
 [[package]]
 name = "vd-ui-kit"
