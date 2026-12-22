@@ -19,4 +19,5 @@ pub mod fonts;
 pub mod image;
 pub mod js;
 pub mod package;
+pub mod raster;
 pub mod scene;

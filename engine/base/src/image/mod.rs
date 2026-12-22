@@ -4,6 +4,7 @@ mod bmp;
 mod gif;
 mod jpeg;
 mod metafile;
+mod picture_cache;
 mod png;
 
 use std::sync::Arc;
@@ -12,6 +13,7 @@ pub use jpeg::JpegScale;
 pub use metafile::{
     MetaItem, MetaPicture, TextAlign, TextRun, VerticalAlign, is_metafile, metafile_items, parse_metafile,
 };
+pub use picture_cache::{Owner, PictureCache, Scope};
 use vd_contracts::Bitmap;
 
 /// Largest image (pixels) decoded for display.
