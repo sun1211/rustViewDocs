@@ -63,7 +63,8 @@ pub fn theme_colors(theme: Option<&XNode>) -> Vec<String> {
     let color = |(i, slot): (usize, &&str)| {
         // Each slot holds a hex colour or a system colour with its last value
         let element = kid(Some(scheme), slot).and_then(|c| c.elements().next());
-        let value = element.and_then(|e| e.attr("val").and_then(|v| hex6(Some(v))).or_else(|| hex6(e.attr("lastClr"))));
+        // A system colour names itself in `val`, so its last value is not looked at, as v1.0
+        let value = element.and_then(|e| hex6(e.attr("val").or_else(|| e.attr("lastClr"))));
         // The stand-in for dk1 is black and for lt1 white
         let fallback = match i {
             0 => 1,

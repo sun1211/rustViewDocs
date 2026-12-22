@@ -5,8 +5,10 @@ use vd_engine_base::js;
 
 /// Longest formula accepted, in UTF-16 units.
 const MAX_LEN: usize = 8192;
-/// Deepest nesting of parentheses, signs and calls.
-const MAX_DEPTH: u32 = 256;
+/// Deepest nesting of parentheses, signs and calls: twice what Excel allows, and within a thread's stack.
+const MAX_DEPTH: u32 = 128;
+/// Operators and percent signs in one formula.
+const MAX_LINKS: u32 = 1024;
 
 const ERRORS: [&str; 10] =
     ["#DIV/0!", "#N/A", "#NAME?", "#NULL!", "#NUM!", "#REF!", "#VALUE!", "#GETTING_DATA", "#SPILL!", "#CALC!"];
@@ -334,6 +336,7 @@ struct Parser {
     toks: Vec<Tok>,
     at: usize,
     depth: u32,
+    links: u32,
 }
 
 /// Binary operators by level, loosest first.
@@ -370,33 +373,35 @@ impl Parser {
         })
     }
 
-    fn binary(&mut self, level: usize) -> Result<Node, SyntaxError> {
-        let Some(ops) = LEVELS.get(level) else { return self.percent() };
-        let mut left = self.binary(level.saturating_add(1))?;
-        let mut links = 0_u32;
+    /// Operators of `floor` and tighter. Only a tighter operator recurses, so a level of nesting costs few frames.
+    fn binary(&mut self, floor: usize) -> Result<Node, SyntaxError> {
+        let mut left = self.percent()?;
         // Operators of one level group to the left
-        while let Some(op) = self.operator(ops) {
-            // A long chain is a deep tree: bounded like the nesting
-            links = links.saturating_add(1);
-            if links > 4096 {
-                return Err(SyntaxError);
-            }
+        while let Some((level, op)) = self.binding(floor) {
+            self.link()?;
             let right = self.binary(level.saturating_add(1))?;
             left = Node::Binary(op, Box::new(left), Box::new(right));
         }
+        // The operator that stopped the loop belongs to a looser level
         Ok(left)
     }
 
+    /// The operator here and its level, when it binds at `floor` or tighter.
+    fn binding(&mut self, floor: usize) -> Option<(usize, &'static str)> {
+        LEVELS.iter().enumerate().skip(floor).find_map(|(level, ops)| self.operator(ops).map(|op| (level, op)))
+    }
+
+    /// Each operator deepens the tree that printing and shifting walk: their number is bounded over the whole formula.
+    fn link(&mut self) -> Result<(), SyntaxError> {
+        self.links = self.links.saturating_add(1);
+        if self.links > MAX_LINKS { Err(SyntaxError) } else { Ok(()) }
+    }
+
     fn percent(&mut self) -> Result<Node, SyntaxError> {
-        // Percent signs follow their operand
         let mut node = self.unary()?;
-        // Their number is bounded like the nesting
-        let mut signs = 0_u32;
+        // Percent signs follow their operand
         while self.operator(&["%"]).is_some() {
-            signs = signs.saturating_add(1);
-            if signs > MAX_DEPTH {
-                return Err(SyntaxError);
-            }
+            self.link()?;
             node = Node::Percent(Box::new(node));
         }
         Ok(node)
@@ -496,10 +501,39 @@ pub fn parse_formula(text: &str) -> Result<Node, SyntaxError> {
     }
     // The leading "=" is optional
     let chars: Vec<char> = text.strip_prefix('=').unwrap_or(text).chars().collect();
-    let mut parser = Parser { toks: tokenize(&chars)?, at: 0, depth: 0 };
+    let mut parser = Parser { toks: tokenize(&chars)?, at: 0, depth: 0, links: 0 };
     let node = parser.binary(0)?;
     // The whole text is used
     if parser.at < parser.toks.len() { Err(SyntaxError) } else { Ok(node) }
+}
+
+/// One operator of a chain, seen from its left operand.
+enum Link<'a> {
+    Binary(&'static str, &'a Node),
+    Percent,
+}
+
+/// A chain of operators is as deep as it is long: it is taken apart in a loop, the operand innermost first.
+fn chain(node: &Node) -> (&Node, Vec<Link<'_>>) {
+    // Walk down the left operands
+    let (mut at, mut links) = (node, Vec::new());
+    loop {
+        match at {
+            Node::Binary(op, a, b) => {
+                links.push(Link::Binary(op, b));
+                at = a;
+            }
+            Node::Percent(a) => {
+                links.push(Link::Percent);
+                at = a;
+            }
+            _ => break,
+        }
+    }
+    // Collected outermost first
+    links.reverse();
+    // The operand, then its operators from the inside out
+    (at, links)
 }
 
 /// Moves the relative references of a formula by (dr, dc), as a shared formula's children need.
@@ -520,8 +554,13 @@ pub fn shift_node(node: &Node, dr: i64, dc: i64) -> Node {
             Node::Range { sheet: sheet.clone(), from: shift(*from), to: shift(*to), whole: None }
         }
         Node::Unary(op, a) => Node::Unary(*op, child(a)),
-        Node::Percent(a) => Node::Percent(child(a)),
-        Node::Binary(op, a, b) => Node::Binary(op, child(a), child(b)),
+        Node::Percent(_) | Node::Binary(..) => {
+            let (operand, links) = chain(node);
+            links.into_iter().fold(shift_node(operand, dr, dc), |left, link| match link {
+                Link::Binary(op, b) => Node::Binary(op, Box::new(left), child(b)),
+                Link::Percent => Node::Percent(Box::new(left)),
+            })
+        }
         Node::Call(name, args) => Node::Call(name.clone(), args.iter().map(|a| shift_node(a, dr, dc)).collect()),
         other => other.clone(),
     }
@@ -561,17 +600,51 @@ fn precedence(op: &str) -> u32 {
     found.and_then(|i| u32::try_from(i.saturating_add(1)).ok()).unwrap_or(1)
 }
 
-/// A child, in parentheses when it binds looser than its place needs.
-fn wrapped(node: &Node, least: u32) -> String {
-    // How tightly the node itself binds
-    let own = match node {
+/// How tightly a node holds together.
+fn strength(node: &Node) -> u32 {
+    // Operands and calls never need parentheses
+    match node {
         Node::Binary(op, ..) => precedence(op),
         Node::Percent(_) => 6,
         Node::Unary(..) => 7,
         _ => 9,
-    };
+    }
+}
+
+fn parenthesised(text: String, own: u32, least: u32) -> String {
     // Parentheses only where they change the meaning
-    if own < least { format!("({})", print_node(node)) } else { print_node(node) }
+    if own < least { format!("({text})") } else { text }
+}
+
+/// A child, in parentheses when it binds looser than its place needs.
+fn wrapped(node: &Node, least: u32) -> String {
+    parenthesised(print_node(node), strength(node), least)
+}
+
+fn print_chain(node: &Node) -> String {
+    let (operand, links) = chain(node);
+    // Start from the innermost operand
+    let mut own = strength(operand);
+    let mut out = print_node(operand);
+    // Add one operator at a time, outwards
+    for link in links {
+        match link {
+            Link::Percent => {
+                out = parenthesised(out, own, 6) + "%";
+                own = 6;
+            }
+            Link::Binary(op, b) => {
+                // The right side also gets them on a tie: operators group to the left
+                let p = precedence(op);
+                let right = if op == "^" { p } else { p.saturating_add(1) };
+                out = parenthesised(out, own, p);
+                out.push_str(op);
+                out.push_str(&wrapped(b, right));
+                own = p;
+            }
+        }
+    }
+    out
 }
 
 /// The formula text of a tree.
@@ -604,13 +677,7 @@ pub fn print_node(node: &Node) -> String {
         }
         // Signs and percent wrap looser operands
         Node::Unary(op, a) => format!("{op}{}", wrapped(a, 7)),
-        Node::Percent(a) => format!("{}%", wrapped(a, 6)),
-        Node::Binary(op, a, b) => {
-            // The right side also gets them on a tie: operators group to the left
-            let p = precedence(op);
-            let right = if *op == "^" { p } else { p.saturating_add(1) };
-            format!("{}{op}{}", wrapped(a, p), wrapped(b, right))
-        }
+        Node::Percent(_) | Node::Binary(..) => print_chain(node),
         Node::Call(name, args) => format!("{name}({})", list(args)),
         Node::Array(rows) => format!("{{{}}}", rows.iter().map(|r| list(r)).collect::<Vec<_>>().join(";")),
     }
