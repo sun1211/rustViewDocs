@@ -127,6 +127,11 @@ impl Screen {
         icon(&p, pos2(tab.right() - 21.0, tab.center().y), Icon::Close, on_brand);
         let plus = Rect::from_min_size(pos2(tab.right() + 6.0, tab.top()), vec2(40.0, 40.0));
         panel(&p, theme, plus, pill, "topbar");
+        // Hover fill fades in over 120 ms (design: 100-150 ms); reduced motion jumps to the end state
+        let over = ui.interact(plus, ui.scope_id().with("plus"), egui::Sense::hover()).hovered();
+        let time = if self.reduced_motion { 0.0 } else { 0.12 };
+        let t = ui.ctx().animate_bool_with_time(ui.scope_id().with("plus-fade"), over, time);
+        p.rect_filled(plus, CornerRadius::same(20), theme.color("hover").gamma_multiply(t));
         icon(&p, plus.center(), Icon::Plus, muted);
         if self.overlay == Overlay::Busy {
             let pending = Rect::from_min_size(pos2(plus.right() + 6.0, tab.top()), vec2(150.0, 40.0));
