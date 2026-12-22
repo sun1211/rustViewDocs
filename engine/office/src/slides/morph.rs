@@ -18,7 +18,7 @@ const OLD_TOP: u32 = u32::MAX - 2;
 /// Pairs (old id, new id): forced `!!` names first, then equal names, then equal non-empty text.
 #[must_use]
 pub fn morph_pairs(a: &[PlacedShape], b: &[PlacedShape]) -> Vec<(u32, u32)> {
-    // The key of a shape in this pass
+    // Pairs so far, and the shapes of each slide already used
     let (mut pairs, mut used_a, mut used_b) = (Vec::new(), HashSet::new(), HashSet::new());
     // Each pass matches by a weaker key, over the shapes still free
     for pass in 0..3 {
@@ -33,7 +33,7 @@ pub fn morph_pairs(a: &[PlacedShape], b: &[PlacedShape]) -> Vec<(u32, u32)> {
         // Candidates of the new slide by key, in their order
         let mut free: HashMap<String, std::collections::VecDeque<u32>> = HashMap::new();
         for shape in b {
-            // Every shape is used once
+            // Shapes without a key in this pass wait for a later one
             if let Some(k) = key(shape) {
                 free.entry(k).or_default().push_back(shape.shape_id);
             }
@@ -69,7 +69,7 @@ fn state(opacity: f64) -> ShapeState {
         dx: 0.0,
         dy: 0.0,
         sx: 1.0,
-        // Nothing clipped, masked or tinted
+        // Unscaled, unclipped, unmasked and untinted
         sy: 1.0,
         rotate: 0.0,
         clip: None,
@@ -83,7 +83,7 @@ fn state(opacity: f64) -> ShapeState {
 fn onto(r: BoxPt, x: BoxPt, opacity: f64) -> ShapeState {
     // Offset of the centres and the size ratio
     ShapeState {
-        // The box is the pivot
+        // Move the centre onto the partner's centre
         dx: x.x + x.w / 2.0 - (r.x + r.w / 2.0),
         dy: x.y + x.h / 2.0 - (r.y + r.h / 2.0),
         sx: if r.w > 0.0 { x.w / r.w } else { 1.0 },
@@ -121,7 +121,7 @@ pub fn morph_scene(a: &SlideRender, b: &SlideRender, t: f64) -> (Scene, HashMap<
         w: p.w + (q.w - p.w) * s,
         h: p.h + (q.h - p.h) * s,
     };
-    // The old background is a full rectangle
+    // Where the shapes start, after background and decorations
     let (first_a, first_b) = (a.first_shape_item, b.first_shape_item);
     // The new slide's decorations, then the old background and decorations fading out over them
     let mut items: Vec<SceneItem> = b.scene.items.iter().take(first_b).cloned().collect();
@@ -141,7 +141,7 @@ pub fn morph_scene(a: &SlideRender, b: &SlideRender, t: f64) -> (Scene, HashMap<
     for item in a.scene.items.iter().skip(first_a) {
         let Some(id) = item.shape else {
             items.push(tagged(item, OLD_DECOR));
-            // Both fade as the morph goes
+            // An unmatched old shape only fades
             continue;
         };
         let renamed = OLD_TOP.saturating_sub(id);

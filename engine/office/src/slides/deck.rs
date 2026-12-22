@@ -117,7 +117,7 @@ fn transition_kind(t: &XNode) -> Option<&XNode> {
 
 /// Type from the first child, duration from `spd` or `dur`, advance rules from `advClick` and `advTm`.
 fn read_transition(t: &XNode) -> TransitionInfo {
-    // Durations and waits are capped
+    // The element the transition settings hang on
     let node = Some(t);
     let speed = attr(node, "spd");
     // Newer transitions carry a duration in ms; older ones a speed class
@@ -184,7 +184,7 @@ fn start_delay(time: Option<&XNode>) -> f64 {
 
 /// One effect of a preset time node; `None` when it targets no shape.
 fn read_effect(node: &XNode, offset: f64) -> Option<Effect> {
-    // Exit, emphasis and path are named; all else enters
+    // Looks up the first descendant of the effect by name
     let under = |name: &str| find_desc(Some(node), |x| x.name == name);
     let target = js::to_number(attr(under("spTgt"), "spid")?);
     // Shape ids are whole numbers; anything else names no shape
@@ -270,12 +270,12 @@ fn read_comments(
     slide: &str,
     authors: &HashMap<String, String>,
 ) -> Result<Vec<SlideComment>, EngineError> {
-    // Only linked parts inside the package
+    // Comments of every comments part this slide links to
     let mut out = Vec::new();
     for rel in pkg.rels(slide)?.into_iter().filter(|r| r.kind == "comments" && !r.external) {
         let part = pkg.xml(&rel.target)?;
         for comment in all_desc(part.as_deref(), |x| x.name == "cm", MAX_COMMENTS) {
-            // Comments without text are dropped
+            // The author is looked up by id
             let author = authors.get(comment.attr("authorId").unwrap_or_default()).filter(|a| !a.is_empty()).cloned();
             let body = kid(Some(comment), "text").or_else(|| kid(Some(comment), "txBody"));
             let text = text_of(body).trim().to_owned();
@@ -320,7 +320,7 @@ fn read_slide(
     slide: &XNode,
     authors: &HashMap<String, String>,
 ) -> Result<SlideDef, EngineError> {
-    // Title: the title placeholder, else the first text
+    // The slide's relationships name every other part
     let rels = pkg.rels(part)?;
     let target = |kind: &str| rels.iter().find(|r| r.kind == kind).map(|r| r.target.clone());
     // Slide → layout → master supply inherited geometry and styles
@@ -341,12 +341,12 @@ fn read_slide(
     let tree = path(Some(slide), &["cSld", "spTree"]);
     let title_shape = kids(tree, Some("sp")).into_iter().find(|s| is_title(s));
     let texts = all_desc(tree, |x| x.name == "sp", 2000).into_iter().map(shape_text);
-    // Comments come from their own parts
+    // The title placeholder, else the first text, on one line
     let title = one_line(
         &title_shape.map_or_else(|| texts.into_iter().find(|t| !t.is_empty()).unwrap_or_default(), shape_text),
     );
     let transition = find_desc(Some(slide), |x| x.name == "transition").map(read_transition);
-    // Notes are trimmed; empty ones are none
+    // Notes without text are none
     Ok(SlideDef {
         part: part.to_owned(),
         layout,
@@ -363,25 +363,25 @@ fn read_slide(
 
 /// Embedded fonts: plain or uncompressed EOT parts per style; compressed ones are reported.
 fn read_fonts(pkg: &mut OpcPackage, root: &str, pres: &XNode, deck: &mut Deck) -> Result<(), EngineError> {
-    // Each entry names a family and up to four style parts
+    // The four faces a family may embed
     let styles = [
         ("regular", FontStyle::Regular),
         ("bold", FontStyle::Bold),
         ("italic", FontStyle::Italic),
         ("boldItalic", FontStyle::BoldItalic),
     ];
-    // An entry without a family is skipped
+    // One entry per embedded family
     let list = kids(kid(Some(pres), "embeddedFontLst"), Some("embeddedFont"));
     for entry in list.into_iter().take(MAX_EMBEDDED_FONTS) {
         let family = attr(kid(Some(entry), "font"), "typeface").map_or("", str::trim);
         if family.is_empty() {
-            // External parts are never fetched
+            // No relationship id or an external one: never fetched
             continue;
         }
         for (slot, style) in styles {
             let node = kid(Some(entry), slot);
             let id = attr(node, "r:id").or_else(|| attr(node, "id")).unwrap_or_default();
-            // A face that cannot be decoded is reported
+            // External parts are refused here too
             let Some(rel) = pkg.rel_by_id(root, id)?.filter(|r| !r.external) else { continue };
             let Some(data) = pkg.bytes(&rel.target)? else { continue };
             let sfnt = (data.len() <= MAX_EMBEDDED_FONT_BYTES).then(|| embedded_sfnt(&data)).flatten();
@@ -439,7 +439,7 @@ fn read_lists(pres: &XNode, ids: &[String], rids: &[String], deck: &mut Deck) {
 /// # Errors
 /// A presentation part that is missing, corrupt or states an impossible size, or a part over a limit.
 pub fn read_pptx(pkg: &mut OpcPackage) -> Result<Deck, EngineError> {
-    // Metadata from the core part
+    // Every structural failure is a corrupt document
     let corrupt = |reason: &str| EngineError::CorruptDocument { reason: reason.into() };
     // The presentation part; a bad relationship falls back to the usual path
     let declared = pkg.rels_of_type("", "officeDocument")?.into_iter().next().map(|r| r.target);

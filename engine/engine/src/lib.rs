@@ -85,6 +85,21 @@ impl RustEngine {
         }
     }
 
+    /// Bytes of inflated media the open decks hold now: a probe for tests and the soak run.
+    #[must_use]
+    pub fn media_bytes(&self) -> u64 {
+        // The sum over the packages of the documents still open
+        let packages = self.packages.lock().unwrap_or_else(PoisonError::into_inner);
+        let open = packages.iter().filter_map(Weak::upgrade);
+        open.map(|p| p.lock().unwrap_or_else(PoisonError::into_inner).media_bytes()).fold(0, u64::saturating_add)
+    }
+
+    /// Bytes of decoded pictures the engine holds now: a probe for tests and the soak run.
+    #[must_use]
+    pub fn picture_bytes(&self) -> u64 {
+        self.pictures.lock().unwrap_or_else(PoisonError::into_inner).bytes()
+    }
+
     /// The format id of a detection whose reader exists.
     fn supported(&self, detection: &Detection) -> Option<(DocumentKind, &'static str)> {
         // A file the router cannot name has no reader

@@ -84,7 +84,13 @@ pub type Opened = (Box<dyn SlidesHandle>, Weak<Mutex<OpcPackage>>);
 ///
 /// # Errors
 /// A presentation that cannot be read.
-pub fn open_slides(mut package: OpcPackage, deps: SlidesDeps) -> Result<Opened, EngineError> {
+pub fn open_slides(package: OpcPackage, deps: SlidesDeps) -> Result<Opened, EngineError> {
+    // Boxed here: the engine only knows the trait
+    let (handle, held) = build(package, deps)?;
+    Ok((Box::new(handle), held))
+}
+
+fn build(mut package: OpcPackage, deps: SlidesDeps) -> Result<(Handle, Weak<Mutex<OpcPackage>>), EngineError> {
     // Embedded fonts are seen by this deck only
     let deck = read_pptx(&mut package)?;
     let fonts = if deck.embedded_fonts.is_empty() {
@@ -95,7 +101,7 @@ pub fn open_slides(mut package: OpcPackage, deps: SlidesDeps) -> Result<Opened, 
     let info = DocumentInfo {
         kind: DocumentKind::Slides,
         source_format: "pptx".to_owned(),
-        // Warnings start with what reading found
+        // Decryption happened before, so this is only reported
         encrypted: deps.encrypted,
         title: deck.title.clone(),
         author: deck.author.clone(),
@@ -105,7 +111,7 @@ pub fn open_slides(mut package: OpcPackage, deps: SlidesDeps) -> Result<Opened, 
     let held = Arc::downgrade(&package);
     let handle = Handle {
         deck,
-        // The engine only holds the package weakly
+        // The handle owns the package; the engine holds it weakly
         package,
         deps,
         fonts,
@@ -114,8 +120,8 @@ pub fn open_slides(mut package: OpcPackage, deps: SlidesDeps) -> Result<Opened, 
         show: Show::default(),
         pair: Mutex::default(),
     };
-    // Encryption was peeled off before
-    Ok((Box::new(handle), held))
+    // Both the handle and the weak hold go to the caller
+    Ok((handle, held))
 }
 
 fn invalid(field: &str) -> EngineError {
@@ -147,7 +153,7 @@ impl Handle {
         for &(code, count) in &drawn.drawn.warnings {
             add_warning(&mut rendered.warnings, code, count);
         }
-        // The oldest scene is dropped to bound memory
+        // Families asked for while drawing, for the missing-font list
         for family in &drawn.drawn.fonts {
             if !rendered.fonts.contains(family) {
                 rendered.fonts.push(family.clone());
@@ -191,7 +197,7 @@ impl Handle {
         t: f64,
         cancel: &CancelToken,
     ) -> Result<Bitmap, EngineError> {
-        // Colour emphases resolve against the slide's theme
+        // Cancelled before any work
         if cancel.is_cancelled() {
             return Err(EngineError::Cancelled);
         }
@@ -208,7 +214,7 @@ impl Handle {
                 |e: &super::deck::Effect| e.color_to.as_ref().and_then(|n| color_of(Some(n), &render.theme, None));
             shape_states(&def.groups, step, t, self.deck.size, &boxes, &color_to)
         });
-        // Cancelled before any work
+        // No step means no animation states
         self.paint(&render.scene, scale, states.as_ref(), cancel)
     }
 
@@ -245,7 +251,7 @@ impl Handle {
         progress: f64,
         cancel: &CancelToken,
     ) -> Result<Bitmap, EngineError> {
-        // Both bitmaps are kept for the next frame
+        // Only a step with a transition reaches this
         let Some(step) = self.show.current.as_ref().and_then(|s| s.transition.as_ref()) else {
             return Err(invalid("show"));
         };
@@ -275,7 +281,7 @@ impl SlideShow for Handle {
             .custom_show
             .as_deref()
             .and_then(|name| self.deck.custom_shows.iter().find(|(n, _)| n == name).map(|(_, slides)| slides.clone()));
-        // The first slide at or after the one asked for
+        // A custom show keeps its hidden slides
         let listed = custom.is_some();
         let all = custom.unwrap_or_else(|| (0..self.deck.slides.len()).collect());
         let kept = |i: &usize| options.show_hidden || listed || self.deck.slides.get(*i).is_some_and(|s| !s.hidden);
@@ -287,7 +293,7 @@ impl SlideShow for Handle {
         let position = order.iter().position(|&s| s >= from).unwrap_or(0);
         self.show = Show { order, position, click: 0, current: None, repeat: options.repeat, previous: None };
         self.drop_pair();
-        // An order with no slide cannot be shown
+        // The first slide at or after the one asked for, already in place
         self.arrive().ok_or_else(|| invalid("slide"))
     }
 
@@ -296,7 +302,7 @@ impl SlideShow for Handle {
     }
 
     fn next(&mut self) -> Option<ShowStep> {
-        // Past the end without a loop the show is over
+        // Nothing to do before start or after the end
         self.show.current.as_ref()?;
         // Any step change ends the transition in progress
         self.drop_pair();
@@ -386,7 +392,7 @@ impl HandleBase for Handle {
         if missing > 0 {
             out.push(Warning { code: WarningCode::FontsSubstituted, count: number(missing) });
         }
-        // Reading first, fonts last
+        // Reading warnings first, the font count last
         out
     }
 
@@ -412,7 +418,7 @@ impl SlidesHandle for Handle {
         Ok(SlideInfo {
             title: def.title.clone(),
             hidden: def.hidden,
-            // Everything was read at open
+            // Everything here was read at open
             notes: def.notes.clone(),
             section: def.section.clone(),
             transition: def.transition.clone(),
@@ -475,7 +481,7 @@ impl SlidesHandle for Handle {
                 }
             }
         }
-        // A new query does not redraw cached slides
+        // Hits are in slide order
         Ok(hits)
     }
 
@@ -490,7 +496,7 @@ impl SlidesHandle for Handle {
         if !self.deck.sections.is_empty() {
             let item = |&i: &usize| OutlineItem { title: title(i), level: 2, target: target(i), children: Vec::new() };
             let sections = self.deck.sections.iter().map(|s| OutlineItem {
-                // Without sections the list is flat
+                // A section points at its first slide
                 title: s.name.clone(),
                 level: 1,
                 target: target(s.slides.first().copied().unwrap_or(0)),

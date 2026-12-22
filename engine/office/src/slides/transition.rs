@@ -55,7 +55,7 @@ fn vector(option: &str, fallback: &str) -> (i64, i64) {
         () if o.contains(high) => 1,
         () => 0,
     };
-    // An empty option takes the fallback
+    // Each axis is -1, 0 or 1
     (pick('l', 'r'), pick('u', 'd'))
 }
 
@@ -184,7 +184,12 @@ fn frame_pixel(f: &Frame<'_>, kind: &str, m: &Move<'_>, x: i64, y: i64) -> [u8; 
     let pick = |new: bool| f.at(if new { From::New } else { From::Old }, x, y);
     match kind {
         "cut" if black && k < 1.0 => f.at(if k < 0.5 { From::Old } else { From::Black }, x, y),
-        "cut" => pick(k >= 1.0),
+        "cut" => pick(k >= 1.0 || k.is_nan()),
+        // With a progress that is no number, v1.0's offsets are none either: no comparison holds
+        "push" | "pan" if k.is_nan() => [0; 4],
+        "cover" if k.is_nan() => pick(false),
+        "pull" | "uncover" | "reveal" if k.is_nan() => pick(true),
+        "zoom" | "newsflash" if k.is_nan() => pick(option.contains("out")),
         "fade" if black => through(From::Black),
         "flash" => through(From::White),
         // Both slides travel together
@@ -250,7 +255,8 @@ pub fn composite_transition(kind: &str, from: &Bitmap, to: &Bitmap, p: f64, opti
         return layered;
     }
     let (w, h) = (i64::from(to.width), i64::from(to.height));
-    let k = if p.is_nan() { 0.0 } else { p.clamp(0.0, 1.0) };
+    // A progress that is no number stays one, as v1.0's comparisons then decide
+    let k = p.clamp(0.0, 1.0);
     let bytes = (to.width as usize).saturating_mul(to.height as usize).saturating_mul(4);
     let plain = if kind == "fade" { !option.contains("throughBlack") } else { !POSITIONAL.contains(&kind) };
     // A plain cross-fade mixes each byte of the two frames at one weight
@@ -268,7 +274,7 @@ pub fn composite_transition(kind: &str, from: &Bitmap, to: &Bitmap, p: f64, opti
         k,
         vx,
         vy,
-        // Pixels row by row
+        // Offsets for both travelling directions
         move_x: step(vx, k, w),
         move_y: step(vy, k, h),
         cover_x: step(vx, k - 1.0, w),
@@ -281,6 +287,6 @@ pub fn composite_transition(kind: &str, from: &Bitmap, to: &Bitmap, p: f64, opti
             out.extend_from_slice(&frame_pixel(&frame, kind, &m, x, y));
         }
     }
-    // A missing option is an empty one
+    // The frame has the size of the new slide
     Bitmap { width: to.width, height: to.height, rgba: out.into() }
 }

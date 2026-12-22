@@ -129,7 +129,7 @@ pub fn parse_motion_path(text: &str) -> MotionPath {
         if need == 0 || got < need || v.iter().any(|x| !x.is_finite()) {
             break;
         }
-        // H and V move along one axis
+        // Skip the operands just read
         i = i.saturating_add(need);
         let [v0, v1, v2, v3, v4, v5] = v;
         let base = if relative { cur } else { [0.0, 0.0] };
@@ -154,7 +154,7 @@ pub fn parse_motion_path(text: &str) -> MotionPath {
                 cur = [base[0] + v0, cur[1]];
                 push(&mut pts, cur);
             }
-            // Points past the cap are dropped
+            // Vertical move: only y changes
             'V' => {
                 cur = [cur[0], if relative { cur[1] } else { 0.0 } + v0];
                 push(&mut pts, cur);

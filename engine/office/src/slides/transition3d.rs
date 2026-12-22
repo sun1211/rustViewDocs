@@ -232,7 +232,7 @@ fn flip(right: bool, t: f64, a: f64) -> Vec<Layer> {
     let back = 0.6 * js::sin(s * PI);
     let pts = rect3(cam, FULL).map(|p| {
         let q = yaw(p, ORIGIN, deg);
-        // The front half shows the old slide
+        // Push the card back by the half-way amount
         v3(q.x, q.y, q.z + back)
     });
     let mut out = vec![full(Source::Black, 1.0)];
@@ -276,13 +276,13 @@ fn prism(o: Options<'_>, t: f64, a: f64) -> Vec<Layer> {
     let shade = |q: C4| if content { 0.0 } else { facing_shade(q, 0.6) };
     card(&mut out, cam, Source::Old, old, 1.0, shade(old), false);
     card(&mut out, cam, Source::New, new, 1.0, shade(new), false);
-    // Both faces turn together
+    // The faces in drawing order
     out
 }
 
 /// The slides hang on a wall that turns away, slides along and turns back; conveyor cross-fades behind a belt.
 fn gallery(right: bool, t: f64, a: f64, belt: bool) -> Vec<Layer> {
-    // Timing of the turn and of the slide differ
+    // One camera for both slides
     let cam = Cam { a, d: 2.5 };
     let side = if right { 1.0 } else { -1.0 };
     let k = ss(win(t, 0.0, 0.35)) * (1.0 - ss(win(t, if belt { 0.65 } else { 0.7 }, 1.0)));
@@ -320,7 +320,7 @@ fn switch_cards(right: bool, t: f64, a: f64) -> Vec<Layer> {
     let placed = |way: f64| {
         rect3(cam, FULL).map(|p| {
             let q = yaw(p, ORIGIN, way * side * 14.0 * k);
-            // Each is shaded by how far it turned
+            // Each card also moves sideways and back
             v3(q.x - way * side * shift, q.y, q.z + 0.12 * k)
         })
     };
@@ -355,7 +355,7 @@ fn doors(window: bool, horz: bool, t: f64, a: f64) -> Vec<Layer> {
         let edge = if sign < 0.0 { 0.0 } else { 1.0 };
         let hinge = if horz { unit3(cam, 0.5, edge) } else { unit3(cam, edge, 0.5) };
         let (angle, slide) = (30.0 * open, 0.55 * open);
-        // The window fades its halves out
+        // Corners of this half
         let pts = rect3(cam, r).map(|p| {
             if horz {
                 let q = pitch(p, hinge, sign * angle);
@@ -413,7 +413,7 @@ fn flythrough(o: Options<'_>, t: f64) -> Vec<Layer> {
     let s = q2(t);
     let b = if o.has("bounce") { 0.08 * js::sin(win(t, 0.6, 1.0) * PI) } else { 0.0 };
     let (old, new) = if o.has("out") { (1.0 - 0.5 * s, 1.8 - 0.8 * s - b) } else { (1.0 + 1.5 * s, 0.4 + 0.6 * s + b) };
-    // Out: it recedes
+    // The old slide shrinks over the new one
     vec![
         full(Source::Black, 1.0),
         scaled(Source::New, new, 0.5, 0.5, ss(win(t, 0.3, 0.95))),
@@ -449,7 +449,7 @@ fn drape(right: bool, t: f64, a: f64) -> Vec<Layer> {
     let u = q2(win(t, 0.25, 0.62));
     let w = win(t, 0.6, 1.0);
     let wobble = 4.0 * (1.0 - w) * js::sin(w * PI * 2.0);
-    // Hidden until it starts to drop
+    // The angle wobbles as it settles
     let angle = 90.0 * (1.0 - u) + wobble * u;
     let pivot = v3(0.0, -0.5, 0.0);
     let side = if right { -1.0 } else { 1.0 };
@@ -464,7 +464,7 @@ fn curtains(t: f64) -> Vec<Layer> {
     let lift = ein(win(t, 0.62, 0.9));
     let (top, bottom, up, sw) = (0.5 - 0.22 * open, 0.5 - 0.12 * open, 0.15 * lift, 0.75 * lift);
     let left = [[-sw, -up], [top - sw, -up], [bottom - 0.6 * sw, 1.0 - up], [-0.6 * sw, 1.0 - up]];
-    // Each half keeps its half of the picture
+    // The right half mirrors the left
     let right =
         [[1.0 - top + sw, -up], [1.0 + sw, -up], [1.0 + 0.6 * sw, 1.0 - up], [1.0 - bottom + 0.6 * sw, 1.0 - up]];
     vec![
@@ -480,7 +480,7 @@ fn wind(right: bool, t: f64, a: f64) -> Vec<Layer> {
     let cam = Cam { a, d: 2.2 };
     let u = ein(win(t, 0.12, 0.8));
     let side = if right { 1.0 } else { -1.0 };
-    // Gone once fully away
+    // Corners after the turn
     let pts = rect3(cam, FULL).map(|p| {
         let w = yaw(pitch(p, v3(0.0, -0.5, 0.0), -25.0 * u), ORIGIN, -side * 20.0 * u);
         v3(w.x + (side * 1.6 * u * a) / 2.0, w.y - 0.8 * u, w.z + 0.5 * u)
@@ -495,7 +495,7 @@ fn prestige(t: f64, a: f64) -> Vec<Layer> {
     let lift = q2(win(t, 0.4, 0.62));
     let fly = ein(win(t, 0.5, 0.85));
     let pivot = v3(0.0, -0.5, 0.0);
-    // Then flies up and away
+    // Corners after the lift
     let pts = rect3(cam, FULL).map(|p| {
         let w = roll(pitch(p, pivot, -40.0 * lift), pivot, -12.0 * fly);
         v3(w.x - (0.4 * fly * a) / 2.0, w.y - 1.3 * fly, w.z - 0.2 * fly)
@@ -605,13 +605,17 @@ fn sample(src: &Bitmap, tu: f64, tv: f64) -> [f64; 4] {
     let sy = (tv * h - 0.5).max(0.0).min(h - 1.0);
     let (fx, fy) = (sx - sx.floor(), sy - sy.floor());
     let (ix, iy) = (sx.floor() as usize, sy.floor() as usize);
-    // Weighted by the fractions
+    // Neighbours past the edge repeat the last texel
     let ix1 = ix.saturating_add(1).min((src.width as usize).saturating_sub(1));
     let iy1 = iy.saturating_add(1).min((src.height as usize).saturating_sub(1));
-    let (p00, p10, p01, p11) = (pixel(src, ix, iy), pixel(src, ix1, iy), pixel(src, ix, iy1), pixel(src, ix1, iy1));
+    // A byte a short buffer does not hold is no number, as in v1.0: the channel then comes out as 0
+    let texel = |x: usize, y: usize, k: usize| {
+        let at = y.saturating_mul(src.width as usize).saturating_add(x).saturating_mul(4).saturating_add(k);
+        src.rgba.get(at).map_or(f64::NAN, |&b| f64::from(b))
+    };
     std::array::from_fn(|k| {
-        let of = |p: &[u8; 4]| f64::from(p.get(k).copied().unwrap_or(0));
-        (of(&p00) * (1.0 - fx) + of(&p10) * fx) * (1.0 - fy) + (of(&p01) * (1.0 - fx) + of(&p11) * fx) * fy
+        (texel(ix, iy, k) * (1.0 - fx) + texel(ix1, iy, k) * fx) * (1.0 - fy)
+            + (texel(ix, iy1, k) * (1.0 - fx) + texel(ix1, iy1, k) * fx) * fy
     })
 }
 
@@ -632,7 +636,7 @@ fn draw_layer(out: &mut [u8], w: usize, h: usize, l: &Layer, from: &Bitmap, to: 
     let span = |axis: usize, limit: usize| {
         let values = px.map(|p| p.get(axis).copied().unwrap_or(0.0));
         let low = values.iter().fold(f64::INFINITY, |m, v| m.min(*v)).floor().max(0.0);
-        // The source, or black
+        // Extent of the quad along the axis
         let high = values.iter().fold(f64::NEG_INFINITY, |m, v| m.max(*v)).ceil().min(limit as f64);
         low as usize..high.max(0.0) as usize
     };

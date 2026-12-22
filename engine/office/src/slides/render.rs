@@ -52,7 +52,7 @@ pub fn render_slide(
     fonts: &FontDb,
     max_media_bytes: u64,
 ) -> Result<SlideRender, EngineError> {
-    // Slide, layout and master parts, each optional but the slide
+    // The slide must exist
     let def = deck.slides.get(index).ok_or_else(|| EngineError::Validation { field: "slide".into() })?;
     let slide = pkg.xml(&def.part)?;
     let layout = match &def.layout {
@@ -65,7 +65,7 @@ pub fn render_slide(
     };
     // The master's theme gives colours and fonts; a layout may remap colours
     let theme_part = match &def.master {
-        // The background comes from the nearest part that states one
+        // The master names its theme
         Some(part) => pkg.rels(part)?.into_iter().find(|r| r.kind == "theme"),
         None => None,
     };
@@ -81,7 +81,7 @@ pub fn render_slide(
         .into_iter()
         .find_map(|part| background(part.as_deref(), &theme))
         .unwrap_or_else(|| "#ffffff".to_owned());
-    // Placeholders are templates for the slide's shapes
+    // The context draws with the theme and fonts of this slide
     let mut c = DrawContext::new(pkg, &def.part, &theme, fonts);
     c.slide_index = index;
     c.layout_ph = templates(layout.as_deref());
@@ -92,7 +92,7 @@ pub fn render_slide(
     // Master and layout decorations go underneath
     let hidden = |part: Option<&XNode>| attr(part, "showMasterSp") == Some("0");
     let master_shown = !hidden(slide.as_deref()) && !hidden(layout.as_deref());
-    // The slide's own shapes on top
+    // Master shapes under layout shapes, unless hidden
     let under = [
         (master.as_deref().filter(|_| master_shown), def.master.as_ref()),
         (layout.as_deref().filter(|_| !hidden(slide.as_deref())), def.layout.as_ref()),
@@ -108,7 +108,7 @@ pub fn render_slide(
     c.out.links.clear();
     c.out.runs.clear();
     c.out.media.clear();
-    // Items move into the scene
+    // Decorations carry no shape id, so no animation touches them
     c.out.items.iter_mut().for_each(|item| item.shape = None);
     let first_shape_item = c.out.items.len();
     c.part.clone_from(&def.part);

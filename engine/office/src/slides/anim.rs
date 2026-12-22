@@ -26,7 +26,7 @@ fn shown() -> ShapeState {
         dx: 0.0,
         dy: 0.0,
         sx: 1.0,
-        // No clip, mask or tint
+        // Unscaled, unclipped, unmasked and untinted
         sy: 1.0,
         rotate: 0.0,
         clip: None,
