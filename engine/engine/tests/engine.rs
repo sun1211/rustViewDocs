@@ -345,7 +345,7 @@ fn engine_refuses_formats_without_a_reader() {
             continue;
         }
         // PDF has a reader now; its own tests cover it
-        if Oracle::of(file).json("info.json").unwrap()["detected"]["kind"] == "pdf" {
+        if file.path.ends_with(".pdf") {
             continue;
         }
         let bytes = file.bytes().unwrap();
