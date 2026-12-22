@@ -15,6 +15,7 @@
 pub mod color;
 pub mod crypto;
 mod deflate;
+pub use deflate::unzlib;
 pub mod fonts;
 pub mod image;
 pub mod js;

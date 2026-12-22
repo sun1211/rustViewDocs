@@ -304,12 +304,21 @@ impl WordLayout<'_> {
     /// word (so hyphenation sees all of it), others are glued. A soft hyphen between them keeps the break.
     fn join_words(&self, atoms: Vec<Atom>) -> Vec<Atom> {
         let mut out: Vec<Atom> = Vec::with_capacity(atoms.len());
+        // A merged word is measured once, when nothing more can join it: measuring after every piece would cost the
+        // square of the word's length
+        let mut grown: Option<usize> = None;
+        let measure = |out: &mut Vec<Atom>, grown: &mut Option<usize>| {
+            if let Some(Atom::Word(word)) = grown.take().and_then(|at| out.get_mut(at)) {
+                word.w = self.width(&word.text, &word.font, &word.style);
+            }
+        };
         // Each word looks back at the one before it
         for atom in atoms {
             let Atom::Word(mut word) = atom else {
                 out.push(atom);
                 continue;
             };
+            let end = out.len().checked_sub(1);
             let Some(Atom::Word(previous)) = out.last_mut() else {
                 out.push(Atom::Word(word));
                 continue;
@@ -325,14 +334,18 @@ impl WordLayout<'_> {
                 let shift = previous.text.len();
                 previous.soft.extend(word.soft.iter().map(|k| k.saturating_add(shift)));
                 previous.text.push_str(&word.text);
-                previous.w = self.width(&previous.text, &previous.font, &previous.style);
                 previous.soft_after = word.soft_after;
+                if grown != end {
+                    measure(&mut out, &mut grown);
+                    grown = end;
+                }
             } else {
                 // A format change inside a word: the pieces stay together
                 word.glue = true;
                 out.push(Atom::Word(word));
             }
         }
+        measure(&mut out, &mut grown);
         out
     }
 }

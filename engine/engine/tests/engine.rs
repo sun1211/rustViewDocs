@@ -168,13 +168,13 @@ fn oracle_text_every_txt_file_matches_v1() {
 }
 
 fn word_files() -> Vec<CorpusFile> {
-    let endings = [".docx", ".docm", ".dotx", ".dotm"];
+    let endings = [".docx", ".docm", ".dotx", ".dotm", ".doc", ".dot", ".rtf", ".odt", ".html", ".md"];
     manifest().unwrap().into_iter().filter(|f| endings.iter().any(|e| f.path.ends_with(e))).collect()
 }
 
 #[test]
-fn oracle_word_every_docx_file_matches_v1() {
-    // Every Word file of the corpus, drawings left to the next step
+fn oracle_word_every_word_file_matches_v1() {
+    // Every Word file of the corpus, the older and the text formats included
     let engine = engine();
     let mut found = Vec::new();
     let (mut compared, mut refused) = (Vec::new(), 0);
@@ -237,7 +237,7 @@ fn engine_names_the_format_it_cannot_read() {
     assert_eq!(error("a.bin", &[0, 1, 2, 3]), ("unknown".to_owned(), false));
     assert_eq!(error("a.zip", b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"), ("zip".to_owned(), false));
     // An old binary container says that converting the file would help
-    assert!(error("a.doc", &[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]).1);
+    assert!(error("a.xls", &[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]).1);
 }
 
 #[test]

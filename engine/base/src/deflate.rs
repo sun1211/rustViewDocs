@@ -19,6 +19,19 @@ pub(crate) fn inflate(data: &[u8], size: usize) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// A zlib stream into at most `size` bytes, as `fflate`'s `unzlibSync` into a given buffer: the header is checked, the
+/// checksum is not.
+#[must_use]
+pub fn unzlib(data: &[u8], size: usize) -> Option<Vec<u8>> {
+    let &[method, flags, ..] = data else { return None };
+    // Deflate with a window of at most 32 KiB, a valid check field and no preset dictionary
+    let checked = u16::from_be_bytes([method, flags]).is_multiple_of(31);
+    if method & 15 != 8 || method >> 4 > 7 || !checked || flags & 32 != 0 {
+        return None;
+    }
+    inflate(data.get(2..data.len().saturating_sub(4))?, size)
+}
+
 /// Whether `data` is a deflate stream that reaches its end. The output goes round a small window and is thrown away,
 /// so memory stays fixed however much the stream expands.
 fn stream_ends(data: &[u8]) -> bool {
