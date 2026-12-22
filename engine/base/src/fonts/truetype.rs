@@ -15,7 +15,7 @@ const MAX_PARTS: usize = 64;
 const MAX_COMPONENTS: usize = 4096;
 /// Points of one simple glyph.
 const MAX_GLYPH_POINTS: usize = 20_000;
-/// Points of one outline over all its parts.
+/// Points and contours of one outline over all its parts.
 const MAX_OUTLINE_POINTS: usize = 200_000;
 
 /// A structurally invalid font or glyph.
@@ -303,16 +303,18 @@ fn simple_glyph(r: Reader, p: usize, contours: usize) -> Read<Outline> {
     // The end points cut the points into contours
     let points: Vec<Point> =
         flags.iter().zip(xs.iter().zip(&ys)).map(|(&flag, (&x, &y))| Point { x, y, on: flag & 1 == 1 }).collect();
-    let mut start = 0;
-    Ok(ends
-        .iter()
+    let (mut start, mut total) = (0, 0usize);
+    ends.iter()
         .map(|&end| {
             let last = add(end, 1);
-            let contour = points.get(start..last.min(points.len())).unwrap_or_default().to_vec();
+            let contour = points.get(start..last.min(points.len())).unwrap_or_default();
             start = last;
-            contour
+            // End points that go backwards make contours overlap: without a limit, thousands of contours could each
+            // copy every point
+            total = add(total, contour.len());
+            if total > MAX_GLYPH_POINTS { Err(FontFormatError) } else { Ok(contour.to_vec()) }
         })
-        .collect())
+        .collect()
 }
 
 /// What one outline may still cost.
@@ -537,7 +539,8 @@ impl Font {
         // A negative contour count marks a composite
         if let Ok(contours) = usize::try_from(r.i16(p)?) {
             let outline = simple_glyph(r, p, contours)?;
-            let points = outline.iter().map(Vec::len).sum();
+            // Empty contours cost memory too
+            let points = outline.iter().map(|contour| add(contour.len(), 1)).sum();
             budget.points = budget.points.checked_sub(points).ok_or(FontFormatError)?;
             return Ok(Some(outline));
         }
