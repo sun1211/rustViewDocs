@@ -1,12 +1,17 @@
 //! The workbook every sheet reader produces (`$SRC` `sheet/model.ts`).
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use vd_contracts::{
-    Borders, CellAlign, CellFont, EngineError, Freeze, SheetComment, SheetLink, SheetSummary, StyleRecord, WarningCode,
+    Borders, CellAlign, CellFont, EngineError, Freeze, SheetComment, SheetLink, SheetSummary, SheetTable,
+    SparklineKind, StyleRecord, WarningCode,
 };
 use vd_doc_rules::a1::{MAX_COLS, MAX_ROWS};
+use vd_engine_base::package::xml::XNode;
+
+use super::cf::CfRule;
+use super::shapes::ShapeSpec;
 
 /// Merged ranges kept per sheet.
 pub const MAX_MERGES: usize = 100_000;
@@ -40,6 +45,62 @@ pub struct Cell {
     pub formula: Option<String>,
     /// The producer's display text, where no Excel number format exists (ODS).
     pub display: Option<String>,
+    /// Filled by the array of a formula elsewhere, during a recalculation.
+    pub spilled: bool,
+}
+
+/// A corner of an anchor: column and row, 0-based as the file states them, and the way into them in EMU.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AnchorPoint {
+    pub col: f64,
+    pub row: f64,
+    pub col_off: f64,
+    pub row_off: f64,
+}
+
+/// Where a drawn object sits: between two cells, or from a cell or a position with a size. Sizes are EMU.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Anchor {
+    pub from: Option<AnchorPoint>,
+    pub to: Option<AnchorPoint>,
+    pub pos: Option<[f64; 2]>,
+    pub ext: Option<[f64; 2]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum DrawnKind {
+    Image {
+        mime: &'static str,
+        bytes: Arc<[u8]>,
+    },
+    /// The chart part.
+    Chart(Arc<XNode>),
+    Shapes(Vec<ShapeSpec>),
+}
+
+/// A picture, a chart or shapes on their anchor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drawn {
+    pub anchor: Anchor,
+    pub kind: DrawnKind,
+}
+
+/// A small chart in a cell, over a range that may be on another sheet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spark {
+    pub kind: SparklineKind,
+    pub color: String,
+    pub row: u32,
+    pub col: u32,
+    pub sheet: Option<String>,
+    pub range: Rng,
+}
+
+/// Grouping level of a row or column, and whether its group is folded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Level {
+    pub level: u32,
+    pub collapsed: bool,
 }
 
 /// One worksheet. Geometry is in CSS px and only rows and columns that differ from the default are kept.
@@ -60,6 +121,14 @@ pub struct SheetModel {
     pub zoom: f64,
     pub links: Vec<SheetLink>,
     pub comments: Vec<SheetComment>,
+    /// Conditional formats, the most important first.
+    pub cf: Vec<CfRule>,
+    pub drawings: Vec<Drawn>,
+    pub sparks: Vec<Spark>,
+    pub tables: Vec<SheetTable>,
+    pub auto_filter: Option<Rng>,
+    pub row_levels: BTreeMap<u32, Level>,
+    pub col_levels: BTreeMap<u32, Level>,
     /// One past the last row and column holding content.
     pub used_rows: u32,
     pub used_cols: u32,
@@ -87,6 +156,14 @@ impl Default for SheetModel {
             zoom: 1.0,
             links: Vec::new(),
             comments: Vec::new(),
+            // Nothing drawn, grouped or filtered
+            cf: Vec::new(),
+            drawings: Vec::new(),
+            sparks: Vec::new(),
+            tables: Vec::new(),
+            auto_filter: None,
+            row_levels: BTreeMap::new(),
+            col_levels: BTreeMap::new(),
             used_rows: 0,
             used_cols: 0,
         }
@@ -210,6 +287,8 @@ pub struct Workbook {
     pub source_format: &'static str,
     /// Password-protected and decrypted by its own reader.
     pub encrypted: bool,
+    /// Defined names in small letters, those of one sheet as `sheet!name`, and the text they stand for.
+    pub names: HashMap<String, String>,
     source: Mutex<Option<Box<dyn SheetSource>>>,
     warnings: Mutex<Vec<(WarningCode, u32)>>,
 }
@@ -228,6 +307,7 @@ impl Workbook {
             author: None,
             source_format,
             encrypted: false,
+            names: HashMap::new(),
             source: Mutex::new(None),
             warnings: Mutex::new(Vec::new()),
         }
@@ -253,18 +333,43 @@ impl Workbook {
     pub fn model(&self, index: usize) -> Option<&SheetModel> {
         let sheet = self.sheets.get(index)?;
         // Read once; later calls get the same model
-        Some(sheet.model.get_or_init(|| {
-            let mut source = self.source.lock().unwrap_or_else(PoisonError::into_inner);
-            let loaded = source.as_mut().and_then(|s| s.load(index).ok());
-            loaded.unwrap_or_else(|| {
-                // Counted once: the result is kept
-                self.warn(WarningCode::SheetSkipped);
-                let mut model = SheetModel::default();
-                let text = Raw::Text(UNREADABLE_SHEET_TEXT.to_owned());
-                model.set(0, 0, Cell { raw: text, ..Cell::default() });
-                model
-            })
-        }))
+        Some(sheet.model.get_or_init(|| self.load(index)))
+    }
+
+    /// Reads a sheet from the file.
+    #[must_use]
+    pub fn load(&self, index: usize) -> SheetModel {
+        // Another thread that stopped while loading left nothing half done
+        let mut source = self.source.lock().unwrap_or_else(PoisonError::into_inner);
+        let loaded = source.as_mut().and_then(|s| s.load(index).ok());
+        loaded.unwrap_or_else(|| {
+            // Counted once: the result is kept
+            self.warn(WarningCode::SheetSkipped);
+            let mut model = SheetModel::default();
+            let text = Raw::Text(UNREADABLE_SHEET_TEXT.to_owned());
+            model.set(0, 0, Cell { raw: text, ..Cell::default() });
+            model
+        })
+    }
+
+    /// Takes the sheets read so far out of the workbook, for a recalculation; [`Self::put_models`] brings them back.
+    pub fn take_models(&mut self) -> Vec<Option<SheetModel>> {
+        self.sheets.iter_mut().map(|s| s.model.take()).collect()
+    }
+
+    /// Stores the sheets of a recalculation.
+    pub fn put_models(&mut self, models: Vec<Option<SheetModel>>) {
+        for (sheet, model) in self.sheets.iter_mut().zip(models) {
+            sheet.model = model.map_or_else(OnceLock::new, OnceLock::from);
+        }
+    }
+
+    /// The text of a defined name, one of this sheet before one of the workbook.
+    #[must_use]
+    pub fn defined_name(&self, sheet: usize, name: &str) -> Option<String> {
+        let name = name.to_lowercase();
+        let own = self.sheets.get(sheet).map(|s| format!("{}!{name}", s.summary.name.to_lowercase()));
+        own.and_then(|key| self.names.get(&key)).or_else(|| self.names.get(&name)).cloned()
     }
 }
 

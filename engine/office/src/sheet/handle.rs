@@ -1,19 +1,30 @@
 //! The sheet handle over a parsed workbook (`$SRC` `sheet/handle.ts`). Sheets are data: the app draws the grid.
-//! Conditional formats, recalculation and drawn objects arrive with their own step.
 
 use std::sync::OnceLock;
 
 use vd_contracts::{
-    CancelToken, CellInfo, CellRange, CellView, DocumentInfo, DocumentKind, EngineError, FindHit, FindOptions,
-    HandleBase, OpenLimits, OutlineItem, OutlineKind, OutlineTarget, SheetGeometry, SheetHandle, SheetObjects,
-    SheetSummary, StyleRecord, Warning,
+    CancelToken, CellInfo, CellRange, CellView, CivilDateTime, DocumentInfo, DocumentKind, Drawing, EngineError,
+    FindHit, FindOptions, HandleBase, OpenLimits, OutlineItem, OutlineKind, OutlineLine, OutlineTarget, RectCss,
+    SheetChart, SheetGeometry, SheetHandle, SheetImage, SheetObjects, SheetOutline, SheetSummary, Sparkline,
+    StyleRecord, Warning,
 };
 use vd_doc_rules::a1::{MAX_COLS, MAX_ROWS};
 use vd_doc_rules::find::find_in_text;
 use vd_engine_base::js;
 
-use super::model::{Cell, Raw, SheetModel, Workbook};
+use super::cf::{CfCache, CfEvaluator};
+use super::formula::recalc::recalc_workbook;
+use super::geometry::Rect;
+use super::metafile_draw::{is_metafile_mime, metafile_primitives};
+use super::model::{Anchor, Cell, Drawn, DrawnKind, Level, Raw, Rng, SheetModel, Spark, Workbook};
 use super::numfmt::{Formatted, NumFormat, Value};
+use super::shapes::{EMU_PER_PX, SHAPE_PAD, shapes_drawing};
+use crate::chart::chart_drawing;
+
+/// A drawn object larger than this many px on a side is left out: the size is hostile.
+const MAX_OBJECT_PX: f64 = 8000.0;
+/// Values shown by one sparkline.
+const MAX_SPARK_VALUES: usize = 512;
 
 /// A cell as it is shown.
 struct Shown {
@@ -29,11 +40,19 @@ struct Handle {
     summaries: Vec<SheetSummary>,
     /// Each style's number format, parsed when first used.
     formats: Vec<OnceLock<NumFormat>>,
+    /// What the conditional formats of each sheet computed.
+    cf: Vec<CfCache>,
+    now: CivilDateTime,
 }
 
 /// Creates the sheet handle. `encrypted` says that a wrapper around the file was already decrypted.
 #[must_use]
-pub fn create_sheet_handle(book: Workbook, limits: OpenLimits, encrypted: bool) -> Box<dyn SheetHandle> {
+pub fn create_sheet_handle(
+    book: Workbook,
+    limits: OpenLimits,
+    encrypted: bool,
+    now: CivilDateTime,
+) -> Box<dyn SheetHandle> {
     // Empty title and author are absent
     let info = DocumentInfo {
         kind: DocumentKind::Sheet,
@@ -45,7 +64,8 @@ pub fn create_sheet_handle(book: Workbook, limits: OpenLimits, encrypted: bool) 
     let summaries = book.sheets.iter().map(|s| s.summary.clone()).collect();
     // One slot per style, filled when a cell first needs it
     let formats = book.styles.iter().map(|_| OnceLock::new()).collect();
-    Box::new(Handle { book, limits, info, summaries, formats })
+    let cf = book.sheets.iter().map(|_| CfCache::default()).collect();
+    Box::new(Handle { book, limits, info, summaries, formats, cf, now })
 }
 
 fn invalid(field: &str) -> EngineError {
@@ -89,6 +109,24 @@ impl Handle {
         };
         Shown { formatted, numeric, error }
     }
+
+    /// A sparkline with the values of its range, row by row; what is no number is a gap (NaN).
+    fn sparkline(&self, own: &SheetModel, s: &Spark) -> Sparkline {
+        // The range may lie on another sheet, named exactly
+        let source = match s.sheet.as_deref().filter(|name| !name.is_empty()) {
+            Some(name) => self.book.sheets.iter().position(|x| x.summary.name == name).and_then(|i| self.book.model(i)),
+            None => Some(own),
+        };
+        let value = |row, col| match source.and_then(|m| m.rows.get(&row)?.get(&col)) {
+            Some(Cell { raw: Raw::Number(v), .. }) => *v,
+            _ => f64::NAN,
+        };
+        // Cut off after the last value that is shown
+        let r = s.range;
+        let cells = (r.r0..=r.r1).flat_map(|row| (r.c0..=r.c1).map(move |col| (row, col)));
+        let values = cells.take(MAX_SPARK_VALUES).map(|(row, col)| value(row, col)).collect();
+        Sparkline { row: s.row, col: s.col, kind: s.kind, values, color: s.color.clone() }
+    }
 }
 
 impl HandleBase for Handle {
@@ -108,6 +146,107 @@ impl HandleBase for Handle {
     fn missing_fonts(&self) -> Vec<String> {
         Vec::new()
     }
+}
+
+/// Where rows or columns start, in px: hidden ones take no room, and past the used area all have the default size.
+struct Starts {
+    prefix: Vec<f64>,
+    default: f64,
+}
+
+impl Starts {
+    fn new(used: u32, default: f64, size: impl Fn(u32) -> f64) -> Self {
+        let mut prefix = vec![0.0];
+        let mut at = 0.0;
+        // One past the used area
+        for i in 0..=used {
+            at += size(i);
+            // The running sum is where the next one starts
+            prefix.push(at);
+        }
+        Self { prefix, default }
+    }
+
+    /// `None` for what is no index.
+    fn at(&self, i: f64) -> Option<f64> {
+        let last = self.prefix.len().saturating_sub(1) as f64;
+        // Past the prefix sums the default size goes on
+        if i > last {
+            return self.prefix.last().map(|end| end + (i - last) * self.default);
+        }
+        (i >= 0.0 && i.fract() == 0.0).then(|| self.prefix.get(i as usize)).flatten().copied()
+    }
+}
+
+/// The rectangle of an anchor in sheet px; `None` when it is incomplete or its numbers are none.
+fn anchor_rect(a: &Anchor, cols: &Starts, rows: &Starts) -> Option<Rect> {
+    let size = a.ext.map(|e| e.map(|v| v / EMU_PER_PX));
+    // Without a cell the anchor gives a position on the sheet
+    let Some(from) = a.from else {
+        let ([x, y], [w, h]) = (a.pos?.map(|v| v / EMU_PER_PX), size?);
+        return Some(Rect { x, y, w, h });
+    };
+    let place = |col: f64, col_off: f64, row: f64, row_off: f64| {
+        Some([cols.at(col)? + col_off / EMU_PER_PX, rows.at(row)? + row_off / EMU_PER_PX])
+    };
+    // The offsets into the cell are EMU
+    let [x, y] = place(from.col, from.col_off, from.row, from.row_off)?;
+    // Between two cells an object is at least a pixel wide and high
+    let [w, h] = match a.to {
+        Some(to) => {
+            let [right, bottom] = place(to.col, to.col_off, to.row, to.row_off)?;
+            [(right - x).max(1.0), (bottom - y).max(1.0)]
+        }
+        None => size?,
+    };
+    Some(Rect { x, y, w, h })
+}
+
+fn rect_css(r: Rect) -> RectCss {
+    RectCss { x: r.x, y: r.y, w: r.w, h: r.h }
+}
+
+/// One drawn object at its place: a picture stays encoded, everything else becomes a drawing.
+fn place(object: &Drawn, at: Rect, out: &mut SheetObjects) {
+    let (w, h) = (at.w, at.h);
+    if !(at.x.is_finite() && at.y.is_finite()) || w > MAX_OBJECT_PX || h > MAX_OBJECT_PX {
+        return;
+    }
+    // Shapes may be hairlines: a level connector has no height
+    let flat = w < 2.0 || h < 2.0;
+    let mut draw = |rect: Rect, title, drawing| out.charts.push(SheetChart { rect: rect_css(rect), title, drawing });
+    match &object.kind {
+        DrawnKind::Shapes(shapes) => {
+            // Its drawing has a margin, so its place grows by the same
+            let pad = SHAPE_PAD * 2.0;
+            let around = Rect { x: at.x - SHAPE_PAD, y: at.y - SHAPE_PAD, w: w + pad, h: h + pad };
+            draw(around, None, shapes_drawing(shapes, w, h));
+        }
+        _ if flat => {}
+        DrawnKind::Image { mime, bytes } if is_metafile_mime(mime) => {
+            // One that cannot be read is left out
+            if let Some(items) = metafile_primitives(bytes, Rect { x: 0.0, y: 0.0, w, h }) {
+                draw(at, None, Drawing { width: w, height: h, items });
+            }
+        }
+        DrawnKind::Image { mime, bytes } => {
+            let (mime, bytes) = ((*mime).to_owned(), bytes.clone());
+            out.images.push(SheetImage { rect: rect_css(at), mime, bytes });
+        }
+        // A chart is drawn at the size of its anchor
+        DrawnKind::Chart(chart) => {
+            let chart = chart_drawing(chart, w, h);
+            draw(at, chart.title.filter(|t| !t.is_empty()), chart.drawing);
+        }
+    }
+}
+
+fn cell_range(r: &Rng) -> CellRange {
+    CellRange { first_row: r.r0, first_col: r.c0, last_row: r.r1, last_col: r.c1 }
+}
+
+fn levels(stored: &std::collections::BTreeMap<u32, Level>) -> Vec<OutlineLine> {
+    stored.iter().map(|(index, l)| OutlineLine { index: *index, level: l.level, collapsed: l.collapsed }).collect()
 }
 
 /// Sizes of the used rows or columns.
@@ -159,6 +298,11 @@ impl SheetHandle for Handle {
         }
         // The sheet index is checked after the cap
         let m = self.sheet(sheet)?;
+        // Conditional formats are evaluated for the cells asked for, and no others
+        let index = usize::try_from(sheet).unwrap_or(usize::MAX);
+        let cache = self.cf.get(index).ok_or_else(|| invalid("sheet"))?;
+        let display = |cell: &Cell| self.show(cell).formatted.text;
+        let formats = CfEvaluator { book: &self.book, sheet: index, model: m, cache, display: &display };
         // An inverted range holds nothing
         if range.first_row > range.last_row || range.first_col > range.last_col {
             return Ok(Vec::new());
@@ -168,14 +312,17 @@ impl SheetHandle for Handle {
         for (&row, stored) in m.rows.range(range.first_row..=range.last_row) {
             for (&col, cell) in stored.range(range.first_col..=range.last_col) {
                 let shown = self.show(cell);
+                let cf = formats.evaluate(row, col, cell);
+                // A bar or icon may stand alone
+                let hidden = cf.as_ref().is_some_and(|cf| cf.hide_value == Some(true));
                 out.push(CellView {
                     row,
                     col,
-                    text: shown.formatted.text,
+                    text: if hidden { String::new() } else { shown.formatted.text },
                     numeric: shown.numeric,
                     color: shown.formatted.color.map(str::to_owned),
                     style_id: cell.style,
-                    cf: None,
+                    cf,
                     error: shown.error,
                 });
             }
@@ -185,7 +332,50 @@ impl SheetHandle for Handle {
 
     fn objects(&self, sheet: u32) -> Result<SheetObjects, EngineError> {
         let m = self.sheet(sheet)?;
-        Ok(SheetObjects { comments: m.comments.clone(), links: m.links.clone(), ..SheetObjects::default() })
+        let mut out = SheetObjects {
+            // Cloned as they were read
+            comments: m.comments.clone(),
+            links: m.links.clone(),
+            sparklines: m.sparks.iter().map(|s| self.sparkline(m, s)).collect(),
+            // Tables, filters and groups are shown, not applied
+            tables: m.tables.clone(),
+            auto_filters: m.auto_filter.iter().map(cell_range).collect(),
+            outline: SheetOutline { rows: levels(&m.row_levels), cols: levels(&m.col_levels) },
+            ..SheetObjects::default()
+        };
+        // Where rows and columns start matters only to what is drawn
+        if !m.drawings.is_empty() {
+            // A hidden row or column takes no room
+            let size = |hidden: bool, stored: Option<&f64>, default| match stored {
+                _ if hidden => 0.0,
+                stored => stored.copied().unwrap_or(default),
+            };
+            let cols = Starts::new(m.used_cols, m.default_col_w, |c| {
+                size(m.hidden_cols.contains(&c), m.col_widths.get(&c), m.default_col_w)
+            });
+            let rows = Starts::new(m.used_rows, m.default_row_h, |r| {
+                size(m.hidden_rows.contains(&r), m.row_heights.get(&r), m.default_row_h)
+            });
+            // An anchor without a place draws nothing
+            for object in &m.drawings {
+                if let Some(at) = anchor_rect(&object.anchor, &cols, &rows) {
+                    place(object, at, &mut out);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn recalc(&mut self, sheet: Option<u32>, cancel: &CancelToken) -> Result<(), EngineError> {
+        if cancel.is_cancelled() {
+            return Err(EngineError::Cancelled);
+        }
+        // An unknown sheet is refused before anything is touched
+        let only = sheet.map(|s| self.sheet(s).map(|_| usize::try_from(s).unwrap_or(usize::MAX))).transpose()?;
+        let result = recalc_workbook(&mut self.book, only, self.now, &|| cancel.is_cancelled());
+        // Rules look at the new values from now on, also after a pass that was stopped
+        self.cf = self.cf.iter().map(|_| CfCache::default()).collect();
+        result
     }
 
     fn cell_info(&self, sheet: u32, row: u32, col: u32) -> Result<CellInfo, EngineError> {

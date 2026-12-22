@@ -14,6 +14,7 @@ pub use metafile::{
     MetaItem, MetaPicture, TextAlign, TextRun, VerticalAlign, is_metafile, metafile_items, parse_metafile,
 };
 pub use picture_cache::{Owner, PictureCache, Scope};
+pub use png::encode_png;
 use vd_contracts::Bitmap;
 
 /// Largest image (pixels) decoded for display.

@@ -508,13 +508,13 @@ pub fn parse_formula(text: &str) -> Result<Node, SyntaxError> {
 }
 
 /// One operator of a chain, seen from its left operand.
-enum Link<'a> {
+pub(super) enum Link<'a> {
     Binary(&'static str, &'a Node),
     Percent,
 }
 
 /// A chain of operators is as deep as it is long: it is taken apart in a loop, the operand innermost first.
-fn chain(node: &Node) -> (&Node, Vec<Link<'_>>) {
+pub(super) fn chain(node: &Node) -> (&Node, Vec<Link<'_>>) {
     // Walk down the left operands
     let (mut at, mut links) = (node, Vec::new());
     loop {

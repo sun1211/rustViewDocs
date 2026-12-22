@@ -262,3 +262,32 @@ fn write_row(out: &mut [u8], row: &Row, pass: &Pass, y: usize) {
         }
     }
 }
+
+/// Appends a chunk: length, type, data and a checksum over type and data.
+fn push_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    out.extend(u32::try_from(data.len()).unwrap_or(u32::MAX).to_be_bytes());
+    // The checksum covers the type and the data, not the length
+    out.extend(kind);
+    out.extend(data);
+    // CRC-32, bit by bit: the pictures are small
+    let crc = kind.iter().chain(data).fold(u32::MAX, |crc, byte| {
+        (0..8).fold(crc ^ u32::from(*byte), |c, _| if c & 1 == 1 { (c >> 1) ^ 0xedb8_8320 } else { c >> 1 })
+    });
+    out.extend((!crc).to_be_bytes());
+}
+
+/// Encodes a bitmap as an 8-bit RGBA PNG.
+#[must_use]
+pub fn encode_png(bitmap: &Bitmap) -> Vec<u8> {
+    // Every row starts with filter type 0, none
+    let stride = (bitmap.width as usize).saturating_mul(4).max(1);
+    let rows: Vec<u8> = bitmap.rgba.chunks(stride).flat_map(|row| std::iter::once(&0).chain(row)).copied().collect();
+    let mut header = [bitmap.width.to_be_bytes(), bitmap.height.to_be_bytes()].concat();
+    // 8 bits, RGBA, the standard compression and filters, no interlace
+    header.extend([8, 6, 0, 0, 0]);
+    let mut out = SIGNATURE.to_vec();
+    push_chunk(&mut out, b"IHDR", &header);
+    push_chunk(&mut out, b"IDAT", &miniz_oxide::deflate::compress_to_vec_zlib(&rows, 6));
+    push_chunk(&mut out, b"IEND", &[]);
+    out
+}

@@ -1,7 +1,7 @@
 //! Helpers for the sheet tests: the recorded workbooks, opening them and comparing with what v1.0 showed.
 
 use serde_json::{Value, json};
-use vd_contracts::{CellRange, EngineError, SheetHandle};
+use vd_contracts::{CellRange, CivilDateTime, EngineError, SheetHandle};
 use vd_engine_office::sheet::open::{SheetOpen, open_sheet};
 use vd_formats::{LimitsProfile, limits_for};
 
@@ -15,7 +15,8 @@ pub struct Recorded {
     pub v1: Value,
 }
 
-fn base64(text: &str) -> Vec<u8> {
+#[must_use]
+pub fn base64(text: &str) -> Vec<u8> {
     // The standard alphabet; padding and line breaks are skipped
     let value = |c: u8| match c {
         b'A'..=b'Z' => Some(c - b'A'),
@@ -53,7 +54,9 @@ pub fn recorded(name: &str) -> Recorded {
 pub fn open_with(file: &str, bytes: Vec<u8>, password: Option<&str>) -> Result<Box<dyn SheetHandle>, EngineError> {
     let format = file.rsplit('.').next().unwrap();
     let limits = limits_for(LimitsProfile::Desktop);
-    open_sheet(format, bytes, SheetOpen { limits, password, encrypted: false })
+    // The day the oracle was recorded
+    let now = CivilDateTime { year: 2026, month: 1, day: 15, hour: 12, minute: 0, second: 0 };
+    open_sheet(format, bytes, SheetOpen { limits, password, encrypted: false, now })
 }
 
 pub fn open(case: &Recorded) -> Result<Box<dyn SheetHandle>, EngineError> {
@@ -76,7 +79,7 @@ fn sizes(list: &[f32], usual: f64) -> Value {
     json!({ "length": list.len(), "other": other })
 }
 
-/// Every difference from what v1.0 showed. Conditional formats and drawn objects arrive with their own step.
+/// Every difference from what v1.0 showed; drawn objects have recordings of their own (`data/objects.json`).
 #[must_use]
 pub fn compare(case: &Recorded, book: &dyn SheetHandle) -> Vec<String> {
     let mut found = Vec::new();
