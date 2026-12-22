@@ -273,3 +273,15 @@ fn a_file_over_the_limit_is_refused_by_its_size_before_it_is_read() {
     let over = EngineError::Limit { limit: "maxFileBytes".into(), value: Some(8_589_934_592), max: Some(10) };
     assert_eq!(StdFileSource.read(&file, 10, &no_cancel()), Err(over));
 }
+
+/// A file whose size is only known once it is read, as one that grows after the check.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_longer_than_its_stated_size_is_still_bounded() {
+    let file = StdFileSource.describe(Path::new("/proc/self/maps")).unwrap();
+    assert_eq!(file.size, 0);
+    // The bytes that were read count, not the size that was stated
+    let read = StdFileSource.read(&file, 10, &no_cancel()).unwrap_err();
+    let EngineError::Limit { value: Some(value), max, .. } = read else { panic!("{read}") };
+    assert!(value > 10 && max == Some(10));
+}
