@@ -23,6 +23,7 @@ pub fn merge_search_responses(responses: &[SearchResponse], limit: usize) -> Sea
         .map(|name| {
             let mut found: Vec<(&String, u32, f64)> = by_key
                 .iter()
+                // Only the hits this signal found take part in its ranking
                 .filter_map(|(key, hit)| hit.ranks.get(&name).map(|&rank| (key, rank, hit.score)))
                 .collect();
             found.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| b.2.total_cmp(&a.2)).then_with(|| compare_ids(a.0, b.0)));

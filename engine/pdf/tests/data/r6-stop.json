@@ -1,0 +1,16 @@
+[
+ {
+  "name": "stops at the bound",
+  "password": "secret2",
+  "rounds": 71,
+  "u": "62cd2cbc603e12b3d4d330d340dbe9e90e82334a8b7090ad6894d6edafed31440102030405060708090a0b0c0d0e0f10",
+  "ue": "2e696617962c341d72017f1088ab2677a10741cd188dee223b868c67f35b655f"
+ },
+ {
+  "name": "goes on one above the bound",
+  "password": "secret15",
+  "rounds": 77,
+  "u": "7eceb778bd81612d5b051cc6472300195a6370173d2e52ad45ea9913842d95370102030405060708090a0b0c0d0e0f10",
+  "ue": "c8ccbe94d01d879889ae2717214f473dd6ae8c3224f8e9afff88292f594d9d14"
+ }
+]

@@ -272,3 +272,20 @@ fn a_hidden_line_past_the_explicit_sizes_has_no_size() {
     assert_eq!((m.col_w(10), m.col_w(9)), (0.0, 64.0));
     assert_eq!((m.row_h(7), m.row_h(8)), (0.0, 20.0));
 }
+
+#[test]
+fn a_point_exactly_between_two_cells_belongs_to_the_next_one() {
+    // Lines with sizes of their own go through the prefix sums, not the default-size division
+    let g = SheetGeometry {
+        col_widths_css: vec![50.0, 30.0, 40.0],
+        row_heights_css: vec![10.0, 25.0, 15.0],
+        show_headings: false,
+        ..geometry()
+    };
+    let m = GridMetrics::new(g);
+    let v = GridViewport { width_css: 300.0, height_css: 200.0, ..GridViewport::default() };
+    // Column 1 starts at 50 and row 1 at 10; just before them is still line 0
+    assert_eq!(m.hit_test(&v, 49.9, 9.9), Some((0, 0)));
+    assert_eq!(m.hit_test(&v, 50.0, 10.0), Some((1, 1)));
+    assert_eq!(m.hit_test(&v, 80.0, 35.0), Some((2, 2)));
+}
