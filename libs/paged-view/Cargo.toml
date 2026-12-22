@@ -7,3 +7,7 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+vd-contracts = { path = "../../crates/contracts" }
+vd-doc-rules = { path = "../doc-rules" }

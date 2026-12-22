@@ -3370,6 +3370,11 @@ dependencies = [
 [[package]]
 name = "vd-grid-view"
 version = "2.0.0"
+dependencies = [
+ "libm",
+ "vd-contracts",
+ "vd-doc-rules",
+]
 
 [[package]]
 name = "vd-ipc"
@@ -3382,6 +3387,10 @@ version = "2.0.0"
 [[package]]
 name = "vd-paged-view"
 version = "2.0.0"
+dependencies = [
+ "vd-contracts",
+ "vd-doc-rules",
+]
 
 [[package]]
 name = "vd-platform"
