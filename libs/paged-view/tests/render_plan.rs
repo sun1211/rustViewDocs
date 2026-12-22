@@ -23,7 +23,8 @@ fn f_core_05_renders_visible_pages_first_then_neighbours_and_cancels_pages_that_
 }
 
 #[test]
-fn f_core_05_plans_the_bitmap_a_page_covers_in_whole_device_pixels() {
+fn f_core_05_plans_the_bitmap_a_page_covers_in_whole_device_pixels_at_the_scale_that_makes_the_engine_return_exactly_that_many()
+ {
     // Ported: packages/core/test/features/render-plan.test.ts "[F-CORE-05] plans the bitmap a page covers in whole device pixels, at the scale that makes the engine return exactly that many"
     for dpr in [1.0, 1.25, 2.0, 3.0] {
         let plan = plan_bitmap(612.0, 792.0, render_scale_for(1.0, dpr));
@@ -35,7 +36,7 @@ fn f_core_05_plans_the_bitmap_a_page_covers_in_whole_device_pixels() {
 }
 
 #[test]
-fn f_core_05_lays_pages_out_in_whole_device_pixels() {
+fn f_core_05_lays_pages_out_in_whole_device_pixels_sizes_positions_and_the_gap_between_pages() {
     // Ported: packages/core/test/features/render-plan.test.ts "[F-CORE-05] lays pages out in whole device pixels: sizes, positions and the gap between pages"
     let sizes = [SizePt { w: 612.0, h: 792.0 }, SizePt { w: 612.0, h: 792.0 }, SizePt { w: 595.3, h: 841.9 }];
     for dpr in [1.0, 1.5, 2.0] {

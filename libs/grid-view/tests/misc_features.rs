@@ -10,7 +10,7 @@ fn image(mime: &str, bytes: &[u8]) -> DrawItem {
 }
 
 #[test]
-fn f_sheet_07_chart_drawings_become_safe_paint_primitives() {
+fn f_sheet_07_chart_drawings_become_safe_svg() {
     // Ported: packages/core/test/features/misc-features.test.ts "[F-SHEET-07] chart drawings become safe SVG"
     // There is no SVG text here (card item 3), so "not in the markup" is "not in any primitive"; the base64 check of
     // `$SRC` became: picture bytes reach the painter unchanged

@@ -121,7 +121,7 @@ fn f_core_07_copies_ranges_as_tsv_without_breaking_the_structure() {
 }
 
 #[test]
-fn f_core_06_shows_a_cell_text_whole_up_to_excels_own_per_cell_limit() {
+fn f_core_06_shows_a_cells_text_whole_up_to_excels_own_per_cell_limit() {
     // Ported: packages/core/test/features/grid-view.test.ts "[F-CORE-06] shows a cell's text whole, up to Excel's own per-cell limit"
     let longest = "x".repeat(MAX_FORMULA_CHARS);
     assert_eq!(MAX_FORMULA_CHARS, 32_767);

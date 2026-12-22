@@ -132,7 +132,7 @@ fn f_core_05_content_wider_than_the_viewport_by_a_clear_margin_still_scrolls_sid
 }
 
 #[test]
-fn f_core_05_without_a_pixel_ratio_the_unit_is_one_css_px() {
+fn f_core_05_without_a_pixel_ratio_the_unit_is_one_css_px_an_excess_under_one_px_counts_as_fitting_one_over_does_not() {
     // Ported: packages/core/test/features/paged-view.test.ts "[F-CORE-05] without a pixel ratio the unit is one CSS px: an excess under one px counts as fitting, one over does not"
     // A 96 px wide page with 10 px gaps needs 116 px
     let one = [SizePt { w: 72.0, h: 144.0 }];
