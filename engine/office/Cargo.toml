@@ -16,3 +16,4 @@ vd-engine-base = { path = "../base" }
 [dev-dependencies]
 serde_json.workspace = true
 serde.workspace = true
+vd-formats = { path = "../../libs/formats" }
