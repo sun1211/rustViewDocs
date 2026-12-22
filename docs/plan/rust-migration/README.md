@@ -104,7 +104,7 @@ Work can start without the answers; the last column is what happens until then. 
 
 | Id | Difference | Approved by / date |
 |---|---|---|
-| — | — | — |
+| L1 | A rotating log file (`viewdocs.log`, `.1`, `.2`, 1 MiB each) in the data folder. `$SRC` writes log lines to stderr only | owner, 2026-12-22 (P4-06) |
 
 Candidates waiting for the owner. Each blocks the step named: that step cannot close until the owner decides
 (WORKFLOW §1, "stop early").

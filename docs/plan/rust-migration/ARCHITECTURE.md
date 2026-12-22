@@ -315,7 +315,7 @@ pushes an intent.
 | `Power` | suspend, lock-screen, system idle seconds → `MemoryRelease` (5 min idle, polled every 60 s) | `main/main.ts` `watchPower` |
 | `SystemTheme` | dark or light, read once at first launch | `nativeTheme` |
 | `NativeMenu` | menu bar from the menu model (`muda`; macOS app menu; window menu bar on Windows/Linux); clicks → inbox | `main/menu.ts` |
-| `LogSink` | rotating file, redacted | `node/log-sink.ts` |
+| `LogSink` | rotating file, redacted: `viewdocs.log`, `.1`, `.2` in the data folder, 1 MiB each | `node/log-sink.ts` |
 | `Clock`, `Paths` | now, monotonic; data folder, temp, executable path | Node, `app.getPath` |
 
 ## 8. Communication rules
