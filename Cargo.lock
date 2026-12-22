@@ -3397,6 +3397,11 @@ dependencies = [
 [[package]]
 name = "vd-search"
 version = "2.0.0"
+dependencies = [
+ "libm",
+ "vd-contracts",
+ "vd-doc-rules",
+]
 
 [[package]]
 name = "vd-shell"

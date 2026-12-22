@@ -5,5 +5,10 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[dependencies]
+libm.workspace = true
+vd-contracts = { path = "../../crates/contracts" }
+vd-doc-rules = { path = "../../libs/doc-rules" }
+
 [lints]
 workspace = true
