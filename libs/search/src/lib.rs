@@ -11,12 +11,14 @@ mod fuzzy;
 mod hybrid_index;
 mod merge;
 mod metrics;
+mod ordered;
 mod outline_filter;
 mod query_parser;
 mod rank_entries;
 mod session;
 mod snippet;
 mod tokenizer;
+mod unicode;
 
 pub use anchor::*;
 pub use chunking::*;
