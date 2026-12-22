@@ -167,7 +167,7 @@ struct View {
 ///
 /// # Errors
 /// [`RenderError`] when cancelled or when the bitmap would be larger than [`MAX_CANVAS_PIXELS`].
-pub fn render_scene(
+pub fn rasterise_scene(
     scene: &Scene,
     options: &RenderOptions,
     fonts: &FontDb,

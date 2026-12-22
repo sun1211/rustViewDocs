@@ -16,7 +16,7 @@ use vd_engine_base::crypto::sha256;
 use vd_engine_base::raster::blur::{alpha_plane, blur_plane, blur_rgba, morph};
 use vd_engine_base::raster::canvas::{BlendFn, Canvas, ClipBox, Placement, parse_color};
 use vd_engine_base::raster::path::{Transform, flatten_path};
-use vd_engine_base::scene::{ImageCache, RenderOptions, ShapeState, render_scene};
+use vd_engine_base::scene::{ImageCache, RenderOptions, ShapeState, rasterise_scene};
 use vd_test_support::images::{compare_images, read_png};
 
 fn short_hash(bytes: &[u8]) -> String {
@@ -52,7 +52,7 @@ fn scene_oracle_exported_scenes_are_within_the_bar() {
         let animate = |_: u32| -> Option<ShapeState> { (name == "state").then(|| scenes::state(&state)) };
         for scale in [1, 2] {
             let options = RenderOptions { state: Some(&animate), ..RenderOptions::at(f64::from(scale)) };
-            let got = render_scene(&scene, &options, &fonts, &ImageCache::default()).unwrap();
+            let got = rasterise_scene(&scene, &options, &fonts, &ImageCache::default()).unwrap();
             let want = read_png(&oracle.join(format!("{name}@{scale}.png"))).unwrap();
             let diff = compare_images(&got, &want, 2);
             if !diff.within_d5() {
@@ -100,7 +100,7 @@ fn scene_random_scenes_match_v1_byte_for_byte() {
             ..RenderOptions::at(options["scale"].as_f64().unwrap())
         };
         // A fresh picture cache per case, as the generator had
-        let got = render_scene(&scene, &render, &fonts, &ImageCache::default()).unwrap();
+        let got = rasterise_scene(&scene, &render, &fonts, &ImageCache::default()).unwrap();
         let got = json!([got.width, got.height, short_hash(&got.rgba)]);
         if got != case["want"] {
             differences.push(format!("case {index}: {got} want {} {}", case["want"], case["scene"]));

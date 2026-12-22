@@ -14,11 +14,11 @@ use serde_json::{Value, json};
 use vd_contracts::{Bitmap, CancelToken, PaperTheme};
 use vd_engine_base::image::{JpegScale, Owner, PictureCache, Scope, decode_image, reduction_for, reduction_of};
 use vd_engine_base::raster::canvas::{Canvas, MAX_CANVAS_PIXELS, Placement, Rgba, parse_color};
-use vd_engine_base::scene::{BoxPt, FontSpec, ImageCache, RenderError, RenderOptions, Scene, render_scene};
+use vd_engine_base::scene::{BoxPt, FontSpec, ImageCache, RenderError, RenderOptions, Scene, rasterise_scene};
 
 fn render(value: &Value, options: &RenderOptions) -> Bitmap {
     let scene = scenes::scene(value, &|_| Arc::from([]));
-    render_scene(&scene, options, &scenes::fonts(), &ImageCache::default()).unwrap()
+    rasterise_scene(&scene, options, &scenes::fonts(), &ImageCache::default()).unwrap()
 }
 
 fn pixel(b: &Bitmap, x: usize, y: usize) -> [u8; 4] {
@@ -446,11 +446,11 @@ fn scene_a_bitmap_over_the_limit_is_refused() {
     // One pixel over, absurd, NaN and infinite
     let side = (MAX_CANVAS_PIXELS as f64).sqrt();
     for (w, h) in [(side + 1.0, side), (1e12, 1e12), (f64::NAN, 10.0), (f64::INFINITY, 1.0)] {
-        let got = render_scene(&empty(w, h), &RenderOptions::at(1.0), &fonts, &images);
+        let got = rasterise_scene(&empty(w, h), &RenderOptions::at(1.0), &fonts, &images);
         assert_eq!(got.err(), Some(RenderError::TooLarge), "{w} {h}");
     }
     // A scene without a size still gives a pixel
-    let b = render_scene(&empty(0.0, -5.0), &RenderOptions::at(1.0), &fonts, &images).unwrap();
+    let b = rasterise_scene(&empty(0.0, -5.0), &RenderOptions::at(1.0), &fonts, &images).unwrap();
     assert_eq!((b.width, b.height), (1, 1));
 }
 
@@ -464,7 +464,7 @@ fn scene_a_cancelled_render_stops() {
     let cancel = CancelToken::default();
     cancel.cancel();
     let options = RenderOptions { cancel: Some(&cancel), ..RenderOptions::at(1.0) };
-    let got = render_scene(&scene, &options, &scenes::fonts(), &ImageCache::default());
+    let got = rasterise_scene(&scene, &options, &scenes::fonts(), &ImageCache::default());
     assert_eq!(got.err(), Some(RenderError::Cancelled));
 }
 
