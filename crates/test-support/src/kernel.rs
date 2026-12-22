@@ -10,6 +10,7 @@ use vd_contracts::{
     EngineOpenRequest, FontFile, Origin,
 };
 use vd_kernel::{CommandRequest, Event, Feature, InstallError, Installer, Kernel, KernelParts, Outcome};
+use vd_platform::Clock;
 use vd_platform::fake::FakePlatform;
 
 /// How long a test may take to settle; reached only when something hangs.
@@ -185,6 +186,11 @@ impl TestKernel {
             // Checked after the pump: it may have started new jobs
             if self.kernel.is_settled() {
                 return Ok(outcomes);
+            }
+            // A timer that became due during the pump rings no bell: pump again at once
+            let now = self.platform.clock.monotonic();
+            if self.kernel.next_timer().is_some_and(|due| due <= now) && Instant::now() < deadline {
+                continue;
             }
             if !self.bell.wait_past(seen, deadline) {
                 return Err(Unsettled);
