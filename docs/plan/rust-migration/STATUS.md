@@ -58,7 +58,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P4-12 | `sheet`, `selection`, `find` | any | M | P4-11, P2-07 | A9.4 A9.5 B:sheet,selection,find R:service | TODO |
 | P4-13 | `outline`, `links`, `slide-show` | any | M | P4-11, P2-06 | A9.5 A12 B:outline,links,slide-show R:service | TODO |
 | P4-14 | `search` feature: indexing, hybrid search, suggestions | any | M | P4-12, P4-13 | A10 B:search R:service | TODO |
-| P5-01 | Tokens, component styles, i18n catalogs, fonts, icons, light/dark | any | M | P0-08 | A14 A21 | TODO |
+| P5-01 | Tokens, component styles, i18n catalogs, fonts, icons, light/dark | any | M | P0-08 | A14 A21 | IN-PROGRESS |
 | P5-02 | ui-kit part 1: controls, popovers, fields, menus, notifications, confirmations | mac | M | P5-01 | A7.3 R:widget | TODO |
 | P5-03 | ui-kit part 2: bars, sidebar, tab strip, cell bar, dialogs, states, palette panel | mac | M | P5-02, P4-04 | A7.3 R:widget | TODO |
 | P5-04 | Texture painter, virtual page list, thumbnail list | mac | M | P5-01, P0-03, P4-02 | A9.3 A16 R:widget | TODO |
