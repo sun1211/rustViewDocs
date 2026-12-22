@@ -8,7 +8,8 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use vd_contracts::{
     AreaRenderRequest, CancelToken, CivilDateTime, DocumentEngine, EngineDocument, EngineError, EngineOpenRequest,
-    FindOptions, FontFile, OpenLimits, PageRenderRequest, RectPt, Secret, WordHandle,
+    FindOptions, FontFile, OpenLimits, PageRenderRequest, RectPt, Secret, ShowStartOptions, SlideRenderRequest,
+    SlidesHandle, WordHandle,
 };
 use vd_engine::RustEngine;
 use vd_formats::{LimitsProfile, limits_for};
@@ -203,6 +204,136 @@ fn oracle_word_every_word_file_matches_v1() {
     assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
 }
 
+/// What differs between one deck here and in the export; the same parts v1.0 recorded.
+fn compare_deck(file: &CorpusFile, oracle: &Oracle, mut deck: Box<dyn SlidesHandle>) -> Vec<String> {
+    // Every JSON part is compared the same way
+    let mut out = Vec::new();
+    let count = deck.slide_count();
+    let size = deck.slide_size();
+    // Recorded right after opening, before any slide was drawn
+    let sizes: Vec<Value> = (0..count.min(1000)).map(|_| json!({ "w": size.w, "h": size.h })).collect();
+    // The info part is compared without the detection, which needs the head
+    let info = json!({
+        "kind": "slides",
+        "count": count,
+        "sizes": sizes,
+        "info": deck.info(),
+        "warnings": deck.warnings(),
+        "missingFonts": deck.missing_fonts(),
+    });
+    // Text layer and links of each exported slide
+    let mut recorded = oracle.json("info.json").unwrap();
+    recorded.as_object_mut().unwrap().remove("detected");
+    for d in differences(&recorded, &info) {
+        out.push(format!("{} info.json: {d}", file.path));
+    }
+    let mut check = |what: &str, got: Value| {
+        for d in differences(&oracle.json(what).unwrap(), &got) {
+            // The same queries, asked of this deck
+            out.push(format!("{} {what}: {d}", file.path));
+        }
+    };
+    for i in 0..count {
+        if oracle.has(&format!("text/{i}.json")) {
+            check(&format!("text/{i}.json"), json!(deck.text_runs(i)));
+            check(&format!("links/{i}.json"), json!(deck.links(i)));
+        }
+    }
+    check("outline.json", json!(deck.outline()));
+    let cancel = CancelToken::default();
+    // Pixels within the D5 bar
+    let queries = oracle.json("find.json").unwrap();
+    let finds: Vec<Value> = queries
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| {
+            let match_case = q["matchCase"].as_bool().unwrap_or(false);
+            let options = FindOptions { match_case, whole_word: false, max_results: None };
+            let mut found = q.clone();
+            found["hits"] = json!(deck.find(q["query"].as_str().unwrap(), &options, &cancel).unwrap());
+            // Animated steps and frame times come from the show
+            found
+        })
+        .collect();
+    check("find.json", json!(finds));
+    // The first slides, fully built, at both scales
+    let mut pictures = Vec::new();
+    for i in 0..count.min(3) {
+        for scale in [1u32, 2] {
+            let what = format!("pixels/{i}@{scale}.png");
+            if oracle.has(&what) {
+                let request = SlideRenderRequest { slide: i, scale: f64::from(scale), step: None };
+                let diff = oracle.image(&what, &deck.render(&request, &cancel).unwrap()).unwrap();
+                if !diff.within_d5() {
+                    pictures.push(format!("{} {what}: {}% differ", file.path, diff.percent()));
+                }
+            }
+        }
+    }
+    // Every click of the first three slides, as the export walked the show
+    if oracle.has("show.json") {
+        let slides: Vec<_> = (0..count.min(3)).map(|i| deck.slide_info(i).unwrap()).collect();
+        // A differing picture is reported after the data, which explains it
+        let show = deck.show();
+        let steps = match show.start(&ShowStartOptions::default()) {
+            Ok(first) => {
+                let mut steps = vec![first];
+                for _ in 0..200 {
+                    match show.next() {
+                        Some(step) if step.slide < 3 => steps.push(step),
+                        _ => break,
+                    }
+                }
+                steps
+            }
+            Err(e) => return vec![format!("{}: the show did not start: {e:?}", file.path)],
+        };
+        check("show.json", json!({ "customShows": show.custom_shows(), "steps": steps, "slides": slides }));
+    }
+    out.extend(pictures);
+    out
+}
+
+fn slide_files() -> Vec<CorpusFile> {
+    manifest().unwrap().into_iter().filter(|f| f.path.starts_with("slides/")).collect()
+}
+
+#[test]
+fn oracle_slides_every_deck_matches_v1() {
+    // Every deck of the corpus, the refused ones included
+    let engine = engine();
+    let mut found = Vec::new();
+    let (mut compared, mut refused) = (0, 0);
+    for file in slide_files() {
+        let oracle = Oracle::of(&file);
+        let recorded = oracle.json("info.json").unwrap();
+        // Encrypted decks open with the manifest password
+        let bytes = file.bytes().unwrap();
+        let mut wanted = request(file.file_name(), &bytes, desktop());
+        wanted.password = file.password.as_deref().map(Secret::new);
+        let got = engine.open(wanted, &CancelToken::default());
+        // v1.0 refused it: the same class of error
+        if let Some(class) = recorded["error"].as_str() {
+            let got = got.err().map(|e| e.class_name().to_owned());
+            if got.as_deref() != Some(class) {
+                found.push(format!("{}: v1.0 {class}, here {got:?}", file.path));
+            }
+            // A file v1.0 opened must open here
+            refused += 1;
+        } else {
+            match got {
+                Ok(EngineDocument::Slides(deck)) => found.extend(compare_deck(&file, &oracle, deck)),
+                other => found.push(format!("{}: did not open: {:?}", file.path, other.map(|_| "not slides"))),
+            }
+            compared += 1;
+        }
+    }
+    println!("compared {compared} and refused {refused}");
+    assert!(compared > 20, "{compared} compared, {refused} refused");
+    assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
+}
+
 #[test]
 fn engine_refuses_formats_without_a_reader() {
     let engine = engine();
@@ -210,13 +341,19 @@ fn engine_refuses_formats_without_a_reader() {
     let mut seen = 0;
     // Detection agrees: nothing unfinished is offered
     for file in manifest().unwrap().iter().filter(|f| !f.path.ends_with(".txt")) {
-        if word_files().iter().any(|w| w.path == file.path) {
+        if word_files().iter().chain(&slide_files()).any(|w| w.path == file.path) {
             continue;
         }
         let bytes = file.bytes().unwrap();
         let found = open(&engine, file.file_name(), &bytes, desktop());
         // An encrypted package is unwrapped before its kind can be refused, so it asks for the password first
-        let refused = matches!(found, Err(EngineError::UnsupportedFormat { .. } | EngineError::NeedsPassword));
+        let damaged = Oracle::of(file).json("info.json").unwrap()["error"] == "CorruptDocumentError";
+        let refused = match found {
+            Err(EngineError::UnsupportedFormat { .. } | EngineError::NeedsPassword) => true,
+            // A damaged old binary file is named as damage, as v1.0 did
+            Err(EngineError::CorruptDocument { .. }) => damaged,
+            _ => false,
+        };
         assert!(refused, "{}", file.path);
         assert_eq!(engine.detect(&bytes, file.file_name()), None, "{}", file.path);
         seen += 1;
@@ -237,7 +374,11 @@ fn engine_names_the_format_it_cannot_read() {
     assert_eq!(error("a.bin", &[0, 1, 2, 3]), ("unknown".to_owned(), false));
     assert_eq!(error("a.zip", b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"), ("zip".to_owned(), false));
     // An old binary container says that converting the file would help
-    assert!(error("a.xls", &[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]).1);
+    let old = manifest().unwrap().into_iter().find(|f| f.path == "slides/a-0a406ff9.ppt").unwrap();
+    assert!(error("a.ppt", &old.bytes().unwrap()).1);
+    // A container cut to its signature is damage
+    let cut = open(&engine, "a.ppt", &[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], desktop()).map(|_| ());
+    assert!(matches!(cut, Err(EngineError::CorruptDocument { .. })), "{cut:?}");
 }
 
 #[test]
@@ -280,4 +421,83 @@ fn engine_handle_checks_pages_and_render_requests() {
     cancel.cancel();
     assert_eq!(at(0, 1.0), Err(EngineError::Cancelled));
     assert!(handle.text_runs(9).is_empty() && handle.links(9).is_empty());
+}
+
+fn corpus_deck(name: &str) -> Vec<u8> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/corpus/slides");
+    std::fs::read(root.join(name)).unwrap()
+}
+
+fn open_deck(engine: &RustEngine, wanted: EngineOpenRequest) -> Result<Box<dyn SlidesHandle>, EngineError> {
+    // Every file these tests open is a presentation
+    match engine.open(wanted, &CancelToken::default())? {
+        EngineDocument::Slides(handle) => Ok(handle),
+        _ => panic!("not a presentation"),
+    }
+}
+
+fn slide_pixels(deck: &dyn SlidesHandle, slide: u32) -> Vec<u8> {
+    let request = SlideRenderRequest { slide, scale: 0.5, step: None };
+    deck.render(&request, &CancelToken::default()).unwrap().rgba.to_vec()
+}
+
+// `picture-cache.test.ts` 9
+#[test]
+fn slides_release_memory_drops_media_of_open_decks_and_forgets_closed_ones() {
+    let engine = engine();
+    let open = |name: &str| open_deck(&engine, request("d.pptx", &corpus_deck(name), desktop())).unwrap();
+    let (deck, other) = (open("d-d76dc6e4.pptx"), open("e-df7e6b6c.pptx"));
+    let before: Vec<Vec<u8>> = (0..3).map(|i| slide_pixels(&*deck, i)).collect();
+    let deck_only = engine.media_bytes();
+    slide_pixels(&*other, 0);
+    assert!(deck_only > 0 && engine.media_bytes() > deck_only);
+    // Closing a document forgets its package
+    drop(other);
+    assert_eq!(engine.media_bytes(), deck_only);
+    engine.release_memory();
+    assert_eq!((engine.media_bytes(), engine.picture_bytes()), (0, 0));
+    // Everything is read and decoded again with the same result
+    for (i, wanted) in (0..).zip(&before) {
+        assert!(slide_pixels(&*deck, i) == *wanted, "slide {i}");
+    }
+}
+
+#[test]
+fn slides_encrypted_deck_opens_with_its_password_only() {
+    let engine = engine();
+    let locked = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/pitch-encrypted.pptx")).unwrap();
+    let with = |password: Option<&str>| {
+        let mut wanted = request("p.pptx", &locked, desktop());
+        wanted.password = password.map(Secret::new);
+        open_deck(&engine, wanted)
+    };
+    // No password asks for one, a wrong one is refused
+    assert!(matches!(with(None), Err(EngineError::NeedsPassword)));
+    assert!(matches!(with(Some("wrong")), Err(EngineError::NeedsPassword | EngineError::WrongPassword)));
+    // The right one gives the same deck as the unencrypted file
+    let opened = with(Some("s3cret")).unwrap();
+    let plain = open_deck(&engine, request("p.pptx", &corpus_deck("Pitch deck-2f55b89b.pptx"), desktop())).unwrap();
+    assert!(opened.info().encrypted && !plain.info().encrypted);
+    assert_eq!(opened.slide_count(), plain.slide_count());
+    assert!(slide_pixels(&*opened, 0) == slide_pixels(&*plain, 0));
+}
+
+#[test]
+fn slides_file_size_limit_is_exact_and_damaged_files_are_typed_errors() {
+    let engine = engine();
+    let bytes = corpus_deck("Pitch deck-2f55b89b.pptx");
+    let size = bytes.len() as u64;
+    let under = |max: u64, data: &[u8]| {
+        open_deck(&engine, request("p.pptx", data, OpenLimits { max_file_bytes: max, ..desktop() }))
+    };
+    // At the limit it opens, one byte under it does not
+    assert!(under(size, &bytes).is_ok());
+    assert!(matches!(under(size - 1, &bytes), Err(EngineError::Limit { max: Some(m), .. }) if m == size - 1));
+    // A file cut anywhere gives a typed answer, never a panic
+    for cut in [0, 1, 4, size as usize / 2, size as usize - 1] {
+        let found = under(size, &bytes[..cut]);
+        let typed =
+            matches!(found, Ok(_) | Err(EngineError::CorruptDocument { .. } | EngineError::UnsupportedFormat { .. }));
+        assert!(typed, "{cut}: {:?}", found.err());
+    }
 }

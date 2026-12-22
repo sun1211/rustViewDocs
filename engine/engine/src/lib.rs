@@ -12,7 +12,7 @@
     )
 )]
 
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 
 use vd_contracts::{
     CancelToken, DocumentEngine, DocumentKind, ENGINE_API_VERSION, EngineCapabilities, EngineDetection, EngineDocument,
@@ -30,6 +30,7 @@ use vd_engine_office::formats::markdown::read_markdown;
 use vd_engine_office::formats::odt::read_odt;
 use vd_engine_office::formats::rtf::read_rtf;
 use vd_engine_office::formats::text::read_text;
+use vd_engine_office::slides::handle::{SlidesDeps, open_slides};
 use vd_engine_office::word::docx::read_docx;
 use vd_engine_office::word::handle::WordDeps;
 use vd_engine_office::word::open_model;
@@ -44,8 +45,9 @@ fn finished_formats() -> EngineCapabilities {
         legacy: vec!["doc".to_owned()],
         ..KindCapabilities::default()
     };
+    let slides = KindCapabilities { formats: vec!["pptx".to_owned()], password: true, ..KindCapabilities::default() };
     // Only .doc can ask for a password among the old formats
-    EngineCapabilities { word, ..EngineCapabilities::default() }
+    EngineCapabilities { word, slides, ..EngineCapabilities::default() }
 }
 
 /// Everything registered, and the database built from it.
@@ -60,6 +62,8 @@ pub struct RustEngine {
     capabilities: EngineCapabilities,
     fonts: RwLock<Fonts>,
     pictures: Arc<Mutex<PictureCache>>,
+    /// The packages of open decks, which keep inflated media until released.
+    packages: Mutex<Vec<Weak<Mutex<OpcPackage>>>>,
 }
 
 impl Default for RustEngine {
@@ -77,7 +81,23 @@ impl RustEngine {
             capabilities: finished_formats(),
             fonts: RwLock::default(),
             pictures: Arc::new(Mutex::new(PictureCache::new(DEFAULT_PICTURE_BYTES))),
+            packages: Mutex::default(),
         }
+    }
+
+    /// Bytes of inflated media the open decks hold now: a probe for tests and the soak run.
+    #[must_use]
+    pub fn media_bytes(&self) -> u64 {
+        // The sum over the packages of the documents still open
+        let packages = self.packages.lock().unwrap_or_else(PoisonError::into_inner);
+        let open = packages.iter().filter_map(Weak::upgrade);
+        open.map(|p| p.lock().unwrap_or_else(PoisonError::into_inner).media_bytes()).fold(0, u64::saturating_add)
+    }
+
+    /// Bytes of decoded pictures the engine holds now: a probe for tests and the soak run.
+    #[must_use]
+    pub fn picture_bytes(&self) -> u64 {
+        self.pictures.lock().unwrap_or_else(PoisonError::into_inner).bytes()
     }
 
     /// The format id of a detection whose reader exists.
@@ -151,6 +171,21 @@ impl DocumentEngine for RustEngine {
                 return Err(EngineError::CorruptDocument { reason: "nested encryption".into() });
             }
         }
+        if let Some((DocumentKind::Slides, _)) = self.supported(&detection) {
+            let deps = SlidesDeps {
+                fonts: self.fonts.read().unwrap_or_else(PoisonError::into_inner).db.clone(),
+                images: ImageCache::new(self.pictures.clone(), true),
+                max_media_bytes: request.limits.max_media_bytes,
+                max_search_results: request.limits.max_search_results,
+                encrypted,
+            };
+            let (handle, package) = open_slides(OpcPackage::open(bytes, request.limits)?, deps)?;
+            let mut packages = self.packages.lock().unwrap_or_else(PoisonError::into_inner);
+            // Closed documents are forgotten as new ones arrive
+            packages.retain(|p| p.strong_count() > 0);
+            packages.push(package);
+            return Ok(EngineDocument::Slides(handle));
+        }
         let model = match self.supported(&detection) {
             Some((DocumentKind::Word, "docx")) => read_docx(OpcPackage::open(bytes, request.limits)?, &request.limits)?,
             Some((DocumentKind::Word, "odt")) => read_odt(&mut OpcPackage::open(bytes, request.limits)?)?,
@@ -162,7 +197,13 @@ impl DocumentEngine for RustEngine {
             Some((DocumentKind::Word, "html")) => read_html(&bytes),
             Some((DocumentKind::Word, "md")) => read_markdown(&bytes),
             Some((DocumentKind::Word, "txt")) => read_text(&bytes),
-            _ => return Err(unsupported(&detection)),
+            _ => {
+                // A damaged old binary file is reported as damage, not as a format without a reader
+                if detection.container == Container::Ole {
+                    CompoundFile::parse(bytes, request.limits.max_part_bytes)?;
+                }
+                return Err(unsupported(&detection));
+            }
         };
         let deps = WordDeps {
             fonts: self.fonts.read().unwrap_or_else(PoisonError::into_inner).db.clone(),
@@ -187,5 +228,11 @@ impl DocumentEngine for RustEngine {
 
     fn release_memory(&self) {
         self.pictures.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        // The media bytes open decks kept go too; they are read again when needed
+        let mut packages = self.packages.lock().unwrap_or_else(PoisonError::into_inner);
+        packages.retain(|p| p.strong_count() > 0);
+        for package in packages.iter().filter_map(Weak::upgrade) {
+            package.lock().unwrap_or_else(PoisonError::into_inner).release_media();
+        }
     }
 }

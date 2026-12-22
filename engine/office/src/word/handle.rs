@@ -134,18 +134,18 @@ impl HandleBase for Handle {
         &self.info
     }
 
-    fn warnings(&self) -> &[Warning] {
+    fn warnings(&self) -> Vec<Warning> {
         let truncated = self.laid.get().is_some_and(|l| l.truncated);
-        if truncated { &self.truncated_warnings } else { &self.warnings }
+        if truncated { self.truncated_warnings.clone() } else { self.warnings.clone() }
     }
 
-    fn missing_fonts(&self) -> &[String] {
-        &self.missing
+    fn missing_fonts(&self) -> Vec<String> {
+        self.missing.clone()
     }
 }
 
 /// The text between two UTF-16 offsets.
-fn units(text: &str, from: usize, to: usize) -> String {
+pub(crate) fn units(text: &str, from: usize, to: usize) -> String {
     let taken: Vec<u16> = text.encode_utf16().skip(from).take(to.saturating_sub(from)).collect();
     String::from_utf16_lossy(&taken)
 }

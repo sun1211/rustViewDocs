@@ -653,7 +653,7 @@ fn word_shows_symbol_characters_as_unicode() {
     // Mapped characters, not substituted fonts
     assert!(found.iter().any(|t| t == "α✓!"), "{found:?}");
     assert!(found.iter().any(|t| t.starts_with('▪')), "{found:?}");
-    let substituted = h.warnings().iter().find(|w| codes(std::slice::from_ref(w)) == ["fonts-substituted"]);
+    let substituted = h.warnings().into_iter().find(|w| codes(std::slice::from_ref(w)) == ["fonts-substituted"]);
     assert!(substituted.map_or(0, |w| w.count) <= 1);
 }
 
@@ -958,7 +958,7 @@ fn word_maps_symbol_fonts_and_text_set_in_them() {
     assert!(found.iter().any(|t| t == "\u{1f5f8}\u{2714}"), "{found:?}");
     // The bundled symbol faces really hold the check marks
     assert!(found.iter().any(|t| t == "\u{263a}"), "{found:?}");
-    assert!(!codes(h.warnings()).iter().any(|c| c == "fonts-substituted"));
+    assert!(!codes(&h.warnings()).iter().any(|c| c == "fonts-substituted"));
     let db = fonts();
     let carlito = db.resolve("Carlito", false, false).unwrap().font;
     for cp in [0x2714, 0x2611, 0x1f5f8] {
@@ -1189,7 +1189,7 @@ fn word_never_follows_a_relationship_outside_the_package() {
     });
     assert_eq!(texts(h.as_ref(), 0).last().unwrap(), "after");
     // The text after them is still there
-    let skipped = h.warnings().iter().find(|w| codes(std::slice::from_ref(w)) == ["image-skipped"]).unwrap();
+    let skipped = h.warnings().into_iter().find(|w| codes(std::slice::from_ref(w)) == ["image-skipped"]).unwrap();
     assert_eq!(skipped.count, 2);
 }
 
@@ -1289,7 +1289,7 @@ fn word_keeps_an_external_picture_unread_even_when_a_part_has_its_name() {
     });
     // Nothing is drawn and the skip is reported
     assert_eq!(pixel(&b, 100.0, 100.0), WHITE);
-    assert!(codes(h.warnings()).iter().any(|c| c == "image-skipped"));
+    assert!(codes(&h.warnings()).iter().any(|c| c == "image-skipped"));
 }
 
 #[test]

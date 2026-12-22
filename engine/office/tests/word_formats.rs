@@ -131,7 +131,7 @@ fn formats_doc_inline_pictures_from_the_data_stream() {
         let h = handle(doc(corpus(name), None).unwrap());
         let b = render(h.as_ref(), 0, 1.0);
         assert!(near(pixel(&b, 72.0 + at, 72.0 + at), [255, 0, 0], 40), "{name}");
-        assert!(!codes(h.warnings()).iter().any(|c| c == "image-skipped"), "{name}");
+        assert!(!codes(&h.warnings()).iter().any(|c| c == "image-skipped"), "{name}");
     }
 }
 

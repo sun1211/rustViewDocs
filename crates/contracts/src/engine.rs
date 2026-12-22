@@ -83,9 +83,10 @@ pub trait HandleBase: Send {
     fn kind(&self) -> DocumentKind;
     fn info(&self) -> &DocumentInfo;
     /// What the reader skipped or approximated.
-    fn warnings(&self) -> &[Warning];
+    /// Grows as parts are first drawn (a slide reports what it skipped when it is rendered), hence owned.
+    fn warnings(&self) -> Vec<Warning>;
     /// Font families the document asks for that were substituted.
-    fn missing_fonts(&self) -> &[String];
+    fn missing_fonts(&self) -> Vec<String>;
 }
 
 /// A rectangle on a page.

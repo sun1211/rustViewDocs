@@ -133,7 +133,7 @@ fn ink(b: &Bitmap, region: [u32; 4]) -> [u32; 4] {
 }
 
 fn warned(h: &dyn WordHandle, code: &str) -> bool {
-    codes(h.warnings()).iter().any(|c| c == code)
+    codes(&h.warnings()).iter().any(|c| c == code)
 }
 
 fn close(found: f64, wanted: f64, tolerance: f64) {
