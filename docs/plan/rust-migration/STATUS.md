@@ -35,7 +35,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P2-06 | Slides: pptx reader, renderer, effects, animations, show, media items | any | M | P2-01, P2-02, P1-03 | A5.4 A7.1 A17.3 R:engine | CLOSED 59a7bfb |
 | P2-07 | Sheet readers: xlsx, xlsb, xls, ods, csv; number formats; lazy windows | any | M | P2-01, P2-02, P1-03 | A5.4 A7.1 A17.3 R:engine | CLOSED 4b4e180 |
 | P2-08 | Formula engine, conditional formats, sheet objects (charts, images, shapes, notes) | any | M | P2-07 | A5.4 A17.3 R:engine | IN-PROGRESS |
-| P3-01 | PDF syntax, repair, filters, CCITT, security | any | M | P2-01, P1-03 | A5.4 A7.1 R:engine | IN-PROGRESS |
+| P3-01 | PDF syntax, repair, filters, CCITT, security | any | M | P2-01, P1-03 | A5.4 A7.1 R:engine | CLOSED a0b56da |
 | P3-02 | PDF font programs: CFF, Type 1, CMaps, encodings | any | S | P1-05, P3-01 | A5.4 R:engine | TODO |
 | P3-03 | PDF render: interpreter, colour, images, shadings, display list, rasteriser | any | M | P3-02 | A5.4 A12 A17.3 R:engine | TODO |
 | P3-04 | PDF text, find, outline, links, hostile files | any | M | P3-03 | A5.4 A12 A17.3 R:engine | TODO |
