@@ -344,6 +344,10 @@ fn engine_refuses_formats_without_a_reader() {
         if word_files().iter().chain(&slide_files()).any(|w| w.path == file.path) {
             continue;
         }
+        // PDF has a reader now; its own tests cover it
+        if Oracle::of(file).json("info.json").unwrap()["detected"]["kind"] == "pdf" {
+            continue;
+        }
         let bytes = file.bytes().unwrap();
         let found = open(&engine, file.file_name(), &bytes, desktop());
         // An encrypted package is unwrapped before its kind can be refused, so it asks for the password first
@@ -370,7 +374,7 @@ fn engine_names_the_format_it_cannot_read() {
         other => panic!("{other:?}", other = other.map(|_| ())),
     };
     // Recognised, unrecognised and empty-container files
-    assert_eq!(error("a.pdf", b"%PDF-1.7\n"), ("pdf".to_owned(), false));
+    assert_eq!(error("a.vectorcraft", b"{\"app\":\"VectorCraft\"}"), ("vectorcraft".to_owned(), false));
     assert_eq!(error("a.bin", &[0, 1, 2, 3]), ("unknown".to_owned(), false));
     assert_eq!(error("a.zip", b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"), ("zip".to_owned(), false));
     // An old binary container says that converting the file would help
