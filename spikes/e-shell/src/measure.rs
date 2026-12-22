@@ -267,7 +267,25 @@ fn footprint(pid: u32) -> Result<f64, String> {
     })
 }
 
+/// Attempts for one run; a window can be closed or interrupted from outside while it is being measured.
+const ATTEMPTS: usize = 3;
+
+/// One complete run. An incomplete one is reported and repeated, never counted.
 fn child(variant: &str, font: &str, extra: &[&str]) -> Result<Sample, String> {
+    let mut last = String::new();
+    for attempt in 1..=ATTEMPTS {
+        match attempt_run(variant, font, extra) {
+            Ok(sample) => return Ok(sample),
+            Err(e) => {
+                println!("  repeat: {variant}/{font} attempt {attempt}: {e}");
+                last = e;
+            }
+        }
+    }
+    Err(format!("{variant}/{font}: {last}"))
+}
+
+fn attempt_run(variant: &str, font: &str, extra: &[&str]) -> Result<Sample, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let start = Instant::now();
     let mut process = Command::new(exe)
@@ -295,6 +313,16 @@ fn child(variant: &str, font: &str, extra: &[&str]) -> Result<Sample, String> {
     let status = process.wait().map_err(|e| e.to_string())?;
     if !status.success() {
         return Err(format!("{variant}/{font}: {status}"));
+    }
+    // A memory run must have all three readings; the window may have closed before the script ended
+    if !extra.contains(&"--shots") && (sample.idle == 0.0 || sample.textures == 0.0 || sample.dropped == 0.0) {
+        return Err(format!(
+            "incomplete: idle {:.0}, textures {:.0}, dropped {:.0} MB after {:.0} s",
+            sample.idle,
+            sample.textures,
+            sample.dropped,
+            start.elapsed().as_secs_f64()
+        ));
     }
     Ok(sample)
 }
