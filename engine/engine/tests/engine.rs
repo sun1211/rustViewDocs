@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use vd_contracts::{
-    AreaRenderRequest, CancelToken, CellRange, CivilDateTime, DocumentEngine, EngineDocument, EngineError,
+    AreaRenderRequest, CancelToken, CellRange, CellView, CivilDateTime, DocumentEngine, EngineDocument, EngineError,
     EngineOpenRequest, FindOptions, FontFile, OpenLimits, PageRenderRequest, RectPt, Secret, SheetHandle,
     ShowStartOptions, SlideRenderRequest, SlidesHandle, WordHandle,
 };
@@ -15,6 +15,11 @@ use vd_engine::RustEngine;
 use vd_formats::{LimitsProfile, limits_for};
 use vd_test_support::corpus::{CorpusFile, manifest};
 use vd_test_support::oracle::{Oracle, differences};
+
+#[path = "../../office/tests/common/objects.rs"]
+mod objects;
+
+use objects::exported;
 
 /// The engine with the bundled font pack, as the app registers it.
 fn engine() -> RustEngine {
@@ -138,6 +143,8 @@ fn compare(engine: &RustEngine, file: &CorpusFile) -> Vec<String> {
                 let request = PageRenderRequest { page: i, scale: f64::from(scale) };
                 let diff = oracle.image(&what, &handle.render(&request, &cancel).unwrap()).unwrap();
                 pictures += 1;
+                // For the step record: the worst pictures
+                println!("pixels {} {what}: {}%", file.path, diff.percent());
                 if !diff.within_d5() {
                     out.push(format!("{} {what}: {}% differ", file.path, diff.percent()));
                 }
@@ -152,6 +159,7 @@ fn compare(engine: &RustEngine, file: &CorpusFile) -> Vec<String> {
         let request = AreaRenderRequest { page: 0, scale: 4.0, area };
         let diff = oracle.image(what, &handle.render_area(&request, &cancel).unwrap()).unwrap();
         pictures += 1;
+        println!("pixels {} {what}: {}%", file.path, diff.percent());
         if !diff.within_d5() {
             out.push(format!("{} {what}: {}% differ", file.path, diff.percent()));
         }
@@ -265,6 +273,7 @@ fn compare_deck(file: &CorpusFile, oracle: &Oracle, mut deck: Box<dyn SlidesHand
             if oracle.has(&what) {
                 let request = SlideRenderRequest { slide: i, scale: f64::from(scale), step: None };
                 let diff = oracle.image(&what, &deck.render(&request, &cancel).unwrap()).unwrap();
+                println!("pixels {} {what}: {}%", file.path, diff.percent());
                 if !diff.within_d5() {
                     pictures.push(format!("{} {what}: {}% differ", file.path, diff.percent()));
                 }
@@ -347,8 +356,7 @@ fn sheet_files() -> Vec<CorpusFile> {
 /// The first rows and columns, as the export took them.
 const EXPORTED: CellRange = CellRange { first_row: 0, first_col: 0, last_row: 199, last_col: 25 };
 
-/// One open workbook against its export. Conditional formats, charts, pictures and the other drawn objects arrive
-/// with their own step: `cf` is taken out of the recorded cells and only comments and links out of the objects.
+/// One open workbook against its export.
 fn compare_book(file: &CorpusFile, oracle: &Oracle, book: &dyn SheetHandle) -> Vec<String> {
     let mut found = Vec::new();
     // One difference per export file is enough to point at
@@ -371,18 +379,12 @@ fn compare_book(file: &CorpusFile, oracle: &Oracle, book: &dyn SheetHandle) -> V
         let geometry = book.geometry(index).unwrap();
         check(&format!("geometry/{index}"), recorded(&format!("geometry/{index}.json")), json!(geometry));
         let cells = book.window(index, EXPORTED).unwrap();
-        let mut want = recorded(&format!("window/{index}.json"));
-        for cell in want.iter_mut().flat_map(|w| w.as_array_mut()).flatten() {
-            cell.as_object_mut().unwrap().remove("cf");
-        }
-        check(&format!("window/{index}"), want, json!(cells));
+        check(&format!("window/{index}"), recorded(&format!("window/{index}.json")), json!(cells));
         let infos: Vec<_> = cells.iter().take(20).map(|c| book.cell_info(index, c.row, c.col).unwrap()).collect();
         check(&format!("cells/{index}"), recorded(&format!("cells/{index}.json")), json!(infos));
         let objects = book.objects(index).unwrap();
-        if let Some(want) = recorded(&format!("objects/{index}.json")) {
-            check(&format!("comments/{index}"), Some(want["comments"].clone()), json!(objects.comments));
-            check(&format!("links/{index}"), Some(want["links"].clone()), json!(objects.links));
-        }
+        let want = recorded(&format!("objects/{index}.json")).map(exported);
+        check(&format!("objects/{index}"), want, exported(json!(objects)));
     }
     check("outline", recorded("outline.json"), json!(book.outline()));
     // The searches the export ran
@@ -440,6 +442,49 @@ fn oracle_sheet_every_workbook_matches_v1() {
     println!("compared {compared} and refused {refused}");
     assert!(compared > 20, "{compared} compared, {refused} refused");
     assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
+}
+
+#[test]
+fn oracle_sheet_recalculated_cells_match_v1() {
+    // What v1.0 shows for the same files after a recalculation, recorded at the time the oracle was
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../office/tests/data/objects.json");
+    let recorded: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let recorded = recorded["recalculated"].as_array().unwrap();
+    let engine = engine();
+    let (mut found, mut compared) = (Vec::new(), 0);
+    for file in manifest().unwrap().into_iter().filter(|f| f.path.starts_with("sheet/")) {
+        let bytes = file.bytes().unwrap();
+        let mut wanted = request(file.file_name(), &bytes, desktop());
+        wanted.password = file.password.as_deref().map(Secret::new);
+        wanted.today = CivilDateTime { year: 2026, month: 1, day: 15, hour: 12, minute: 0, second: 0 };
+        let opened = engine.open(wanted, &CancelToken::default());
+        // What v1.0 refused is refused here too, so there is nothing to recalculate
+        let Some(want) = recorded.iter().find(|r| r["file"] == json!(file.path)) else {
+            assert!(opened.is_err(), "{}", file.path);
+            continue;
+        };
+        let Ok(EngineDocument::Sheet(mut book)) = opened else { panic!("{} did not open", file.path) };
+        // The recorder took up to five sheets, as the oracle did
+        let sheets = want["sheets"].as_array().unwrap();
+        let windows = |book: &dyn SheetHandle| -> Vec<Vec<CellView>> {
+            (0_u32..).zip(sheets).map(|(i, _)| book.window(i, EXPORTED).unwrap()).collect()
+        };
+        let before = windows(book.as_ref());
+        book.recalc(None, &CancelToken::default()).unwrap();
+        // The cells that are not as they were, and those that are gone
+        for (i, ((after, before), want)) in windows(book.as_ref()).iter().zip(&before).zip(sheets).enumerate() {
+            let same = |a: &CellView, b: &CellView| (a.row, a.col) == (b.row, b.col);
+            // Both lists run by row and column
+            let changed: Vec<_> = after.iter().filter(|c| before.iter().find(|b| same(b, c)) != Some(c)).collect();
+            let gone = before.iter().filter(|b| !after.iter().any(|c| same(b, c)));
+            let gone: Vec<_> = gone.map(|c| format!("{},{}", c.row, c.col)).collect();
+            let got = json!({ "cells": after.len(), "changed": changed, "gone": gone });
+            found.extend(differences(want, &got).into_iter().map(|d| format!("{}, sheet {i}: {d}", file.path)));
+        }
+        compared += 1;
+    }
+    assert_eq!(compared, recorded.len());
+    assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
 #[test]
