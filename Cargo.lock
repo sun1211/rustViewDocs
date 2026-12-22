@@ -3291,6 +3291,7 @@ dependencies = [
  "vd-doc-rules",
  "vd-engine-base",
  "vd-formats",
+ "vd-test-support",
 ]
 
 [[package]]
