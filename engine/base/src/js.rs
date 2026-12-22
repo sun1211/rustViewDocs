@@ -324,3 +324,30 @@ pub fn slice(s: &str, start: i64, end: Option<i64>) -> String {
     let (from, to) = (clamp(start), clamp(end.unwrap_or(len)));
     String::from_utf16_lossy(units.get(from..to).unwrap_or_default())
 }
+
+/// `Number(text)`: white space around it is ignored, nothing is 0, `0x`/`0o`/`0b` have no sign, anything else is NaN.
+#[must_use]
+pub fn to_number(text: &str) -> f64 {
+    let text = text.trim_matches(vd_doc_rules::find::is_js_space);
+    if text.is_empty() {
+        return 0.0;
+    }
+    // Prefixed integers, added up digit by digit so that a long one rounds instead of failing
+    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
+        if let Some(digits) = text.get(..2).filter(|head| head.eq_ignore_ascii_case(prefix)).and(text.get(2..)) {
+            let value =
+                digits.chars().try_fold(0.0, |sum, c| c.to_digit(radix).map(|d| sum * f64::from(radix) + f64::from(d)));
+            return value.filter(|_| !digits.is_empty()).unwrap_or(f64::NAN);
+        }
+    }
+    // What is left is a decimal number, possibly signed, or an infinity
+    match text.strip_prefix(['+', '-']).unwrap_or(text) {
+        "Infinity" if text.starts_with('-') => f64::NEG_INFINITY,
+        "Infinity" => f64::INFINITY,
+        // Rust also reads "inf" and "nan", which JavaScript does not: allow only the characters of a decimal number
+        body if body.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-')) => {
+            text.parse().unwrap_or(f64::NAN)
+        }
+        _ => f64::NAN,
+    }
+}

@@ -8,9 +8,13 @@ publish = false
 [dependencies]
 vd-contracts = { path = "../../crates/contracts" }
 libm.workspace = true
+miniz_oxide.workspace = true
+vd-doc-rules = { path = "../../libs/doc-rules" }
 
 [dev-dependencies]
 serde_json.workspace = true
+sha2.workspace = true
+vd-formats = { path = "../../libs/formats" }
 
 [lints]
 workspace = true

@@ -2989,8 +2989,12 @@ name = "vd-engine-base"
 version = "2.0.0"
 dependencies = [
  "libm",
+ "miniz_oxide 0.9.1",
  "serde_json",
+ "sha2",
  "vd-contracts",
+ "vd-doc-rules",
+ "vd-formats",
 ]
 
 [[package]]
