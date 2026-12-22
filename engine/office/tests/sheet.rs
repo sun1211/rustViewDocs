@@ -29,6 +29,7 @@ fn matches_v1(name: &str) -> Box<dyn SheetHandle> {
     book
 }
 
+// Ported: packages/engine-ts/test/sheet.test.ts "sheets > [F-SHEET-01] [F-SHEET-02] [F-SHEET-04] values through number formats and styles"
 #[test]
 fn sheet_values_go_through_number_formats_and_styles() {
     let book = matches_v1("xlsx");
@@ -47,6 +48,7 @@ fn sheet_values_go_through_number_formats_and_styles() {
     assert!(book.styles()[usize::try_from(first.style_id).unwrap()].font.bold);
 }
 
+// Ported: packages/engine-ts/test/sheet.test.ts "sheets > [F-SHEET-03] geometry: widths, heights, freeze, merges, gridlines"
 #[test]
 fn sheet_geometry_has_widths_heights_freeze_merges_and_gridlines() {
     let geometry = matches_v1("xlsx").geometry(0).unwrap();
@@ -60,6 +62,7 @@ fn sheet_geometry_has_widths_heights_freeze_merges_and_gridlines() {
     assert!(!geometry.show_gridlines);
 }
 
+// Ported: packages/engine-ts/test/sheet.test.ts "sheets > [F-SHEET-13] reads .ods, .xls and .xlsb"
 #[test]
 fn sheet_reads_ods_xls_and_xlsb() {
     // A million repeated empty rows only move the row on
@@ -78,6 +81,7 @@ fn sheet_reads_ods_xls_and_xlsb() {
     matches_v1("xlsb with comments");
 }
 
+// Ported: packages/engine-ts/test/sheet.test.ts "sheets > [F-SHEET-14] find and cell info; CSV values"
 #[test]
 fn sheet_find_cell_info_and_csv_values() {
     let book = matches_v1("xlsx");
@@ -98,6 +102,7 @@ fn sheet_delimited_text_matches_v1() {
     matches_v1("tsv");
 }
 
+// Ported: packages/engine-ts/test/sheet-lazy.test.ts "lazy sheet reading > [F-PERF-21] opening a workbook parses only its first sheet; each other sheet is parsed once, when it is first asked for"
 #[test]
 fn sheet_lazy_reading_parses_a_sheet_only_when_it_is_asked_for() {
     // Two damaged sheets behind a good one: a warning appears only as each is first read
@@ -120,6 +125,7 @@ fn sheet_lazy_reading_parses_a_sheet_only_when_it_is_asked_for() {
     assert_eq!(skipped(book.as_ref()), 2);
 }
 
+// Ported: packages/engine-ts/test/sheet-lazy.test.ts "lazy sheet reading > [F-PERF-21] the models are exactly the eager ones, and names, visibility and tab colours are known without parsing"
 #[test]
 fn sheet_lazy_models_names_visibility_and_tab_colours_match_v1() {
     // Colours and visibility come from the workbook and the head of each part; the cells from the lazy read
@@ -129,12 +135,14 @@ fn sheet_lazy_models_names_visibility_and_tab_colours_match_v1() {
     assert_eq!(tabs, [colored("One", Some("#ff0000")), colored("Two", None), colored("Three", Some("#00ff00"))]);
 }
 
+// Ported: packages/engine-ts/test/sheet-lazy.test.ts "lazy sheet reading > [F-PERF-21] the committed workbook fixtures read to the same model lazily and eagerly"
 #[test]
 fn sheet_lazy_committed_fixtures_match_v1() {
     matches_v1("xlsx");
     matches_v1("features");
 }
 
+// Ported: packages/engine-ts/test/sheet-lazy.test.ts "lazy sheet reading > [F-PERF-21] a damaged second sheet opens the workbook, and says so (a placeholder and a warning) when it is shown; the first sheet is untouched"
 #[test]
 fn sheet_lazy_damaged_second_sheet_says_so_when_shown() {
     // Nothing is reported at open
@@ -149,6 +157,7 @@ fn sheet_lazy_damaged_second_sheet_says_so_when_shown() {
     assert_eq!(warnings, [(WarningCode::SheetSkipped, 1)]);
 }
 
+// Ported: packages/engine-ts/test/sheet-lazy.test.ts "lazy sheet reading > [F-PERF-21] sheets without a grid or without a part are skipped at open with a warning, as before"
 #[test]
 fn sheet_lazy_sheets_without_a_grid_or_part_are_skipped_at_open() {
     let book = matches_v1("sheets without a grid");
@@ -156,6 +165,7 @@ fn sheet_lazy_sheets_without_a_grid_or_part_are_skipped_at_open() {
     assert_eq!(book.warnings().first().map(|w| w.count), Some(3));
 }
 
+// Ported: packages/engine-ts/test/sheet-streaming.test.ts "streamed sheet reading > [F-PERF-20] the committed workbook fixtures read to the same model streamed and unstreamed"
 #[test]
 fn sheet_streaming_committed_fixtures_and_shared_formulas_match_v1() {
     matches_v1("shared formulas");
@@ -163,6 +173,7 @@ fn sheet_streaming_committed_fixtures_and_shared_formulas_match_v1() {
     matches_v1("formulas");
 }
 
+// Ported: packages/engine-ts/test/sheet-streaming.test.ts "streamed sheet reading > [F-PERF-20] awkward sheets give the same model: rows and cells without addresses, shared formulas, other order of parts, out-of-grid rows, a second sheetData"
 #[test]
 fn sheet_streaming_awkward_sheets_match_v1() {
     // Missing addresses, odd part order, rows outside the grid, a second sheetData
@@ -173,6 +184,7 @@ fn sheet_streaming_awkward_sheets_match_v1() {
     matches_v1("row elsewhere");
 }
 
+// Ported: packages/engine-ts/test/sheet-streaming.test.ts "streamed sheet reading > [F-PERF-20] shared strings read while parsing equal the tree reader's: plain, rich runs, phonetic runs, entities, empty and odd items"
 #[test]
 fn sheet_streaming_shared_strings_match_v1() {
     let book = matches_v1("strings");
@@ -182,6 +194,7 @@ fn sheet_streaming_shared_strings_match_v1() {
     assert_eq!(&got[..4], &want);
 }
 
+// Ported: packages/engine-ts/test/sheet-streaming.test.ts "streamed sheet reading > [F-PERF-20] a generated sheet of 20,000 rows reads to the same model streamed and unstreamed"
 #[test]
 fn sheet_streaming_twenty_thousand_rows_read_every_cell() {
     // Inline text, a number and a shared formula on every row
@@ -205,6 +218,7 @@ fn sheet_streaming_twenty_thousand_rows_read_every_cell() {
     assert_eq!(book.cell_info(0, 19_999, 2).unwrap().formula.as_deref(), Some("=B20000+1"));
 }
 
+// Ported: packages/engine-ts/test/sheet-streaming.test.ts "streamed sheet reading > [F-PERF-20] a damaged sheet part fails the same way with or without streaming"
 #[test]
 fn sheet_streaming_damaged_part_is_a_placeholder_like_v1() {
     let book = matches_v1("truncated first sheet");
@@ -312,11 +326,13 @@ fn opens_only_with_its_password(name: &str) {
     assert!(book.info().encrypted);
 }
 
+// Ported: packages/engine-ts/test/crypto/legacy.test.ts "legacy encryption > [F-SHEET-12] opens a rc4 .xls only with the right password"
 #[test]
 fn sheet_legacy_rc4_xls_opens_only_with_the_right_password() {
     opens_only_with_its_password("xls rc4");
 }
 
+// Ported: packages/engine-ts/test/crypto/legacy.test.ts "legacy encryption > [F-SHEET-12] opens a cryptoapi .xls only with the right password"
 #[test]
 fn sheet_legacy_cryptoapi_xls_opens_only_with_the_right_password() {
     opens_only_with_its_password("xls cryptoapi");
@@ -402,8 +418,8 @@ fn sheet_search_stops_at_the_engine_cap_without_a_requested_one() {
 
 #[test]
 fn sheet_csv_byte_order_mark_is_not_text() {
-    // Two marks before a quoted field: decoding drops one, the parser the other, and the field stays quoted
-    let book = open_with("b.csv", "\u{feff}\u{feff}\"a,b\",c\n".as_bytes().to_vec(), None).unwrap();
+    // Three marks before a quoted field: decoding drops two, the parser the third, and the field stays quoted
+    let book = open_with("b.csv", "\u{feff}\u{feff}\u{feff}\"a,b\",c\n".as_bytes().to_vec(), None).unwrap();
     assert_eq!(text_at(book.as_ref(), 0, 0, 0).unwrap(), "a,b");
 }
 

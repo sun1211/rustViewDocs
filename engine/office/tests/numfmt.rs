@@ -22,6 +22,33 @@ fn table(cases: &[(f64, &str, &str)]) {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 1234.5 with General"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 0.30000000000000004 with General"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 12345678901234 with General"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 1234.567 with 0.00"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 1.005 with 0.00"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 1234567.891 with #,##0"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 1234567.891 with #,##0.00"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 0.5 with #.00"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 0.256 with 0%"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 0.256 with 0.0%"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 5 with 0.00"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 5 with 000"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 1234567 with #,##0,"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 1234567 with 0.0,,"M""
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > -5 with 0"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > -5 with 0;(0)"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > -1234.5 with #,##0.00;[Red]-#,##0.00"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 0 with 0;-0;"zero""
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 12345.6789 with 0.00E+00"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 0.000123 with 0.00E+00"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 5551234 with 000-0000"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 3.75 with # ?/?"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 0.5 with ?/?"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 1.5 with 0.00" units""
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 1.25 with $#,##0.00"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 1.5 with 0.0#"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > 1.25 with 0.0#"
 #[test]
 fn numfmt_numbers() {
     // Cases 1 to 27
@@ -59,6 +86,10 @@ fn numfmt_numbers() {
     ]);
 }
 
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > colours"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > conditions"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > text section"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt numbers > generalNumber"
 #[test]
 fn numfmt_colours_conditions_text_and_general() {
     // Cases 28 to 31: a colour tag is reported beside the text
@@ -73,6 +104,18 @@ fn numfmt_colours_conditions_text_and_general() {
     assert_eq!(general_number(1e-10), "1E-10");
 }
 
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt dates > 45000 with m/d/yyyy"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt dates > 45000 with yyyy-mm-dd"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt dates > 45000 with d-mmm-yy"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt dates > 45000 with dddd, mmmm d, yyyy"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt dates > 45000.75 with h:mm AM/PM"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt dates > 45000.75 with m/d/yyyy h:mm"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt dates > 0.5 with hh:mm:ss"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt dates > 1.5 with [h]:mm"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt dates > 1 with yyyy-mm-dd"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt dates > 60 with yyyy-mm-dd"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt dates > 61 with yyyy-mm-dd"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt dates > 0.000011574 with mm:ss.0"
 #[test]
 fn numfmt_dates() {
     // Cases 32 to 43; serial 60 is the leap day that never existed
@@ -93,6 +136,8 @@ fn numfmt_dates() {
     ]);
 }
 
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt dates > 1904 system"
+// Ported: packages/engine-ts/test/numfmt.test.ts "[F-SHEET-02] numfmt dates > detects date formats"
 #[test]
 fn numfmt_1904_system_and_date_detection() {
     // Cases 44 and 45
