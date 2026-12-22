@@ -13,7 +13,7 @@ macro_rules! commands {
             /// The `$SRC` id.
             #[must_use]
             pub fn id(self) -> &'static str {
-                todo!()
+                match self { $(Self::$variant => $id),+ }
             }
         }
     };
@@ -63,7 +63,12 @@ pub enum Shift {
 impl Shift {
     #[must_use]
     pub fn matches(self, pressed: bool) -> bool {
-        todo!()
+        // `Any` ignores the key's state
+        match self {
+            Self::Any => true,
+            Self::Up => !pressed,
+            Self::Down => pressed,
+        }
     }
 }
 
@@ -156,11 +161,35 @@ pub const VIEWER_KEYS: &[Binding] = &[
 
 /// The binding of a chord in this context.
 fn lookup(primary: bool, key: &str, shift: bool, context: &KeyContext) -> Option<Command> {
-    todo!()
+    // Which conditions hold now
+    // The first binding that fits; the table has no two that do
+    let applies = |only: Only| match only {
+        Only::Always => true,
+        Only::Slides => context.kind == Some(DocumentKind::Slides),
+        Only::SearchOpen => context.search_open,
+    };
+    let found =
+        VIEWER_KEYS.iter().find(|b| b.primary == primary && b.key == key && b.shift.matches(shift) && applies(b.only));
+    found.map(|b| b.command)
 }
 
 /// The command of a key press; `None` when the key is not ours.
 #[must_use]
 pub fn command_for_key(press: &KeyPress<'_>, context: &KeyContext) -> Option<Command> {
-    todo!()
+    // A modal owns the keyboard: only Escape, nothing leaks to the viewer behind it
+    if context.modal {
+        return (press.key == "Escape").then_some(Command::Escape);
+    }
+    // Ctrl/Cmd chords work everywhere, also in a text field; Ctrl+Alt is AltGr and counts as plain
+    if (press.ctrl || press.meta) && !press.alt {
+        let command = lookup(true, &press.key.to_lowercase(), press.shift, context);
+        // With text selected in a field, the viewer's copy would replace what the user selected
+        let field_copy = command == Some(Command::Copy) && context.typing && context.field_selection;
+        return command.filter(|_| !field_copy);
+    }
+    // While typing, other keys belong to the field
+    if context.typing {
+        return (press.key == "Escape").then_some(Command::Escape);
+    }
+    lookup(false, press.key, press.shift, context)
 }

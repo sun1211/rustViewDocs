@@ -35,11 +35,32 @@ pub struct ViewSettingsPatch {
 /// Applies a patch; the zoom is clamped so stored garbage cannot break layout.
 #[must_use]
 pub fn update_view_settings(settings: &ViewSettings, patch: &ViewSettingsPatch) -> ViewSettings {
-    todo!()
+    // A patch cannot unset the theme
+    // Field by field: what the patch names wins, the rest stays
+    ViewSettings {
+        zoom: clamp_zoom(patch.zoom.unwrap_or(settings.zoom)),
+        layout: patch.layout.unwrap_or(settings.layout),
+        paper: patch.paper.unwrap_or(settings.paper),
+        app_theme: patch.app_theme.or(settings.app_theme),
+        show_markup: patch.show_markup.unwrap_or(settings.show_markup),
+        show_field_codes: patch.show_field_codes.unwrap_or(settings.show_field_codes),
+        show_gridlines: patch.show_gridlines.unwrap_or(settings.show_gridlines),
+        show_formulas: patch.show_formulas.unwrap_or(settings.show_formulas),
+        show_sidebar: patch.show_sidebar.unwrap_or(settings.show_sidebar),
+        show_status_bar: patch.show_status_bar.unwrap_or(settings.show_status_bar),
+    }
 }
 
 /// The engine view of a Word document derived from the preferences.
 #[must_use]
 pub fn word_view_from(settings: &ViewSettings, mode: WordMode) -> WordView {
-    todo!()
+    // Markup, field codes and paper follow the preferences
+    // `web_width_pt` is set by the screen that knows its width
+    WordView {
+        mode,
+        markup: settings.show_markup,
+        field_codes: settings.show_field_codes,
+        paper: settings.paper,
+        web_width_pt: None,
+    }
 }

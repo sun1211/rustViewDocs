@@ -16,7 +16,7 @@ macro_rules! features {
             /// The `$SRC` id.
             #[must_use]
             pub fn id(self) -> &'static str {
-                todo!()
+                match self { $(Self::$variant => $id),+ }
             }
         }
     };
@@ -49,11 +49,28 @@ pub type PlatformCapabilities = BTreeMap<ViewerFeature, Support>;
 /// What the platform declares, capped by what the engine can do.
 #[must_use]
 pub fn derive_capabilities(platform: &PlatformCapabilities, engine: &EngineCapabilities) -> PlatformCapabilities {
-    todo!()
+    // Start from the declaration; undeclared = none
+    let mut out: PlatformCapabilities =
+        VIEWER_FEATURES.iter().map(|f| (*f, platform.get(f).copied().unwrap_or(Support::None))).collect();
+    // Engine facts cap the platform's answer
+    let mut cap = |feature: ViewerFeature, ok: bool| {
+        if !ok {
+            out.insert(feature, Support::None);
+        }
+    };
+    let (word, sheet, slides) = (&engine.word, &engine.sheet, &engine.slides);
+    cap(ViewerFeature::OpenWord, !word.formats.is_empty());
+    cap(ViewerFeature::OpenSheet, !sheet.formats.is_empty());
+    cap(ViewerFeature::OpenSlides, !slides.formats.is_empty());
+    cap(ViewerFeature::OpenPassword, word.password || sheet.password || slides.password);
+    // Old binary formats count over the three office kinds
+    cap(ViewerFeature::OpenLegacy, !(word.legacy.is_empty() && sheet.legacy.is_empty() && slides.legacy.is_empty()));
+    cap(ViewerFeature::SheetRecalc, sheet.recalc);
+    out
 }
 
 /// True when a feature is shown at all; only an explicit "none" hides it, as in `$SRC`.
 #[must_use]
 pub fn is_feature_visible(capabilities: &PlatformCapabilities, feature: ViewerFeature) -> bool {
-    todo!()
+    capabilities.get(&feature) != Some(&Support::None)
 }

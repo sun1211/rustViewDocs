@@ -20,13 +20,19 @@ pub struct ViewportState {
 /// The visible range and current page of a scroll position.
 #[must_use]
 pub fn compute_viewport_state(layout: &PagedLayout, scroll_top_css: f64, viewport_height_css: f64) -> ViewportState {
-    todo!()
+    let visible = visible_range(layout, scroll_top_css, viewport_height_css);
+    // The page under the middle is the one being read; in a gap, the first visible one
+    let current = visible.map(|v| page_at(layout, scroll_top_css + viewport_height_css / 2.0).unwrap_or(v.first));
+    ViewportState { visible, current }
 }
 
 /// The pages to keep mounted: the visible range plus the buffer, of those the layout places.
 #[must_use]
 pub fn mounted_pages(layout: &PagedLayout, visible: Option<VisiblePages>) -> Vec<u32> {
-    todo!()
+    let Some(visible) = visible else { return Vec::new() };
+    let range = visible.first.saturating_sub(PAGE_BUFFER)..=visible.last.saturating_add(PAGE_BUFFER);
+    // Walking the placed pages bounds the work whatever the range says
+    layout.pages.iter().map(|p| p.index).filter(|i| range.contains(i)).collect()
 }
 
 /// The scroll offset for a request: the page top, or a point inside the page a third below the viewport top.
@@ -37,5 +43,11 @@ pub fn scroll_target_for(
     viewport_height_css: f64,
     offset_in_page_css: Option<f64>,
 ) -> Option<f64> {
-    todo!()
+    let top = scroll_top_for(layout, page)?;
+    // Without an offset the page top meets the viewport top, with the gap above it
+    let target = match offset_in_page_css {
+        None => top - PAGE_TOP_GAP_CSS,
+        Some(offset) => top + offset - viewport_height_css / 3.0,
+    };
+    Some(target.max(0.0))
 }

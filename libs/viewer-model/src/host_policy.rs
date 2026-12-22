@@ -20,10 +20,20 @@ pub enum RestartDecision {
 /// Decides after an exit at `now_ms`; `history` holds the times of the exits before it.
 #[must_use]
 pub fn next_restart(history: &[i64], now_ms: i64) -> RestartDecision {
-    todo!()
+    // Only exits within the window count: a crash an hour ago is not a loop
+    let recent = history.iter().filter(|&&t| now_ms.saturating_sub(t) < RESTART_WINDOW_MS).count();
+    // Past the third, stay down
+    RESTART_DELAYS_MS.get(recent).map_or(RestartDecision::GiveUp, |&delay_ms| RestartDecision::Restart { delay_ms })
 }
 
 /// One yield of the indexer: one turn (`wait(0)`), then short waits while the reader is waiting, up to the cap.
 pub fn yield_to_host(foreground: impl Fn() -> usize, mut wait: impl FnMut(u64)) {
-    todo!()
+    // Queued messages are read before the next slice
+    wait(0);
+    let mut waited = 0;
+    // The cap bounds the loop, so indexing always finishes
+    while foreground() > 0 && waited < MAX_YIELD_WAIT_MS {
+        wait(YIELD_STEP_MS);
+        waited += YIELD_STEP_MS;
+    }
 }

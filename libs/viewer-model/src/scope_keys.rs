@@ -151,5 +151,10 @@ pub fn scope_bindings() -> impl Iterator<Item = &'static ScopeBinding> {
 /// The command of a key in a scope; `None` when the part does not handle it.
 #[must_use]
 pub fn command_in_scope(scope: Scope, press: &KeyPress<'_>) -> Option<ScopeCommand> {
-    todo!()
+    let primary = press.ctrl || press.meta;
+    // A Ctrl/Cmd binding compares without case; the others take the key as named
+    let is_key = |b: &ScopeBinding| {
+        if b.primary { primary && press.key.to_lowercase() == b.key } else { press.key == b.key }
+    };
+    scope_bindings().find(|b| b.scope == scope && is_key(b) && b.shift.matches(press.shift)).map(|b| b.command)
 }
