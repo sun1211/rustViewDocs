@@ -18,6 +18,7 @@ fn collect(items: &[OutlineItem], prefix: &str, entries: &mut Vec<RankableEntry<
         if entries.len() >= MAX_OUTLINE_ENTRIES {
             return;
         }
+        // The path id is unique even when two entries share a title
         let id = path_id(prefix, i);
         entries.push(RankableEntry { id: id.clone(), title: item.title.clone(), keywords: None, value: () });
         collect(&item.children, &id, entries);

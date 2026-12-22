@@ -88,8 +88,10 @@ fn decompose(c: char, out: &mut Vec<char>) {
 /// Canonical combining class of the marks a CJK run can hold (UnicodeData); 0 for everything else.
 fn combining_class(c: char) -> u8 {
     match u32::from(c) {
+        // Kana voiced marks first, then the Vietnamese reading marks of Han text
         0x3099 | 0x309A => 8,
         0x16FF0 | 0x16FF1 => 6,
+        // Ideographic and Hangul tone marks, then dot below and overline
         0x302A => 218,
         0x302B => 228,
         0x302C => 232,
@@ -158,6 +160,7 @@ fn fold_latin_run(run: &str, out: &mut String) {
     // Lowercase first so "İ" and "Σ" fold the same way in a query and in a document
     for c in decompose_all(&run.to_lowercase()).into_iter().filter(|&c| !is_mark(c)) {
         match c {
+            // These letters have no decomposition, so dropping marks alone would not reach plain letters
             'ß' => out.push_str("ss"),
             'æ' => out.push_str("ae"),
             'œ' => out.push_str("oe"),
@@ -212,6 +215,7 @@ pub fn count_phrase(haystack: &str, phrase: &str) -> usize {
     let needle: Vec<u16> = phrase.encode_utf16().collect();
     // An empty phrase matches nothing (it would match everywhere)
     let (Some(&head), Some(&tail)) = (needle.first(), needle.last()) else { return 0 };
+    // CJK is written without spaces, so which edges of the phrase are CJK decides the rule
     let is_cjk = |u: u16| unit_char(u).is_some_and(is_cjk_char);
     let is_word = |u: Option<&u16>| u.and_then(|&u| unit_char(u)).is_some_and(is_word_mark);
     let (starts_cjk, ends_cjk) = (is_cjk(head), is_cjk(tail));
