@@ -30,6 +30,7 @@ use vd_engine_office::formats::markdown::read_markdown;
 use vd_engine_office::formats::odt::read_odt;
 use vd_engine_office::formats::rtf::read_rtf;
 use vd_engine_office::formats::text::read_text;
+use vd_engine_office::sheet::open::{SheetOpen, open_sheet};
 use vd_engine_office::slides::handle::{SlidesDeps, open_slides};
 use vd_engine_office::word::docx::read_docx;
 use vd_engine_office::word::handle::WordDeps;
@@ -38,7 +39,7 @@ use vd_formats::{Container, Detection, detect_kind};
 
 /// The formats that have a reader. A format is listed, detected and opened only once it is here.
 fn finished_formats() -> EngineCapabilities {
-    // Word is the only kind with readers so far
+    // A kind lists the formats that have a reader
     let word = KindCapabilities {
         formats: ["docx", "doc", "rtf", "odt", "html", "md", "txt"].map(str::to_owned).to_vec(),
         password: true,
@@ -46,8 +47,14 @@ fn finished_formats() -> EngineCapabilities {
         ..KindCapabilities::default()
     };
     let slides = KindCapabilities { formats: vec!["pptx".to_owned()], password: true, ..KindCapabilities::default() };
-    // Only .doc can ask for a password among the old formats
-    EngineCapabilities { word, slides, ..EngineCapabilities::default() }
+    // Old .xls files can ask for a password
+    let sheet = KindCapabilities {
+        formats: ["xlsx", "xlsb", "xls", "ods", "csv", "tsv"].map(str::to_owned).to_vec(),
+        password: true,
+        legacy: vec!["xls".to_owned()],
+        ..KindCapabilities::default()
+    };
+    EngineCapabilities { word, slides, sheet, ..EngineCapabilities::default() }
 }
 
 /// Everything registered, and the database built from it.
@@ -185,6 +192,12 @@ impl DocumentEngine for RustEngine {
             packages.retain(|p| p.strong_count() > 0);
             packages.push(package);
             return Ok(EngineDocument::Slides(handle));
+        }
+        // Workbooks have their own readers and handle
+        if let Some((DocumentKind::Sheet, format)) = self.supported(&detection) {
+            let password = request.password.as_ref().map(|p| p.expose());
+            let open = SheetOpen { limits: request.limits, password, encrypted };
+            return Ok(EngineDocument::Sheet(open_sheet(format, bytes, open)?));
         }
         let model = match self.supported(&detection) {
             Some((DocumentKind::Word, "docx")) => read_docx(OpcPackage::open(bytes, request.limits)?, &request.limits)?,

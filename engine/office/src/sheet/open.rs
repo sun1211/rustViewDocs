@@ -1,0 +1,38 @@
+//! Which reader a sheet format goes to (`$SRC` `sheet/open.ts`).
+
+use vd_contracts::{EngineError, OpenLimits, SheetHandle};
+use vd_engine_base::package::cfb::CompoundFile;
+use vd_engine_base::package::opc::OpcPackage;
+
+use super::handle::create_sheet_handle;
+use super::{csv, ods, xls, xlsb, xlsx};
+
+/// What opening needs beside the bytes.
+#[derive(Clone, Copy)]
+pub struct SheetOpen<'a> {
+    pub limits: OpenLimits,
+    pub password: Option<&'a str>,
+    /// A wrapper around the file was already decrypted.
+    pub encrypted: bool,
+}
+
+/// Opens a workbook. `format` is the detected one: "xlsx", "xlsb", "xls", "ods", "csv" or "tsv".
+///
+/// # Errors
+/// As the format's reader.
+pub fn open_sheet(format: &str, bytes: Vec<u8>, open: SheetOpen<'_>) -> Result<Box<dyn SheetHandle>, EngineError> {
+    let limits = open.limits;
+    // Package formats share the archive limits
+    let package = |bytes| OpcPackage::open(bytes, limits);
+    let book = match format {
+        "xlsx" => xlsx::read_xlsx(package(bytes)?)?,
+        "xlsb" => xlsb::read_xlsb(package(bytes)?)?,
+        "ods" => ods::read_ods(package(bytes)?)?,
+        "xls" => xls::read_xls(&CompoundFile::parse(bytes, limits.max_part_bytes)?, open.password)?,
+        // Delimited text may hold a hundred windows' worth of cells
+        "csv" => csv::read_csv("csv", &bytes, limits.max_cell_window.saturating_mul(100))?,
+        "tsv" => csv::read_csv("tsv", &bytes, limits.max_cell_window.saturating_mul(100))?,
+        other => return Err(EngineError::UnsupportedFormat { format: other.to_owned(), legacy: false }),
+    };
+    Ok(create_sheet_handle(book, limits, open.encrypted))
+}
