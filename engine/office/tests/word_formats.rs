@@ -23,7 +23,7 @@ use vd_engine_office::formats::odt::read_odt;
 use vd_engine_office::formats::rtf::read_rtf;
 use vd_engine_office::formats::text::read_text;
 use vd_engine_office::word::handle::WordDeps;
-use vd_engine_office::word::model::WordModel;
+use vd_engine_office::word::model::{Block, Inline, RunStyle, WordModel};
 use vd_engine_office::word::open_model;
 
 fn corpus(name: &str) -> Vec<u8> {
@@ -234,4 +234,60 @@ fn formats_readers_bound_deep_and_repeated_markup() {
     assert!(handle(read_html("<a x /y ".repeat(100_000).as_bytes())).page_count() >= 1);
     assert!(handle(read_markdown("`".repeat(100_000).as_bytes())).page_count() >= 1);
     assert!(handle(read_markdown("[".repeat(100_000).as_bytes())).page_count() >= 1);
+}
+
+/// The paragraphs that lie directly in the body, as (text, the model's inlines).
+fn paragraphs(model: &WordModel) -> Vec<&[Inline]> {
+    model.blocks.iter().filter_map(body_inlines).collect()
+}
+
+fn body_inlines(block: &Block) -> Option<&[Inline]> {
+    // Tables and other blocks are passed over
+    match block {
+        Block::Para(p) => Some(p.inlines.as_slice()),
+        _ => None,
+    }
+}
+
+/// The run holding exactly `wanted`: its style and link.
+fn run<'m>(model: &'m WordModel, wanted: &str) -> (&'m RunStyle, Option<&'m str>) {
+    // Only body paragraphs are searched
+    let found = paragraphs(model).into_iter().flatten().find_map(|i| match i {
+        Inline::Text { text, style, link } if text == wanted => Some((style.as_ref(), link.as_deref())),
+        _ => None,
+    });
+    found.unwrap_or_else(|| panic!("no run {wanted:?}"))
+}
+
+#[test]
+fn formats_markdown_numbers_lists_spans_code_and_builds_tables() {
+    // Items written with the same number still count up
+    let h = handle(read_markdown(b"1. a\n1. b\n1. c\n"));
+    has(&lines(h.as_ref()), &["1.\ta", "2.\tb", "3.\tc"]);
+    // Only what lies between a pair of backticks is code: the text after the closing one is not
+    let spans = read_markdown(b"x `a` b `c` y");
+    assert_ne!(run(&spans, "a").0.font, run(&spans, "x ").0.font);
+    assert_eq!(run(&spans, " b ").0.font, run(&spans, "x ").0.font);
+    let table = read_markdown(b"| h | v |\n|---|---|\n| 1 | 2 |\n");
+    let rows = table.blocks.iter().find_map(|b| match b {
+        Block::Table(t) => Some(t.rows.len()),
+        _ => None,
+    });
+    assert_eq!(rows, Some(2));
+}
+
+#[test]
+fn formats_html_links_and_ordered_lists() {
+    let model = read_html(b"<p><a href=\"https://example.net/\">there</a></p>");
+    assert_eq!(run(&model, "there").1, Some("https://example.net/"));
+    // The list counts from the stated number
+    let h = handle(read_html(b"<ol start=\"3\"><li>c</li><li>d</li></ol>"));
+    has(&lines(h.as_ref()), &["3.\tc", "4.\td"]);
+}
+
+#[test]
+fn formats_odt_span_styles_apply_to_their_text_only() {
+    let model = odt("a-4b3d165a.odt");
+    assert!(run(&model, "bold").0.bold);
+    assert!(!run(&model, "Plain and ").0.bold);
 }

@@ -3,6 +3,8 @@
 pub mod decode_text;
 pub mod doc;
 mod doc_pictures;
+#[cfg(test)]
+mod doc_tests;
 pub mod html;
 mod inline_builder;
 pub mod markdown;
