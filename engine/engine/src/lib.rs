@@ -24,6 +24,11 @@ use vd_engine_base::image::PictureCache;
 use vd_engine_base::package::cfb::CompoundFile;
 use vd_engine_base::package::opc::OpcPackage;
 use vd_engine_base::scene::{DEFAULT_PICTURE_BYTES, ImageCache};
+use vd_engine_office::formats::doc::read_doc;
+use vd_engine_office::formats::html::read_html;
+use vd_engine_office::formats::markdown::read_markdown;
+use vd_engine_office::formats::odt::read_odt;
+use vd_engine_office::formats::rtf::read_rtf;
 use vd_engine_office::formats::text::read_text;
 use vd_engine_office::word::docx::read_docx;
 use vd_engine_office::word::handle::WordDeps;
@@ -32,7 +37,14 @@ use vd_formats::{Container, Detection, detect_kind};
 
 /// The formats that have a reader. A format is listed, detected and opened only once it is here.
 fn finished_formats() -> EngineCapabilities {
-    let word = KindCapabilities { formats: vec!["docx".to_owned(), "txt".to_owned()], ..KindCapabilities::default() };
+    // Word is the only kind with readers so far
+    let word = KindCapabilities {
+        formats: ["docx", "doc", "rtf", "odt", "html", "md", "txt"].map(str::to_owned).to_vec(),
+        password: true,
+        legacy: vec!["doc".to_owned()],
+        ..KindCapabilities::default()
+    };
+    // Only .doc can ask for a password among the old formats
     EngineCapabilities { word, ..EngineCapabilities::default() }
 }
 
@@ -141,6 +153,14 @@ impl DocumentEngine for RustEngine {
         }
         let model = match self.supported(&detection) {
             Some((DocumentKind::Word, "docx")) => read_docx(OpcPackage::open(bytes, request.limits)?, &request.limits)?,
+            Some((DocumentKind::Word, "odt")) => read_odt(&mut OpcPackage::open(bytes, request.limits)?)?,
+            Some((DocumentKind::Word, "doc")) => {
+                let cf = CompoundFile::parse(bytes, request.limits.max_part_bytes)?;
+                read_doc(&cf, request.password.as_ref().map(|p| p.expose()))?
+            }
+            Some((DocumentKind::Word, "rtf")) => read_rtf(&bytes),
+            Some((DocumentKind::Word, "html")) => read_html(&bytes),
+            Some((DocumentKind::Word, "md")) => read_markdown(&bytes),
             Some((DocumentKind::Word, "txt")) => read_text(&bytes),
             _ => return Err(unsupported(&detection)),
         };
