@@ -82,7 +82,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P7-05 | Keyboard and accessibility | mac | M | P7-03, P7-04 | A7.3 A14 R:ui | TODO |
 | P7-06 | Pixel-exact display at 1×, 2× and fractional scales | mac | M | P7-04 | A9.3 R:ui | TODO |
 | P7-07 | Memory release and time budgets in the app | mac | M | P7-02, P3-09 | A9.5 A16 B:render,engine R:ui | TODO |
-| P8-01 | `$SRC` screenshots of every state (light, dark) | mac | S | P0-06 | A17.1 | TODO |
+| P8-01 | `$SRC` screenshots of every state (light, dark) | mac | S | P0-06 | A17.1 | GAP BLOCKED: needs a Mac, none is connected; its baselines come from P5-09, which is not done |
 | P8-02 | Visual parity: `08-visual` + every state | mac | M | P8-01, P7-05, P7-06, P7-07 | A14 A17.1 | TODO |
 | P8-03 | macOS integration: app menu, Finder open, document types, signing-ready bundle | mac | M | P7-07 | A7.4 A13 | TODO |
 | P8-04 | VoiceOver and keyboard-only pass | mac | M | P8-02 | A14 | TODO |
