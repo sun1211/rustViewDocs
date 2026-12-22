@@ -485,3 +485,27 @@ fn scene_hostile_sizes_finish_in_time() {
     std::thread::spawn(move || done.send(render(&value, &RenderOptions::at(1.0)).rgba.len()));
     assert_eq!(wait.recv_timeout(Duration::from_secs(20)), Ok(60 * 40 * 4));
 }
+
+#[test]
+fn raster_a_box_inside_an_effect_layer_is_snapped_too() {
+    // Invisible shadow and glow: the box is drawn into a layer without its shadow, so it fills whole pixels there
+    let b = page(&json!([{ "type": "rect", "x": 2.3, "y": 2.0, "w": 10.4, "h": 6.0, "fill": "#000000",
+        "shadow": { "dx": 0, "dy": 0, "blur": 0, "color": "#00000000" }, "glow": { "radius": 1, "color": "#00000000" } }]));
+    assert_eq!([1, 2, 12, 13].map(|x| pixel(&b, x, 4)[0]), [255, 0, 0, 255]);
+}
+
+#[test]
+fn picture_reduced_copies_do_not_stand_in_for_each_other() {
+    // One picture reduced by two factor pairs through the cache draws as it does without one
+    let cache = ImageCache::default();
+    let picture = noise(64);
+    let owner: Owner = Arc::clone(&picture.rgba);
+    // Kept copies are told apart by their factors, so the same size drawn twice and a different one in between agree
+    for (w, h) in [(16.0, 16.0), (16.0, 32.0), (32.0, 16.0), (16.0, 16.0)] {
+        let to = Placement::new(0.0, 0.0, w, h);
+        let (mut kept, mut fresh) = (white(32, 32), white(32, 32));
+        kept.draw_image(&picture, to, Some(&cache.copies(&owner, "64x64".to_owned())));
+        fresh.draw_image(&picture, to, None);
+        assert_eq!(kept.rgba, fresh.rgba, "{w}x{h}");
+    }
+}
