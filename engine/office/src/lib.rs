@@ -12,5 +12,8 @@
     )
 )]
 
+pub mod chart;
+pub mod drawing;
 pub mod formats;
+pub mod sheet;
 pub mod word;
