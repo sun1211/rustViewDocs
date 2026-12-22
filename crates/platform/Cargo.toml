@@ -5,5 +5,23 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+# The recording fakes: for tests and the e2e build, never a release (ARCHITECTURE §18)
+fake = []
+
+[dependencies]
+vd-contracts = { path = "../contracts" }
+dirs.workspace = true
+notify.workspace = true
+# preserve_order: settings.json is written back in the order it was read (ARCHITECTURE §19 SD6)
+serde_json = { workspace = true, features = ["preserve_order"] }
+serde.workspace = true
+sha2.workspace = true
+tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# For `libc::waitid`: the exit watcher waits without reaping, so a kill can never hit a reused pid
+nix.workspace = true
+
 [lints]
 workspace = true

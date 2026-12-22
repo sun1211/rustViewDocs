@@ -1,0 +1,81 @@
+//! The services of later steps (macOS in P4-07): each says it is not available here.
+
+use std::path::PathBuf;
+
+use vd_contracts::{AppTheme, EngineError};
+
+use crate::{
+    ArgsListener, Clipboard, Dialogs, InstanceRole, LinkLauncher, MenuListener, MenuModel, NativeMenu, PickRequest,
+    Power, PowerListener, Result, SingleInstance, SystemTheme,
+};
+
+fn unsupported<T>(feature: &str) -> Result<T> {
+    todo!()
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UnsupportedDialogs;
+
+impl Dialogs for UnsupportedDialogs {
+    fn pick_files(&self, _request: &PickRequest) -> Result<Option<Vec<PathBuf>>> {
+        todo!()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UnsupportedLinkLauncher;
+
+impl LinkLauncher for UnsupportedLinkLauncher {
+    fn open(&self, _url: &str) -> Result<()> {
+        todo!()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UnsupportedClipboard;
+
+impl Clipboard for UnsupportedClipboard {
+    fn write_text(&self, _text: &str) -> Result<()> {
+        todo!()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UnsupportedSingleInstance;
+
+impl SingleInstance for UnsupportedSingleInstance {
+    fn acquire(&self, _args: &[String], _on_args: ArgsListener) -> Result<InstanceRole> {
+        todo!()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UnsupportedPower;
+
+impl Power for UnsupportedPower {
+    fn subscribe(&self, _listener: PowerListener) -> Result<()> {
+        todo!()
+    }
+
+    fn idle_seconds(&self) -> Result<u64> {
+        todo!()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UnsupportedSystemTheme;
+
+impl SystemTheme for UnsupportedSystemTheme {
+    fn theme(&self) -> Result<AppTheme> {
+        todo!()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UnsupportedNativeMenu;
+
+impl NativeMenu for UnsupportedNativeMenu {
+    fn install(&self, _menu: &MenuModel, _on_click: MenuListener) -> Result<()> {
+        todo!()
+    }
+}
