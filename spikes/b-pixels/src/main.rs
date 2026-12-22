@@ -1,6 +1,7 @@
 //! Spike B: see `REPORT.md`.
 
 mod measure;
+mod offscreen;
 mod painter;
 
 use std::sync::{Arc, Mutex};
@@ -15,7 +16,8 @@ fn main() {
         std::process::exit(2);
     };
     let mut options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1400.0, 1000.0]),
+        // On top: macOS stops drawing a covered window, and the run would never finish
+        viewport: egui::ViewportBuilder::default().with_inner_size([1400.0, 1000.0]).with_always_on_top(),
         // Dithering adds noise to every output pixel: page bitmaps must come out as they went in
         dithering: false,
         ..Default::default()

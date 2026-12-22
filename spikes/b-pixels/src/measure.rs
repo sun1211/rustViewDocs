@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Color32, ColorImage, TextureHandle, pos2};
+use eframe::egui_wgpu;
 
 use crate::painter::{bitmap, checker, draw, exact_rect, lines, upload};
 
@@ -17,6 +18,8 @@ const SCROLL_FRAMES: usize = 600;
 /// Frames given to each still picture before it is read back.
 const SETTLE: usize = 5;
 const IDLE: Duration = Duration::from_secs(10);
+/// egui draws follow-up frames after input; a frame this soon after an event belongs to it, not to the app.
+const INPUT_TAIL: f64 = 0.5;
 
 /// Where a bitmap was asked to be drawn, in device pixels (deliberately between pixels).
 const CHECKER_AT: [f32; 2] = [10.37, 12.61];
@@ -45,6 +48,10 @@ pub struct Harness {
     last: Instant,
     idle_since: Option<Instant>,
     idle_frames: usize,
+    /// Frames nobody in the app asked for: the operating system wanted the window drawn again.
+    os_frames: usize,
+    /// When the last input event arrived, in egui seconds.
+    last_input: f64,
     reported: bool,
     failed: Arc<Mutex<bool>>,
 }
@@ -64,6 +71,8 @@ impl Harness {
             last: Instant::now(),
             idle_since: None,
             idle_frames: 0,
+            os_frames: 0,
+            last_input: f64::NEG_INFINITY,
             reported: false,
             failed,
         }
@@ -140,7 +149,7 @@ impl Harness {
     }
 
     /// Phase 2: a continuous list of 200 cached page textures, 40 device pixels per frame.
-    fn scroll(&mut self, ui: &egui::Ui, cpu: Option<f32>) {
+    fn scroll(&mut self, ui: &egui::Ui, cpu: Option<f32>, render: Option<&egui_wgpu::RenderState>) {
         let ppp = ui.ctx().pixels_per_point();
         if self.pages.is_empty() {
             self.pages = (0..PAGES)
@@ -175,7 +184,16 @@ impl Harness {
                 "scroll over {} frames, vsync off: frame interval p95 {interval:.2} ms, cpu p95 {cpu:.2} ms",
                 self.intervals.len()
             );
-            self.check("scroll p95 frame time < 16.7 ms", interval < 16.7);
+            // Judged: the whole frame's work, CPU and GPU, without the display (owner, 2026-12-22). The interval and
+            // the CPU time above are reported only
+            let size = ui.ctx().content_rect().size() * ppp;
+            let size = [size.x.round() as u32, size.y.round() as u32];
+            let mut work = render
+                .map_or_else(Vec::new, |state| crate::offscreen::scroll(state, ppp, size, PAGES, PAGE, SCROLL_FRAMES));
+            let measured = work.len() == SCROLL_FRAMES;
+            let work = if measured { p95(&mut work) } else { f64::NAN };
+            println!("offscreen {}x{} over {SCROLL_FRAMES} frames: cpu+gpu p95 {work:.2} ms", size[0], size[1]);
+            self.check("scroll p95 frame time < 16.7 ms", measured && work < 16.7);
             self.pages.clear();
             self.next(Phase::Tiles);
         }
@@ -241,11 +259,24 @@ impl Harness {
         if now < since {
             return;
         }
+        // The card counts an untouched window: whoever moves the mouse or changes the focus is touching it
+        let (time, input) = ctx.input(|i| (i.time, !i.events.is_empty()));
+        if input {
+            self.last_input = time;
+        }
         if now.duration_since(since) < IDLE {
-            self.idle_frames += 1;
+            // A frame with no repaint cause was not requested by the app; it is reported apart, not judged
+            if time - self.last_input > INPUT_TAIL {
+                if ctx.repaint_causes().is_empty() {
+                    self.os_frames += 1;
+                } else {
+                    self.idle_frames += 1;
+                }
+            }
         } else {
             self.reported = true;
             println!("idle: {} frames in {} s", self.idle_frames, IDLE.as_secs());
+            println!("redraws asked for by the system in that time: {}", self.os_frames);
             self.check("untouched window draws 0 frames", self.idle_frames == 0);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -264,7 +295,7 @@ impl eframe::App for Harness {
         self.frame += 1;
         match self.phase {
             Phase::Still => self.still(ui),
-            Phase::Scroll => self.scroll(ui, frame.info().cpu_usage),
+            Phase::Scroll => self.scroll(ui, frame.info().cpu_usage, frame.wgpu_render_state()),
             Phase::Tiles => self.tiles(ui),
             Phase::Idle => return self.idle(&ctx),
         }
