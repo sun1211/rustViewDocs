@@ -137,6 +137,7 @@ fn formats_doc_inline_pictures_from_the_data_stream() {
 
 /// An encrypted file opens only with its password.
 fn opens_only_with(name: &str, password: &str, body: &str) {
+    // Without a password it asks, with a wrong one it says so
     let bytes = corpus(name);
     assert_eq!(doc(bytes.clone(), None).map(|_| ()), Err(EngineError::NeedsPassword), "{name}");
     assert_eq!(doc(bytes.clone(), Some("nope")).map(|_| ()), Err(EngineError::WrongPassword), "{name}");
@@ -162,6 +163,7 @@ fn formats_doc_cryptoapi40_opens_only_with_the_password() {
 
 #[test]
 fn formats_doc_xor_obfuscation_opens_only_with_the_password() {
+    // The verifier is checked before anything is decrypted
     let bytes = corpus("a-3849ba6b.doc");
     assert_eq!(doc(bytes.clone(), Some("wrong")).map(|_| ()), Err(EngineError::WrongPassword));
     let h = handle(doc(bytes, Some("abc")).unwrap());
@@ -170,6 +172,7 @@ fn formats_doc_xor_obfuscation_opens_only_with_the_password() {
 
 #[test]
 fn formats_html_runs_and_fetches_nothing() {
+    // A script, a remote picture, a remote style sheet and a handler attribute
     let page =
         b"<p>before</p><script>document.write('ran')</script><img src=\"http://example.com/x.png\" alt=\"logo\">\
         <link href=\"http://example.com/a.css\"><style>p { color: red }</style><p onclick=\"ran()\">after</p>";
