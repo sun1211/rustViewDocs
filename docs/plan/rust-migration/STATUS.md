@@ -49,7 +49,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P4-03 | `search` library | any | S | P4-01 | A5.3 | IN-PROGRESS |
 | P4-04 | `viewer-model`: outline, show rules, tabs, notifications, keymap, palette, menus | any | S | P4-02, P4-03 | A5.3 A14 | TODO |
 | P4-05 | Kernel + test kernel harness | any | L | P4-06 | A6 A7.1 A7.2 A8 A10 A20 | TODO |
-| P4-06 | Platform: traits + fakes; files, settings store, fonts, paths, log, child process | any | M | P4-01, P0-06 | A7.4 A13 R:platform | TODO |
+| P4-06 | Platform: traits + fakes; files, settings store, fonts, paths, log, child process | any | M | P4-01, P0-06 | A7.4 A13 R:platform | IN-PROGRESS |
 | P4-07 | Platform: macOS watcher, power, theme, clipboard, dialogs, menu, links, single instance | mac | M | P4-06 | A7.4 R:platform | TODO |
 | P4-08 | `ipc`, engine-host mode, `engine` feature (supervision, fonts, memory release) | mac | L | P2-01, P4-04, P4-05, P0-02 | A7.1 A7.4 A10 A11 A12 B:engine R:service | TODO |
 | P4-09 | Core features: settings, recents, interaction, notifications | any | M | P4-04, P4-05 | A13 A14 B:settings,recents,interaction,notifications R:service | TODO |
