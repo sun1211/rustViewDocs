@@ -30,7 +30,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P2-01 | `RustEngine` shell; Word model, layout, `WordHandle`; `.txt` files | any | M | P1-06 | A5.4 A7.1 A17.3 R:engine | CLOSED 743557b |
 | P2-02 | Drawing core: themes, preset shapes, shape rendering, charts | any | M | P1-02, P1-06 | A5.4 A17.3 R:engine | CLOSED e329710 |
 | P2-03 | `.docx` reader: styles, numbering, sections, tables, notes, fields, pictures | any | M | P2-01, P2-02 | A5.4 A17.3 R:engine | CLOSED 799111b |
-| P2-04 | Word drawing: text boxes, shapes, VML, math, charts, watermarks | any | M | P2-03 | A5.4 A17.3 R:engine | IN-PROGRESS |
+| P2-04 | Word drawing: text boxes, shapes, VML, math, charts, watermarks | any | M | P2-03 | A5.4 A17.3 R:engine | CLOSED e0271f1 |
 | P2-05 | Other Word inputs: doc, rtf, odt, html, md | any | M | P2-01, P1-03 | A5.4 A12 A17.3 R:engine | TODO |
 | P2-06 | Slides: pptx reader, renderer, effects, animations, show, media items | any | M | P2-01, P2-02, P1-03 | A5.4 A7.1 A17.3 R:engine | TODO |
 | P2-07 | Sheet readers: xlsx, xlsb, xls, ods, csv; number formats; lazy windows | any | M | P2-01, P2-02, P1-03 | A5.4 A7.1 A17.3 R:engine | TODO |
