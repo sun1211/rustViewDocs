@@ -86,3 +86,87 @@ pub fn parse_iso(text: &str) -> Option<i64> {
     let seconds = hour.saturating_mul(3600).saturating_add(minute.saturating_mul(60)).saturating_add(second);
     Some(midnight.saturating_add(seconds.saturating_mul(1000)).saturating_add(milli).saturating_sub(offset))
 }
+
+/// Year, month and day of a day count from 1970-01-01.
+#[must_use]
+pub fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    // Howard Hinnant's algorithm; the inputs are at most a few million days
+    // Counted from the first of March so that the leap day comes last
+    let z = days.saturating_add(719_468);
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe.saturating_sub(doe / 1460).saturating_add(doe / 36_524).saturating_sub(doe / 146_096)) / 365;
+    let doy = doe.saturating_sub((365_i64.saturating_mul(yoe)).saturating_add(yoe / 4).saturating_sub(yoe / 100));
+    let mp = (5_i64.saturating_mul(doy).saturating_add(2)) / 153;
+    let d = doy.saturating_sub((153_i64.saturating_mul(mp).saturating_add(2)) / 5).saturating_add(1);
+    let m = if mp < 10 { mp.saturating_add(3) } else { mp.saturating_sub(9) };
+    let y = yoe.saturating_add(era.saturating_mul(400)).saturating_add(i64::from(m <= 2));
+    (y, m, d)
+}
+
+/// Days a JavaScript date reaches on either side of 1970.
+pub const MAX_DAYS: i64 = 100_000_000;
+
+/// The date of a serial; `None` past what a JavaScript date holds. Serial 60 of the 1900 system is the fictitious
+/// 1900-02-29.
+#[must_use]
+pub fn serial_to_ymd(serial: f64, date1904: bool) -> Option<(i64, i64, i64)> {
+    let days = serial.floor();
+    if days.is_nan() || days.abs() > MAX_DAYS as f64 {
+        return None;
+    }
+    // In range, so the cast is exact
+    let days = days as i64;
+    if !date1904 && days == 60 {
+        return Some((1900, 2, 29));
+    }
+    // Before day 60 the 1900 system has no off-by-one; from 61 on it counts the fake leap day
+    let base = match (date1904, days < 60) {
+        (true, _) => days_from_civil(1904, 1, 1),
+        (false, true) => days_from_civil(1899, 12, 31),
+        (false, false) => days_from_civil(1899, 12, 30),
+    };
+    Some(civil_from_days(base.saturating_add(days)))
+}
+
+/// Day of the week of a date, 0 = Sunday.
+#[must_use]
+pub fn weekday((year, month, day): (i64, i64, i64)) -> i64 {
+    // 1970-01-01 was a Thursday
+    days_from_civil(year, month, day).saturating_add(4).rem_euclid(7)
+}
+
+const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/// The calendar date a text names: ISO, or the forms with slashes or a month name that `Date.parse` of V8 reads.
+#[must_use]
+pub fn parse_date(text: &str) -> Option<(i64, i64, i64)> {
+    if let Some(ms) = parse_iso(text) {
+        return Some(civil_from_days(ms.div_euclid(86_400_000)));
+    }
+    // Words and numbers, in the order they stand
+    let parts: Vec<&str> = text.split([' ', ',', '/', '-']).filter(|p| !p.is_empty()).collect();
+    let [a, b, c] = parts.as_slice() else { return None };
+    let number = |p: &str| p.parse::<i64>().ok().filter(|_| p.len() <= 4 && p.bytes().all(|b| b.is_ascii_digit()));
+    // A month name is known by its first three letters
+    let month = |p: &str| {
+        let head = p.get(..3)?.to_ascii_lowercase();
+        let place = MONTHS.iter().position(|m| *m == head && p.bytes().all(|b| b.is_ascii_alphabetic()))?;
+        i64::try_from(place).ok().map(|m| m.saturating_add(1))
+    };
+    let (y, m, d) = match (month(a), month(b)) {
+        // "Jan 31, 2024" and "31 Jan 2024"
+        (Some(m), _) => (number(c)?, m, number(b)?),
+        (_, Some(m)) => (number(c)?, m, number(a)?),
+        // "2024/1/31", else month first
+        _ if a.len() > 2 => (number(a)?, number(b)?, number(c)?),
+        _ => (number(c)?, number(a)?, number(b)?),
+    };
+    // Two digits are a year from 1950 to 2049
+    let y = match y {
+        0..=49 => y.saturating_add(2000),
+        50..=99 => y.saturating_add(1900),
+        _ => y,
+    };
+    ((1..=12).contains(&m) && (1..=31).contains(&d)).then(|| civil_from_days(days_from_civil(y, m, d)))
+}

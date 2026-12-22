@@ -3,12 +3,15 @@
 
 use std::collections::{HashMap, HashSet};
 
-use vd_contracts::{EngineError, SheetComment, SheetSummary, SheetVisibility};
+use vd_contracts::{CfLook, EngineError, SheetComment, SheetSummary, SheetVisibility};
 use vd_doc_rules::a1::{MAX_COLS, MAX_ROWS};
+use vd_doc_rules::find::is_js_space;
+use vd_engine_base::color::hex6;
 use vd_engine_base::js;
 use vd_engine_base::package::opc::OpcPackage;
-use vd_engine_base::package::xml::{XNode, kid, kids, text_of};
+use vd_engine_base::package::xml::{XNode, attr, kid, kids, text_of};
 
+use super::cf::{CfKind, CfRule, DEFAULT_BAR, Threshold};
 use super::formula::dates::ymd_to_serial;
 use super::model::{Cell, Raw, Rng, Sheet, SheetModel, Workbook, base_style};
 use crate::formats::odf_units::odf_length;
@@ -19,6 +22,10 @@ const MAX_REPEAT: u32 = 10_000;
 const MAX_CELLS: u64 = 5_000_000;
 /// Comments kept per sheet.
 const MAX_COMMENTS: usize = 10_000;
+/// Conditional formats kept per sheet.
+const MAX_FORMATS: usize = 1000;
+/// Ranges kept per conditional format.
+const MAX_RANGES: usize = 64;
 
 /// A cell address "$A$1" at the start of `text`: its length.
 fn cell_length(text: &str) -> Option<usize> {
@@ -154,6 +161,8 @@ struct Styles {
     columns: HashMap<String, f64>,
     rows: HashMap<String, f64>,
     hidden: HashSet<String>,
+    /// What a conditional format takes from a cell style.
+    looks: HashMap<String, CfLook>,
 }
 
 fn read_styles(content: &XNode) -> Styles {
@@ -176,6 +185,197 @@ fn read_styles(content: &XNode) -> Styles {
         // A table is hidden through its style
         if property("table-properties", "display") == Some("false") {
             out.hidden.insert(name);
+        }
+    }
+    out
+}
+
+/// Background, text colour, bold and italic of the cell styles, by name.
+fn cell_looks(root: Option<&XNode>) -> Vec<(String, CfLook)> {
+    let look = |style: &XNode| {
+        let (cell, text) = (kid(Some(style), "table-cell-properties"), kid(Some(style), "text-properties"));
+        // "#rrggbb"; "transparent" is no colour
+        let color = |of, name| hex6(attr(of, name).and_then(|c| c.get(1..)));
+        let weight = attr(text, "font-weight");
+        // Weights from 600 on are bold
+        let bold = weight.is_some_and(|w| w == "bold" || js::to_number(w) >= 600.0);
+        CfLook {
+            fill: color(cell, "background-color"),
+            font_color: color(text, "color"),
+            bold: bold.then_some(true),
+            italic: (attr(text, "font-style") == Some("italic")).then_some(true),
+            ..CfLook::default()
+        }
+    };
+    let named = |s: &XNode| Some((s.attr("name").filter(|n| !n.is_empty())?.to_owned(), look(s)));
+    kids(root, Some("style")).into_iter().filter_map(named).collect()
+}
+
+/// The cell at the end of an address ("Sheet1.$A$1"), 0-based; `None` outside the grid.
+fn cell_at(address: &str) -> Option<(u32, u32)> {
+    // The sheet's name before the last dot does not matter
+    let cell = address.rsplit('.').next()?;
+    let head = cell.trim_end_matches(|c: char| c.is_ascii_digit());
+    let row = js::to_number(cell.get(head.len()..).filter(|d| !d.is_empty())?) - 1.0;
+    let head = head.strip_suffix('$').unwrap_or(head);
+    // Up to three letters before the row
+    let letters = head.bytes().rev().take_while(u8::is_ascii_alphabetic).take(3).count();
+    let letters = head.get(head.len().saturating_sub(letters)..).filter(|l| !l.is_empty())?;
+    let digit = |c: u8| u32::from(c.to_ascii_uppercase().saturating_sub(b'A')).saturating_add(1);
+    let col = letters.bytes().fold(0_u32, |a, c| a.saturating_mul(26).saturating_add(digit(c)));
+    (0.0..f64::from(MAX_ROWS)).contains(&row).then(|| (row as u32, col.saturating_sub(1)))
+}
+
+/// "Sheet1.A1:Sheet1.C3 Sheet1.E1" as ranges; a part that is no cell or range is left out.
+fn ranges_of(text: &str) -> Vec<Rng> {
+    let range = |part: &str| {
+        let mut ends = part.split(':');
+        let (r0, c0) = cell_at(ends.next()?)?;
+        // Corners in any order
+        let (r1, c1) = ends.next().map_or(Some((r0, c0)), cell_at)?;
+        Some(Rng { r0: r0.min(r1), c0: c0.min(c1), r1: r0.max(r1), c1: c0.max(c1) })
+    };
+    // Parts are separated by white space
+    text.split(is_js_space).filter(|p| !p.is_empty()).take(MAX_RANGES).filter_map(range).collect()
+}
+
+/// `name(argument)` as its two halves.
+fn call(text: &str) -> Option<(&str, &str)> {
+    let (name, rest) = text.split_once('(')?;
+    let plain = !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
+    plain.then_some((name, rest.strip_suffix(')')?))
+}
+
+/// One condition as LibreOffice writes it: ">5" or "between(1;5)", or in the older form "cell-content()>5" and
+/// "cell-content-is-between(1;5)".
+fn read_condition(value: &str) -> CfRule {
+    let text = value.trim_matches(is_js_space);
+    let text = text.strip_prefix("cell-content()").map_or(text, |t| t.trim_start_matches(is_js_space));
+    let text = text.strip_prefix("cell-content-is-").unwrap_or(text);
+    let rule = |kind, operator: &str, formulas: Vec<String>| CfRule {
+        kind,
+        operator: operator.to_owned(),
+        formulas,
+        ..CfRule::default()
+    };
+    // Comparisons, the longer signs first
+    let signs = [
+        ("<=", "lessThanOrEqual"),
+        (">=", "greaterThanOrEqual"),
+        ("!=", "notEqual"),
+        ("<>", "notEqual"),
+        ("<", "lessThan"),
+        (">", "greaterThan"),
+        ("=", "equal"),
+    ];
+    let compared =
+        signs.iter().find_map(|(sign, name)| Some((text.strip_prefix(sign)?, *name)).filter(|t| !t.0.is_empty()));
+    if let Some((operand, operator)) = compared {
+        return rule(CfKind::CellIs, operator, vec![odf_formula(operand.trim_start_matches(is_js_space))]);
+    }
+    let (name, argument) = call(text).unwrap_or((text, ""));
+    if let "between" | "not-between" = name {
+        // ";" separates the ends in ODF, "," elsewhere
+        let split = argument.split_once(';').or_else(|| argument.split_once(','));
+        // Without one, `$SRC` takes the text less its last character and the whole text
+        let shorter = js::slice(argument, 0, Some(-1));
+        let (a, b) = split.unwrap_or((&shorter, argument));
+        let ends = [a, b].map(|t| odf_formula(t.trim_matches(is_js_space))).to_vec();
+        return rule(CfKind::CellIs, if name == "between" { "between" } else { "notBetween" }, ends);
+    }
+    let with_text = |operator| {
+        // The text is quoted, with its quotes doubled
+        let t = argument.trim_matches(is_js_space);
+        let t = t.strip_prefix('"').unwrap_or(t);
+        let t = t.strip_suffix('"').unwrap_or(t).replace("\"\"", "\"");
+        CfRule { text: t, ..rule(CfKind::Text, operator, Vec::new()) }
+    };
+    let plain = |kind| rule(kind, "", Vec::new());
+    // The rest is a name with an argument, or a name alone
+    match name {
+        "formula-is" | "is-true-formula" => rule(CfKind::Expression, "", vec![odf_formula(argument)]),
+        "begins-with" => with_text("beginsWith"),
+        "ends-with" => with_text("endsWith"),
+        "contains-text" => with_text("containsText"),
+        "not-contains-text" => with_text("notContainsText"),
+        "duplicate" => plain(CfKind::Duplicates),
+        "unique" => plain(CfKind::Uniques),
+        // "Equal" to the average is treated as above or below it
+        "above-average" | "above-equal-average" => plain(CfKind::AboveAverage),
+        "below-average" | "below-equal-average" => CfRule { below: true, ..plain(CfKind::AboveAverage) },
+        "top-elements" | "bottom-elements" | "top-percent" | "bottom-percent" => CfRule {
+            // 10 where there is no number
+            rank: Some(js::to_number(argument)).filter(|n| *n != 0.0 && !n.is_nan()).unwrap_or(10.0).clamp(1.0, 1000.0),
+            bottom: name.starts_with("bottom"),
+            percent: name.ends_with("percent"),
+            ..plain(CfKind::Top10)
+        },
+        "error" => plain(CfKind::Errors),
+        "no-error" => plain(CfKind::NoErrors),
+        _ => plain(CfKind::Unsupported),
+    }
+}
+
+/// The first `max` entries of a scale, bar or icon set as thresholds.
+fn thresholds(node: &XNode, name: &str, max: usize) -> Vec<Threshold> {
+    let kind = |t: &str| match t {
+        "minimum" | "auto-minimum" => "min",
+        "maximum" | "auto-maximum" => "max",
+        "percentile" => "percentile",
+        "percent" => "percent",
+        _ => "num",
+    };
+    // Reaching the threshold is always enough
+    let entry = |e: &XNode| Threshold {
+        kind: kind(e.attr("type").unwrap_or("")).to_owned(),
+        value: e.attr("value").map(str::to_owned),
+        gte: true,
+    };
+    // More entries than the rule can use are left out
+    kids(Some(node), Some(name)).into_iter().take(max).map(entry).collect()
+}
+
+/// LibreOffice's conditional formats of a table. An earlier rule has the higher priority.
+fn read_rules(list: Option<&XNode>, looks: &HashMap<String, CfLook>) -> Vec<CfRule> {
+    let color = |node: &XNode, name| hex6(node.attr(name).and_then(|c| c.get(1..)));
+    let mut out = Vec::new();
+    for format in kids(list, Some("conditional-format")).into_iter().take(MAX_FORMATS) {
+        let ranges = ranges_of(format.attr("target-range-address").unwrap_or(""));
+        // One without a usable range formats nothing
+        for node in format.elements().filter(|_| !ranges.is_empty()) {
+            // Each child is one rule
+            let rule = match node.name.as_str() {
+                "condition" => CfRule {
+                    look: looks.get(node.attr("apply-style-name").unwrap_or("")).cloned(),
+                    ..read_condition(node.attr("value").unwrap_or(""))
+                },
+                "color-scale" => {
+                    let entries = kids(Some(node), Some("color-scale-entry")).into_iter().take(3);
+                    CfRule {
+                        kind: CfKind::ColorScale,
+                        colors: entries.map(|e| color(e, "color").unwrap_or_else(|| "#ffffff".to_owned())).collect(),
+                        thresholds: thresholds(node, "color-scale-entry", 3),
+                        ..CfRule::default()
+                    }
+                }
+                // The bar has the colour for positive values
+                "data-bar" => CfRule {
+                    kind: CfKind::DataBar,
+                    bar_color: color(node, "positive-color").unwrap_or_else(|| DEFAULT_BAR.to_owned()),
+                    thresholds: thresholds(node, "formatting-entry", 2),
+                    ..CfRule::default()
+                },
+                // The name of the set says how many icons it has
+                "icon-set" => CfRule {
+                    kind: CfKind::IconSet,
+                    icon_set: node.attr("icon-set-type").unwrap_or("3Arrows").to_owned(),
+                    thresholds: thresholds(node, "formatting-entry", 5),
+                    ..CfRule::default()
+                },
+                _ => continue,
+            };
+            // Numbered in document order
+            out.push(CfRule { ranges: ranges.clone(), priority: out.len() as f64 + 1.0, ..rule });
         }
     }
     out
@@ -243,7 +443,7 @@ fn read_row(
                 })?;
             }
             let display = Some(display).filter(|d| !d.is_empty() && !matches!(raw, Raw::Text(_)));
-            model.set(row, col, Cell { raw, style: 0, formula, display });
+            model.set(row, col, Cell { raw, style: 0, formula, display, spilled: false });
             // Spans and annotations belong to the stored cell, not to its copies
             if j != 0 || !first {
                 continue;
@@ -315,6 +515,7 @@ fn read_table(table: &XNode, styles: &Styles, budget: &mut u64) -> Result<SheetM
             row = row.saturating_add(count.saturating_sub(1)).min(MAX_ROWS);
         }
     }
+    model.cf = read_rules(kid(Some(table), "conditional-formats"), &styles.looks);
     Ok(model)
 }
 
@@ -327,7 +528,14 @@ pub fn read_ods(mut pkg: OpcPackage) -> Result<Workbook, EngineError> {
     // The spreadsheet body sits under office:body
     let content = pkg.xml("content.xml")?.ok_or_else(|| corrupt("missing content.xml"))?;
     let spreadsheet = kid(kid(Some(&content), "body"), "spreadsheet").ok_or_else(|| corrupt("missing content.xml"))?;
-    let styles = read_styles(&content);
+    let mut styles = read_styles(&content);
+    // Rules apply common styles or automatic ones; a later one of the same name wins
+    let common = pkg.xml("styles.xml")?;
+    for (root, group) in
+        [(common.as_deref(), "styles"), (common.as_deref(), "automatic-styles"), (Some(&*content), "automatic-styles")]
+    {
+        styles.looks.extend(cell_looks(kid(root, group)));
+    }
     // One budget for all tables
     let mut budget = MAX_CELLS;
     let mut sheets = Vec::new();
