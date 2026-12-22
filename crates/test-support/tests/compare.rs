@@ -13,6 +13,7 @@ fn blank(width: u32, height: u32) -> Bitmap {
 
 /// `a` with the first channel of its first `count` pixels lowered by `by`.
 fn changed(a: &Bitmap, count: usize, by: u8) -> Bitmap {
+    // Only the red channel changes, so one pixel counts once
     let mut rgba = a.rgba.to_vec();
     for pixel in rgba.chunks_mut(4).take(count) {
         pixel[0] -= by;
@@ -23,6 +24,7 @@ fn changed(a: &Bitmap, count: usize, by: u8) -> Bitmap {
 // [F-CORE-16] ported from `$SRC` packages/core/test/testing/contracts.test.ts
 #[test]
 fn counts_differing_pixels_with_a_tolerance() {
+    // One changed channel is one differing pixel unless the tolerance absorbs it
     let a = blank(2, 2);
     let b = changed(&a, 1, 255);
     assert_eq!(compare_images(&a, &b, 16).different_pixels, 1);
@@ -32,6 +34,7 @@ fn counts_differing_pixels_with_a_tolerance() {
 
 #[test]
 fn exactly_a_tenth_of_a_percent_passes() {
+    // 100 of 100,000 pixels
     let a = blank(1000, 100);
     let diff = compare_images(&a, &changed(&a, 100, 3), D5_LEVELS);
     assert_eq!(diff.different_pixels, 100);
@@ -40,6 +43,7 @@ fn exactly_a_tenth_of_a_percent_passes() {
 
 #[test]
 fn one_pixel_more_fails() {
+    // 101 of 100,000 pixels
     let a = blank(1000, 100);
     let diff = compare_images(&a, &changed(&a, 101, 3), D5_LEVELS);
     assert_eq!(diff.different_pixels, 101);
@@ -55,6 +59,7 @@ fn two_levels_are_not_a_difference() {
 
 #[test]
 fn reports_the_percentage_and_the_worst_pixel() {
+    // Pixel 5 of a 4-wide image is at (1, 1); one of eight pixels is 12.5 %
     let a = blank(4, 2);
     let mut rgba = a.rgba.to_vec();
     rgba[5 * 4 + 1] = 0;
@@ -69,6 +74,7 @@ fn a_different_size_fails_even_when_empty() {
 
 #[test]
 fn a_png_written_is_the_png_read() {
+    // A round trip through a real file in the temporary folder
     let a = changed(&blank(3, 2), 2, 7);
     let path = std::env::temp_dir().join(format!("vd-png-{}.png", std::process::id()));
     write_png(&path, &a).unwrap();

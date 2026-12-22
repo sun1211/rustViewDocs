@@ -11,6 +11,8 @@ fn rows() -> Vec<Value> {
 }
 
 fn check(field: &str, actual: impl Fn(f64) -> String) {
+    // Every row is compared, so one run lists all the wrong values
+    // A file that lost its rows must not pass
     let rows = rows();
     assert!(rows.len() >= 19);
     let wrong: Vec<String> = rows
@@ -28,6 +30,7 @@ fn check(field: &str, actual: impl Fn(f64) -> String) {
 
 #[test]
 fn round_matches_v8() {
+    // The sign of zero is checked apart: both zeros print "0"
     check("round", |x| js::number_to_string(js::round(x)));
     check("roundIsNegativeZero", |x| {
         let r = js::round(x);
@@ -60,6 +63,7 @@ fn typed_array_stores_wrap_or_clamp() {
 
 #[test]
 fn strings_count_utf16_units() {
+    // The clef is two UTF-16 units and one Rust char
     let s = "a𝄞b";
     assert_eq!((js::utf16_len(s), js::char_code_at(s, 1), js::char_code_at(s, 9)), (4, Some(0xD834), None));
     assert_eq!(

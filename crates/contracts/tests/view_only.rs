@@ -8,6 +8,8 @@ const FORBIDDEN: [&str; 8] = ["save", "write", "export", "set_cell", "insert", "
 
 /// `(trait, method)` of every trait in the contract's engine file.
 fn methods() -> Vec<(String, String)> {
+    // The source is parsed, so a method is found however it is written
+    // Only trait items count: a helper function cannot change a document through a handle
     let file = syn::parse_file(include_str!("../src/engine.rs")).unwrap();
     let traits = file.items.iter().filter_map(|i| if let Item::Trait(t) = i { Some(t) } else { None });
     traits
@@ -33,6 +35,8 @@ fn no_handle_trait_has_a_write_method() {
 
 #[test]
 fn every_handle_trait_was_looked_at() {
+    // Guards the test above: it would pass on an empty list
+    // A trait added to the contract file is looked at without being listed here
     let traits: std::collections::BTreeSet<String> = methods().into_iter().map(|(t, _)| t).collect();
     for name in [
         "DocumentEngine",
@@ -52,6 +56,7 @@ fn every_handle_trait_was_looked_at() {
 
 #[test]
 fn write_names_are_recognised() {
+    // The names of the step card, and names that only look like them
     for name in ["save", "save_as", "write", "export", "set_cell", "insert_row", "delete", "edit", "lock"] {
         assert!(writes(name), "{name}");
     }
