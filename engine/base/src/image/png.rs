@@ -119,9 +119,9 @@ fn unfilter(line: &mut [u8], previous: &[u8], bpp: usize, filter: u8) {
 }
 
 fn paeth(a: u8, b: u8, c: u8) -> u8 {
-    // Ties go to the left, then above
-    // The neighbour closest to a + b - c, in the order left, above, above left
+    // The neighbour closest to a + b - c; ties go to the left, then above
     let p = i16::from(a).saturating_add(i16::from(b)).saturating_sub(i16::from(c));
+    // How far each neighbour is from that estimate
     let distance = |v: u8| p.abs_diff(i16::from(v));
     let (pa, pb, pc) = (distance(a), distance(b), distance(c));
     match () {
