@@ -39,6 +39,8 @@ struct Shared {
     textures: Mutex<Vec<egui::TextureHandle>>,
     /// Screenshot taken for the script thread to save.
     shot: Mutex<Option<Arc<egui::ColorImage>>>,
+    /// Widths of the counters "11" and "88".
+    digits: Mutex<(f32, f32)>,
     want: Mutex<Want>,
 }
 
@@ -47,6 +49,11 @@ struct Want {
     overlay: ui::Overlay,
     zoom: f32,
     screenshot: bool,
+    /// Where the harness holds the pointer (fed in as input, the real mouse passes through the window).
+    pointer: Option<egui::Pos2>,
+    /// Refuse a page number once: the input shakes.
+    shake: bool,
+    reduced_motion: bool,
 }
 
 struct Scripted {
@@ -54,9 +61,18 @@ struct Scripted {
     screen: ui::Screen,
     page: Option<egui::TextureHandle>,
     shared: Arc<Shared>,
+    pointer: Option<egui::Pos2>,
 }
 
 impl eframe::App for Scripted {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        let want = self.shared.want.lock().unwrap_or_else(|e| e.into_inner()).pointer;
+        if want != self.pointer {
+            raw.events.push(want.map_or(egui::Event::PointerGone, egui::Event::PointerMoved));
+            self.pointer = want;
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         if self.shared.frames.fetch_add(1, Ordering::SeqCst) == 0 {
             say("FIRSTFRAME");
@@ -71,9 +87,26 @@ impl eframe::App for Scripted {
             let mut w = self.shared.want.lock().unwrap_or_else(|e| e.into_inner());
             let now = *w;
             w.screenshot = false;
+            w.shake = false;
             now
         };
         self.screen.overlay = want.overlay;
+        self.screen.reduced_motion = want.reduced_motion;
+        if want.shake {
+            self.screen.shake_from = Some(now);
+        }
+        let painter = ui.painter();
+        let width = |s| {
+            crate::paint::tabular(
+                painter,
+                egui::pos2(-100.0, -100.0),
+                s,
+                crate::paint::SMALL,
+                egui::Color32::TRANSPARENT,
+            )
+            .width()
+        };
+        *self.shared.digits.lock().unwrap_or_else(|e| e.into_inner()) = (width("11"), width("88"));
         if want.zoom > 0.0 && ui.ctx().zoom_factor() != want.zoom {
             ui.ctx().set_zoom_factor(want.zoom);
         }
@@ -105,6 +138,7 @@ fn say(line: &str) {
 pub fn cycle(o: &Options) -> Result<(), String> {
     let keep = std::env::args().any(|a| a == "--keep");
     let shots = std::env::args().any(|a| a == "--shots");
+    let rows = std::env::args().any(|a| a == "--rows");
     let shared = Arc::new(Shared::default());
     let app_shared = Arc::clone(&shared);
     let mut options = native(&o.variant);
@@ -122,7 +156,9 @@ pub fn cycle(o: &Options) -> Result<(), String> {
             let ctx = cc.egui_ctx.clone();
             let script_shared = Arc::clone(&app_shared);
             std::thread::spawn(move || {
-                let result = if shots {
+                let result = if rows {
+                    check_rows(&ctx, &script_shared)
+                } else if shots {
                     take_shots(&ctx, &script_shared, dark)
                 } else {
                     run_cycle(&ctx, &script_shared, keep, busy)
@@ -135,7 +171,13 @@ pub fn cycle(o: &Options) -> Result<(), String> {
                 ctx.request_repaint();
             });
             let page = load_page(&cc.egui_ctx);
-            Ok(Box::new(Scripted { theme: Theme::new(dark)?, screen: ui::Screen::default(), page, shared: app_shared }))
+            Ok(Box::new(Scripted {
+                theme: Theme::new(dark)?,
+                screen: ui::Screen::default(),
+                page,
+                shared: app_shared,
+                pointer: None,
+            }))
         }),
     )
     .map_err(|e| e.to_string())
@@ -192,6 +234,115 @@ fn run_cycle(ctx: &egui::Context, shared: &Shared, keep: bool, busy: bool) -> Re
     Ok(())
 }
 
+/// The next picture of the window.
+fn grab(ctx: &egui::Context, shared: &Shared) -> Result<Arc<egui::ColorImage>, String> {
+    shared.want.lock().unwrap_or_else(|e| e.into_inner()).screenshot = true;
+    let start = Instant::now();
+    loop {
+        draw(ctx, shared)?;
+        if let Some(i) = shared.shot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            return Ok(i);
+        }
+        if start.elapsed() > Duration::from_secs(5) {
+            return Err("no screenshot".into());
+        }
+    }
+}
+
+/// The §21.3 behaviours a still picture cannot show: each animates through deadline repaints, then stops.
+fn check_rows(ctx: &egui::Context, shared: &Shared) -> Result<(), String> {
+    let set = |f: &dyn Fn(&mut Want)| {
+        f(&mut shared.want.lock().unwrap_or_else(|e| e.into_inner()));
+        ctx.request_repaint();
+    };
+    let frames = |ms: u64| {
+        let from = shared.frames.load(Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(ms));
+        shared.frames.load(Ordering::SeqCst) - from
+    };
+    let mut failed = false;
+    let mut row = |name: &str, ok: bool, evidence: String| {
+        say(&format!("ROW {name}: {} ({evidence})", if ok { "met" } else { "NOT met" }));
+        failed |= !ok;
+    };
+    let plus = egui::pos2(215.0, 28.0);
+    let fill = |image: &egui::ColorImage| image.pixels[28 * image.size[0] + 202].to_array();
+    std::thread::sleep(Duration::from_secs(1));
+    let cold = fill(&*grab(ctx, shared)?);
+
+    // Hover transition: several frames while it fades, then none
+    set(&|w| w.pointer = Some(plus));
+    let during = frames(500);
+    let after = frames(1000);
+    let hot = fill(&*grab(ctx, shared)?);
+    set(&|w| w.pointer = None);
+    frames(800);
+    set(&|w| {
+        w.reduced_motion = true;
+        w.pointer = Some(plus);
+    });
+    let reduced = frames(500);
+    let reduced_hot = fill(&*grab(ctx, shared)?);
+    row(
+        "hover transition",
+        hot != cold && during > reduced && after <= 2,
+        format!("{during} frames while fading, {after} after, fill {cold:?} -> {hot:?}"),
+    );
+    row("hover, reduced motion", reduced_hot == hot, format!("{reduced} frames, end fill {reduced_hot:?}"));
+    set(&|w| {
+        w.pointer = None;
+        w.reduced_motion = false;
+    });
+    frames(800);
+
+    set(&|w| w.shake = true);
+    let during = frames(400);
+    let after = frames(1000);
+    row("shake", during >= 5 && after <= 2, format!("{during} frames in 400 ms, {after} in the next second"));
+    set(&|w| {
+        w.reduced_motion = true;
+        w.shake = true;
+    });
+    let still = frames(400);
+    row("shake, reduced motion", still <= 3, format!("{still} frames"));
+
+    set(&|w| w.overlay = ui::Overlay::Busy);
+    frames(300);
+    let still = frames(1000);
+    row("spinner and loading bar, reduced motion", still <= 2, format!("{still} frames in 1 s"));
+    set(&|w| {
+        w.overlay = ui::Overlay::None;
+        w.reduced_motion = false;
+    });
+    frames(500);
+
+    let before = grab(ctx, shared)?;
+    set(&|w| w.pointer = Some(egui::pos2(150.0, 82.0)));
+    frames(1500);
+    let with = grab(ctx, shared)?;
+    // The tooltip opens under the pointer: count what changed below the name
+    let changed = (100..140)
+        .flat_map(|y| (100..420).map(move |x| y * 1280 + x))
+        .filter(|i| before.pixels[*i] != with.pixels[*i])
+        .count();
+    let rgba: Vec<u8> = with.pixels.iter().flat_map(|p| p.to_array()).collect();
+    save(&out_dir().join("tooltip.light.png"), with.size[0], with.size[1], &rgba)?;
+    row("tooltip with the full name", changed > 1000, format!("{changed} pixels changed under the name"));
+    set(&|w| w.pointer = None);
+    frames(500);
+
+    // Focus ring around the search button, centred at (1154, 82): 2 px of accent, 2 px clear of the 40 px control
+    let image = grab(ctx, shared)?;
+    let accent = Theme::new(false)?.color("accent").to_array();
+    let at: Vec<usize> =
+        (1124..1140).filter(|x| image.pixels[82 * image.size[0] + x].to_array() == accent).map(|x| 1154 - x).collect();
+    row("focus ring", at == [24, 23], format!("accent at {at:?} px left of the centre; the control's edge is 20"));
+
+    let (a, b) = *shared.digits.lock().unwrap_or_else(|e| e.into_inner());
+    row("tabular digits", (a - b).abs() < 0.01, format!("\"11\" is {a:.2} pt wide, \"88\" {b:.2}"));
+    if failed { Err("a design row is not met".into()) } else { Ok(()) }
+}
+
 fn take_shots(ctx: &egui::Context, shared: &Shared, dark: bool) -> Result<(), String> {
     let theme = if dark { "dark" } else { "light" };
     let states = [
@@ -205,20 +356,10 @@ fn take_shots(ctx: &egui::Context, shared: &Shared, dark: bool) -> Result<(), St
     ];
     std::thread::sleep(Duration::from_secs(1));
     for (name, overlay, zoom) in states {
-        *shared.want.lock().unwrap_or_else(|e| e.into_inner()) = Want { overlay, zoom, screenshot: false };
+        *shared.want.lock().unwrap_or_else(|e| e.into_inner()) = Want { overlay, zoom, ..Default::default() };
         draw(ctx, shared)?;
         std::thread::sleep(Duration::from_millis(300));
-        shared.want.lock().unwrap_or_else(|e| e.into_inner()).screenshot = true;
-        let start = Instant::now();
-        let image = loop {
-            draw(ctx, shared)?;
-            if let Some(i) = shared.shot.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                break i;
-            }
-            if start.elapsed() > Duration::from_secs(5) {
-                return Err(format!("no screenshot of {name}"));
-            }
-        };
+        let image = grab(ctx, shared)?;
         let rgba: Vec<u8> = image.pixels.iter().flat_map(|p| p.to_array()).collect();
         save(&out_dir().join(format!("{name}.{theme}.png")), image.size[0], image.size[1], &rgba)?;
     }
@@ -307,6 +448,7 @@ fn attempt_run(variant: &str, font: &str, extra: &[&str]) -> Result<Sample, Stri
             ("FRAMES", n) => sample.frames = n.parse().map_err(|_| "frames")?,
             ("ALLFRAMES", n) => sample.all_frames = n.parse().map_err(|_| "frames")?,
             ("FAILED", why) => return Err(why.into()),
+            ("ROW", row) => println!("  row {row}"),
             _ => {}
         }
     }
@@ -315,7 +457,10 @@ fn attempt_run(variant: &str, font: &str, extra: &[&str]) -> Result<Sample, Stri
         return Err(format!("{variant}/{font}: {status}"));
     }
     // A memory run must have all three readings; the window may have closed before the script ended
-    if !extra.contains(&"--shots") && (sample.idle == 0.0 || sample.textures == 0.0 || sample.dropped == 0.0) {
+    if !extra.contains(&"--shots")
+        && !extra.contains(&"--rows")
+        && (sample.idle == 0.0 || sample.textures == 0.0 || sample.dropped == 0.0)
+    {
         return Err(format!(
             "incomplete: idle {:.0}, textures {:.0}, dropped {:.0} MB after {:.0} s",
             sample.idle,
@@ -425,6 +570,8 @@ pub fn run() -> Result<(), String> {
         );
         side_by_side(name)?;
     }
+    println!("design rows that need a script:");
+    child("wgpu", "inter", &["--rows"])?;
     println!("screenshots in {}", out_dir().display());
     Ok(())
 }
