@@ -174,3 +174,18 @@ fn word_draws_radicals_matrices_limits_and_equation_arrays() {
     let equals: Vec<f64> = words(&array).iter().filter(|t| t.text == "=").map(|t| t.x).collect();
     assert!(equals.len() == 2 && (equals[0] - equals[1]).abs() < 1e-5);
 }
+
+#[test]
+fn word_drops_alignment_marks_from_the_text_and_centres_a_rule_on_the_axis() {
+    // `&` only aligns rows; it is not part of what find and copy see
+    assert_eq!(math_text(&read(&mr("x&amp;=1"))), "x=1");
+    // The fraction rule sits a quarter em above the baseline
+    let laid = lay(&frac("1", "2"), true);
+    // Its centre line, from the rectangle
+    let rule = laid.items.iter().find_map(|i| match &i.kind {
+        ItemKind::Rect(r) => Some(r.y + r.h / 2.0),
+        _ => None,
+    });
+    // A quarter of the 20 pt size, upwards
+    assert!((rule.unwrap() + 5.0).abs() < 0.6, "{rule:?}");
+}

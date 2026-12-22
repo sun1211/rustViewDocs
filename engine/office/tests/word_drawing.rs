@@ -1135,3 +1135,35 @@ fn word_reads_deeply_nested_equations_without_recursing_forever() {
     let (_, b) = equation(&deep);
     assert!(b.width > 0);
 }
+
+#[test]
+fn word_keeps_ellipse_text_inside_the_inscribed_rectangle() {
+    let words = text("Round");
+    let s = Shape { at: [100.0, 100.0, 200.0, 100.0], text: &words, ..Shape::default() };
+    let oval = boxed(s).replace("prst=\"rect\"", "prst=\"ellipse\"");
+    // The default inset plus 14.64 % of the width and height
+    let at = run_of(of(oval).0.as_ref(), "Round");
+    close(at.x, 100.0 + 7.2 + 29.28, 0.5);
+    assert!(at.y >= 100.0 + 3.6 + 14.6 - 0.5, "{}", at.y);
+}
+
+#[test]
+fn word_shows_a_vml_fill_opacity() {
+    let shape = format!("<v:rect style=\"{PLACE}\" fillcolor=\"red\" stroked=\"f\"><v:fill opacity=\".5\"/></v:rect>");
+    // Half-transparent red on white is pink
+    let (_, b) = of(pict(&shape));
+    assert!(near(pixel(&b, 150.0, 250.0), [255, 127, 127], 12), "{:?}", pixel(&b, 150.0, 250.0));
+}
+
+#[test]
+fn word_follows_a_vml_formula_that_refers_to_another() {
+    // Formula @0 is the adjust value; formula @1 reads @0
+    let typed = format!(
+        "<v:shapetype id=\"_x0000_t5\" coordsize=\"21600,21600\" adj=\"21600\" path=\"m@1,0l21600,21600,0,21600xe\">\
+         <v:formulas><v:f eqn=\"val #0\"/><v:f eqn=\"val @0\"/></v:formulas></v:shapetype><v:shape \
+         type=\"#_x0000_t5\" style=\"{PLACE}\" fillcolor=\"red\" stroked=\"f\"/>"
+    );
+    // The first point is at the top right only if the second formula reads the first
+    let (_, b) = of(pict(&typed));
+    assert!(near(pixel(&b, 190.0, 230.0), [255, 0, 0], 40));
+}
