@@ -123,8 +123,9 @@ pub fn resolve_limits(base: OpenLimits, overrides: &LimitOverrides) -> OpenLimit
 }
 
 /// Byte budget of the host's bitmap cache: it only serves what the UI's own cache dropped.
+/// (`renderBudgetFor` of `$SRC`; a `render_` name is reserved for UI functions here.)
 #[must_use]
-pub fn render_budget_for(profile: LimitsProfile) -> u64 {
+pub fn bitmap_cache_budget_for(profile: LimitsProfile) -> u64 {
     // A retina page is 13 to 19 MiB, so each holds a few pages
     match profile {
         LimitsProfile::Desktop => 64 * MB,
