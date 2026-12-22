@@ -83,6 +83,11 @@ impl ColorToken {
 
     /// The design name, the CSS custom property without `--`.
     pub const fn name(self) -> &'static str {
+        // The names of the design's `tokens-json`, in its order:
+        // surfaces and text,
+        // borders, states and search hits,
+        // page, slide show and tooltip,
+        // actions and the gradient hues
         match self {
             ColorToken::Topbar => "topbar",
             ColorToken::Canvas => "canvas",
@@ -123,6 +128,11 @@ impl ColorToken {
 
     /// The light and dark values.
     pub(super) const fn values(self) -> (Rgba, Rgba) {
+        // Each pair is (light, dark), written as 0xRRGGBBAA
+        // A colour with an alpha byte below FF is drawn over what is behind it:
+        // the hover and pressed fills,
+        // the scrim and the slide show bar
+        // Page colours stay the same in both themes
         match self {
             ColorToken::Topbar => (Rgba(0xFFFF_FFFF), Rgba(0x171A_22FF)),
             ColorToken::Canvas => (Rgba(0xF2F3_F8FF), Rgba(0x0D0F_14FF)),

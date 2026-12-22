@@ -106,7 +106,9 @@ impl IconName {
 
     /// The `$SRC` name.
     pub const fn name(self) -> &'static str {
+        // The names of `$SRC` `IconName`, in its order: files and kinds,
         match self {
+            // The match is total, so a new icon cannot miss its name
             IconName::Menu => "menu",
             IconName::File => "file",
             IconName::Pdf => "pdf",
@@ -114,6 +116,7 @@ impl IconName {
             IconName::Design => "design",
             IconName::Sheet => "sheet",
             IconName::Slides => "slides",
+            // arrows and zoom,
             IconName::Left => "left",
             IconName::Right => "right",
             IconName::Up => "up",
@@ -124,6 +127,7 @@ impl IconName {
             IconName::Full => "full",
             IconName::Play => "play",
             IconName::More => "more",
+            // window, view and panel commands,
             IconName::Close => "close",
             IconName::Layout => "layout",
             IconName::Status => "status",
@@ -136,6 +140,7 @@ impl IconName {
             IconName::Upload => "upload",
             IconName::Alert => "alert",
             IconName::Lock => "lock",
+            // slides, visibility and actions,
             IconName::Notes => "notes",
             IconName::Grid => "grid",
             IconName::Check => "check",
@@ -145,6 +150,7 @@ impl IconName {
             IconName::Rotate => "rotate",
             IconName::Refresh => "refresh",
             IconName::Copy => "copy",
+            // and the phone settings sheet glyphs
             IconName::Settings => "settings",
             IconName::Trash => "trash",
             IconName::Moon => "moon",
@@ -167,6 +173,7 @@ pub const fn kind_icon(kind: DocumentKind) -> IconName {
     // Each kind has its own glyph; Word is the plain file
     match kind {
         DocumentKind::Word => IconName::File,
+        // The other kinds are named after their glyph
         DocumentKind::Sheet => IconName::Sheet,
         DocumentKind::Slides => IconName::Slides,
         DocumentKind::Pdf => IconName::Pdf,

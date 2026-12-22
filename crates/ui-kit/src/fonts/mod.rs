@@ -26,6 +26,7 @@ const MEDIUM: &str = "ui-500";
 
 /// The bundled Inter 4.1 (OFL, `assets/ATTRIBUTION.md`), the fallback.
 pub fn bundled_inter() -> Faces {
+    // Compiled in, so the fallback cannot be missing
     Faces {
         regular: FontData::from_static(include_bytes!("../../../../assets/fonts/inter/Inter-Regular.ttf")),
         medium: FontData::from_static(include_bytes!("../../../../assets/fonts/inter/Inter-Medium.ttf")),
@@ -53,6 +54,7 @@ pub fn definitions(faces: Faces) -> FontDefinitions {
     fonts.font_data.insert(REGULAR.to_owned(), Arc::new(faces.regular));
     fonts.font_data.insert(MEDIUM.to_owned(), Arc::new(faces.medium));
     fonts.families.entry(FontFamily::Proportional).or_default().insert(0, REGULAR.to_owned());
+    // The 500 family has no `egui` face of its own, so it gets the same fallbacks
     let medium_family = std::iter::once(MEDIUM.to_owned()).chain(fallbacks).collect();
     fonts.families.insert(medium(), medium_family);
     fonts

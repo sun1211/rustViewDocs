@@ -22,6 +22,7 @@ impl Scanner<'_> {
 
     /// The next command letter, if one comes next.
     fn command(&mut self) -> Option<char> {
+        // A letter is consumed; anything else is left for the number reader
         self.skip();
         let letter = self.rest.chars().next().filter(char::is_ascii_alphabetic)?;
         self.rest = self.rest.get(1..)?;
@@ -31,6 +32,7 @@ impl Scanner<'_> {
     /// The next number. A sign or a second `.` starts a new one, so `1-1.73` and `-.43.25` are two numbers each.
     fn number(&mut self) -> Option<f32> {
         self.skip();
+        // An optional sign, digits and at most one dot
         let mut dot = false;
         let end = self.rest.char_indices().find(|&(at, c)| {
             let sign = at == 0 && (c == '-' || c == '+');
@@ -38,6 +40,7 @@ impl Scanner<'_> {
             dot |= c == '.';
             !(sign || first_dot || c.is_ascii_digit())
         });
+        // Cut at the first character that cannot belong to this number
         let (number, rest) = self.rest.split_at(end.map_or(self.rest.len(), |(at, _)| at));
         self.rest = rest;
         number.parse().ok()
@@ -46,11 +49,13 @@ impl Scanner<'_> {
     /// An arc flag: one character, `0` or `1`.
     fn flag(&mut self) -> Option<bool> {
         self.skip();
+        // Read one character: flags may be written without a separator
         let flag = match self.rest.chars().next()? {
             '0' => false,
             '1' => true,
             _ => return None,
         };
+        // Consume it only when it was a flag
         self.rest = self.rest.get(1..)?;
         Some(flag)
     }
@@ -70,6 +75,7 @@ fn cubic(line: &mut Vec<Point>, from: Point, c1: Point, c2: Point, to: Point) {
         let t = f32::from(step) / f32::from(CURVE_STEPS);
         let u = 1.0 - t;
         let weights = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+        // Each coordinate is the weighted sum of the four points
         let mix = |axis: usize| {
             [from, c1, c2, to].iter().zip(weights).map(|(p, w)| p.get(axis).copied().unwrap_or_default() * w).sum()
         };
@@ -136,6 +142,7 @@ pub fn outline(data: &str) -> Option<Vec<Vec<Point>>> {
     let (mut at, mut start): (Point, Point) = ([0.0; 2], [0.0; 2]);
     // The second control point of the last curve, which `S` mirrors
     let mut control: Option<Point> = None;
+    // The command in force; extra numbers repeat it
     let mut command = None;
     loop {
         // A letter starts a command; without one the last command repeats
@@ -160,6 +167,7 @@ pub fn outline(data: &str) -> Option<Vec<Vec<Point>>> {
                 // Further pairs after a move are lines
                 command = Some(if letter == 'm' { 'l' } else { 'L' });
             }
+            // Straight lines: to a point, horizontal, vertical
             'L' => {
                 at = scan.point(origin)?;
                 line.push(at);
@@ -172,6 +180,7 @@ pub fn outline(data: &str) -> Option<Vec<Vec<Point>>> {
                 at = [at[0], origin[1] + scan.number()?];
                 line.push(at);
             }
+            // Cubic curves, the second form with a mirrored first control point
             'C' | 'S' => {
                 let c1 = if letter.eq_ignore_ascii_case(&'C') {
                     scan.point(origin)?
@@ -205,6 +214,7 @@ pub fn outline(data: &str) -> Option<Vec<Vec<Point>>> {
         }
         control = next_control;
     }
+    // The last sub-path; a lone move draws nothing
     lines.extend(Some(line).filter(|l| l.len() > 1));
     Some(lines)
 }

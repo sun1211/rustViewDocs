@@ -23,6 +23,7 @@ pub enum Param<'a> {
 impl Param<'_> {
     /// The text that replaces a placeholder.
     fn text(self) -> String {
+        // Numbers print without separators, as `String(number)` does
         match self {
             Param::Int(number) => number.to_string(),
             Param::Text(text) => text.to_owned(),
@@ -32,6 +33,7 @@ impl Param<'_> {
 
 /// All messages by key.
 fn messages() -> &'static HashMap<String, String> {
+    // Parsed on first use and kept: the catalogs never change
     static MESSAGES: OnceLock<HashMap<String, String>> = OnceLock::new();
     MESSAGES.get_or_init(|| {
         // The catalogs are compiled in; a damaged one gives no keys, which the catalog tests report
@@ -45,6 +47,7 @@ fn messages() -> &'static HashMap<String, String> {
 /// Translates `key`, filling `{name}` placeholders and ICU plurals. An unknown key returns the key itself, so a
 /// missing string is visible, never blank.
 pub fn t(key: &str, params: &[(&str, Param<'_>)]) -> String {
+    // The template first; the parameters are only filled into a known message
     match messages().get(key) {
         Some(template) => format_message(template, params),
         None => key.to_owned(),
@@ -80,6 +83,7 @@ fn take_branches(mut text: &str) -> Option<Branches<'_>> {
     let mut branches = Vec::new();
     // One `category {text}` per turn until the brace that closes the plural
     while let Some((category, rest)) = take_word(text) {
+        // Each branch is `{…}` with no brace inside it
         let body = rest.trim_start().strip_prefix('{')?;
         let end = body.find(['{', '}'])?;
         let after = body.get(end..)?.strip_prefix('}')?;
@@ -113,6 +117,7 @@ fn take_placeholder<'a>(text: &'a str, params: &[(&str, Param<'_>)]) -> Option<(
 
 /// One left-to-right pass: `take` replaces what it recognises at a `{`, all other text is kept.
 fn replace_braces<'a>(mut text: &'a str, take: impl Fn(&'a str) -> Option<(String, &'a str)>) -> String {
+    // Scan for `{`; everything before it is copied unchanged
     let mut out = String::new();
     while let Some(at) = text.find('{') {
         let (before, from_brace) = text.split_at(at);
@@ -129,6 +134,7 @@ fn replace_braces<'a>(mut text: &'a str, take: impl Fn(&'a str) -> Option<(Strin
             }
         }
     }
+    // The tail after the last brace
     out.push_str(text);
     out
 }
