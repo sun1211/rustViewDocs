@@ -11,3 +11,132 @@
         clippy::panic
     )
 )]
+
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+
+use vd_contracts::{
+    CancelToken, DocumentEngine, DocumentKind, ENGINE_API_VERSION, EngineCapabilities, EngineDetection, EngineDocument,
+    EngineError, EngineOpenRequest, FontFile, KindCapabilities,
+};
+use vd_engine_base::fonts::db::FontDb;
+use vd_engine_base::image::PictureCache;
+use vd_engine_base::scene::{DEFAULT_PICTURE_BYTES, ImageCache};
+use vd_engine_office::formats::text::read_text;
+use vd_engine_office::word::handle::WordDeps;
+use vd_engine_office::word::open_model;
+use vd_formats::{Container, Detection, detect_kind};
+
+/// The formats that have a reader. A format is listed, detected and opened only once it is here.
+fn finished_formats() -> EngineCapabilities {
+    let word = KindCapabilities { formats: vec!["txt".to_owned()], ..KindCapabilities::default() };
+    EngineCapabilities { word, ..EngineCapabilities::default() }
+}
+
+/// The document engine. Documents share its fonts and its decoded-picture budget.
+pub struct RustEngine {
+    capabilities: EngineCapabilities,
+    fonts: RwLock<Arc<FontDb>>,
+    pictures: Arc<Mutex<PictureCache>>,
+}
+
+impl Default for RustEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RustEngine {
+    #[must_use]
+    // Only finished readers are advertised, so the app never offers a file that would fail to open
+    pub fn new() -> Self {
+        Self {
+            // One picture budget for every document, so memory stays bounded however many are open
+            capabilities: finished_formats(),
+            fonts: RwLock::default(),
+            pictures: Arc::new(Mutex::new(PictureCache::new(DEFAULT_PICTURE_BYTES))),
+        }
+    }
+
+    /// The format id of a detection whose reader exists.
+    fn supported(&self, detection: &Detection) -> Option<(DocumentKind, &'static str)> {
+        // A file the router cannot name has no reader
+        let (kind, format) = (detection.kind?, detection.format?);
+        let c = &self.capabilities;
+        let listed = match kind {
+            DocumentKind::Word => &c.word,
+            DocumentKind::Sheet => &c.sheet,
+            DocumentKind::Slides => &c.slides,
+            DocumentKind::Pdf => &c.pdf,
+            DocumentKind::Vector => &c.vector,
+            DocumentKind::Design => &c.design,
+        };
+        // Listed means a reader arm exists in `open`
+        listed.formats.iter().any(|f| f == format).then_some((kind, format))
+    }
+}
+
+/// What to call a file no reader takes. Old binary containers are flagged: converting them would help.
+fn unsupported(detection: &Detection) -> EngineError {
+    let legacy = detection.container == Container::Ole && !detection.encrypted;
+    // Without a format id the container is the best name there is
+    let fallback = match detection.container {
+        Container::Zip => "zip",
+        Container::Ole => "ole",
+        _ => "unknown",
+    };
+    // A recognised format is named, so the message can say which
+    EngineError::UnsupportedFormat { format: detection.format.unwrap_or(fallback).to_owned(), legacy }
+}
+
+impl DocumentEngine for RustEngine {
+    fn api_version(&self) -> u32 {
+        ENGINE_API_VERSION
+    }
+
+    fn capabilities(&self) -> &EngineCapabilities {
+        &self.capabilities
+    }
+
+    fn detect(&self, head: &[u8], name: &str) -> Option<EngineDetection> {
+        let detection = detect_kind(head, name);
+        let (kind, format) = self.supported(&detection)?;
+        Some(EngineDetection { kind, format: format.to_owned(), encrypted: detection.encrypted })
+    }
+
+    fn open(&self, request: EngineOpenRequest, cancel: &CancelToken) -> Result<EngineDocument, EngineError> {
+        // Nothing is parsed for a request already given up
+        if cancel.is_cancelled() {
+            return Err(EngineError::Cancelled);
+        }
+        // The size is checked before any byte is read
+        let size = u64::try_from(request.bytes.len()).unwrap_or(u64::MAX);
+        let max = request.limits.max_file_bytes;
+        if size > max {
+            return Err(EngineError::Limit { limit: "maxFileBytes".into(), value: Some(size), max: Some(max) });
+        }
+        // The content decides the reader; the name is only a hint
+        let detection = detect_kind(&request.bytes, &request.name);
+        let model = match self.supported(&detection) {
+            Some((DocumentKind::Word, "txt")) => read_text(&request.bytes),
+            _ => return Err(unsupported(&detection)),
+        };
+        let deps = WordDeps {
+            fonts: self.fonts.read().unwrap_or_else(PoisonError::into_inner).clone(),
+            images: ImageCache::new(self.pictures.clone(), true),
+            max_pages: request.limits.max_pages,
+            encrypted: false,
+        };
+        Ok(EngineDocument::Word(open_model(model, deps)))
+    }
+
+    /// Documents opened from now on see the added faces; ones already open keep the set they were laid out with.
+    fn register_fonts(&self, fonts: &[FontFile]) -> Result<(), EngineError> {
+        let mut held = self.fonts.write().unwrap_or_else(PoisonError::into_inner);
+        *held = held.with_document_fonts(fonts);
+        Ok(())
+    }
+
+    fn release_memory(&self) {
+        self.pictures.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+}

@@ -3247,6 +3247,14 @@ version = "2.0.0"
 [[package]]
 name = "vd-engine"
 version = "2.0.0"
+dependencies = [
+ "serde_json",
+ "vd-contracts",
+ "vd-engine-base",
+ "vd-engine-office",
+ "vd-formats",
+ "vd-test-support",
+]
 
 [[package]]
 name = "vd-engine-base"
@@ -3275,6 +3283,11 @@ version = "2.0.0"
 [[package]]
 name = "vd-engine-office"
 version = "2.0.0"
+dependencies = [
+ "vd-contracts",
+ "vd-doc-rules",
+ "vd-engine-base",
+]
 
 [[package]]
 name = "vd-engine-pdf"
