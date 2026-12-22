@@ -217,6 +217,89 @@ fn sheet_ods_shapes_match_v1() {
     matches_v1("awkward ods");
 }
 
+#[test]
+fn sheet_binary_workbooks_match_v1_record_by_record() {
+    // Fonts, palette, formats, every cell record, split shared strings, sizes, panes, notes and hidden sheets
+    let xls = matches_v1("rich xls");
+    assert_eq!(xls.sheets().len(), 3);
+    assert_eq!(text_at(xls.as_ref(), 0, 0, 4).unwrap(), "wide!!");
+    matches_v1("rich xlsb");
+}
+
+#[test]
+fn sheet_styles_blanks_delimiters_and_old_dates_match_v1() {
+    // Theme, palette and explicit colours; a styled blank outside the used area; a delimiter tie; 1900 dates
+    matches_v1("rich styles");
+    matches_v1("styled blanks");
+    matches_v1("delimiter tie");
+    matches_v1("rk and dates");
+}
+
+#[test]
+fn sheet_damaged_first_sheet_is_reported_at_open() {
+    // The first sheet is read while the file opens, so its warning is there before anything is asked for
+    let body = "<sheetData><row r=\"1\"><c r=\"A1\"><v>1</v></row></sheetData>";
+    let book = open_with("d.xlsx", xlsx_of(&[("Bad", body)]), None).unwrap();
+    assert_eq!(book.warnings().first().map(|w| w.code), Some(WarningCode::SheetSkipped));
+}
+
+#[test]
+fn sheet_formulas_nested_too_deeply_are_not_expanded() {
+    // 300 parentheses are past the depth limit: the master keeps its text, the child gets none
+    let deep = format!("{}1{}", "(".repeat(300), ")".repeat(300));
+    // A shared master and one child
+    let body = format!(
+        "<sheetData><row r=\"1\"><c r=\"A1\"><f t=\"shared\" si=\"0\">{deep}</f><v>1</v></c>\
+         <c r=\"B1\"><f t=\"shared\" si=\"0\"/><v>1</v></c></row></sheetData>"
+    );
+    let book = open_with("n.xlsx", xlsx_of(&[("Data", &body)]), None).unwrap();
+    assert!(book.cell_info(0, 0, 0).unwrap().formula.is_some());
+    assert!(book.cell_info(0, 0, 1).unwrap().formula.is_none());
+}
+
+#[test]
+fn sheet_formulas_of_hostile_shape_do_not_crash() {
+    // Each shape drives the parser and printer as deep as it can go; a child either gets its text or none
+    // Calls, signs, chains, percents, unclosed and nested groups
+    let shapes = [
+        format!("{}1{}", "SUM(".repeat(255), ")".repeat(255)),
+        format!("{}1", "-".repeat(8000)),
+        format!("1{}", "+1".repeat(4000)),
+        format!("1{}", "%".repeat(8000)),
+        "(".repeat(8000),
+        format!("{}1{}", "{".repeat(4000), "}".repeat(4000)),
+        format!("{}1{}", "(1+2*3^".repeat(250), ")".repeat(250)),
+        format!("1{}", "+1".repeat(1024)),
+    ];
+    // Each as a shared master with a child
+    for shape in shapes {
+        let body = format!(
+            "<sheetData><row r=\"1\"><c r=\"A1\"><f t=\"shared\" si=\"0\">{shape}</f><v>1</v></c>\
+             <c r=\"B1\"><f t=\"shared\" si=\"0\"/><v>1</v></c></row></sheetData>"
+        );
+        let book = open_with("h.xlsx", xlsx_of(&[("Data", &body)]), None).unwrap();
+        assert!(book.cell_info(0, 0, 0).unwrap().formula.is_some());
+        book.cell_info(0, 0, 1).unwrap();
+    }
+}
+
+#[test]
+fn sheet_ods_repeats_past_the_cell_budget_are_refused() {
+    // Ten thousand rows of a thousand filled cells would be ten million
+    // Repeats on both axes multiply
+    let cells = "<table:table-cell office:value-type=\"float\" office:value=\"1\" \
+                 table:number-columns-repeated=\"1000\"/>";
+    let rows = format!("<table:table-row table:number-rows-repeated=\"10000\">{cells}</table:table-row>");
+    let content = format!(
+        "{}<office:document-content><office:body><office:spreadsheet><table:table>{rows}</table:table>\
+         </office:spreadsheet></office:body></office:document-content>",
+        docx::X
+    );
+    let bytes = docx::zip(&[("content.xml", content.into_bytes())]);
+    let got = open_with("b.ods", bytes, None).map(|_| ());
+    assert!(matches!(&got, Err(EngineError::Limit { limit, .. }) if limit == "maxSheetCells"), "{got:?}");
+}
+
 fn opens_only_with_its_password(name: &str) {
     // No password and a wrong one are told apart, then v1.0's cells
     let case: Recorded = recorded(name);
