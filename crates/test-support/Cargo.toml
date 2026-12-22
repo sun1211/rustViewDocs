@@ -7,6 +7,8 @@ publish = false
 
 [dependencies]
 vd-contracts = { path = "../contracts" }
+vd-kernel = { path = "../kernel" }
+vd-platform = { path = "../platform", features = ["fake"] }
 serde.workspace = true
 serde_json.workspace = true
 png.workspace = true

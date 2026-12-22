@@ -6,6 +6,7 @@ mod control;
 mod draw;
 mod engine;
 mod error;
+mod ids;
 mod models;
 mod search;
 mod sheet;
@@ -21,6 +22,7 @@ pub use engine::{
     WordHandle,
 };
 pub use error::{EngineError, ErrorDescription, ErrorParam};
+pub use ids::{DocId, Origin};
 pub use models::{
     AppTheme, Bitmap, DocumentInfo, DocumentKind, EngineDetection, FindHit, FindOptions, FontFile, FontStyle, Hit,
     LinkRegion, LinkTarget, OpenLimits, OutlineItem, OutlineKind, OutlineTarget, PageLayoutMode, PaperTheme, Pos,

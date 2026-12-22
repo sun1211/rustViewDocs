@@ -2,6 +2,7 @@
 
 pub mod corpus;
 pub mod images;
+pub mod kernel;
 pub mod oracle;
 
 use std::path::PathBuf;
