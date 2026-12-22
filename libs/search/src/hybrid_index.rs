@@ -76,7 +76,9 @@ pub struct HybridSearchOptions<'a, M> {
 impl<M> Default for HybridSearchOptions<'_, M> {
     fn default() -> Self {
         Self {
+            // No filter and no cancel token: every passage is eligible and the search runs to the end
             accept: None,
+            // `None` leaves each limit, the offset and `k` to the defaults `search` applies
             candidate_limit: None,
             limit: None,
             offset: None,
@@ -193,6 +195,7 @@ impl<M: Clone> HybridIndex<M> {
         let mut length = 0u32;
         let title = terms_of(chunk.title.as_deref().unwrap_or_default()).into_iter().map(|t| (t, TITLE_BOOST));
         for (term, weight) in title.chain(terms_of(&chunk.text).into_iter().map(|t| (t, 1))) {
+            // Frequency and passage length both count the weight, so a title word counts for more
             if let Some(count) = tf.entry(&term) {
                 *count = count.saturating_add(weight);
             }
@@ -316,6 +319,7 @@ impl<M: Clone> HybridIndex<M> {
     /// Up to `limit` corrected query strings for words that match no term.
     #[must_use]
     pub fn suggest(&self, raw: &str, segment_id: Option<&str>, limit: usize) -> Vec<String> {
+        // Naming a segment limits the corrections to the words of that document
         let vocabulary = self.vocabulary_of(segment_id);
         let words: Vec<&str> = raw.split(is_js_space).filter(|w| !w.is_empty()).collect();
         // 1. Which words are unknown, and what could each be
@@ -345,6 +349,7 @@ impl<M: Clone> HybridIndex<M> {
     /// The near words that occur in one of the chosen passages: those are worth highlighting.
     fn present(&self, near: &OrderedMap<f64>, chunks: &[At]) -> HashSet<String> {
         let mut present = HashSet::new();
+        // Collected once each, however many of the chosen passages hold the word
         for &at in chunks {
             let Some((_, segment)) = self.segments.slot(at.segment) else { continue };
             // A binary search of the posting list tells whether the passage holds the word
@@ -370,11 +375,13 @@ impl<M: Clone> HybridIndex<M> {
         if offset > 0 && offset >= pool.len() {
             return Err(EngineError::Validation { field: "offset".into() });
         }
+        // Take the slice of the pool, then copy out what each hit shows
         let hits = pool
             .iter()
             .skip(offset)
             .take(limit)
             .filter_map(|(entry, at)| {
+                // A passage that can no longer be found is left out instead of failing the page
                 let segment = self.segments.slot(at.segment)?.0.to_owned();
                 let chunk = self.chunk(*at)?;
                 Some(HybridHit {
@@ -404,6 +411,7 @@ fn corrections_for<'v>(word: &str, vocabulary: &'v [(String, u32)]) -> Vec<&'v s
     if word.starts_with('-') || word.contains(['"', ':']) {
         return Vec::new();
     }
+    // Fold as the index does; a known or uncorrectable word gets no suggestions
     let Some(folded) = terms_of(word).into_iter().next() else { return Vec::new() };
     let max = max_edits_for(&folded);
     if max == 0 || vocabulary.iter().any(|(term, df)| *term == folded && *df > 0) {
@@ -471,6 +479,7 @@ impl<M: Clone> Run<'_, '_, M> {
     fn score(&self, terms: &[(&str, f64)]) -> Result<HashMap<At, f64>, EngineError> {
         let mut scores = HashMap::new();
         let n = self.index.total_chunks as f64;
+        // Average passage length of the whole index, used to normalise each passage
         let average = self.index.total_length as f64 / n;
         for &(term, weight) in terms {
             self.check_cancelled()?;
