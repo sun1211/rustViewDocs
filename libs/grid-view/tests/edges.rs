@@ -264,3 +264,11 @@ fn a_crop_enlarges_the_picture_so_the_kept_part_fills_the_box() {
     let all = DrawCrop { l: 1.0, t: 0.0, r: 1.0, b: 0.0 };
     assert_eq!(cropped_image_rect(target, all).w, 10_000.0);
 }
+
+#[test]
+fn a_hidden_line_past_the_explicit_sizes_has_no_size() {
+    let m = GridMetrics::new(SheetGeometry { hidden_cols: vec![10], hidden_rows: vec![7], ..geometry() });
+    // `$SRC` `Axis.size`: hidden wins over the default also where the file gives no size
+    assert_eq!((m.col_w(10), m.col_w(9)), (0.0, 64.0));
+    assert_eq!((m.row_h(7), m.row_h(8)), (0.0, 20.0));
+}
