@@ -9,8 +9,10 @@ use vd_search::*;
 
 /// A hit with the given ranks per signal (rank inside its own response).
 fn hit(id: &str, doc: &str, ranks: &[(SearchSignal, u32)], score: f64) -> SearchHit {
+    // `matched_by` follows from the ranks, as in a real answer
     let ranks: BTreeMap<SearchSignal, u32> = ranks.iter().copied().collect();
     SearchHit {
+        // Merging reads ids, ranks and scores; the other fields are fixed placeholders
         id: id.into(),
         doc_id: doc.into(),
         doc_name: doc.into(),
@@ -29,9 +31,11 @@ fn hit(id: &str, doc: &str, ranks: &[(SearchSignal, u32)], score: f64) -> Search
 fn response(hits: Vec<SearchHit>) -> SearchResponse {
     SearchResponse {
         query: "renewal".into(),
+        // The total equals the hits: nothing was cut inside the document
         total: hits.len() as u64,
         hits,
         offset: 0,
+        // No coverage, flags or ignored parts unless a test sets them
         coverage: Vec::new(),
         pending: 0,
         truncated_query: false,
@@ -52,6 +56,7 @@ fn names(merged: &SearchResponse) -> Vec<&str> {
 // Ported: search-merge.test.ts "[F-SEARCH-25] interleaves the best hit of every document first, by the same fusion rule as one index"
 #[test]
 fn f_search_25_interleaves_the_best_hit_of_every_document_first() {
+    // Each document has a hit found by two signals and a weaker one found by one
     let of = |doc: &str| {
         let first = hit(&format!("{doc}#1"), doc, &[(Exact, 1), (Lexical, 1)], 0.03);
         response(vec![first, hit(&format!("{doc}#2"), doc, &[(Lexical, 2)], 0.01)])
@@ -77,6 +82,7 @@ fn f_search_25_a_hit_found_by_more_signals_beats_one_found_by_fewer() {
 fn f_search_25_ids_reused_by_two_responses_stay_two_hits() {
     let a = response(vec![hit("p#1", "a", &[(Exact, 1)], 0.02)]);
     let b = response(vec![hit("p#1", "b", &[(Exact, 1)], 0.02)]);
+    // Both hits are "p#1", so only the response they came from tells them apart
     let both = HashSet::from(["a", "b"]);
     let ab = merge_search_responses(&[a.clone(), b.clone()], DEFAULT_MERGE_LIMIT);
     assert_eq!(ab.hits.len(), 2);
@@ -98,12 +104,15 @@ fn f_search_25_cuts_the_page_sums_totals_joins_coverage_and_keeps_flags() {
         chunks: 3,
         truncated: false,
     };
+    // Totals of 5, 1 and 0, with coverage on two answers and pending work on one
     let mut a = response(vec![hit("a#1", "a", &[(Exact, 1)], 1.0), hit("a#2", "a", &[(Exact, 2)], 1.0)]);
     (a.total, a.coverage) = (5, vec![coverage("a", IndexState::Ready)]);
     let mut b = response(vec![hit("b#1", "b", &[(Exact, 1)], 1.0)]);
     (b.coverage, b.pending, b.ignored) = (vec![coverage("b", IndexState::Indexing)], 1, vec!["foo:bar".into()]);
+    // "c" has no hit, but its cut-query flag and repeated ignored part still count
     let mut c = response(Vec::new());
     (c.truncated_query, c.ignored) = (true, vec!["foo:bar".into()]);
+    // The page is cut to 2 while the total still adds up and "foo:bar" is listed once
     let merged = merge_search_responses(&[a, b, c], 2);
     assert_eq!(merged.hits.len(), 2);
     assert_eq!(merged.total, 6);
@@ -120,6 +129,7 @@ fn f_search_25_no_responses_or_a_limit_of_zero_give_an_empty_page() {
     let none = merge_search_responses(&[], DEFAULT_MERGE_LIMIT);
     assert!(none.hits.is_empty());
     assert_eq!((none.total, none.query.as_str(), none.pending), (0, "", 0));
+    // With a limit of zero there is a hit to merge, but none is returned
     let one = response(vec![hit("a#1", "a", &[(Exact, 1)], 1.0)]);
     assert!(merge_search_responses(&[one], 0).hits.is_empty());
 }
