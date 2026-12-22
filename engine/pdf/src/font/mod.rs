@@ -1,97 +1,42 @@
-//! PDF fonts (ISO 32000-2 §9): a loaded font splits a string into glyphs and gives each glyph's outline in em units.
+//! PDF fonts (ISO 32000-2 §9): simple fonts (Type 1, `MMType1`, `TrueType`), Type 0 composite fonts with CID-keyed
+//! descendants, and Type 3 fonts. A loaded font splits a string into glyphs (code, CID, width, Unicode) and gives each
+//! glyph's outline as a path in em units. Fonts that are not embedded are drawn with the metric-compatible pack, their
+//! glyphs stretched to the PDF's widths.
 // Ported: $SRC packages/engine-ts/src/pdf/font/font.ts
+// Engine: hayro-interpret font/{mod,cid,true_type,type1,type3,standard_font,blob}.rs
 
 pub mod cff;
 pub mod cmap;
 pub mod encodings;
+mod load;
 pub mod type1;
 
-use std::sync::Arc;
+pub use load::{PdfFont, PdfGlyph, Type3Info, VerticalMetrics, load_font, outline_to_path};
 
-use vd_contracts::EngineError;
-use vd_engine_base::fonts::db::FontDb;
-use vd_engine_base::fonts::truetype::Outline;
+use crate::geometry::{PdfPath, Verb};
 
-use crate::document::PdfDocument;
-use crate::geometry::{Matrix, PdfPath};
-use crate::objects::{PdfDict, PdfStream};
-
-/// Vertical writing: the position vector and vertical advance, in 1/1000.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct VerticalMetrics {
-    pub vx: f64,
-    pub vy: f64,
-    pub w1: f64,
-}
-
-/// One glyph of a shown string.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PdfGlyph {
-    pub code: u32,
-    /// Advance in 1/1000 of the text-space unit.
-    pub width: f64,
-    /// Text for extraction, empty when unknown.
-    pub unicode: Arc<str>,
-    /// The single-byte code 32, the only one word spacing applies to.
-    pub is_space: bool,
-    /// Glyph key used by `outline` (CID for composite fonts, the code otherwise).
-    pub key: i64,
-    pub vertical: Option<VerticalMetrics>,
-}
-
-/// What the interpreter needs from a Type 3 font.
-pub struct Type3Info {
-    pub matrix: Matrix,
-    pub resources: Option<Arc<PdfDict>>,
-}
-
-impl Type3Info {
-    /// The glyph procedure stream for a code, if the font defines one.
-    ///
-    /// # Errors
-    /// A typed error from loading the object.
-    pub fn proc(&self, _doc: &PdfDocument, _code: u32) -> Result<Option<Arc<PdfStream>>, EngineError> {
-        todo!()
+/// Appends `source`, moved by (dx, dy), to `path`.
+fn append_path(path: &mut PdfPath, source: &PdfPath, dx: f64, dy: f64) {
+    let mut points = source.coords().as_chunks::<2>().0.iter();
+    // Verbs and points were pushed together, so the points never run out early
+    let mut next = || points.next().map_or((dx, dy), |&[x, y]| (x + dx, y + dy));
+    // Replay each verb with its points moved
+    for verb in source.verbs() {
+        match verb {
+            Verb::Move => {
+                let (x, y) = next();
+                path.move_to(x, y);
+            }
+            Verb::Line => {
+                let (x, y) = next();
+                path.line_to(x, y);
+            }
+            // A cubic takes three points
+            Verb::Curve => {
+                let ((x1, y1), (x2, y2), (x3, y3)) = (next(), next(), next());
+                path.curve_to(x1, y1, x2, y2, x3, y3);
+            }
+            Verb::Close => path.close(),
+        }
     }
-}
-
-/// A loaded font.
-pub struct PdfFont {
-    pub vertical: bool,
-    /// Base font name without the subset prefix.
-    pub name: String,
-    pub embedded: bool,
-    /// The name to report as missing: neither embedded nor one of the standard 14.
-    pub missing: Option<String>,
-    pub ascent: f64,
-    pub descent: f64,
-    pub type3: Option<Type3Info>,
-}
-
-impl PdfFont {
-    /// Splits a shown string into glyphs.
-    #[must_use]
-    pub fn decode(&self, _bytes: &[u8]) -> Vec<PdfGlyph> {
-        todo!()
-    }
-
-    /// The glyph's outline in em units, y up; `None` for blank glyphs.
-    #[must_use]
-    pub fn outline(&self, _glyph: &PdfGlyph) -> Option<Arc<PdfPath>> {
-        todo!()
-    }
-}
-
-/// Loads a font dictionary; `None` for a subtype that cannot be used.
-///
-/// # Errors
-/// A typed error from loading the font's objects.
-pub fn load_font(_doc: &PdfDocument, _fonts: &Arc<FontDb>, _dict: &PdfDict) -> Result<Option<PdfFont>, EngineError> {
-    todo!()
-}
-
-/// Converts a TrueType outline into a path in em units, slanted by `shear`.
-#[must_use]
-pub fn outline_to_path(_outline: &Outline, _units_per_em: u16, _shear: f64) -> Option<PdfPath> {
-    todo!()
 }
