@@ -34,3 +34,8 @@ engine draws from them the characters a text face lacks (dingbats, ballot boxes,
 | fonts/licenses/NotoSansMath-OFL.txt | the font's authors | licence text of the font | OFL-1.1 | `403a95275b469061b7d4371c328e0ada3bc7d63328abe2e88aad5cd243b2fe21` |
 | fonts/licenses/NotoSansSymbols2-OFL.txt | the font's authors | licence text of the font | OFL-1.1 | `b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0` |
 | fonts/manifest.json | this project | v1.0 `packages/fonts/manifest.json` | same as the project | `228142346d7eb5607bd2580830e2e02cd307687e03d44f567cac58d325f3dff1` |
+| i18n/en/errors.json | this project | v1.0 `packages/i18n/catalogs/en/errors.json` | same as the project | `22c7031f930c49b7c8edf452c9441cb8e035130842a3f9ebeccf75fc586b7ed7` |
+| i18n/en/search.json | this project | v1.0 `packages/i18n/catalogs/en/search.json` | same as the project | `5365b0dcdf726be2895d917e875134022e8008d7f7faa58971adf6410b8e16ec` |
+| i18n/en/ui.json | this project | v1.0 `packages/i18n/catalogs/en/ui.json` | same as the project | `09f46cf8167cec987e752deb78605a4166ae232d9939abe4b37a4d9d66e2a887` |
+| i18n/en/viewer.json | this project | v1.0 `packages/i18n/catalogs/en/viewer.json` | same as the project | `f1c5d5be5c2b32df304fe2ffc79bacc4557a48af903476221518f08e55c907fd` |
+| i18n/en/warnings.json | this project | v1.0 `packages/i18n/catalogs/en/warnings.json` | same as the project | `416c183b3e69884f9ea60e89e5a7431eabded7101548bce1280c626c1d62cabf` |

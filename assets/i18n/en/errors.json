@@ -1,0 +1,19 @@
+{
+  "error.unsupported-format": "This file type can't be opened ({format}). Open a Word, Excel or PowerPoint file.",
+  "error.legacy-format": "This is an old binary {format} file that can't be opened here. Save it in the current format and open that copy.",
+  "error.needs-password": "This file needs a password.",
+  "error.wrong-password": "The password is incorrect. Try again.",
+  "error.corrupt": "The file is damaged or isn't a valid document.",
+  "error.limit": "The file is larger than this device can open (limit {max}).",
+  "error.timeout": "Opening took too long and was stopped.",
+  "error.out-of-memory": "There isn't enough memory to open this file.",
+  "error.engine": "The viewer hit a problem with this document. Other documents are not affected.",
+  "error.engine-unavailable": "This viewer isn't available on this device.",
+  "error.unsupported-on-platform": "This feature isn't available on this device.",
+  "error.not-found": "The file can't be found.",
+  "error.permission": "The file can't be read. Check that you have permission to open it.",
+  "error.validation": "Something unexpected was requested.",
+  "error.storage": "Settings couldn't be saved.",
+  "error.cancelled": "",
+  "error.unknown": "Something went wrong."
+}
