@@ -77,3 +77,10 @@ fn pow_and_hypot_follow_v8_on_special_values() {
     assert!(js::pow(1.0, f64::INFINITY).is_nan() && js::pow(1.0, f64::NAN).is_nan());
     assert_eq!(js::hypot(f64::NAN, f64::INFINITY), f64::INFINITY);
 }
+
+// Not in the oracle file: each value was answered by V8 24 (`String(n)`)
+#[test]
+fn number_to_string_breaks_a_tie_to_even_as_v8() {
+    // The exact value is ...287.25, equally close to ...287.2 and ...287.3
+    assert_eq!(js::number_to_string(671_931_088_749_287.2), "671931088749287.2");
+}
