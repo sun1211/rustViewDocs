@@ -4,14 +4,20 @@ use std::sync::Arc;
 
 use vd_contracts::{EngineError, WarningCode};
 use vd_engine_base::color::emu_to_pt;
+use vd_engine_base::fonts::db::FontDb;
+use vd_engine_base::image::metafile_items;
 use vd_engine_base::package::opc::mime_for_part;
 use vd_engine_base::package::xml::{XNode, attr, kid, kids, num_attr, path, text_of};
-use vd_engine_base::scene::Crop;
+use vd_engine_base::scene::{BoxPt, Crop, SceneItem};
 
+use super::math::equation_inline;
+use super::vml::vml_watermark;
 use super::{MAX_IMAGE_BYTES, OpenField, Reader};
+use crate::chart::chart_drawing;
+use crate::drawing::{diagram_tree, draw_diagram};
 use crate::word::model::{
-    AlignH, AlignV, BreakKind, FloatPos, Inline, LiveField, NoteKind, Picture, RelH, RelV, Revision, RunStyle,
-    VertAlign, Wrap,
+    AlignH, AlignV, BreakKind, DrawAt, FloatPos, Inline, LiveField, NoteKind, Picture, RelH, RelV, Revision, RunStyle,
+    VectorDraw, VectorObject, VectorResult, VertAlign, Wrap,
 };
 use crate::word::symbol_fonts::{is_symbol_font, map_symbol_text, symbol_char};
 
@@ -216,6 +222,22 @@ fn crop_of(drawing: &XNode) -> Option<Crop> {
     Some(Crop { l: side("l"), t: side("t"), r: side("r"), b: side("b") })
 }
 
+/// A drawing placed like a picture.
+fn vector(w: f64, h: f64, draw: VectorDraw, float: Option<FloatPos>) -> Inline {
+    Inline::Vector(VectorObject { w, h, draw, link: None, float, fit: None, display: None })
+}
+
+/// A picture or drawing with the link around it.
+fn linked(mut object: Inline, link: Option<Arc<str>>) -> Inline {
+    // Only objects can carry a link
+    match &mut object {
+        Inline::Image(picture) => picture.link = link,
+        Inline::Vector(drawing) => drawing.link = link,
+        _ => {}
+    }
+    object
+}
+
 /// What every inline of one paragraph shares.
 #[derive(Clone)]
 pub(super) struct Context {
@@ -234,14 +256,30 @@ pub(super) struct Collected {
 
 impl Reader<'_, '_> {
     /// A picture from a `w:drawing` (inline or anchored). External links are never fetched.
-    fn load_image(&mut self, drawing: &XNode) -> Result<Option<Picture>, EngineError> {
+    fn load_image(&mut self, drawing: &XNode) -> Result<Option<Inline>, EngineError> {
         let extent = descendant(drawing, "extent");
         let (w, h) =
             (emu_to_pt(num_attr(extent, "cx").unwrap_or(0.0)), emu_to_pt(num_attr(extent, "cy").unwrap_or(0.0)));
-        // Shapes, text boxes, charts and SmartArt are not drawn yet (P2-04)
-        if is_shape_drawing(drawing) || ["chart", "relIds"].iter().any(|n| descendant(drawing, n).is_some()) {
-            self.warn(WarningCode::ObjectNotDrawn);
-            return Ok(None);
+        let sized = w < 5000.0 && h < 5000.0;
+        // Like pictures, anchored objects are placed by position unless they wrap top-and-bottom
+        let anchor = kid(Some(drawing), "anchor").filter(|a| kid(Some(a), "wrapTopAndBottom").is_none());
+        let float = anchor.map(float_pos);
+        // Shapes, text boxes and groups: their pictures are members of the drawing. A line has no height.
+        if is_shape_drawing(drawing) {
+            let drawable = sized && w >= 0.0 && h >= 0.0 && (w > 0.0 || h > 0.0);
+            let draw = if drawable { self.load_shapes(drawing, w, h)? } else { None };
+            if draw.is_none() {
+                self.warn(WarningCode::ObjectNotDrawn);
+            }
+            return Ok(draw.map(|draw| vector(w, h, draw, float)));
+        }
+        // Charts and SmartArt have no picture of their own
+        if sized
+            && w > 0.0
+            && h > 0.0
+            && let Some(draw) = self.load_vector(drawing, w, h)?
+        {
+            return Ok(Some(vector(w, h, draw, float)));
         }
         // Without a picture reference or a size there is nothing to show
         let rid = attr(descendant(drawing, "blip"), "embed").filter(|r| !r.is_empty());
@@ -251,34 +289,97 @@ impl Reader<'_, '_> {
             self.warn(WarningCode::ImageSkipped);
             return Ok(None);
         };
-        // Vector formats are not pictures here: SVG is never read, EMF and WMF come with P2-04
-        let mime =
-            mime_for_part(&rel.target).filter(|m| !matches!(*m, "image/svg+xml" | "image/x-emf" | "image/x-wmf"));
-        let bytes = match (mime, self.pictures.get(&rel.target)) {
-            (Some(_), Some(bytes)) => Some(bytes.clone()),
-            (Some(_), None) => self.pkg.bytes(&rel.target)?,
-            (None, _) => None,
-        };
+        // SVG is never read
+        let mime = mime_for_part(&rel.target).filter(|m| *m != "image/svg+xml");
+        // EMF and WMF pictures are drawn from their records
+        if matches!(mime, Some("image/x-emf" | "image/x-wmf")) {
+            let Some(picture) = self.metafile(&rel.target)? else {
+                self.warn(WarningCode::ImageSkipped);
+                return Ok(None);
+            };
+            let frame = BoxPt { x: 0.0, y: 0.0, w, h };
+            let draw: VectorDraw = Arc::new(move |_: &FontDb, _: Option<&DrawAt>| VectorResult {
+                items: metafile_items(&picture, frame),
+                ..VectorResult::default()
+            });
+            return Ok(Some(vector(w, h, draw, float)));
+        }
+        let bytes = if mime.is_some() { self.picture_bytes(&rel.target)? } else { None };
         // Missing parts, unknown types and oversize pictures are skipped and reported once
-        let (Some(mime), Some(bytes)) = (mime, bytes.filter(|b| b.len() <= MAX_IMAGE_BYTES)) else {
+        let (Some(mime), Some(bytes)) = (mime, bytes) else {
             self.warn(WarningCode::ImageSkipped);
             return Ok(None);
         };
-        self.pictures.insert(rel.target, bytes.clone());
-        // Floating pictures (except top-and-bottom wrapping, which behaves like a block) are placed by position
-        let anchor = kid(Some(drawing), "anchor").filter(|a| kid(Some(a), "wrapTopAndBottom").is_none());
         let flips = descendant(drawing, "xfrm");
-        Ok(Some(Picture {
+        Ok(Some(Inline::Image(Picture {
             w,
             h,
             mime: mime.to_owned(),
             bytes,
             link: None,
-            float: anchor.map(float_pos),
+            float,
             crop: crop_of(drawing),
             flip_h: attr(flips, "flipH") == Some("1"),
             flip_v: attr(flips, "flipV") == Some("1"),
-        }))
+        })))
+    }
+
+    /// The bytes of a picture part within the size limit, one allocation however often it is shown.
+    pub(super) fn picture_bytes(&mut self, part: &str) -> Result<Option<Arc<[u8]>>, EngineError> {
+        // Read before: the same allocation
+        if let Some(found) = self.pictures.get(part) {
+            return Ok(Some(found.clone()));
+        }
+        let bytes = self.pkg.bytes(part)?.filter(|b| b.len() <= MAX_IMAGE_BYTES);
+        // An oversize part is not kept
+        if let Some(bytes) = &bytes {
+            self.pictures.insert(part.to_owned(), bytes.clone());
+        }
+        Ok(bytes)
+    }
+
+    /// A chart or SmartArt drawing of `w` × `h` points.
+    fn load_vector(&mut self, drawing: &XNode, w: f64, h: f64) -> Result<Option<VectorDraw>, EngineError> {
+        // A chart names its part by relationship
+        if let Some(reference) = descendant(drawing, "chart") {
+            let id = attr(Some(reference), "r:id").or_else(|| attr(Some(reference), "id"));
+            let Some((_, chart)) = self.related_xml(id)? else { return Ok(None) };
+            // Drawn when shown: many frames can name one large chart
+            return Ok(Some(Arc::new(move |_: &FontDb, _: Option<&DrawAt>| VectorResult {
+                items: chart_drawing(&chart, w, h).drawing.items.iter().map(SceneItem::from).collect(),
+                ..VectorResult::default()
+            })));
+        }
+        // SmartArt: the data part names its drawing; else this part's only diagram drawing
+        let Some(ids) = descendant(drawing, "relIds") else { return Ok(None) };
+        let data = self.related_xml(attr(Some(ids), "r:dm").or_else(|| attr(Some(ids), "dm")))?;
+        let named = data.as_ref().and_then(|(_, x)| descendant(x, "dataModelExt")?.attr("relId"));
+        let mut rel = self.rel(named)?;
+        if rel.is_none() {
+            let all = self.pkg.rels(&self.part)?;
+            rel = all.into_iter().find(|r| r.kind.ends_with("diagramDrawing") && !r.external);
+        }
+        let Some(part) = rel.filter(|r| !r.external).map(|r| r.target) else { return Ok(None) };
+        // The drawing part is named by relationship id
+        let tree = match self.diagrams.get(&part) {
+            Some(tree) => tree.clone(),
+            None => {
+                let tree = diagram_tree(self.pkg, &part)?;
+                self.diagrams.insert(part.clone(), tree.clone());
+                tree
+            }
+        };
+        let Some(tree) = tree else { return Ok(None) };
+        let (theme, source) = (self.theme()?, self.source.clone());
+        Ok(Some(Arc::new(move |fonts: &FontDb, _: Option<&DrawAt>| {
+            let drawn = source.with(|package| draw_diagram(package, &part, &tree, &theme, fonts));
+            // A part that turns out damaged leaves the drawing empty
+            drawn.and_then(Result::ok).map_or_else(VectorResult::default, |d| VectorResult {
+                items: d.items,
+                runs: d.runs,
+                ..VectorResult::default()
+            })
+        })))
     }
 
     /// The link of the innermost open field whose result is being read.
@@ -392,23 +493,27 @@ impl Reader<'_, '_> {
             "footnoteReference" => out.push(self.note_ref(k, true, &style)),
             "endnoteReference" => out.push(self.note_ref(k, false, &style)),
             "drawing" => {
-                if let Some(mut picture) = self.load_image(k)? {
-                    picture.link = link;
-                    out.push(Inline::Image(picture));
+                if let Some(object) = self.load_image(k)? {
+                    out.push(linked(object, link));
                 }
             }
-            // VML is not drawn yet (P2-04); an OLE object with a DrawingML preview shows that
             "pict" | "object" => {
-                let preview = kid(Some(k), "drawing").filter(|_| k.name == "object");
-                match preview {
-                    Some(drawing) => {
-                        if let Some(mut picture) = self.load_image(drawing)? {
-                            picture.link = link;
-                            out.push(Inline::Image(picture));
-                        }
-                    }
-                    None => self.warn(WarningCode::ObjectNotDrawn),
+                // Word's text watermark is drawn behind every page; the first one wins
+                if let Some(mark) = vml_watermark(k).filter(|_| k.name == "pict") {
+                    self.watermark.get_or_insert(mark);
+                    return Ok(());
                 }
+                // VML pictures, text boxes, shapes and rules; an OLE object without VML shows its DrawingML preview
+                let mut objects = self.load_vml(k)?;
+                if objects.is_empty()
+                    && let Some(drawing) = kid(Some(k), "drawing").filter(|_| k.name == "object")
+                {
+                    objects.extend(self.load_image(drawing)?);
+                }
+                if objects.is_empty() {
+                    self.warn(WarningCode::ObjectNotDrawn);
+                }
+                out.extend(objects.into_iter().map(|o| linked(o, link.clone())));
             }
             _ => {}
         }
@@ -435,6 +540,25 @@ impl Reader<'_, '_> {
         Ok(())
     }
 
+    /// The equations of an `m:oMathPara`, one per line.
+    fn display_math(&mut self, para: &XNode, ctx: &Context, out: &mut Vec<Inline>) {
+        // Centred unless stated
+        let align = match attr(path(Some(para), &["oMathParaPr", "jc"]), "val") {
+            Some("left") => AlignH::Left,
+            Some("right") => AlignH::Right,
+            _ => AlignH::Center,
+        };
+        let style = self.marked(&ctx.style, ctx.revision);
+        for (i, equation) in kids(Some(para), Some("oMath")).into_iter().enumerate() {
+            // Empty equations are skipped; the second and later ones start a new line
+            let Some(inline) = equation_inline(equation, &style, Some(align)) else { continue };
+            if i > 0 {
+                out.push(Inline::Br { kind: BreakKind::Line, style: ctx.style.clone() });
+            }
+            out.push(inline);
+        }
+    }
+
     /// A simple field: the instruction is an attribute and the children hold the result.
     fn simple_field(&mut self, c: &XNode, ctx: &Context, out: &mut Collected) -> Result<(), EngineError> {
         let instr = attr(Some(c), "instr").unwrap_or("").to_owned();
@@ -455,6 +579,7 @@ impl Reader<'_, '_> {
 
     /// Converts the children of a paragraph-level container into inlines.
     pub(super) fn runs_of(&mut self, n: &XNode, ctx: &Context, out: &mut Collected) -> Result<(), EngineError> {
+        // Text runs and everything that wraps them
         for c in n.elements() {
             match c.name.as_str() {
                 "r" => self.run(c, ctx, &mut out.inlines)?,
@@ -495,8 +620,12 @@ impl Reader<'_, '_> {
                         out.bookmarks.push(name.to_owned());
                     }
                 }
-                // Equations are not drawn yet (P2-04)
-                "oMath" | "oMathPara" => self.warn(WarningCode::ObjectNotDrawn),
+                // Equations: inline in the run's flow, or each on its own line with the paragraph's justification
+                "oMath" => {
+                    let style = self.marked(&ctx.style, ctx.revision);
+                    out.inlines.extend(equation_inline(c, &style, None));
+                }
+                "oMathPara" => self.display_math(c, ctx, &mut out.inlines),
                 // Proofing marks, permissions and other markers carry no visible content
                 _ => {}
             }

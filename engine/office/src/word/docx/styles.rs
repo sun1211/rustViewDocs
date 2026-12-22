@@ -1,13 +1,14 @@
 //! Styles, numbering and the two property appliers (`w:rPr`, `w:pPr`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use vd_contracts::EngineError;
 use vd_engine_base::color::{hex6, twip_to_pt};
 use vd_engine_base::package::xml::{XNode, attr, kid, kids, num_attr, on_off, path};
 use vd_engine_base::scene::UnderlineStyle;
 
-use super::{Num, Reader};
+use super::{Chains, Num, Reader};
 use crate::word::model::{
     Align, BorderLine, BorderStyle, LabelSuffix, Leader, ParaBorders, ParaProps, RunStyle, TabAlign, TabStop, VertAlign,
 };
@@ -337,6 +338,7 @@ impl<'a> Reader<'a, '_> {
     pub(super) fn new<'p>(pkg: &'p mut vd_engine_base::package::opc::OpcPackage, root: String) -> Reader<'a, 'p> {
         // Everything starts empty
         Reader {
+            // Nothing about drawings has been read yet
             pkg,
             // The body is read first, from the main part
             part: root.clone(),
@@ -367,6 +369,12 @@ impl<'a> Reader<'a, '_> {
             section_depth: 0,
             rels: HashMap::new(),
             pictures: HashMap::new(),
+            metafiles: HashMap::new(),
+            diagrams: HashMap::new(),
+            source: Arc::default(),
+            chains: Chains::default(),
+            shape_depth: 0,
+            watermark: None,
         }
     }
 
