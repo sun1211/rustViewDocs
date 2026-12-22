@@ -393,3 +393,13 @@ fn hostile_formulas_end_in_an_error_value() {
     recalc(&mut w);
     assert_eq!(at(&w, 1_048_575, 1), Raw::Error("#SPILL!".into()));
 }
+
+#[test]
+fn recalculating_twice_gives_the_same_as_once() {
+    // A1 is calculated before C1 has spilled into C2, so it reads a blank, on every pass
+    let mut w = book(&[(0, 0, "=C2+1"), (0, 2, "={5;6}")]);
+    for _ in 0..2 {
+        recalc(&mut w);
+        assert_eq!(numbers(&w, &[(0, 0), (0, 2), (1, 2)]), [1.0, 5.0, 6.0].map(Raw::Number));
+    }
+}
