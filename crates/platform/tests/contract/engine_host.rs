@@ -48,10 +48,11 @@ fn talks_and_exits_when_its_input_closes(host: &dyn EngineHost) {
     assert!(exits.try_recv().is_err(), "it is still running");
     // Closing the input is the polite way to stop an engine
     drop(child.to_engine);
+    // The bounded wait comes first: a host that does not exit must fail here, not block the read below
+    assert_eq!(only_exit(&exits), EngineExit::Code(0));
     let mut rest = Vec::new();
     child.from_engine.read_to_end(&mut rest).unwrap();
     assert!(rest.is_empty());
-    assert_eq!(only_exit(&exits), EngineExit::Code(0));
     // Killing an engine that already ended is harmless
     assert_eq!(child.process.kill(), Ok(()));
 }
