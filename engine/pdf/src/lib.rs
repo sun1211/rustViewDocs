@@ -11,3 +11,16 @@
         clippy::panic
     )
 )]
+
+pub mod ccitt;
+pub mod crypt;
+pub mod document;
+pub mod filters;
+pub mod geometry;
+mod handle;
+pub mod objects;
+mod open;
+pub mod page;
+pub mod parser;
+
+pub use open::open_pdf;

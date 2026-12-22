@@ -35,6 +35,7 @@ use vd_engine_office::slides::handle::{SlidesDeps, open_slides};
 use vd_engine_office::word::docx::read_docx;
 use vd_engine_office::word::handle::WordDeps;
 use vd_engine_office::word::open_model;
+use vd_engine_pdf::open_pdf;
 use vd_formats::{Container, Detection, detect_kind};
 
 /// The formats that have a reader. A format is listed, detected and opened only once it is here.
@@ -47,6 +48,7 @@ fn finished_formats() -> EngineCapabilities {
         ..KindCapabilities::default()
     };
     let slides = KindCapabilities { formats: vec!["pptx".to_owned()], password: true, ..KindCapabilities::default() };
+    let pdf = KindCapabilities { formats: vec!["pdf".to_owned()], password: true, ..KindCapabilities::default() };
     // Old .xls files can ask for a password
     let sheet = KindCapabilities {
         formats: ["xlsx", "xlsb", "xls", "ods", "csv", "tsv"].map(str::to_owned).to_vec(),
@@ -54,7 +56,8 @@ fn finished_formats() -> EngineCapabilities {
         legacy: vec!["xls".to_owned()],
         ..KindCapabilities::default()
     };
-    EngineCapabilities { word, slides, sheet, ..EngineCapabilities::default() }
+    // Only .doc and .xls can ask for a password among the old formats
+    EngineCapabilities { word, slides, sheet, pdf, ..EngineCapabilities::default() }
 }
 
 /// Everything registered, and the database built from it.
@@ -192,6 +195,11 @@ impl DocumentEngine for RustEngine {
             packages.retain(|p| p.strong_count() > 0);
             packages.push(package);
             return Ok(EngineDocument::Slides(handle));
+        }
+        if let Some((DocumentKind::Pdf, _)) = self.supported(&detection) {
+            // A PDF carries its own encryption: the password goes to the reader, which keeps nothing of it
+            let password = request.password.as_ref().map(|p| p.expose());
+            return Ok(EngineDocument::Pdf(open_pdf(bytes.into(), password, &request.limits)?));
         }
         // Workbooks have their own readers and handle
         if let Some((DocumentKind::Sheet, format)) = self.supported(&detection) {

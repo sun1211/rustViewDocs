@@ -3252,6 +3252,7 @@ dependencies = [
  "vd-contracts",
  "vd-engine-base",
  "vd-engine-office",
+ "vd-engine-pdf",
  "vd-formats",
  "vd-test-support",
 ]
@@ -3296,6 +3297,15 @@ dependencies = [
 [[package]]
 name = "vd-engine-pdf"
 version = "2.0.0"
+dependencies = [
+ "indexmap",
+ "miniz_oxide 0.9.1",
+ "serde_json",
+ "vd-contracts",
+ "vd-engine",
+ "vd-engine-base",
+ "vd-formats",
+]
 
 [[package]]
 name = "vd-engine-vector"
