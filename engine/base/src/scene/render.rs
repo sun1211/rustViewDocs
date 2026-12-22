@@ -545,7 +545,9 @@ fn draw_shadow(c: &mut Canvas, polys: &[Polyline], shadow: &Shadow, view: &View,
     let shifted = Bounds { x0: b.x0 + ox, y0: b.y0 + oy, x1: b.x1 + ox, y1: b.y1 + oy };
     let Some(at) = mask_box(c, shifted, 3.0 * r + 1.0) else { return };
     let mut scratch = Canvas::new(at.w, at.h, None);
-    scratch.fill_polylines(&moved(polys, ox - at.x0, oy - at.y0), &|_, _| SOLID, false);
+    // Offset, then the mask origin, in the order `$SRC` adds them
+    let local = moved(&moved(polys, ox, oy), -at.x0, -at.y0);
+    scratch.fill_polylines(&local, &|_, _| SOLID, false);
     let colour = parse_color(&map_color(&shadow.color, paper), view.opacity);
     draw_blurred(c, &scratch, at, radius(r, at), colour);
 }
@@ -822,7 +824,6 @@ fn set(paint: Option<&Paint>) -> Option<&Paint> {
 fn draw_item(c: &mut Canvas, item: &SceneItem, view: &View, context: &Context, shadows: bool) {
     let (t, paper) = (view.t, context.paper);
     let shadow = item.shadow.as_ref().filter(|_| shadows);
-    let colour = |name: &str| parse_color(&map_color(name, paper), view.opacity);
     let paint = |p: &Paint, b: Bounds| paint_of(p, view, paper, b);
     // Each kind paints fill first, then outline
     match &item.kind {
@@ -835,7 +836,8 @@ fn draw_item(c: &mut Canvas, item: &SceneItem, view: &View, context: &Context, s
             }
             // A plain filled box is filled on whole pixels; anything else keeps its exact edges
             let plain = r.radius.is_none_or(|v| v == 0.0 || v.is_nan());
-            let crisp = plain && line.is_none() && item.shadow.is_none() && is_upright(t);
+            // A shadow already drawn under an effect layer does not count: the box in the layer snaps as well
+            let crisp = plain && line.is_none() && shadow.is_none() && is_upright(t);
             if let Some(fill) = fill {
                 let area = if crisp { vec![snapped_box(r.x, r.y, r.w, r.h, t)] } else { polys.clone() };
                 c.fill_polylines(&area, &paint(fill, bounds(&polys)), false);
@@ -877,7 +879,8 @@ fn draw_item(c: &mut Canvas, item: &SceneItem, view: &View, context: &Context, s
             if let Some(shadow) = shadow {
                 draw_shadow(c, &flatten_path(&rect_path(i.x, i.y, i.w, i.h, 0.0), t), shadow, view, paper);
             }
-            draw_picture(c, i, view, context, &colour("#e0e0e0"));
+            // The placeholder grey is the same on every paper
+            draw_picture(c, i, view, context, &parse_color("#e0e0e0", view.opacity));
         }
         // Text turns and stretches through the transform
         ItemKind::Text(text) => {
