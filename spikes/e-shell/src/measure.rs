@@ -15,6 +15,12 @@ const RUNS: usize = 3;
 const VARIANTS: [&str; 3] = ["wgpu", "wgpu-rs7", "glow"];
 const FONTS: [&str; 2] = ["system", "inter"];
 const TEXTURES: usize = 20;
+/// egui draws follow-up frames after input; frames this soon after an event belong to it.
+const INPUT_TAIL: f64 = 0.5;
+/// §16.3: a median within 10 % of a limit gets this many more runs.
+const MORE_RUNS: usize = 7;
+/// Idle footprint of the shell allowed: 131 MB less the 39 MB of the v1.0 engine.
+const IDLE_LIMIT: f64 = 131.0 - 39.0;
 /// 1664 × 2048 × 4 bytes = 13 MiB.
 const TEXTURE_SIZE: [usize; 2] = [1664, 2048];
 
@@ -26,6 +32,10 @@ fn out_dir() -> PathBuf {
 #[derive(Default)]
 struct Shared {
     frames: AtomicU64,
+    /// Frames with no input behind them (a frame the user's mouse or focus caused is not an idle frame, RS3).
+    own_frames: AtomicU64,
+    /// Time of the last input event, in egui's seconds as bits.
+    last_input: AtomicU64,
     textures: Mutex<Vec<egui::TextureHandle>>,
     /// Screenshot taken for the script thread to save.
     shot: Mutex<Option<Arc<egui::ColorImage>>>,
@@ -50,6 +60,12 @@ impl eframe::App for Scripted {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         if self.shared.frames.fetch_add(1, Ordering::SeqCst) == 0 {
             say("FIRSTFRAME");
+        }
+        let (now, input) = ui.input(|i| (i.time, !i.events.is_empty()));
+        if input {
+            self.shared.last_input.store(now.to_bits(), Ordering::SeqCst);
+        } else if now - f64::from_bits(self.shared.last_input.load(Ordering::SeqCst)) > INPUT_TAIL {
+            self.shared.own_frames.fetch_add(1, Ordering::SeqCst);
         }
         let want = {
             let mut w = self.shared.want.lock().unwrap_or_else(|e| e.into_inner());
@@ -93,7 +109,10 @@ pub fn cycle(o: &Options) -> Result<(), String> {
     let app_shared = Arc::clone(&shared);
     let mut options = native(&o.variant);
     // A covered window draws nothing on macOS, which would leave textures un-uploaded
-    options.viewport = options.viewport.with_always_on_top();
+    // It does not take the focus and lets the mouse through, so whoever is using the machine disturbs it less
+    options.viewport = options.viewport.with_always_on_top().with_active(false).with_mouse_passthrough(true);
+    // The control of the frame count: something animates during the idle window
+    let busy = std::env::args().any(|a| a == "--busy");
     let (dark, system) = (o.dark, o.system_font);
     eframe::run_native(
         "ViewDocs",
@@ -103,8 +122,11 @@ pub fn cycle(o: &Options) -> Result<(), String> {
             let ctx = cc.egui_ctx.clone();
             let script_shared = Arc::clone(&app_shared);
             std::thread::spawn(move || {
-                let result =
-                    if shots { take_shots(&ctx, &script_shared, dark) } else { run_cycle(&ctx, &script_shared, keep) };
+                let result = if shots {
+                    take_shots(&ctx, &script_shared, dark)
+                } else {
+                    run_cycle(&ctx, &script_shared, keep, busy)
+                };
                 if let Err(e) = result {
                     say(&format!("FAILED {e}"));
                     std::process::exit(1);
@@ -134,7 +156,7 @@ fn draw(ctx: &egui::Context, shared: &Shared) -> Result<(), String> {
     Ok(())
 }
 
-fn run_cycle(ctx: &egui::Context, shared: &Shared, keep: bool) -> Result<(), String> {
+fn run_cycle(ctx: &egui::Context, shared: &Shared, keep: bool, busy: bool) -> Result<(), String> {
     // Let start-up work finish, then tell the parent to sample; it has 4 s
     let phase = |name: &str| {
         say(&format!("PHASE {name}"));
@@ -142,9 +164,14 @@ fn run_cycle(ctx: &egui::Context, shared: &Shared, keep: bool) -> Result<(), Str
     };
     std::thread::sleep(Duration::from_secs(3));
     phase("idle");
-    let before = shared.frames.load(Ordering::SeqCst);
+    if busy {
+        shared.want.lock().unwrap_or_else(|e| e.into_inner()).overlay = ui::Overlay::Busy;
+        ctx.request_repaint();
+    }
+    let (all, own) = (shared.frames.load(Ordering::SeqCst), shared.own_frames.load(Ordering::SeqCst));
     std::thread::sleep(Duration::from_secs(10));
-    say(&format!("FRAMES {}", shared.frames.load(Ordering::SeqCst) - before));
+    say(&format!("FRAMES {}", shared.own_frames.load(Ordering::SeqCst) - own));
+    say(&format!("ALLFRAMES {}", shared.frames.load(Ordering::SeqCst) - all));
     for i in 0..TEXTURES {
         let color = egui::Color32::from_gray((i * 12) as u8);
         let image = egui::ColorImage::filled(TEXTURE_SIZE, color);
@@ -223,6 +250,7 @@ struct Sample {
     textures: f64,
     dropped: f64,
     frames: u64,
+    all_frames: u64,
     first_frame: f64,
 }
 
@@ -259,6 +287,7 @@ fn child(variant: &str, font: &str, extra: &[&str]) -> Result<Sample, String> {
             ("PHASE", "textures") => sample.textures = footprint(pid)?,
             ("PHASE", "dropped") => sample.dropped = footprint(pid)?,
             ("FRAMES", n) => sample.frames = n.parse().map_err(|_| "frames")?,
+            ("ALLFRAMES", n) => sample.all_frames = n.parse().map_err(|_| "frames")?,
             ("FAILED", why) => return Err(why.into()),
             _ => {}
         }
@@ -295,28 +324,35 @@ pub fn run() -> Result<(), String> {
     let size = std::fs::metadata(&exe).map_err(|e| e.to_string())?.len();
     println!("stripped release binary: {:.1} MiB", size as f64 / 1_048_576.0);
     println!(
-        "{:<9} {:<7} {:>18} {:>18} {:>18} {:>7} {:>16}",
-        "variant", "font", "idle MB", "textures MB", "dropped MB", "frames", "first frame ms"
+        "{:<9} {:<7} {:>18} {:>18} {:>18} {:>7} {:>9} {:>16} {:>4}",
+        "variant", "font", "idle MB", "textures MB", "dropped MB", "frames", "all", "first frame ms", "runs"
     );
     let mut verdicts = Vec::new();
     for variant in VARIANTS {
         for font in FONTS {
-            let samples: Vec<Sample> = (0..RUNS).map(|_| child(variant, font, &[])).collect::<Result<_, _>>()?;
+            let mut samples: Vec<Sample> = (0..RUNS).map(|_| child(variant, font, &[])).collect::<Result<_, _>>()?;
+            if (spread(&samples, |s| s.idle).0 - IDLE_LIMIT).abs() <= IDLE_LIMIT * 0.1 {
+                for _ in 0..MORE_RUNS {
+                    samples.push(child(variant, font, &[])?);
+                }
+            }
             let show = |s: (f64, f64, f64)| format!("{:.0} ({:.0}-{:.0})", s.0, s.1, s.2);
             let idle = spread(&samples, |s| s.idle);
             let textures = spread(&samples, |s| s.textures);
             let dropped = spread(&samples, |s| s.dropped);
             let first = spread(&samples, |s| s.first_frame);
             let frames = samples.iter().map(|s| s.frames).max().unwrap_or(0);
+            let all = samples.iter().map(|s| s.all_frames).max().unwrap_or(0);
             println!(
-                "{variant:<9} {font:<7} {:>18} {:>18} {:>18} {frames:>7} {:>16}",
+                "{variant:<9} {font:<7} {:>18} {:>18} {:>18} {frames:>7} {all:>9} {:>16} {:>4}",
                 show(idle),
                 show(textures),
                 show(dropped),
-                show(first)
+                show(first),
+                samples.len()
             );
             // Card P0-08 Evaluate 1: idle + 39 MB (the v1.0 engine) ≤ 131 MB, after the drop ≤ idle + 20, no idle frame
-            verdicts.push((variant, font, idle.0 + 39.0 <= 131.0, dropped.0 <= idle.0 + 20.0, frames == 0));
+            verdicts.push((variant, font, idle.0 <= IDLE_LIMIT, dropped.0 <= idle.0 + 20.0, frames == 0));
         }
     }
     println!();
@@ -337,6 +373,13 @@ pub fn run() -> Result<(), String> {
     );
     if kept.dropped < kept.idle + 100.0 {
         return Err("the control failed: kept textures do not show in the footprint".into());
+    }
+    for variant in VARIANTS {
+        let busy = child(variant, "system", &["--busy"])?;
+        println!("control (spinner running), {variant}: {} idle frames in 10 s", busy.frames);
+        if busy.frames < 100 {
+            return Err("the control failed: an animating window is not counted".into());
+        }
     }
     // Screenshots, then the hairline at 1x, 1.5x and 2x
     for dark in [false, true] {
