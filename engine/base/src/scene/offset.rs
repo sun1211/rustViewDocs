@@ -80,7 +80,10 @@ fn map_path(d: &str, f: impl Fn(f64, u8, bool) -> f64) -> String {
     let mut out = Vec::with_capacity(tokens.len());
     for token in tokens {
         // A letter switches the command; numbers cycle through its argument roles (implicit repeats)
-        if let Some(letter) = token.chars().next().filter(char::is_ascii_alphabetic) {
+        // `$SRC` tests for a letter anywhere in the token, so a number with an exponent ("1e+2") is taken for an
+        // unknown command: it stays as written, and the numbers after it are left alone
+        if token.bytes().any(|b| b.is_ascii_alphabetic()) {
+            let letter = token.chars().next().filter(|_| token.len() == 1).unwrap_or(' ');
             (command, argument) = (letter, 0);
             out.push(token.to_owned());
             continue;

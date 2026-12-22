@@ -196,6 +196,16 @@ fn positional(digits: &[u8], exponent: i64) -> String {
     format!("{}.{}", text(head), text(tail))
 }
 
+/// The fewest digits that read back as `x`, and the exponent.
+fn shortest(x: f64) -> (Vec<u8>, i64) {
+    let short = format!("{x:e}");
+    let (digits, exponent) = split_scientific(&short);
+    // When two such strings are equally close, JavaScript takes the even one; Rust's `{:e}` may not. Formatting
+    // to the same number of digits rounds half to even, and is used when it still reads back as `x`
+    let even = format!("{x:.*e}", digits.len().saturating_sub(1));
+    if even.parse() == Ok(x) { split_scientific(&even) } else { (digits, exponent) }
+}
+
 /// `String(n)`.
 #[must_use]
 pub fn number_to_string(x: f64) -> String {
@@ -205,8 +215,7 @@ pub fn number_to_string(x: f64) -> String {
     if x == 0.0 {
         return "0".into();
     }
-    // Rust's `{:e}` gives the shortest digits that read back as the same number, as JavaScript does
-    let (digits, exponent) = split_scientific(&format!("{:e}", x.abs()));
+    let (digits, exponent) = shortest(x.abs());
     // JavaScript switches to an exponent below 1e-6 and from 1e21
     let body = if (-7 < exponent) && (exponent < 21) {
         positional(&digits, exponent)
