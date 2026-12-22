@@ -22,7 +22,8 @@ Controls: keeping the textures leaves 343 MB after 30 s; a running spinner count
 
 - **Backend: `wgpu`.** It meets all three limits and uses 13-21 MB less than `glow`.
 - **RS7 values:** low-power adapter and `MemoryUsage` hints. They made **no measurable difference** to memory here.
-  Frame latency is **left open**: RS7 says 1, but spike B (P0-03, still a GAP) needed 3 to scroll smoothly.
+  Frame latency: keep RS7's 1. Spike B (P0-03) now counts only the app's work per frame, which latency does not
+  change; P5-04 checks for dropped frames.
 - **UI font:** bundled Inter (`assets/`, OFL), matching v1.0's text. Memory is the same as with the system font.
   README Q3 is still the owner's to answer.
 
