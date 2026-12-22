@@ -25,3 +25,15 @@ nix.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# The contract suites need the fakes, which no release build has
+vd-platform = { path = ".", features = ["fake"] }
+syn.workspace = true
+
+# A stand-in engine host and parent process for the child-process tests; never part of a release
+[[bin]]
+name = "vd-platform-engine-stub"
+path = "tests/support/engine_stub.rs"
+test = false
+required-features = ["fake"]
