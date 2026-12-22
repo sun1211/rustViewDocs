@@ -45,7 +45,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P3-08 | Whole engine: every kind, contract suite (in process and engine process), full oracle, `vd-dev` | any | M | P1-07, P2-04, P2-05, P2-06, P2-08, P3-04, P3-07, P4-08 | A5.4 A7.1 A17.3 | TODO |
 | P3-09 | Engine performance vs `$SRC` | mac | M | P3-08, P0-06 | A16 | TODO |
 | P4-01 | `doc-rules`, `formats`, `redact` | any | S | P1-01 | A5.3 A13 | CLOSED f5c0c09 |
-| P4-02 | `paged-view` + `grid-view` | any | S | P4-01 | A5.3 A9.3 A9.4 | IN-PROGRESS |
+| P4-02 | `paged-view` + `grid-view` | any | S | P4-01 | A5.3 A9.3 A9.4 | CLOSED b430ed0 |
 | P4-03 | `search` library | any | S | P4-01 | A5.3 | IN-PROGRESS |
 | P4-04 | `viewer-model`: outline, show rules, tabs, notifications, keymap, palette, menus | any | S | P4-02, P4-03 | A5.3 A14 | TODO |
 | P4-05 | Kernel + test kernel harness | any | L | P4-06 | A6 A7.1 A7.2 A8 A10 A20 | TODO |
