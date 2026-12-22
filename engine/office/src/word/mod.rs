@@ -3,6 +3,7 @@
 // Layout geometry is floating point over values the readers bound
 #![allow(clippy::arithmetic_side_effects, clippy::neg_cmp_op_on_partial_ord)]
 
+pub mod docx;
 pub mod handle;
 pub mod hyphenate;
 pub mod layout;
