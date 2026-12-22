@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use vd_contracts::{
-    AreaRenderRequest, CancelToken, CivilDateTime, DocumentEngine, EngineDocument, EngineError, EngineOpenRequest,
-    FindOptions, FontFile, OpenLimits, PageRenderRequest, RectPt, Secret, ShowStartOptions, SlideRenderRequest,
-    SlidesHandle, WordHandle,
+    AreaRenderRequest, CancelToken, CellRange, CivilDateTime, DocumentEngine, EngineDocument, EngineError,
+    EngineOpenRequest, FindOptions, FontFile, OpenLimits, PageRenderRequest, RectPt, Secret, SheetHandle,
+    ShowStartOptions, SlideRenderRequest, SlidesHandle, WordHandle,
 };
 use vd_engine::RustEngine;
 use vd_formats::{LimitsProfile, limits_for};
@@ -334,6 +334,114 @@ fn oracle_slides_every_deck_matches_v1() {
     assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
 }
 
+/// Every corpus file v1.0 opened as a workbook, and every one in `sheet/` it refused.
+fn sheet_files() -> Vec<CorpusFile> {
+    // Workbooks with other extensions live in other folders
+    let is_sheet = |f: &CorpusFile| {
+        let recorded = Oracle::of(f).json("info.json").unwrap();
+        recorded["kind"] == "sheet" || (f.path.starts_with("sheet/") && recorded["error"].is_string())
+    };
+    manifest().unwrap().into_iter().filter(|f| !f.path.starts_with("images/")).filter(is_sheet).collect()
+}
+
+/// The first rows and columns, as the export took them.
+const EXPORTED: CellRange = CellRange { first_row: 0, first_col: 0, last_row: 199, last_col: 25 };
+
+/// One open workbook against its export. Conditional formats, charts, pictures and the other drawn objects arrive
+/// with their own step: `cf` is taken out of the recorded cells and only comments and links out of the objects.
+fn compare_book(file: &CorpusFile, oracle: &Oracle, book: &dyn SheetHandle) -> Vec<String> {
+    let mut found = Vec::new();
+    // One difference per export file is enough to point at
+    let mut check = |name: &str, want: Option<Value>, got: Value| {
+        let Some(want) = want else { return };
+        if let Some(first) = differences(&want, &got).into_iter().next() {
+            found.push(format!("{}: {name}: {first}", file.path));
+        }
+    };
+    // A call v1.0 saw fail is not compared
+    let recorded = |name: &str| oracle.json(name).ok().filter(|v| v["error"].is_null());
+    // The workbook as a whole
+    let info = oracle.json("info.json").unwrap();
+    check("info", Some(info["info"].clone()), json!(book.info()));
+    check("count", Some(info["count"].clone()), json!(book.sheets().len()));
+    check("sheets", recorded("sheets.json"), json!(book.sheets()));
+    check("styles", recorded("styles.json"), json!(book.styles()));
+    // The export covered at most five sheets
+    for index in 0..u32::try_from(book.sheets().len().min(5)).unwrap() {
+        let geometry = book.geometry(index).unwrap();
+        check(&format!("geometry/{index}"), recorded(&format!("geometry/{index}.json")), json!(geometry));
+        let cells = book.window(index, EXPORTED).unwrap();
+        let mut want = recorded(&format!("window/{index}.json"));
+        for cell in want.iter_mut().flat_map(|w| w.as_array_mut()).flatten() {
+            cell.as_object_mut().unwrap().remove("cf");
+        }
+        check(&format!("window/{index}"), want, json!(cells));
+        let infos: Vec<_> = cells.iter().take(20).map(|c| book.cell_info(index, c.row, c.col).unwrap()).collect();
+        check(&format!("cells/{index}"), recorded(&format!("cells/{index}.json")), json!(infos));
+        let objects = book.objects(index).unwrap();
+        if let Some(want) = recorded(&format!("objects/{index}.json")) {
+            check(&format!("comments/{index}"), Some(want["comments"].clone()), json!(objects.comments));
+            check(&format!("links/{index}"), Some(want["links"].clone()), json!(objects.links));
+        }
+    }
+    check("outline", recorded("outline.json"), json!(book.outline()));
+    // The searches the export ran
+    for query in recorded("find.json").iter().flat_map(|f| f.as_array()).flatten() {
+        let match_case = query["matchCase"].as_bool().unwrap_or(false);
+        let options = FindOptions { match_case, ..FindOptions::default() };
+        let text = query["query"].as_str().unwrap();
+        let hits = book.find(text, &options, &CancelToken::default()).unwrap();
+        check(&format!("find {text:?}"), Some(query["hits"].clone()), json!(hits));
+    }
+    // Sheets read after opening add their warnings, as v1.0's did by the end of its export
+    found
+}
+
+#[test]
+fn oracle_sheet_every_workbook_matches_v1() {
+    let engine = engine();
+    let mut found = Vec::new();
+    let (mut compared, mut refused) = (0, 0);
+    // Each with the manifest password
+    for file in sheet_files() {
+        let oracle = Oracle::of(&file);
+        let recorded = oracle.json("info.json").unwrap();
+        let bytes = file.bytes().unwrap();
+        let mut wanted = request(file.file_name(), &bytes, desktop());
+        wanted.password = file.password.as_deref().map(Secret::new);
+        // Refusals are part of the behaviour
+        let got = engine.open(wanted, &CancelToken::default());
+        // v1.0 refused it: the same class of error
+        if let Some(class) = recorded["error"].as_str() {
+            let got = got.err().map(|e| e.class_name().to_owned());
+            if got.as_deref() != Some(class) {
+                found.push(format!("{}: v1.0 {class}, here {got:?}", file.path));
+            }
+            refused += 1;
+        } else {
+            // An opened workbook is compared in full
+            match got {
+                Ok(EngineDocument::Sheet(book)) => {
+                    let warnings = json!(book.warnings());
+                    found.extend(
+                        differences(&recorded["warnings"], &warnings)
+                            .into_iter()
+                            .take(1)
+                            .map(|d| format!("{}: warnings: {d}", file.path)),
+                    );
+                    found.extend(compare_book(&file, &oracle, book.as_ref()));
+                }
+                other => found.push(format!("{}: did not open: {:?}", file.path, other.err())),
+            }
+            compared += 1;
+        }
+    }
+    // The count guards against an empty comparison
+    println!("compared {compared} and refused {refused}");
+    assert!(compared > 20, "{compared} compared, {refused} refused");
+    assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
+}
+
 #[test]
 fn engine_refuses_formats_without_a_reader() {
     let engine = engine();
@@ -341,7 +449,7 @@ fn engine_refuses_formats_without_a_reader() {
     let mut seen = 0;
     // Detection agrees: nothing unfinished is offered
     for file in manifest().unwrap().iter().filter(|f| !f.path.ends_with(".txt")) {
-        if word_files().iter().chain(&slide_files()).any(|w| w.path == file.path) {
+        if word_files().iter().chain(&slide_files()).chain(&sheet_files()).any(|w| w.path == file.path) {
             continue;
         }
         let bytes = file.bytes().unwrap();
