@@ -1,11 +1,9 @@
 //! The widgets, driven through the accessibility tree as a user or a screen reader meets them (card P5-02).
 #![allow(clippy::unwrap_used, clippy::panic)]
 
-use std::time::Duration;
-
 use eframe::egui::accesskit::{HasPopup, Live, Role, Toggled};
 use eframe::egui::epaint::ClippedShape;
-use eframe::egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, Ui, pos2, vec2};
+use eframe::egui::{Color32, Event, Key, Modifiers, PointerButton, Rect, Shape, Ui, pos2, vec2};
 use egui_kittest::kittest::{NodeT, Queryable, by};
 use egui_kittest::{Harness, Node};
 use vd_contracts::DocumentKind;
@@ -329,36 +327,40 @@ fn f_ui_15_a_toast_shows_all_its_parts_and_an_empty_stack_draws_nothing() {
     }
 }
 
-#[test]
-fn a_toast_goes_after_its_time_but_not_under_the_pointer() {
-    let dismissed = |id: &str| NotificationEvent::Dismiss(id.into());
-    let mut h = stack(vec![card("a", NotificationLevel::Success, "Copied")]);
-    wait(&mut h, 2000);
-    // Pointed at: the clock stands still, however long
-    let at = get(&h, "toast").rect().center();
-    h.hover_at(at);
-    wait(&mut h, 10_000);
-    assert_eq!(h.state().out, []);
-    // The rest of its three seconds, not all of them again
-    h.hover_at(pos2(5.0, 5.0));
-    wait(&mut h, 700);
-    assert_eq!(h.state().out, []);
-    wait(&mut h, 400);
-    assert_eq!(h.state().out.first(), Some(&dismissed("a")));
+fn held(id: &str, held: bool) -> NotificationEvent {
+    NotificationEvent::Held { id: id.into(), held }
 }
 
 #[test]
-fn a_repeated_toast_starts_its_time_again() {
+fn a_toast_tells_once_that_it_is_held_by_the_pointer_or_the_focus() {
     let mut h = stack(vec![card("a", NotificationLevel::Success, "Copied")]);
-    wait(&mut h, 2500);
-    // The same message came once more
-    let item = &mut h.state_mut().items[0];
-    (item.count, item.stamp) = (2, 1);
-    wait(&mut h, 2500);
-    // Five seconds in all, but only half of them since the repeat
     assert_eq!(h.state().out, []);
-    wait(&mut h, 600);
-    assert!(!h.state().out.is_empty());
+    // However long it is pointed at, it says so once
+    let at = get(&h, "toast").rect().center();
+    h.hover_at(at);
+    wait(&mut h, 500);
+    assert_eq!(h.state().out, [held("a", true)]);
+    h.hover_at(pos2(5.0, 5.0));
+    wait(&mut h, 500);
+    assert_eq!(h.state().out, [held("a", true), held("a", false)]);
+    // The keyboard holds it as well
+    h.state_mut().out.clear();
+    get(&h, "toast-close").focus();
+    h.run_steps(3);
+    assert_eq!(h.state().out, [held("a", true)]);
+}
+
+#[test]
+fn a_toast_lies_above_an_open_dialog_and_can_be_closed() {
+    let items = vec![card("a", NotificationLevel::Error, "Something")];
+    let mut h = harness(Cards { items, out: Vec::new() }, |ui, cards| {
+        // The dialog is drawn last, so only the order of the layers decides
+        render_notifications(ui.ctx(), LIGHT, ui.ctx().content_rect(), &cards.items, &mut cards.out);
+        assert_eq!(render_confirm(ui.ctx(), LIGHT, &Confirm::link("https://example.com/x".into())), None);
+    });
+    // The scrim would take the click if it lay above
+    click(&mut h, "toast-close");
+    assert!(h.state().out.contains(&NotificationEvent::Dismiss("a".into())), "{:?}", h.state().out);
 }
 
 #[test]
@@ -378,6 +380,8 @@ fn the_buttons_of_a_toast_name_the_card_they_belong_to() {
     first.click();
     h.run_steps(3);
     let expected = [NotificationEvent::Action("second".into()), NotificationEvent::Dismiss("first".into())];
+    // The pointer went over them, which they told as well
+    h.state_mut().out.retain(|event| !matches!(event, NotificationEvent::Held { .. }));
     assert_eq!(h.state().out, expected);
 }
 
@@ -441,6 +445,20 @@ fn a_dialog_answers_once_and_gives_the_focus_back() {
     assert!(h.state().0, "still open");
     click(&mut h, "link-open");
     assert_eq!(h.state().1, [true]);
+}
+
+#[test]
+fn a_dialog_closed_without_an_answer_gives_the_focus_back_too() {
+    // The window closes it by Escape
+    let mut h = dialog(Confirm::link("https://example.com/x".into()));
+    assert!(!get(&h, "behind").is_focused());
+    h.state_mut().0 = false;
+    h.run_steps(4);
+    assert!(get(&h, "behind").is_focused());
+    // What the user moved to meanwhile is left alone: the focus is given back once
+    press(&mut h, Key::Escape);
+    h.run_steps(4);
+    assert!(!get(&h, "behind").is_focused());
 }
 
 #[test]
@@ -823,13 +841,4 @@ fn reduced_motion_keeps_a_wrong_value_in_its_place() {
         assert_eq!(get(&h, "pager-input").rect().left(), place.left());
         h.step();
     }
-}
-
-#[test]
-fn a_sleeping_window_wakes_when_a_toast_is_over() {
-    // Frames only come when they are asked for, so the card has to ask for the one that removes it
-    let h = stack(vec![card("a", NotificationLevel::Success, "Copied")]);
-    let delay = h.output().viewport_output.values().map(|output| output.repaint_delay).min().unwrap();
-    assert!((Duration::from_millis(1)..=Duration::from_secs(3)).contains(&delay), "{delay:?}");
-    let _: Pos2 = get(&h, "toast").rect().min;
 }
