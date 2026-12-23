@@ -62,7 +62,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P5-02 | ui-kit part 1: controls, popovers, fields, menus, notifications, confirmations | win | M | P5-01 | A7.3 R:widget | CLOSED 4292ced |
 | P5-03 | ui-kit part 2: bars, sidebar, tab strip, cell bar, dialogs, states, palette panel | win | M | P5-02, P4-04 | A7.3 R:widget | CLOSED 01293c2 |
 | P5-04 | Texture painter, virtual page list, thumbnail list | win | M | P5-01, P0-03, P4-02 | A9.3 A16 R:widget | CLOSED ef1ae6f |
-| P5-05 | Minimal shell + composition root: one window, home, one page | win | L | P4-11, P5-04, P5-02 | A7.3 A9.1 A9.6 A13 A18 | TODO |
+| P5-05 | Minimal shell + composition root: one window, home, one page | win | L | P4-11, P5-04, P5-02 | A7.3 A9.1 A9.6 A13 A18 | IN-PROGRESS |
 | P5-06 | Control channel, `e2e-client`, `xtask e2e`, fixtures, E2E report | win | M | P5-05, P0-05, P0-06 | A17.4 | TODO |
 | P5-07 | Walking skeleton: home → open → exact page → restart → recent | win | M | P5-06 | A7.3 A9.2 A9.3 | TODO |
 | P5-09 | Resource harness and early visual check | win | M | P5-07, P0-08 | A16 A17.1 | TODO |
