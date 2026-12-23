@@ -1419,6 +1419,7 @@ mod render {
         ];
         // Each mode gives its own bytes
         for (mode, want) in cases {
+            // The whole page has one colour
             assert_eq!(hashed(filled(rect(50.0, 40.0, 120.0, 120.0), [90, 170, 210], mode)), want, "{mode:?}");
         }
     }
@@ -1507,6 +1508,7 @@ mod render {
 
     /// A stitching function of `parts` over equal subdomains.
     fn stitched(parts: &[String]) -> String {
+        // Equal parts, each with its own input range
         let bounds: String = (1..parts.len()).map(|i| format!("{} ", i as f64 / parts.len() as f64)).collect();
         let encode = "0 1 ".repeat(parts.len());
         format!(
@@ -1563,6 +1565,7 @@ mod render {
             });
             at(&render(nested, 0.1, None, &none), 10.0, 10.0)[0]
         });
+        // The gray of the black square through all groups
         assert_eq!(seen, [25, 133, 145, 145, 145]);
     }
 
@@ -1595,6 +1598,7 @@ mod render {
         let options = RasterOptions { scale: 1.0, area: None, paper: PaperTheme::Light, cancel: Some(&images.0) };
         let got = render_display(&list, &options, &images);
         assert_eq!(got.err(), Some(RenderError::Cancelled));
+        // The error, and how many pictures were loaded before it
         assert_eq!(images.1.get(), 99);
     }
 
@@ -1606,6 +1610,7 @@ mod render {
         // The composite font, its descendant, the descriptor and the program
         vec![
             (6, text("<< /Type /Font /Subtype /Type0 /BaseFont /T /Encoding /Identity-V /DescendantFonts [7 0 R] >>")),
+            // One /W2 entry: advance, then the position vector
             (
                 7,
                 text(
@@ -1618,6 +1623,7 @@ mod render {
                     "<< /Type /FontDescriptor /FontName /T /Flags 4 /FontBBox [0 0 700 700] /ItalicAngle 0 /Ascent 700 /Descent 0 /CapHeight 700 /StemV 80 /FontFile3 9 0 R >>",
                 ),
             ),
+            // Glyph 1 is the square
             (9, stream("/Subtype /CIDFontType0C", include_bytes!("data/square.cff"))),
         ]
     }
@@ -1672,6 +1678,7 @@ mod render {
         // An unknown or unsupported name paints as Normal; the first known name of a list counts
         for (name, colour) in modes {
             let resources = format!("/ExtGState << /B << /BM /{name} >> /L << /BM [/Nothing /{name}] >> >>");
+            // By name, then as an entry of a list
             for state in ["B", "L"] {
                 let content = format!("0.25 0.5 0.9 rg 0 0 200 200 re f /{state} gs 0.8 0.4 0.2 rg 0 0 200 200 re f");
                 assert_eq!(at(&draw(&content, &resources, vec![]), 100.0, 100.0), colour, "{name} {state}");
@@ -1685,6 +1692,7 @@ mod render {
         let dict = "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep -20 /YStep -20 /Resources << >>";
         let cell = stream(dict, b"1 0 0 rg 0 0 10 10 re f");
         let b = draw("/Pattern cs /P scn 0 0 200 200 re f", "/Pattern << /P 6 0 R >>", vec![(6, cell)]);
+        // Two squares and two gaps
         assert_eq!(
             [(5.0, 5.0), (145.0, 85.0), (15.0, 5.0), (5.0, 15.0)].map(|(x, y)| at(&b, x, y)),
             [RED, RED, WHITE, WHITE]
@@ -1712,6 +1720,7 @@ mod render {
             format!("/Pattern << /P << /PatternType 2 /Shading {shading} >> >> /Shading << /S {shading} >>");
         for content in ["/Pattern cs /P scn 0 0 200 200 re f", "/S sh"] {
             let b = draw(content, &resources, vec![]);
+            // Both ends of the page lie outside the gradient
             assert_eq!((at(&b, 20.0, 100.0), at(&b, 180.0, 100.0)), ([0, 255, 0], [0, 255, 0]), "{content}");
         }
     }
@@ -1746,6 +1755,7 @@ mod render {
         );
         let resources = "/ExtGState << /Mk << /SMask << /Type /Mask /S /Luminosity /G 6 0 R >> >> >>";
         let b = draw("/Mk gs 0 g 0 0 200 200 re f", resources, vec![(6, group)]);
+        // 255 less the share of black in each band
         assert_eq!([30.0, 90.0, 160.0].map(|x| at(&b, x, 100.0)[0]), [178, 105, 227]);
     }
 
@@ -1759,6 +1769,7 @@ mod render {
             let mut page = filled(rect(0.0, 0.0, 200.0, 200.0), RED, BlendMode::Normal);
             page.mask = Some(Arc::new(mask));
             let b = render(vec![page], 1.0, None, &none);
+            // Red shows where the mask lets it through
             assert_eq!((at(&b, 50.0, 100.0), at(&b, 150.0, 100.0)), seen, "{invert}");
         }
     }
