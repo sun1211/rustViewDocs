@@ -10,14 +10,15 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use vd_contracts::{
-    CancelToken, CivilDateTime, ENGINE_API_VERSION, EngineError, FindHit, FindOptions, FontFile, FontStyle,
-    PageRenderRequest, Secret,
+    AreaRenderRequest, CancelToken, CivilDateTime, DrawItem, Drawing, ENGINE_API_VERSION, EngineDocument, EngineError,
+    FindHit, FindOptions, FontFile, FontStyle, MediaItem, MediaKind, PageRenderRequest, PointPt, Pos, RectCss, RectPt,
+    Secret, SheetChart, SheetGeometry, SheetImage, SheetObjects, ShowStartOptions, SlideRenderRequest,
 };
 use vd_formats::{LimitsProfile, limits_for};
 use vd_ipc::{
-    Answer, Blob, Call, CallTimes, Connection, EngineStats, Frame, FrameKind, MAX_FRAME_BYTES, MAX_IN_FLIGHT, MAX_TEXT,
-    OpenRequest, Opened, PROTOCOL_VERSION, Request, WireFont, WirePassword, decode_answer, encode, read_frame, serve,
-    write_frame,
+    Answer, Blob, Call, CallTimes, Connection, EngineStats, Frame, FrameKind, MAX_FRAME_BYTES, MAX_IN_FLIGHT,
+    MAX_INDEX, MAX_TEXT, OpenRequest, Opened, PROTOCOL_VERSION, Request, WireError, WireFont, WirePassword,
+    decode_answer, encode, read_frame, serve, validate, write_frame,
 };
 use vd_test_support::documents::{FakePaged, FakeSheet};
 use vd_test_support::kernel::FakeEngine;
@@ -752,6 +753,217 @@ fn a_frame_over_the_limit_is_refused_before_a_byte_is_written() {
     let mut out = Vec::new();
     let error = write_frame(&mut out, FrameKind::Request, 1, &parts).unwrap_err();
     assert_eq!((error.kind(), out.len()), (std::io::ErrorKind::InvalidInput, 0));
+}
+
+#[test]
+fn a_request_over_the_limit_is_refused_and_the_engine_stays() {
+    let engine = Arc::new(FakeEngine::default());
+    let connection = connected(engine.clone());
+    // One block of 32 MiB, shared by every font: together over the limit, and allocated once
+    let block: Arc<[u8]> = vec![0u8; 32 * 1024 * 1024].into();
+    let font = FontFile { id: "a".into(), family: "F".into(), style: FontStyle::Regular, bytes: block.clone() };
+    let fonts = vec![font; MAX_FRAME_BYTES / block.len() + 1].iter().map(WireFont::from).collect();
+    let limit = EngineError::Limit { limit: "maxFrameBytes".into(), value: None, max: None };
+    assert_eq!(call(&connection, Request::RegisterFonts { fonts }), Err(limit));
+    // Nothing was sent, so the next call finds the engine as it was
+    assert!(!connection.is_closed());
+    assert!(call(&connection, Request::Stats).is_ok());
+    assert!(engine.fonts().is_empty());
+}
+
+#[test]
+fn the_largest_picture_fits_into_a_frame() {
+    // 16384 × 16384 pixels, the largest that is ever rendered, and its description
+    let pixels = 16_384 * 16_384 * 4;
+    assert!(MAX_FRAME_BYTES >= pixels + 1024 * 1024);
+}
+
+#[test]
+fn time_spent_on_sending_a_file_is_not_time_of_the_engine() {
+    // The engine takes the file after more time than one request may last, and answers a little later
+    let (mut engine_in, to_engine) = pipe().unwrap();
+    let (from_engine, mut engine_out) = pipe().unwrap();
+    std::thread::spawn(move || {
+        // Slow is the behaviour under test
+        std::thread::sleep(short_times().other + Duration::from_millis(100));
+        let frame = read_frame(&mut engine_in).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        answer(&mut engine_out, frame.id, Answer::Done);
+    });
+    let killed = Arc::new(AtomicBool::new(false));
+    let kill = killed.clone();
+    let kill = Box::new(move || kill.store(true, Ordering::SeqCst));
+    let connection = Connection::new(Box::new(from_engine), Box::new(to_engine), short_times(), kill);
+    // More than a pipe holds, so writing waits for the reader
+    let bytes = Blob(vec![0u8; 4 * 1024 * 1024].into());
+    assert_eq!(call(&connection, Request::Detect { head: bytes, name: "x".into() }), Ok(Answer::Done));
+    assert!(!killed.load(Ordering::SeqCst));
+}
+
+#[test]
+fn dropping_the_connection_ends_the_engine() {
+    let Served { from_engine, to_engine, ended } = served(opening(FakePaged::word(1)));
+    let connection = Connection::new(Box::new(from_engine), Box::new(to_engine), CallTimes::default(), Box::new(|| {}));
+    open(&connection, "a.docx");
+    // Nobody closes it by hand when the app goes away
+    drop(connection);
+    ended.recv_timeout(WAIT).unwrap();
+}
+
+/// The binary parts of a message, and its JSON.
+fn split_parts(parts: &[&[u8]]) -> (String, Vec<Vec<u8>>) {
+    // Length and JSON, then a length and the bytes for each binary part
+    let json = String::from_utf8(parts[1].to_vec()).unwrap();
+    (json, parts[2..].chunks(2).map(|part| part[1].to_vec()).collect())
+}
+
+#[test]
+fn bytes_travel_beside_the_json_and_never_in_it() {
+    // Recognisable in JSON, where bytes would be a list of numbers
+    let bytes = |first: u8| -> Arc<[u8]> { [first, 201, 202, 203].as_slice().into() };
+    let font = |first| {
+        let bytes = bytes(first);
+        WireFont::from(&FontFile { id: "a".into(), family: "F".into(), style: FontStyle::Regular, bytes })
+    };
+    // A file to open
+    let mut open = open_request("a.docx", 60_000);
+    if let Request::Open(request) = &mut open {
+        request.bytes = Blob(bytes(1));
+    }
+    let rect = RectCss { x: 0.0, y: 0.0, w: 1.0, h: 1.0 };
+    let picture = |first| SheetImage { rect, mime: "image/png".into(), bytes: bytes(first) };
+    // A picture inside a chart, next to an item without bytes
+    let (x, y, w, h) = (0.0, 0.0, 1.0, 1.0);
+    let drawn = DrawItem::Image { x, y, w, h, mime: "image/png".into(), bytes: bytes(3), crop: None, xf: None };
+    let line = DrawItem::Line { x1: x, y1: y, x2: w, y2: h, color: "#000".into(), width: 1.0, dash: false };
+    let drawing = Drawing { width: 1.0, height: 1.0, items: vec![line, drawn] };
+    let objects = SheetObjects {
+        charts: vec![SheetChart { rect, title: None, drawing }],
+        images: vec![picture(1), picture(2)],
+        ..SheetObjects::default()
+    };
+    // A sound on a slide
+    let media = MediaItem {
+        rect: RectPt { x, y, w, h },
+        id: "m".into(),
+        kind: MediaKind::Audio,
+        mime: "audio/mpeg".into(),
+        bytes: bytes(1),
+    };
+    let ask = |request: Request| split_parts(&encode(request).unwrap().parts());
+    let ok = |answer: Answer| split_parts(&encode(Ok::<_, WireError>(answer)).unwrap().parts());
+    // Each message with the first byte of its parts, in order
+    let bitmap = Answer::Bitmap { width: 1, height: 1, rgba: Blob(bytes(1)) };
+    let messages = [
+        ("fonts", ask(Request::RegisterFonts { fonts: vec![font(1), font(2)] }), vec![1, 2]),
+        ("detect", ask(Request::Detect { head: Blob(bytes(1)), name: "x".into() }), vec![1]),
+        ("open", ask(open), vec![1]),
+        ("bitmap", ok(bitmap), vec![1]),
+        ("media", ok(Answer::Media(vec![media])), vec![1]),
+        ("objects", ok(Answer::Objects(Box::new(objects))), vec![1, 2, 3]),
+    ];
+    for (name, (json, parts), firsts) in messages {
+        let expected: Vec<Vec<u8>> = firsts.into_iter().map(|first| bytes(first).to_vec()).collect();
+        assert_eq!(parts, expected, "{name}");
+        assert!(!json.contains("201"), "{name}: {json}");
+    }
+    // The sizes of a sheet are numbers, four bytes each
+    let geometry = SheetGeometry { col_widths_css: vec![1.0], row_heights_css: vec![1.0, 2.0], ..geometry() };
+    let (_, parts) = ok(Answer::geometry(geometry));
+    assert_eq!(parts.iter().map(Vec::len).collect::<Vec<_>>(), [4, 8]);
+}
+
+/// The geometry of the fake workbook.
+fn geometry() -> SheetGeometry {
+    let EngineDocument::Sheet(sheet) = FakeSheet::default().open() else { panic!("not a workbook") };
+    sheet.geometry(0).unwrap()
+}
+
+#[test]
+fn searches_and_recalculations_have_a_deadline_of_their_own() {
+    let operation = |request: Request| match request {
+        Request::Call { call, .. } => call.timed_operation(),
+        _ => None,
+    };
+    // The two that `$SRC` gives a deadline
+    assert_eq!(operation(find(1, "x")), Some("find"));
+    assert_eq!(Call::Recalc { sheet: None }.timed_operation(), Some("recalc"));
+    // A page is drawn for as long as it takes
+    assert_eq!(operation(render(1, 0)), None);
+}
+
+#[test]
+fn each_argument_out_of_range_is_refused_alone() {
+    let (far, nan) = (MAX_INDEX + 1, f64::NAN);
+    let area = |page, scale, x| {
+        Call::RenderArea(AreaRenderRequest { page, scale, area: RectPt { x, y: 0.0, w: 1.0, h: 1.0 } })
+    };
+    // What a page, a slide or a point is asked with
+    let slide = |slide, scale, step| Call::RenderSlide(SlideRenderRequest { slide, scale, step });
+    let point = |page, x, y| Call::HitTest { page, point: PointPt { x, y } };
+    // Positions in the text of a page
+    let at = |page| Pos { page, run: 0, offset: 0 };
+    let rects = |from, to| Call::SelectionRects { from: at(from), to: at(to) };
+    let text = |from, to| Call::Text { range: Some((at(from), at(to))) };
+    let is_valid = |call: Call| validate(&Request::Call { doc: 1, call }).is_ok();
+    // Everything in range, at its largest
+    let good = [
+        area(MAX_INDEX, 64.0, -5.0),
+        slide(MAX_INDEX, 64.0, Some(MAX_INDEX)),
+        Call::ShowFrame { time_ms: 0.0, scale: 64.0 },
+        point(MAX_INDEX, -1.0, 1.0),
+        rects(MAX_INDEX, MAX_INDEX),
+        text(MAX_INDEX, MAX_INDEX),
+    ];
+    assert!(good.into_iter().all(is_valid));
+    // One argument out of range, the others in it
+    let bad = [
+        area(far, 1.0, 0.0),
+        area(0, 65.0, 0.0),
+        area(0, 1.0, nan),
+        slide(far, 1.0, None),
+        slide(0, 65.0, None),
+        slide(0, 1.0, Some(far)),
+        Call::ShowFrame { time_ms: nan, scale: 1.0 },
+        Call::ShowFrame { time_ms: 0.0, scale: 65.0 },
+        point(far, 0.0, 0.0),
+        point(0, nan, 0.0),
+        point(0, 0.0, f64::INFINITY),
+        rects(far, 0),
+        rects(0, far),
+        text(far, 0),
+        text(0, far),
+    ];
+    for (index, call) in bad.into_iter().enumerate() {
+        assert!(!is_valid(call), "case {index}");
+    }
+    // The run and the offset of a position count as well
+    for pos in [Pos { page: 0, run: far, offset: 0 }, Pos { page: 0, run: 0, offset: far }] {
+        assert!(!is_valid(Call::SelectionRects { from: pos, to: at(0) }));
+    }
+    // A custom show with a name that is too long
+    let show = |from_slide, name: usize| {
+        let custom_show = Some("x".repeat(name));
+        Call::ShowStart(ShowStartOptions { from_slide, custom_show, ..ShowStartOptions::default() })
+    };
+    assert!(is_valid(show(Some(0), MAX_TEXT)));
+    assert!(!is_valid(show(Some(far), 1)) && !is_valid(show(Some(0), MAX_TEXT + 1)));
+}
+
+#[test]
+fn a_cancelled_call_is_cancelled_also_when_it_ends_well() {
+    let (started, running) = channel();
+    let script = until_cancelled(started, Arc::default());
+    // The reader was as good as done when the cancel came
+    let document = FakePaged::word(1).on_render(move |_, cancel| script(cancel).or(Ok(())));
+    let Served { mut from_engine, mut to_engine, .. } = served(opening(document));
+    send(&mut to_engine, 1, open_request("a.docx", 60_000));
+    assert!(receive(&mut from_engine).1.is_ok());
+    send(&mut to_engine, 2, render(1, 0));
+    // It runs, so the cancel meets a call that can still end either way
+    running.recv_timeout(WAIT).unwrap();
+    write_frame(&mut to_engine, FrameKind::Cancel, 2, &[]).unwrap();
+    assert_eq!(receive(&mut from_engine), (2, Err(EngineError::Cancelled)));
 }
 
 fn head(length: u32, kind: u8) -> Vec<u8> {

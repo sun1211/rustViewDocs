@@ -407,20 +407,29 @@ impl SlidesHandle for FakeSlides {
         lines.iter().enumerate().map(|(row, text)| text_line(row, text)).collect()
     }
 
-    fn hit_test(&self, _index: u32, _point: PointPt) -> Option<Hit> {
-        None
+    fn hit_test(&self, index: u32, point: PointPt) -> Option<Hit> {
+        // One shape in the left half of each slide, numbered like the slide
+        let on_shape = self.slide_info(index).is_ok() && point.x < 360.0;
+        on_shape.then(|| Hit { pos: None, link: None, shape_id: Some(index + 1) })
     }
 
     fn media(&self, index: u32) -> Vec<MediaItem> {
         if index == 0 { self.media.clone() } else { Vec::new() }
     }
 
-    fn find(&self, _query: &str, _options: &FindOptions, _cancel: &CancelToken) -> Result<Vec<FindHit>, EngineError> {
-        Ok(Vec::new())
+    fn find(&self, query: &str, _options: &FindOptions, _cancel: &CancelToken) -> Result<Vec<FindHit>, EngineError> {
+        // The lines that hold the query, each as a whole
+        let hits = (0..self.slide_count()).flat_map(|index| {
+            let runs = self.text_runs(index).into_iter().filter(|run| run.text.contains(query));
+            runs.map(move |run| FindHit::Paged { index, rect: run.rect, text: run.text })
+        });
+        Ok(hits.collect())
     }
 
     fn outline(&self) -> Vec<OutlineItem> {
-        Vec::new()
+        // One entry per slide, by its title
+        let titles = self.show.infos.iter().map(|info| info.title.as_deref().unwrap_or_default());
+        titles.zip(0..).map(|(title, index)| entry(title, 1, OutlineKind::Slide, index, Vec::new())).collect()
     }
 
     fn show(&mut self) -> &mut dyn SlideShow {
@@ -510,6 +519,7 @@ pub struct FakeSheet {
     sheets: Vec<SheetSummary>,
     pub hidden_rows: Vec<u32>,
     pub col_widths: Vec<f32>,
+    pub objects: SheetObjects,
     pub recalculated: Arc<Mutex<Vec<Option<u32>>>>,
 }
 
@@ -523,6 +533,7 @@ impl Default for FakeSheet {
             sheets: vec![tab("Summary", SheetVisibility::Visible), tab("Archive", SheetVisibility::Hidden)],
             hidden_rows: Vec::new(),
             col_widths: Vec::new(),
+            objects: SheetObjects::default(),
             recalculated: Arc::default(),
         }
     }
@@ -622,7 +633,7 @@ impl SheetHandle for FakeSheet {
     }
 
     fn objects(&self, _sheet: u32) -> Result<SheetObjects, EngineError> {
-        Ok(SheetObjects::default())
+        Ok(self.objects.clone())
     }
 
     fn cell_info(&self, _sheet: u32, row: u32, col: u32) -> Result<CellInfo, EngineError> {

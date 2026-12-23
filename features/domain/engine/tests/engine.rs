@@ -5,16 +5,17 @@
 use std::fmt::Debug;
 use std::io::{PipeWriter, Write, pipe};
 use std::path::PathBuf;
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 use vd_contracts::{
-    AreaRenderRequest, CancelToken, CellRange, CivilDateTime, DocumentEngine, EngineCapabilities, EngineDetection,
-    EngineDocument, EngineError, EngineOpenRequest, EngineRestarted, EngineStatus, FindOptions, FontFile, FontStyle,
-    HandleBase, KindCapabilities, MediaItem, MediaKind, MemoryLevel, MemoryRelease, Origin, PageRenderRequest,
-    PagedHandle, PaperTheme, PdfView, PointPt, Pos, RectPt, ShowStartOptions, SlideRenderRequest, Warning, WarningCode,
-    WordMode, WordView,
+    AreaRenderRequest, CancelToken, CellRange, CivilDateTime, DocumentEngine, ENGINE_API_VERSION, EngineCapabilities,
+    EngineDetection, EngineDocument, EngineError, EngineOpenRequest, EngineRestarted, EngineStatus, FindOptions,
+    FontFile, FontStyle, HandleBase, KindCapabilities, MediaItem, MediaKind, MemoryLevel, MemoryRelease, Origin,
+    PageRenderRequest, PagedHandle, PaperTheme, PdfView, PointPt, Pos, RectCss, RectPt, SheetImage, ShowStartOptions,
+    SizePt, SlideRenderRequest, Warning, WarningCode, WordMode, WordView,
 };
 use vd_feature_engine::{EngineFeature, ReleaseMemory, RemoteEngine, Start};
 use vd_formats::{LimitsProfile, limits_for};
@@ -464,6 +465,72 @@ fn request(name: &str, max_open_millis: u64) -> EngineOpenRequest {
 }
 
 #[test]
+fn failed_starts_are_counted_by_the_clock_of_the_platform() {
+    struct Broken;
+    impl EngineHost for Broken {
+        fn spawn(&self, _on_exit: ExitListener) -> Result<EngineChild, EngineError> {
+            Err(EngineError::EngineUnavailable { engine: "secret".into() })
+        }
+    }
+    let mut s = Setup::over(Arc::new(Broken));
+    s.start();
+    s.wait_for(EngineStatus::Restarting { attempt: 2 });
+    // More than a minute later both failures are forgotten: two new ones, not a third and a fourth
+    s.advance(RESTART_WINDOW_MS.unsigned_abs() + 1);
+    s.wait_for(EngineStatus::Restarting { attempt: 2 });
+}
+
+#[test]
+fn what_the_open_told_needs_no_engine() {
+    let host = ThreadHost::new(|_| Arc::new(FakeEngine::default().with_open(|_, _| Ok(FakePaged::word(2).open()))));
+    let mut s = Setup::over(host.clone());
+    s.start();
+    let cancel = CancelToken::default();
+    let Ok(EngineDocument::Word(document)) = s.engine.open(request("a", 60_000), &cancel) else { panic!("not opened") };
+    // This engine is gone, and the next one does not know the document
+    s.crash_once(&host);
+    // The pages keep their place on screen while the document is opened again
+    assert_eq!(document.page_size(1), Ok(SizePt { w: 612.0, h: 792.0 }));
+    assert!(document.page_size(2).is_err());
+}
+
+#[test]
+fn the_remote_engine_is_an_engine_of_this_version() {
+    let (started, running) = channel();
+    // A page that is drawn until the reader gives up
+    let document = FakePaged::word(1).on_render(move |_, cancel| {
+        started.send(()).unwrap();
+        while !cancel.is_cancelled() {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        Err(EngineError::Cancelled)
+    });
+    let engine = Arc::new(FakeEngine::default().with_open(move |_, _| Ok(document.open())));
+    let served = engine.clone();
+    let mut s = Setup::over(ThreadHost::new(move |_| served.clone()));
+    s.start();
+    assert_eq!(s.engine.api_version(), ENGINE_API_VERSION);
+    // Fonts of a document go the same way as those of the start
+    s.engine.register_fonts(&[font("embedded")]).unwrap();
+    assert_eq!(engine.fonts(), ["embedded"]);
+    // Indexing gives way while somebody waits for a page
+    let cancel = CancelToken::default();
+    let Ok(EngineDocument::Word(document)) = s.engine.open(request("a", 60_000), &cancel) else { panic!("not opened") };
+    assert_eq!(s.engine.foreground(), 0);
+    std::thread::scope(|scope| {
+        let page = PageRenderRequest { page: 0, scale: 1.0 };
+        let given_up = cancel.clone();
+        // A handle belongs to one thread, so it moves into the one that waits
+        let waiting = scope.spawn(move || document.render(&page, &given_up));
+        running.recv_timeout(WAIT).unwrap();
+        assert_eq!(s.engine.foreground(), 1);
+        cancel.cancel();
+        assert_eq!(waiting.join().unwrap().err(), Some(EngineError::Cancelled));
+    });
+    assert_eq!(s.engine.foreground(), 0);
+}
+
+#[test]
 fn a_document_dies_with_its_engine() {
     let host = ThreadHost::new(|_| Arc::new(FakeEngine::default().with_open(|_, _| Ok(FakePaged::word(2).open()))));
     let mut s = Setup::over(host.clone());
@@ -639,7 +706,11 @@ fn a_remote_deck_answers_like_the_engine_and_its_show_keeps_its_place() {
         same!(direct, remote, h => (h.links(slide), h.text_runs(slide), h.media(slide)));
         same!(direct, remote, h => h.hit_test(slide, PointPt { x: 20.0, y: 15.0 }));
     }
-    same!(direct, remote, h => h.find("x", &FindOptions::default(), &cancel));
+    same!(direct, remote, h => h.find("Title", &FindOptions::default(), &cancel));
+    // Equal because both found something, not because both are empty
+    assert_eq!(remote.find("Title", &FindOptions::default(), &cancel).map(|hits| hits.len()), Ok(1));
+    assert_eq!(remote.outline().len(), 3);
+    assert_eq!(remote.hit_test(2, PointPt { x: 20.0, y: 15.0 }).and_then(|hit| hit.shape_id), Some(3));
     // Before the start, two clicks, over the hidden slide, back, and past the end
     same!(direct, remote, h => h.show().current());
     same!(direct, remote, h => h.show().start(&ShowStartOptions::default()));
@@ -666,6 +737,9 @@ fn a_remote_workbook_answers_like_the_engine() {
         let mut sheet = FakeSheet::default();
         sheet.col_widths = vec![0.1, 64.0, 1.0e-7];
         sheet.recalculated = log.clone();
+        // One picture, so the objects are not simply empty
+        let rect = RectCss { x: 1.0, y: 2.0, w: 3.0, h: 4.0 };
+        sheet.objects.images = vec![SheetImage { rect, mime: "image/png".into(), bytes: b"png".as_slice().into() }];
         sheet.open()
     });
     let (EngineDocument::Sheet(mut direct), EngineDocument::Sheet(mut remote)) = (direct, remote) else {
@@ -678,6 +752,7 @@ fn a_remote_workbook_answers_like_the_engine() {
     // A range that reaches past the used cells
     same!(direct, remote, h => h.window(0, CellRange { first_row: 0, first_col: 1, last_row: 9, last_col: 9 }));
     same!(direct, remote, h => h.objects(0));
+    assert_eq!(remote.objects(0).map(|objects| objects.images.len()), Ok(1));
     same!(direct, remote, h => h.cell_info(0, 1, 2));
     same!(direct, remote, h => h.find("Row", &FindOptions::default(), &cancel));
     same!(direct, remote, h => h.outline());
