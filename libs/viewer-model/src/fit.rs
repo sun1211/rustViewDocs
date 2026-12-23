@@ -1,11 +1,14 @@
 //! Zoom of the fit modes (`$SRC` `viewer-ui/{fit,fit-mode}.ts`).
 
+use serde::{Deserialize, Serialize};
 use vd_contracts::{PageLayoutMode, SizePt};
 use vd_paged_view::zoom::{FIT_MARGIN_CSS, clamp_zoom, fit_page_zoom, fit_width_zoom};
 
 /// A fixed zoom, or one recomputed from the viewport.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum FitMode {
+    #[default]
     None,
     Width,
     Page,

@@ -10,7 +10,7 @@ use vd_contracts::{
     LinkTarget, MediaItem, OutlineItem, OutlineKind, OutlineTarget, PageRect, PageRenderRequest, PagedHandle,
     PdfHandle, PdfView, PointPt, Pos, RectPt, SheetGeometry, SheetHandle, SheetObjects, SheetSummary, SheetVisibility,
     ShowStartOptions, ShowStep, SizePt, SlideInfo, SlideRenderRequest, SlideShow, SlidesHandle, StyleRecord, TextRun,
-    VectorHandle, Warning, WordHandle, WordView,
+    VectorHandle, Warning, WarningCode, WordHandle, WordView,
 };
 use vd_doc_rules::find::find_in_text;
 
@@ -23,6 +23,9 @@ pub fn blank_bitmap(w: f64, h: f64, scale: f64) -> Bitmap {
 }
 
 type OnRender = Arc<dyn Fn(u32, &CancelToken) -> Result<(), EngineError> + Send + Sync>;
+type OnText = Arc<dyn Fn(u32) + Send + Sync>;
+type OnWindow = Arc<dyn Fn(u32, CellRange) -> Result<(), EngineError> + Send + Sync>;
+type OnRecalc = Arc<dyn Fn(&CancelToken) -> Result<(), EngineError> + Send + Sync>;
 type OnFind = Arc<dyn Fn(&str, &CancelToken) -> Result<(), EngineError> + Send + Sync>;
 
 /// What a paged fake was told, readable after the handle was given away.
@@ -80,7 +83,12 @@ pub struct FakePaged {
     /// Links of the first page.
     pub links: Vec<LinkRegion>,
     pub recorded: Recorded,
+    /// The picture every render gives, made once, so that drawing takes no memory of its own.
+    pub picture: Option<Bitmap>,
+    /// What `set_view` of a Word document answers when it cannot be laid out that way. May change while it is open.
+    pub view_error: Arc<Mutex<Option<EngineError>>>,
     on_render: Option<OnRender>,
+    on_text: Option<OnText>,
     on_find: Option<OnFind>,
 }
 
@@ -104,8 +112,11 @@ impl FakePaged {
             missing_fonts: Vec::new(),
             links: Vec::new(),
             recorded: Recorded::default(),
+            picture: None,
+            view_error: Arc::default(),
             // No script until a test sets one
             on_render: None,
+            on_text: None,
             on_find: None,
         }
     }
@@ -163,6 +174,13 @@ impl FakePaged {
         run: impl Fn(u32, &CancelToken) -> Result<(), EngineError> + Send + Sync + 'static,
     ) -> Self {
         self.on_render = Some(Arc::new(run));
+        self
+    }
+
+    /// Runs in every `text_runs`, to count or block.
+    #[must_use]
+    pub fn on_text(mut self, run: impl Fn(u32) + Send + Sync + 'static) -> Self {
+        self.on_text = Some(Arc::new(run));
         self
     }
 
@@ -248,7 +266,9 @@ impl PagedHandle for Paged {
         if let Some(run) = &self.0.on_render {
             run(request.page, cancel)?;
         }
-        Ok(blank_bitmap(self.0.size.w, self.0.size.h, request.scale))
+        // The picture of the test, or a blank page of the right size
+        let blank = || blank_bitmap(self.0.size.w, self.0.size.h, request.scale);
+        Ok(self.0.picture.clone().unwrap_or_else(blank))
     }
 
     fn render_area(&self, request: &AreaRenderRequest, _cancel: &CancelToken) -> Result<Bitmap, EngineError> {
@@ -269,6 +289,10 @@ impl PagedHandle for Paged {
     }
 
     fn text_runs(&self, page: u32) -> Vec<TextRun> {
+        // The script first: it may block
+        if let Some(run) = &self.0.on_text {
+            run(page);
+        }
         let lines = self.page(page).map(|lines| lines.as_slice()).unwrap_or_default();
         lines.iter().enumerate().map(|(row, text)| text_line(row, text)).collect()
     }
@@ -317,7 +341,7 @@ impl PagedHandle for Paged {
 impl WordHandle for Paged {
     fn set_view(&mut self, view: WordView) -> Result<(), EngineError> {
         lock(&self.0.recorded.word_views).push(view);
-        Ok(())
+        lock(&self.0.view_error).clone().map_or(Ok(()), Err)
     }
 }
 
@@ -399,7 +423,13 @@ impl SlidesHandle for FakeSlides {
     }
 
     fn render(&self, request: &SlideRenderRequest, _cancel: &CancelToken) -> Result<Bitmap, EngineError> {
-        self.slide_info(request.slide).map(|_| blank_bitmap(720.0, 540.0, request.scale))
+        self.slide_info(request.slide)?;
+        let mut picture = blank_bitmap(720.0, 540.0, request.scale);
+        // A step in its first byte, so that a test can tell it from the built slide
+        if let Some(step) = request.step {
+            picture.rgba = picture.rgba.iter().enumerate().map(|(i, b)| if i == 0 { step as u8 } else { *b }).collect();
+        }
+        Ok(picture)
     }
 
     fn links(&self, index: u32) -> Vec<LinkRegion> {
@@ -518,6 +548,7 @@ impl SlideShow for FakeShow {
 }
 
 /// `fakeSheet`: two tabs, one hidden, and a block of 4 × 3 cells.
+#[derive(Clone)]
 pub struct FakeSheet {
     info: DocumentInfo,
     sheets: Vec<SheetSummary>,
@@ -526,6 +557,17 @@ pub struct FakeSheet {
     pub col_widths: Vec<f32>,
     pub objects: SheetObjects,
     pub recalculated: Arc<Mutex<Vec<Option<u32>>>>,
+    /// Rows and columns of a sheet of another size: each window then holds one cell, its first, with the text `r<row>`.
+    pub used: Option<(u32, u32)>,
+    /// Sheets after the first are damaged, which is found out when their sizes are read.
+    pub is_damaged: bool,
+    /// Windows are answered backwards and with a cell that was not asked for.
+    pub is_wild: bool,
+    /// The windows that were read, in order, and the sheets whose sizes were.
+    pub windows: Arc<Mutex<Vec<(u32, CellRange)>>>,
+    pub sized: Arc<Mutex<Vec<u32>>>,
+    on_window: Option<OnWindow>,
+    on_recalc: Option<OnRecalc>,
 }
 
 impl Default for FakeSheet {
@@ -541,6 +583,15 @@ impl Default for FakeSheet {
             col_widths: Vec::new(),
             objects: SheetObjects::default(),
             recalculated: Arc::default(),
+            // The small block, undamaged
+            used: None,
+            is_damaged: false,
+            is_wild: false,
+            windows: Arc::default(),
+            sized: Arc::default(),
+            // No script until a test sets one
+            on_window: None,
+            on_recalc: None,
         }
     }
 }
@@ -557,6 +608,29 @@ fn cell_text(row: u32, col: u32) -> String {
 }
 
 impl FakeSheet {
+    /// A sheet of this size, for scrolling.
+    #[must_use]
+    pub fn sized(rows: u32, cols: u32) -> Self {
+        Self { used: Some((rows, cols)), ..Self::default() }
+    }
+
+    /// Runs in every `window` before the answer is made: to block or fail.
+    #[must_use]
+    pub fn on_window(
+        mut self,
+        run: impl Fn(u32, CellRange) -> Result<(), EngineError> + Send + Sync + 'static,
+    ) -> Self {
+        self.on_window = Some(Arc::new(run));
+        self
+    }
+
+    /// Runs in every `recalc`.
+    #[must_use]
+    pub fn on_recalc(mut self, run: impl Fn(&CancelToken) -> Result<(), EngineError> + Send + Sync + 'static) -> Self {
+        self.on_recalc = Some(Arc::new(run));
+        self
+    }
+
     #[must_use]
     pub fn open(self) -> EngineDocument {
         EngineDocument::Sheet(Box::new(self))
@@ -603,7 +677,12 @@ impl SheetHandle for FakeSheet {
         vec![StyleRecord { font, fill: None, borders: Borders::default(), align, num_fmt: "General".into() }]
     }
 
-    fn geometry(&self, _sheet: u32) -> Result<SheetGeometry, EngineError> {
+    fn geometry(&self, sheet: u32) -> Result<SheetGeometry, EngineError> {
+        lock(&self.sized).push(sheet);
+        if self.is_damaged && sheet > 0 {
+            *lock(&self.warnings) = vec![Warning { code: WarningCode::SheetSkipped, count: 1 + sheet }];
+        }
+        let (used_rows, used_cols) = self.used.unwrap_or((4, 3));
         // Default sizes, one frozen row, the used block of 4 × 3
         Ok(SheetGeometry {
             col_widths_css: self.col_widths.clone(),
@@ -620,20 +699,42 @@ impl SheetHandle for FakeSheet {
             show_headings: true,
             right_to_left: false,
             zoom: 1.0,
-            used_rows: 4,
-            used_cols: 3,
+            used_rows,
+            used_cols,
         })
     }
 
-    fn window(&self, _sheet: u32, range: CellRange) -> Result<Vec<CellView>, EngineError> {
+    fn window(&self, sheet: u32, range: CellRange) -> Result<Vec<CellView>, EngineError> {
+        lock(&self.windows).push((sheet, range));
+        // The script first: it may block or fail
+        if let Some(run) = &self.on_window {
+            run(sheet, range)?;
+        }
+        let cell = |row, col, text, numeric| CellView {
+            row,
+            col,
+            text,
+            numeric,
+            color: None,
+            style_id: 0,
+            cf: None,
+            error: None,
+        };
+        // A large sheet: enough to see which windows are held
+        if self.used.is_some() {
+            return Ok(vec![cell(range.first_row, range.first_col, format!("r{}", range.first_row), false)]);
+        }
         let mut cells = Vec::new();
         // The cells of the block inside the range
         for row in range.first_row..=range.last_row.min(3) {
             for col in range.first_col..=range.last_col.min(2) {
                 // Numbers everywhere but in the header and the labels
-                let (text, numeric) = (cell_text(row, col), row > 0 && col > 0);
-                cells.push(CellView { row, col, text, numeric, color: None, style_id: 0, cf: None, error: None });
+                cells.push(cell(row, col, cell_text(row, col), row > 0 && col > 0));
             }
+        }
+        if self.is_wild {
+            cells.push(cell(100, 1, "9".into(), true));
+            cells.reverse();
         }
         Ok(cells)
     }
@@ -662,8 +763,8 @@ impl SheetHandle for FakeSheet {
         vec![entry("Summary", 1, OutlineKind::Sheet, 0, Vec::new())]
     }
 
-    fn recalc(&mut self, sheet: Option<u32>, _cancel: &CancelToken) -> Result<(), EngineError> {
+    fn recalc(&mut self, sheet: Option<u32>, cancel: &CancelToken) -> Result<(), EngineError> {
         lock(&self.recalculated).push(sheet);
-        Ok(())
+        self.on_recalc.as_ref().map_or(Ok(()), |run| run(cancel))
     }
 }

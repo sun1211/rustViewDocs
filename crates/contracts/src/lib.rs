@@ -8,6 +8,7 @@ mod engine;
 mod error;
 mod ids;
 mod models;
+mod picture;
 mod search;
 mod shared;
 mod sheet;
@@ -29,6 +30,7 @@ pub use models::{
     LinkRegion, LinkTarget, OpenLimits, OutlineItem, OutlineKind, OutlineTarget, PageLayoutMode, PaperTheme, Pos,
     RecentFile, ShowAction, TextRun, TextTurn, ViewSettings, Warning, WarningCode,
 };
+pub use picture::{Picture, PictureItem, PictureList};
 pub use search::{
     ChunkLocation, ChunkPart, DocumentCoverage, IndexState, PageRange, SearchFilters, SearchHit, SearchIndexInfo,
     SearchLimits, SearchRequest, SearchResponse, SearchScope, SearchSignal, Snippet, TextRange, ViewerFindOptions,

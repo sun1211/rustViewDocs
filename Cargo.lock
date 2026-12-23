@@ -3649,6 +3649,24 @@ dependencies = [
 [[package]]
 name = "vd-feature-render"
 version = "2.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vd-contracts",
+ "vd-doc-rules",
+ "vd-engine",
+ "vd-feature-documents",
+ "vd-feature-engine",
+ "vd-feature-interaction",
+ "vd-feature-recents",
+ "vd-feature-settings",
+ "vd-formats",
+ "vd-ipc",
+ "vd-kernel",
+ "vd-paged-view",
+ "vd-platform",
+ "vd-test-support",
+]
 
 [[package]]
 name = "vd-feature-search"
@@ -3683,6 +3701,26 @@ version = "2.0.0"
 [[package]]
 name = "vd-feature-view"
 version = "2.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vd-contracts",
+ "vd-doc-rules",
+ "vd-engine",
+ "vd-feature-documents",
+ "vd-feature-engine",
+ "vd-feature-interaction",
+ "vd-feature-recents",
+ "vd-feature-render",
+ "vd-feature-settings",
+ "vd-formats",
+ "vd-ipc",
+ "vd-kernel",
+ "vd-paged-view",
+ "vd-platform",
+ "vd-test-support",
+ "vd-viewer-model",
+]
 
 [[package]]
 name = "vd-formats"

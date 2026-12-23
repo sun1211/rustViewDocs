@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+#[derive(Clone)]
 struct Entry<V> {
     value: V,
     bytes: u64,
@@ -10,6 +11,7 @@ struct Entry<V> {
 }
 
 /// Values larger than the whole budget are never stored.
+#[derive(Clone)]
 pub struct LruCache<V> {
     entries: HashMap<String, Entry<V>>,
     /// Oldest first.
@@ -51,6 +53,12 @@ impl<V> LruCache<V> {
         }
         entry.stamp = self.clock;
         Some(&entry.value)
+    }
+
+    /// The value; recency does not change.
+    #[must_use]
+    pub fn peek(&self, key: &str) -> Option<&V> {
+        self.entries.get(key).map(|entry| &entry.value)
     }
 
     /// Cached? Recency does not change.

@@ -259,9 +259,10 @@ pub struct OpenLimits {
 }
 
 /// How pages are arranged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PageLayoutMode {
+    #[default]
     Continuous,
     Single,
     Facing,
