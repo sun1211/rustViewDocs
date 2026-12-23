@@ -147,6 +147,13 @@ fn a_shown_page_is_a_texture_and_the_app_keeps_no_bytes_of_it() {
     let count = |id: &str| window.query_all(by().predicate(|node| node.author_id() == Some(id))).count();
     // The page that failed has a frame and no pixels
     assert_eq!((count("page-frame"), count("page-canvas"), count("page-tile")), (2, 1, 1));
+    // It says so in the colour of an error, not that it still loads
+    let danger = vd_ui_kit::theme::ColorToken::Danger.color32(LOOK.theme);
+    let is_error = |shape: &eframe::egui::epaint::ClippedShape| match &shape.shape {
+        eframe::egui::Shape::Text(text) => text.galley.job.sections.iter().any(|part| part.format.color == danger),
+        _ => false,
+    };
+    assert!(window.output().shapes.iter().any(is_error));
     // The pixels left the picture with the upload: another kind of texture is not made any more (RS1)
     let documents = view.slice::<OpenDocuments>().unwrap();
     let picture = view.slice::<Pictures>().unwrap().get(documents.get(doc).unwrap(), &items[0]).unwrap();
