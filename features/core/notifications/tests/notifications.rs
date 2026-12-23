@@ -156,7 +156,7 @@ fn the_action_runs_its_command_once_and_closes_the_card() {
     assert_eq!(cards(&k), [card("n3", "second", 1)]);
     // The card is gone, so is its action; a card without an action only closes
     k.run(CommandRequest::of::<Act>("n1".to_owned())).unwrap();
-    assert_eq!(cards(&k).len(), 1);
+    assert_eq!(cards(&k), [card("n3", "second", 1)]);
     k.run(CommandRequest::of::<Act>("n3".to_owned())).unwrap();
     assert!(cards(&k).is_empty());
 }
