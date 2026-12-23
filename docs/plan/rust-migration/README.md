@@ -81,7 +81,7 @@ P4-12..14 ─► P5-08 full shell ─► P6 viewer screens ─► P7 shell and b
 | D4 | The engine runs in a child process `viewdocs --engine-host`, supervised with the `$SRC` restart policy (0 / 500 / 2000 ms, give up at the 4th exit within 60 s). Tests and `vd-dev` use it in process | `[F-DESK-12]`, `[F-DESK-194]`; a thread cannot be killed on a hang or OOM |
 | D5 | Oracle bar: strings, counts, indices and kinds equal; numbers within 1e-6; per image ≤ 0.1 % of pixels differ by more than 2 levels in a channel | V8 and Rust `std` already disagree in the last bit on up to 9 % of `sin`/`cos`/`exp` calls (measured, ARCHITECTURE §17.3) |
 | D6 | v2 reads and writes v1's `settings.json` in `dirs::config_dir()/ViewDocs`. Same app id `app.viewdocs.desktop`, product name `ViewDocs`, same file associations | no import step; downgrade possible |
-| D7 | Build on Linux x64 first (X11; Wayland best-effort), then macOS (arm64, x64) and Windows 10+ x64. macOS APIs, look and measurements stay `mac`; the P5–P8 gates end on `mac-primary` | owner, 2026-12-23: no Mac at hand |
+| D7 | Build on Windows 10+ x64 first, then macOS (arm64, x64) and Linux x64 (X11; Wayland best-effort). macOS APIs, look and P5–P8 gates stay `mac` | owner, 2026-12-23 |
 | D8 | Look = the design file (ARCHITECTURE §21). Visual bar: same window sizes. The **document area** is ≤ 0.4 % changed pixels vs `$SRC` (the `$SRC` baseline threshold). The **chrome** is ≤ 3 % at threshold 16. The owner looks at a side-by-side sheet | engine pixels must match; UI text rendering differs from Chromium |
 | D9 | Slide audio and video: the first version shows the poster frame and a play button that opens the media in the system player (from a temp copy that is deleted on close) | egui has no media player; `$SRC` has no desktop E2E for media, only `[F-UI-20]` |
 | D10 | Mobile and VS Code stay TypeScript on `main` and are later work (§6). `packages/*` and `apps/desktop` stay in the repo, because those apps import them | your scope |
@@ -108,18 +108,18 @@ Work can start without the answers; the last column is what happens until then.
 | L2 | `/W2` of vertical PDF fonts is read as `w1 vx vy` (ISO 32000-2); `$SRC` swaps `vx`, `vy` | owner, 2026-12-23 |
 | L3 | The PDF `sh` operator ignores the `/Background` of its shading (ISO 32000-2); `$SRC` paints it | owner, 2026-12-23 |
 | L4 | A hung engine is killed and restarted 5 s after its deadline (ARCHITECTURE §10); `$SRC` leaves it stuck | owner, 2026-12-23 |
+| L5 | One page cache of 192 MiB (P4-11); `$SRC` has two, 192 MiB in the UI and 64 MiB in the host | owner, 2026-12-23 |
+| L6 | "No console errors or page errors" is "no error-level log entry and no panic" (P5-06) | owner, 2026-12-23 |
+| L7 | Slide audio and video play in the system player, not inside the slide (D9, P6-06) | owner, 2026-12-23 |
+| L8 | `[F-DESK-101]` "every colour token as a CSS variable" is "every token is in the theme" (P7-04) | owner, 2026-12-23 |
+| L9 | `render-counts.test.tsx` counts frames and repaints (P7-07) | owner, 2026-12-23 |
 
 Candidates waiting for the owner. Each blocks the step named: that step cannot close until the owner decides
 (WORKFLOW §1, "stop early").
 
 | Candidate | Blocks |
 |---|---|
-| Slide media plays in the system player, not inside the slide (D9) | P6-06 |
-| One page cache of 192 MiB in place of `$SRC`'s two (192 MiB in the UI, 64 MiB in the host) | P4-11 |
 | File types shown by the OS get real names for PDF, vector and design files. `$SRC` registers them as `undefined (pdf)` (`KIND_NAMES` in `scripts/package.mjs` has only 3 kinds) | P8-03 |
-| The suite check "no console errors or page errors" becomes "no error-level log entry and no panic" | P5-06 |
-| `[F-DESK-101]` "every colour token as a CSS variable" becomes "every token is in the theme" | P7-04 |
-| `render-counts.test.tsx` (React render counts) becomes frame and repaint counts | P7-07 |
 | Not ported: the V8 code cache, asar, Electron fuses, the DevTools menu item, `embedded.test.tsx` (VS Code), and 2 cases of `photo-fixtures.test.ts` that test the TypeScript fixture builder itself | P3 phase gate, P10-07 |
 
 ## 5. `$SRC` fixes on `main` after `7ee47e8` that must be ported

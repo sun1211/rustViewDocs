@@ -1,6 +1,8 @@
 //! `KeyValueStore`: the contract over both, then the v1.0 `settings.json` behaviour of the file store.
 
 use std::path::Path;
+// Only the Unix test for a full disk starts a process
+#[cfg(unix)]
 use std::process::Command;
 
 use vd_contracts::EngineError;

@@ -59,35 +59,35 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P4-13 | `outline`, `links`, `slide-show` | any | M | P4-11, P2-06 | A9.5 A12 B:outline,links,slide-show R:service | TODO |
 | P4-14 | `search` feature: indexing, hybrid search, suggestions | any | M | P4-12, P4-13 | A10 B:search R:service | TODO |
 | P5-01 | Tokens, component styles, i18n catalogs, fonts, icons, light/dark | any | M | P0-08 | A14 A21 | CLOSED 81f3dc7 |
-| P5-02 | ui-kit part 1: controls, popovers, fields, menus, notifications, confirmations | linux | M | P5-01 | A7.3 R:widget | CLOSED 36b025e |
-| P5-03 | ui-kit part 2: bars, sidebar, tab strip, cell bar, dialogs, states, palette panel | linux | M | P5-02, P4-04 | A7.3 R:widget | TODO |
-| P5-04 | Texture painter, virtual page list, thumbnail list | linux | M | P5-01, P0-03, P4-02 | A9.3 A16 R:widget | TODO |
-| P5-05 | Minimal shell + composition root: one window, home, one page | linux | L | P4-11, P5-04, P5-02 | A7.3 A9.1 A9.6 A13 A18 | TODO |
-| P5-06 | Control channel, `e2e-client`, `xtask e2e`, fixtures, E2E report | linux | M | P5-05, P0-05, P0-06 | A17.4 | TODO |
-| P5-07 | Walking skeleton: home → open → exact page → restart → recent | linux | M | P5-06 | A7.3 A9.2 A9.3 | TODO |
-| P5-09 | Resource harness and early visual check | linux | M | P5-07, P0-08 | A16 A17.1 | TODO |
-| P5-08 | Full shell: menu bar, shortcuts, modals, drops, full screen, breakpoints | linux | L | P5-09, P5-03, P9-02, P4-12 | A7.3 A14 A9.6 B:shell R:widget | TODO |
-| P6-01 | Paged screen (Word): pager, thumbnails, zoom, tiles, layouts, paper, properties | linux | M | P5-08, P2-04 | A7.3 A9.3 B:view,render R:ui | TODO |
-| P6-02 | Outline, links, text selection + copy, markup and field codes | linux | M | P6-01, P4-13 | A7.3 A9.5 B:outline,links,selection R:ui | TODO |
-| P6-03 | Find bar | linux | M | P6-01 | A7.3 B:find R:ui | TODO |
-| P6-04 | PDF, vector and design screens | linux | M | P6-02, P6-03, P3-04, P3-07 | A7.3 B:view R:ui | TODO |
-| P6-05 | Sheet screen + grid painter | linux | M | P6-03, P2-08 | A7.3 A9.4 B:sheet R:ui | TODO |
-| P6-06 | Slides screen, slide grid, notes, slide show, media | linux | M | P6-03, P4-13 | A7.3 A9.5 B:slide-show R:ui | TODO |
-| P6-07 | Document tabs | linux | M | P6-04, P6-05, P6-06 | A7.3 B:documents R:ui | TODO |
-| P6-08 | Search palette, outline filter, home filter | linux | M | P6-07, P4-14 | A7.3 B:search R:ui | TODO |
-| P7-01 | Home, open, drops, routing, title, recents, menu, launch arguments, single instance | linux | M | P6-08, P2-05 | A9.1 A9.2 B:documents,recents R:ui | TODO |
-| P7-02 | Errors, limits, file changed, full screen, engine crash recovery | linux | L | P7-01 | A9.5 A10 A11 B:engine,documents R:ui | TODO |
-| P7-03 | Dialogs and notifications | linux | M | P7-01 | A7.3 B:interaction,notifications R:ui | TODO |
-| P7-04 | Responsive layouts, design tokens, themes, reduced motion | linux | M | P7-01 | A7.3 A14 R:ui | TODO |
-| P7-05 | Keyboard and accessibility | linux | M | P7-03, P7-04 | A7.3 A14 R:ui | TODO |
-| P7-06 | Pixel-exact display at 1×, 2× and fractional scales | linux | M | P7-04 | A9.3 R:ui | TODO |
+| P5-02 | ui-kit part 1: controls, popovers, fields, menus, notifications, confirmations | win | M | P5-01 | A7.3 R:widget | CLOSED 36b025e |
+| P5-03 | ui-kit part 2: bars, sidebar, tab strip, cell bar, dialogs, states, palette panel | win | M | P5-02, P4-04 | A7.3 R:widget | TODO |
+| P5-04 | Texture painter, virtual page list, thumbnail list | win | M | P5-01, P0-03, P4-02 | A9.3 A16 R:widget | TODO |
+| P5-05 | Minimal shell + composition root: one window, home, one page | win | L | P4-11, P5-04, P5-02 | A7.3 A9.1 A9.6 A13 A18 | TODO |
+| P5-06 | Control channel, `e2e-client`, `xtask e2e`, fixtures, E2E report | win | M | P5-05, P0-05, P0-06 | A17.4 | TODO |
+| P5-07 | Walking skeleton: home → open → exact page → restart → recent | win | M | P5-06 | A7.3 A9.2 A9.3 | TODO |
+| P5-09 | Resource harness and early visual check | win | M | P5-07, P0-08 | A16 A17.1 | TODO |
+| P5-08 | Full shell: menu bar, shortcuts, modals, drops, full screen, breakpoints | win | L | P5-09, P5-03, P9-01, P4-12 | A7.3 A14 A9.6 B:shell R:widget | TODO |
+| P6-01 | Paged screen (Word): pager, thumbnails, zoom, tiles, layouts, paper, properties | win | M | P5-08, P2-04 | A7.3 A9.3 B:view,render R:ui | TODO |
+| P6-02 | Outline, links, text selection + copy, markup and field codes | win | M | P6-01, P4-13 | A7.3 A9.5 B:outline,links,selection R:ui | TODO |
+| P6-03 | Find bar | win | M | P6-01 | A7.3 B:find R:ui | TODO |
+| P6-04 | PDF, vector and design screens | win | M | P6-02, P6-03, P3-04, P3-07 | A7.3 B:view R:ui | TODO |
+| P6-05 | Sheet screen + grid painter | win | M | P6-03, P2-08 | A7.3 A9.4 B:sheet R:ui | TODO |
+| P6-06 | Slides screen, slide grid, notes, slide show, media | win | M | P6-03, P4-13 | A7.3 A9.5 B:slide-show R:ui | TODO |
+| P6-07 | Document tabs | win | M | P6-04, P6-05, P6-06 | A7.3 B:documents R:ui | TODO |
+| P6-08 | Search palette, outline filter, home filter | win | M | P6-07, P4-14 | A7.3 B:search R:ui | TODO |
+| P7-01 | Home, open, drops, routing, title, recents, menu, launch arguments, single instance | win | M | P6-08, P2-05 | A9.1 A9.2 B:documents,recents R:ui | TODO |
+| P7-02 | Errors, limits, file changed, full screen, engine crash recovery | win | L | P7-01 | A9.5 A10 A11 B:engine,documents R:ui | TODO |
+| P7-03 | Dialogs and notifications | win | M | P7-01 | A7.3 B:interaction,notifications R:ui | TODO |
+| P7-04 | Responsive layouts, design tokens, themes, reduced motion | win | M | P7-01 | A7.3 A14 R:ui | TODO |
+| P7-05 | Keyboard and accessibility | win | M | P7-03, P7-04 | A7.3 A14 R:ui | TODO |
+| P7-06 | Pixel-exact display at 1×, 2× and fractional scales | win | M | P7-04 | A9.3 R:ui | TODO |
 | P7-07 | Memory release and time budgets in the app | mac | M | P7-02, P3-09 | A9.5 A16 B:render,engine R:ui | TODO |
 | P8-01 | `$SRC` screenshots of every state (light, dark) | mac | S | P0-06 | A17.1 | GAP BLOCKED: needs a Mac, none is connected; its baselines come from P5-09, which is not done |
 | P8-02 | Visual parity: `08-visual` + every state | mac | M | P8-01, P7-05, P7-06, P7-07 | A14 A17.1 | TODO |
 | P8-03 | macOS integration: app menu, Finder open, document types, signing-ready bundle | mac | M | P7-07, P4-07 | A7.4 A13 | TODO |
 | P8-04 | VoiceOver and keyboard-only pass | mac | M | P8-02 | A14 | TODO |
 | P8-05 | Owner visual sign-off | owner | S | P8-03, P8-04 | — | TODO |
-| P9-01 | Windows platform backends | win | L | P7-07 | A7.4 A10 R:platform | TODO |
+| P9-01 | Windows platform backends | win | L | P3-08, P4-08 | A7.4 A10 R:platform | TODO |
 | P9-02 | Linux platform backends | linux | L | P3-08, P4-08 | A7.4 A10 R:platform | TODO |
 | P9-03 | Every E2E spec on Windows | win | M | P9-01, P8-02 | A17.4 | TODO |
 | P9-04 | Every E2E spec on Linux | linux | M | P9-02, P8-02 | A17.4 | TODO |
