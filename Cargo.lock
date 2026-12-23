@@ -3600,6 +3600,27 @@ dependencies = [
 [[package]]
 name = "vd-feature-find"
 version = "2.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vd-contracts",
+ "vd-doc-rules",
+ "vd-engine",
+ "vd-feature-documents",
+ "vd-feature-interaction",
+ "vd-feature-notifications",
+ "vd-feature-recents",
+ "vd-feature-selection",
+ "vd-feature-settings",
+ "vd-feature-sheet",
+ "vd-feature-view",
+ "vd-formats",
+ "vd-grid-view",
+ "vd-kernel",
+ "vd-platform",
+ "vd-search",
+ "vd-test-support",
+]
 
 [[package]]
 name = "vd-feature-interaction"
@@ -3675,6 +3696,25 @@ version = "2.0.0"
 [[package]]
 name = "vd-feature-selection"
 version = "2.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vd-contracts",
+ "vd-doc-rules",
+ "vd-engine",
+ "vd-feature-documents",
+ "vd-feature-find",
+ "vd-feature-interaction",
+ "vd-feature-notifications",
+ "vd-feature-recents",
+ "vd-feature-settings",
+ "vd-feature-view",
+ "vd-formats",
+ "vd-grid-view",
+ "vd-kernel",
+ "vd-platform",
+ "vd-test-support",
+]
 
 [[package]]
 name = "vd-feature-settings"
@@ -3693,6 +3733,25 @@ dependencies = [
 [[package]]
 name = "vd-feature-sheet"
 version = "2.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vd-contracts",
+ "vd-doc-rules",
+ "vd-engine",
+ "vd-feature-documents",
+ "vd-feature-interaction",
+ "vd-feature-notifications",
+ "vd-feature-recents",
+ "vd-feature-selection",
+ "vd-feature-settings",
+ "vd-feature-view",
+ "vd-formats",
+ "vd-grid-view",
+ "vd-kernel",
+ "vd-platform",
+ "vd-test-support",
+]
 
 [[package]]
 name = "vd-feature-slide-show"
