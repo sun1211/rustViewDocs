@@ -1298,6 +1298,7 @@ mod render {
         path.line_to(x + w, y);
         path.line_to(x + w, y + h);
         path.line_to(x, y + h);
+        // Closed, so it fills as a rectangle
         path.close();
         path
     }
