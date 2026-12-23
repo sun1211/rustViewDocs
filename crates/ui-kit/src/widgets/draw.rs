@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use eframe::egui::accesskit::{Node, Role};
+use eframe::egui::epaint::RoundedRect;
 use eframe::egui::epaint::Shadow;
+use eframe::egui::epaint::tessellator::path::rounded_rectangle;
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use eframe::egui::{
     Align, Color32, CornerRadius, Frame, Galley, Id, InnerResponse, Layout, Painter, Pos2, Rect, Response, Sense,
@@ -12,7 +14,8 @@ use eframe::egui::{
 
 use super::css::{Css, font_id};
 use super::{Look, TestId};
-use crate::style::Line;
+use crate::style::app::DASH_WIDTHS;
+use crate::style::{Line, LineStyle};
 use crate::theme::{DEVICE_PIXEL, FOCUS_RING_COLOR, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MS_PER_S, TRANSITION_MS};
 
 /// A rectangle moved to whole device pixels, so hairlines stay sharp at every scale.
@@ -25,6 +28,34 @@ pub(crate) fn snap(rect: Rect, scale: f32) -> Rect {
 fn border(rect: Rect, radius: CornerRadius, line: Line, color: Color32, scale: f32) -> Shape {
     let width = (line.width * scale).floor().max(DEVICE_PIXEL) / scale;
     Shape::Rect(eframe::egui::epaint::RectShape::stroke(rect, radius, Stroke::new(width, color), StrokeKind::Inside))
+}
+
+/// The lines along the top and the bottom edge of a strip.
+fn edge_shapes(rect: Rect, css: &Css, look: Look, scale: f32) -> impl Iterator<Item = Shape> {
+    let [top, bottom] = css.edges();
+    // Like a border: inside, and a whole number of device pixels
+    let line = move |line: Line, place: fn(Rect, f32) -> Rect| {
+        let width = (line.width * scale).floor().max(DEVICE_PIXEL) / scale;
+        let color = super::css::color(Some(line.paint), look);
+        Shape::rect_filled(place(rect, width), CornerRadius::ZERO, color)
+    };
+    // A line inside the box, at its edge
+    let top = top.map(|found| line(found, |rect, width| rect.with_max_y(rect.top() + width)));
+    let bottom = bottom.map(|found| line(found, |rect, width| rect.with_min_y(rect.bottom() - width)));
+    top.into_iter().chain(bottom)
+}
+
+/// A dashed border inside `rect`, with the dashes of a browser.
+fn dashed_border(rect: Rect, radius: CornerRadius, line: Line, color: Color32, scale: f32) -> Shape {
+    let width = (line.width * scale).floor().max(DEVICE_PIXEL) / scale;
+    // Along the middle of the line
+    let mut path = Vec::new();
+    let middle = rect.shrink(width / 2.0);
+    rounded_rectangle(&mut path, RoundedRect::new(middle, radius));
+    // Back to the first point, or one side would stay open
+    path.extend(path.first().copied());
+    let dash = width * DASH_WIDTHS;
+    Shape::Vec(Shape::dashed_line(&path, Stroke::new(width, color), dash, dash))
 }
 
 /// The shadows, fill and border of a box.
@@ -43,8 +74,15 @@ pub(crate) fn box_shapes(rect: Rect, css: &Css, look: Look, scale: f32) -> Vec<S
         Shape::from(shadow.as_shape(rect, radius))
     });
     let fill = Shape::rect_filled(rect, radius, css.fill(look));
-    let line = css.border().map(|line| border(rect, radius, line, super::css::color(Some(line.paint), look), scale));
-    shadows.chain([fill]).chain(line).collect()
+    let line = css.border().map(|line| {
+        let color = super::css::color(Some(line.paint), look);
+        // The drop zone alone is dashed
+        match line.style {
+            LineStyle::Dashed => dashed_border(rect, radius, line, color, scale),
+            LineStyle::Solid => border(rect, radius, line, color, scale),
+        }
+    });
+    shadows.chain([fill]).chain(line).chain(edge_shapes(rect, css, look, scale)).collect()
 }
 
 pub(crate) fn paint_box(painter: &Painter, rect: Rect, css: &Css, look: Look) {
@@ -64,17 +102,25 @@ pub(crate) fn paint_focus_ring(ui: &Ui, response: &Response, css: &Css, look: Lo
     ui.painter().rect_stroke(rect, radius, stroke, StrokeKind::Outside);
 }
 
-/// Text laid out in the font and colour of `css`, wrapped at `width`; with `rows` it ends in "…".
-pub(crate) fn layout_text(ui: &Ui, css: &Css, look: Look, text: &str, width: f32, rows: Option<usize>) -> Arc<Galley> {
+/// The font, colour and line height of `css` as `egui` takes them.
+pub(crate) fn text_format(css: &Css, look: Look) -> TextFormat {
     let font = css.font();
-    let format = TextFormat {
+    TextFormat {
         font_id: font_id(font),
         color: css.ink(look),
         // CSS centres the glyphs in the line height
         line_height: Some(font.line),
         valign: Align::Center,
+        // Labels in capitals are spaced
+        extra_letter_spacing: css.letter_spacing(),
+        italics: font.italic,
         ..Default::default()
-    };
+    }
+}
+
+/// Text laid out in the font and colour of `css`, wrapped at `width`; with `rows` it ends in "…".
+pub(crate) fn layout_text(ui: &Ui, css: &Css, look: Look, text: &str, width: f32, rows: Option<usize>) -> Arc<Galley> {
+    let (font, format) = (css.font(), text_format(css, look));
     let mut job = LayoutJob::single_section(text.to_owned(), format);
     // One row is cut anywhere; wrapped text breaks between words where it can
     job.wrap = TextWrapping {

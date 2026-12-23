@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 vd-contracts = { path = "../contracts" }
 vd-kernel = { path = "../kernel" }
+vd-grid-view = { path = "../../libs/grid-view" }
 vd-paged-view = { path = "../../libs/paged-view" }
 vd-viewer-model = { path = "../../libs/viewer-model" }
 eframe = { workspace = true }

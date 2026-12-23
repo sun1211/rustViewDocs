@@ -1,0 +1,153 @@
+//! The parts of the slide show (port of `$SRC` `components/slideshow-parts.tsx`): the control bar over the stage and the
+//! grid of all slides.
+
+use eframe::egui::accesskit::Role;
+use eframe::egui::{Margin, Rect, ScrollArea, TextureHandle, Ui, pos2, vec2};
+use vd_contracts::SizePt;
+use vd_kernel::i18n::{Param, t};
+
+use super::button::{IconButtonPlace, render_icon_button_on};
+use super::css::{Css, px};
+use super::draw::{layout_line, note, paint_box, paint_text};
+use super::layout::{keep_size, known_size, row_in};
+use super::{IconButton, Look, TestId};
+use crate::icons::IconName;
+use crate::paged_list::PageNoun;
+use crate::style::app::SLIDE_SHAPE;
+use crate::style::{
+    VD_ICON, VD_ICONBTN, VD_SHOWBAR, VD_SHOWBAR_ICONBTN, VD_SHOWBAR_ICONBTN_HOVER, VD_SLIDEGRID, VD_SLIDEGRID_THUMB,
+    VD_THUMB,
+};
+use crate::thumbnails::{Item, ThumbnailsShown, render_thumbnail, wanted};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlideShowEvent {
+    Previous,
+    Next,
+    Exit,
+}
+
+/// Previous, "5 / 30", next and exit at the lower edge of the stage. When it hides is the slide show's to say.
+pub fn render_show_bar(ui: &mut Ui, look: Look, stage: Rect, page: u32, total: u32) -> Option<SlideShowEvent> {
+    let css = Css::new(&[&VD_SHOWBAR]);
+    let id = ui.scope_id().with("show-bar-width");
+    let inset = css.inset();
+    let size = vec2(known_size(ui, id).x, Css::new(&[&VD_ICONBTN]).height()) + inset.sum();
+    // In the middle, a little above the edge
+    let bottom = stage.bottom() - px(VD_SHOWBAR.bottom());
+    let rect = Rect::from_min_size(pos2(stage.center().x - size.x / 2.0, bottom - size.y), size);
+    paint_box(ui.painter(), rect, &css, look);
+    note(ui, rect, &TestId::from("show-bar"), Role::Toolbar, &t("ui.show.controls", &[]));
+    // The buttons inside the pill
+    let mut row = ui.new_child(row_in(rect - inset));
+    row.spacing_mut().item_spacing = vec2(css.gap(), 0.0);
+    let event = render_show_controls(&mut row, look, &css, page, total);
+    keep_size(ui, id, vec2(row.min_rect().width(), 0.0));
+    event
+}
+
+fn render_show_controls(ui: &mut Ui, look: Look, css: &Css, page: u32, total: u32) -> Option<SlideShowEvent> {
+    // Light on the dark stage in both themes
+    let place = IconButtonPlace {
+        css: Css::new(&[&VD_ICONBTN, &VD_SHOWBAR_ICONBTN]),
+        hover: Css::new(&[&VD_SHOWBAR_ICONBTN_HOVER]),
+        icon: Css::new(&[&VD_ICON]).width(),
+    };
+    let button = |ui: &mut Ui, id: &'static str, icon, key: &str, shortcut| {
+        let button = IconButton::new(id, icon, t(key, &[])).shortcut(shortcut);
+        render_icon_button_on(ui, look, &button, Some(&place)).clicked()
+    };
+    let previous = button(ui, "show-previous", IconName::Left, "ui.show.previous", "←");
+    let numbers = [("current", Param::Int(i64::from(page))), ("total", Param::Int(i64::from(total)))];
+    let text = t("ui.show.count", &numbers);
+    let galley = layout_line(ui, css, look, &text);
+    let (rect, _) = ui.allocate_exact_size(galley.size(), eframe::egui::Sense::hover());
+    paint_text(ui.painter(), rect.min, galley);
+    note(ui, rect, &TestId::from("show-count"), Role::Label, &text);
+    // The number stands between the two steps
+    let next = button(ui, "show-next", IconName::Right, "ui.show.next", "→");
+    let exit = button(ui, "show-exit", IconName::Close, "ui.show.exit", "Esc");
+    // One click at most is of this frame
+    let events = [(previous, SlideShowEvent::Previous), (next, SlideShowEvent::Next), (exit, SlideShowEvent::Exit)];
+    events.into_iter().find(|(clicked, _)| *clicked).map(|(_, event)| event)
+}
+
+/// All slides at once.
+#[derive(Debug, Clone, Copy)]
+pub struct SlideGrid<'a> {
+    pub sizes: &'a [SizePt],
+    pub current: u32,
+    /// Slides that are hidden in the show, by index; may be shorter than `sizes`
+    pub hidden: &'a [bool],
+}
+
+/// The columns of the grid: as many as fit at their smallest width, and each as wide as that leaves.
+struct Columns {
+    count: usize,
+    width: f32,
+}
+
+fn columns(css: &Css, room: f32) -> Columns {
+    let step = css.column_min() + css.gap();
+    // One column also in a very narrow window
+    let count = ((room + css.gap()) / step).floor() as usize;
+    let count = count.max(1);
+    Columns { count, width: ((room + css.gap()) / count as f32 - css.gap()).max(0.0) }
+}
+
+/// The slides in rows. `texture` gives the bitmap of a slide once it is there; only those in view are wanted.
+pub fn render_slide_grid<'t>(
+    ui: &mut Ui,
+    look: Look,
+    grid: &SlideGrid<'_>,
+    texture: &dyn Fn(u32) -> Option<&'t TextureHandle>,
+) -> ThumbnailsShown {
+    let css = Css::new(&[&VD_SLIDEGRID]);
+    let inset = css.inset();
+    let outer = ui.available_rect_before_wrap();
+    note(ui, outer, &TestId::from("slide-grid"), Role::ListBox, &t("ui.slide-grid.label", &[]));
+    let columns = columns(&css, outer.width() - inset.sum().x);
+    let cell = Css::new(&[&VD_THUMB, &VD_SLIDEGRID_THUMB]);
+    let around = cell.inset().sum();
+    // Every cell is as high as a slide of the usual shape with its number
+    let picture = columns.width - around.x;
+    let height = picture * SLIDE_SHAPE + around.y + cell.gap() + cell.font().line;
+    // The last row may be short
+    let rows = grid.sizes.len().div_ceil(columns.count);
+    let area = ScrollArea::vertical().id_salt("slide-grid").auto_shrink(false).content_margin(Margin::ZERO);
+    let shown = area.show(ui, |ui| {
+        // A row with the gap below it
+        let step = height + css.gap();
+        let all = rows as f32 * step - css.gap() + inset.sum().y;
+        let (whole, _) = ui.allocate_exact_size(vec2(outer.width(), all.max(0.0)), eframe::egui::Sense::hover());
+        let mut out = ThumbnailsShown::default();
+        let origin = whole.min + vec2(f32::from(inset.left), f32::from(inset.top));
+        let place = |at: usize| {
+            let (column, row) = ((at % columns.count) as f32, (at / columns.count) as f32);
+            let corner = origin + vec2(column * (columns.width + css.gap()), row * step);
+            Rect::from_min_size(corner, vec2(columns.width, height))
+        };
+        // Out of view a slide is neither drawn nor wanted
+        let seen = (0u32..).zip(grid.sizes).map(|(index, size)| (index, size, place(index as usize)));
+        let seen: Vec<_> = seen.filter(|(_, _, rect)| ui.is_rect_visible(*rect)).collect();
+        for (index, size, rect) in seen {
+            // The same picture as in the sidebar, only larger
+            let item = Item {
+                index,
+                size: *size,
+                rect,
+                width: picture,
+                noun: PageNoun::Slide,
+                current: index == grid.current,
+                hidden: grid.hidden.get(index as usize).copied().unwrap_or_default(),
+                node: ("slide-grid-item", Role::ListBoxOption),
+            };
+            // Told also while its bitmap is there, so that it is kept
+            out.wanted.extend(wanted(ui, &item));
+            let clicked = ui.push_id(index, |ui| render_thumbnail(ui, look, &item, texture(index))).inner;
+            out.selected = out.selected.or(clicked.then_some(index));
+        }
+        out
+    });
+    shown.inner
+}

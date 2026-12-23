@@ -2,6 +2,7 @@
 
 pub mod assets;
 pub mod comments;
+pub mod design;
 pub mod files;
 pub mod i18n;
 pub mod layers;

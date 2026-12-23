@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use xtask::{assets, comments, files, i18n, layers, trace, ui_rule};
+use xtask::{assets, comments, design, files, i18n, layers, trace, ui_rule};
 
-const USAGE: &str = "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | clean";
+const USAGE: &str = "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | design | clean";
 
 /// The workspace root: the parent of this crate's folder.
 fn root() -> PathBuf {
@@ -95,6 +95,22 @@ fn run_release_check() -> Result<(), String> {
     report("release", tree.lines().count(), "dependency lines", &found)
 }
 
+/// The design sheet: the gallery draws the pictures, then they are put next to the design.
+fn run_design() -> Result<(), String> {
+    let folder = root().join("target").join("design");
+    // Pictures of components that are gone would stay in the sheet
+    if folder.exists() {
+        std::fs::remove_dir_all(&folder).map_err(|e| e.to_string())?;
+    }
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let path = folder.to_string_lossy();
+    cargo(&["run", "--quiet", "-p", "vd-ui-kit", "--example", "kit-gallery", "--", "--sheet", &path])?;
+    // The pictures decide which rows there are
+    let count = design::write(&root(), &folder).map_err(|e| e.to_string())?;
+    println!("design: {count} components, light and dark: {}", folder.join("sheet.html").display());
+    Ok(())
+}
+
 /// Removes build output (`target/`), which fills the small project disk.
 fn run_clean() -> Result<(), String> {
     cargo(&["clean"])
@@ -126,6 +142,7 @@ fn main() -> ExitCode {
         "i18n" => run_i18n(),
         "assets" => run_assets(),
         "trace" => run_trace(),
+        "design" => run_design(),
         "clean" => run_clean(),
         _ => Err(USAGE.to_owned()),
     };

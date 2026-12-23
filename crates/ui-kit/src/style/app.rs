@@ -3,8 +3,24 @@
 
 use eframe::egui::{Color32, Pos2, Rect};
 
-use super::{Decl, Font, Len, Paint, Rule};
-use crate::theme::{ColorToken, RADIUS_PILL, Rgba, SHADOW_PAGE, STATUSBAR_H, Z_POPOVER, Z_TOAST};
+use super::{Decl, Font, Len, Line, LineStyle, Paint, Rule};
+use crate::theme::{
+    ColorToken, RADIUS_LG, RADIUS_PILL, RADIUS_SM, RADIUS_XL, Rgba, SHADOW_MODAL, SHADOW_PAGE, STATUSBAR_H, Z_POPOVER,
+    Z_TOAST,
+};
+
+/// A hairline, the edge of most boxes.
+const HAIRLINE: Line = Line { width: 1.0, style: LineStyle::Solid, paint: Paint::Token(ColorToken::Border) };
+/// The edge of fields.
+const STRONG_LINE: Line = Line { width: 1.0, style: LineStyle::Solid, paint: Paint::Token(ColorToken::BorderStrong) };
+
+const fn sans(weight: u16, size: f32, line: f32) -> Font {
+    Font { italic: false, weight, size, line, mono: false }
+}
+
+const fn muted() -> Decl {
+    Decl::Color(Paint::Token(ColorToken::TextMuted))
+}
 
 /// `.vd-pop`: the panel under a trigger.
 pub const VD_POP: Rule = Rule {
@@ -113,6 +129,348 @@ pub const VD_THUMB_CANVAS: Rule = Rule {
     decls: &[Decl::Radius([2.0, 2.0, 2.0, 2.0]), Decl::Background(Paint::Token(ColorToken::Page))],
 };
 
+// Bars
+
+/// `.vd-topbar .vd-file`: a long name does not push the tools away.
+pub const VD_TOPBAR_FILE: Rule =
+    Rule { selector: ".vd-topbar .vd-file", decls: &[Decl::MaxWidth(Len::Min { px: 360.0, percent: 40.0 })] };
+
+/// `.vd-topbar,.vd-search,.vd-banner` below 768 px: full width and flat.
+pub const VD_BAR_PHONE: Rule = Rule {
+    selector: ".vd-topbar,.vd-search,.vd-banner",
+    decls: &[
+        Decl::Margin([Len::Px(0.0), Len::Px(0.0), Len::Px(0.0), Len::Px(0.0)]),
+        Decl::Border(None),
+        Decl::BorderBottom(HAIRLINE),
+        Decl::Radius([0.0, 0.0, 0.0, 0.0]),
+        Decl::Shadow(&[]),
+    ],
+};
+
+/// `.vd-btn[data-testid=present-button]`: the numbers `top-bar.tsx` writes on the button.
+pub const VD_PRESENT: Rule = Rule {
+    selector: ".vd-btn[data-testid=present-button]",
+    decls: &[Decl::Height(Len::Px(32.0)), Decl::Margin([Len::Px(0.0), Len::Px(4.0), Len::Px(0.0), Len::Px(4.0)])],
+};
+
+/// `.vd-search__suggest`: "Did you mean" next to "No results".
+pub const VD_SEARCH_SUGGEST: Rule =
+    Rule { selector: ".vd-search__suggest", decls: &[Decl::Gap(6.0), muted(), Decl::Font(sans(400, 13.0, 20.0))] };
+
+/// `.vd-search__suggestion`
+pub const VD_SEARCH_SUGGESTION: Rule = Rule {
+    selector: ".vd-search__suggestion",
+    decls: &[
+        Decl::Height(Len::Px(24.0)),
+        Decl::Padding([0.0, 8.0, 0.0, 8.0]),
+        Decl::Border(Some(HAIRLINE)),
+        Decl::Radius([RADIUS_PILL, RADIUS_PILL, RADIUS_PILL, RADIUS_PILL]),
+        Decl::Background(Paint::Transparent),
+        Decl::Color(Paint::Token(ColorToken::Accent)),
+        Decl::Font(sans(500, 13.0, 20.0)),
+    ],
+};
+
+/// `.vd-search__suggestion:hover`
+pub const VD_SEARCH_SUGGESTION_HOVER: Rule =
+    Rule { selector: ".vd-search__suggestion:hover", decls: &[Decl::Background(Paint::Token(ColorToken::AccentTint))] };
+
+/// `.vd-banner`: a strip under the top bar with one action.
+pub const VD_BANNER: Rule = Rule {
+    selector: ".vd-banner",
+    decls: &[
+        Decl::Gap(12.0),
+        Decl::Margin([Len::Px(8.0), Len::Px(8.0), Len::Px(0.0), Len::Px(8.0)]),
+        Decl::Padding([6.0, 12.0, 6.0, 12.0]),
+        Decl::Background(Paint::Token(ColorToken::AccentTint)),
+        Decl::Color(Paint::Token(ColorToken::Text)),
+        Decl::Border(Some(HAIRLINE)),
+        Decl::Radius([RADIUS_LG, RADIUS_LG, RADIUS_LG, RADIUS_LG]),
+        Decl::Font(sans(400, 13.0, 20.0)),
+    ],
+};
+
+/// `.vd-banner .vd-btn`
+pub const VD_BANNER_BTN: Rule = Rule { selector: ".vd-banner .vd-btn", decls: &[Decl::Height(Len::Px(28.0))] };
+
+/// `.vd-outline__filter`
+pub const VD_OUTLINE_FILTER: Rule =
+    Rule { selector: ".vd-outline__filter", decls: &[Decl::Padding([8.0, 8.0, 4.0, 8.0])] };
+
+/// `.vd-outline__filterfield`
+pub const VD_OUTLINE_FILTERFIELD: Rule = Rule {
+    selector: ".vd-outline__filterfield",
+    decls: &[
+        Decl::Width(Len::Percent(100.0)),
+        Decl::Height(Len::Px(30.0)),
+        Decl::Padding([0.0, 10.0, 0.0, 10.0]),
+        Decl::Border(Some(STRONG_LINE)),
+        Decl::Radius([RADIUS_SM, RADIUS_SM, RADIUS_SM, RADIUS_SM]),
+        Decl::Background(Paint::Token(ColorToken::Topbar)),
+        Decl::Color(Paint::Token(ColorToken::Text)),
+        Decl::Font(sans(400, 13.0, 20.0)),
+    ],
+};
+
+/// `.vd-outline__filterfield:focus,.vd-recent__filter:focus`
+pub const VD_FILTERFIELD_FOCUS: Rule = Rule {
+    selector: ".vd-outline__filterfield:focus,.vd-recent__filter:focus",
+    decls: &[Decl::BorderColor(Paint::Token(ColorToken::Accent))],
+};
+
+/// `.vd-recent__filter`
+pub const VD_RECENT_FILTER: Rule = Rule {
+    selector: ".vd-recent__filter",
+    decls: &[
+        Decl::Width(Len::Percent(100.0)),
+        Decl::Height(Len::Px(30.0)),
+        Decl::Padding([0.0, 10.0, 0.0, 10.0]),
+        Decl::Border(Some(STRONG_LINE)),
+        Decl::Radius([RADIUS_SM, RADIUS_SM, RADIUS_SM, RADIUS_SM]),
+        Decl::Background(Paint::Token(ColorToken::Topbar)),
+        Decl::Color(Paint::Token(ColorToken::Text)),
+        Decl::Font(sans(400, 13.0, 20.0)),
+        Decl::Margin([Len::Px(0.0), Len::Px(0.0), Len::Px(4.0), Len::Px(0.0)]),
+    ],
+};
+
+/// `.vd-doctab` below 768 px.
+pub const VD_DOCTAB_PHONE: Rule = Rule {
+    selector: ".vd-doctab",
+    decls: &[Decl::Flex(super::Flex::Basis { grow: 0.0, shrink: 1.0, px: 140.0 }), Decl::MinWidth(Len::Px(80.0))],
+};
+
+/// `.vd-state__detail`
+pub const VD_STATE_DETAIL: Rule = Rule {
+    selector: ".vd-state__detail",
+    decls: &[
+        Decl::Margin([Len::Px(0.0), Len::Px(0.0), Len::Px(0.0), Len::Px(0.0)]),
+        muted(),
+        Decl::MaxWidth(Len::Px(420.0)),
+    ],
+};
+
+/// `.vd-skeleton`: the page that stands there while a file opens.
+pub const VD_SKELETON: Rule = Rule {
+    selector: ".vd-skeleton",
+    decls: &[
+        Decl::Width(Len::Min { px: 560.0, percent: 80.0 }),
+        Decl::Background(Paint::Token(ColorToken::Page)),
+        Decl::Shadow(SHADOW_PAGE),
+        Decl::Padding([48.0, 56.0, 48.0, 56.0]),
+    ],
+};
+
+/// `.vd-sidebar.is-drawer`: over the canvas, full height and flat.
+pub const VD_SIDEBAR_DRAWER: Rule = Rule {
+    selector: ".vd-sidebar.is-drawer",
+    decls: &[
+        Decl::Margin([Len::Px(0.0), Len::Px(0.0), Len::Px(0.0), Len::Px(0.0)]),
+        Decl::Border(None),
+        Decl::Background(Paint::Token(ColorToken::Topbar)),
+        Decl::Radius([0.0, RADIUS_LG, RADIUS_LG, 0.0]),
+        Decl::Shadow(SHADOW_MODAL),
+    ],
+};
+
+// Dialogs
+
+/// `.vd-modal--wide`: for lists and tables.
+pub const VD_MODAL_WIDE: Rule = Rule { selector: ".vd-modal--wide", decls: &[Decl::Width(Len::Px(480.0))] };
+
+/// `.vd-modal ul`
+pub const VD_MODAL_UL: Rule = Rule {
+    selector: ".vd-modal ul",
+    decls: &[Decl::Margin([Len::Px(0.0), Len::Px(0.0), Len::Px(16.0), Len::Px(0.0)]), Decl::PaddingLeft(20.0), muted()],
+};
+
+/// `.vd-modal dl`: two columns.
+pub const VD_MODAL_DL: Rule = Rule {
+    selector: ".vd-modal dl",
+    decls: &[Decl::Gap(6.0), Decl::Margin([Len::Px(0.0), Len::Px(0.0), Len::Px(16.0), Len::Px(0.0)])],
+};
+
+/// `.vd-modal dt`
+pub const VD_MODAL_DT: Rule = Rule { selector: ".vd-modal dt", decls: &[muted()] };
+
+/// `.vd-modal td`
+pub const VD_MODAL_TD: Rule =
+    Rule { selector: ".vd-modal td", decls: &[Decl::Padding([6.0, 0.0, 6.0, 0.0]), Decl::BorderBottom(HAIRLINE)] };
+
+/// `.vd-modal kbd`
+pub const VD_MODAL_KBD: Rule = Rule {
+    selector: ".vd-modal kbd",
+    decls: &[
+        Decl::Font(sans(500, 12.0, 16.0)),
+        Decl::Padding([2.0, 6.0, 2.0, 6.0]),
+        Decl::Border(Some(STRONG_LINE)),
+        Decl::Radius([RADIUS_SM, RADIUS_SM, RADIUS_SM, RADIUS_SM]),
+        Decl::Background(Paint::Token(ColorToken::Sidebar)),
+        muted(),
+    ],
+};
+
+/// `.vd-recent[data-testid=open-files]`: the whole width of the dialog.
+pub const VD_RECENT_IN_MODAL: Rule = Rule {
+    selector: ".vd-recent[data-testid=open-files]",
+    decls: &[Decl::Width(Len::Percent(100.0)), Decl::MarginTop(Len::Px(0.0))],
+};
+
+// Command palette
+
+/// `.vd-palette`: a panel near the top of the window.
+pub const VD_PALETTE: Rule = Rule {
+    selector: ".vd-palette",
+    decls: &[
+        Decl::Width(Len::Min { px: 640.0, percent: 100.0 }),
+        Decl::MaxHeight(Len::Px(560.0)),
+        Decl::Background(Paint::Token(ColorToken::Topbar)),
+        Decl::Color(Paint::Token(ColorToken::Text)),
+        Decl::Border(Some(HAIRLINE)),
+        Decl::Radius([RADIUS_XL, RADIUS_XL, RADIUS_XL, RADIUS_XL]),
+        Decl::Shadow(SHADOW_MODAL),
+    ],
+};
+
+/// `.vd-palette__field`
+pub const VD_PALETTE_FIELD: Rule = Rule {
+    selector: ".vd-palette__field",
+    decls: &[
+        Decl::Gap(8.0),
+        Decl::Padding([0.0, 16.0, 0.0, 16.0]),
+        Decl::Height(Len::Px(52.0)),
+        Decl::BorderBottom(HAIRLINE),
+    ],
+};
+
+/// `.vd-palette__field .vd-icon`
+pub const VD_PALETTE_FIELD_ICON: Rule = Rule { selector: ".vd-palette__field .vd-icon", decls: &[muted()] };
+
+/// `.vd-palette__input`
+pub const VD_PALETTE_INPUT: Rule = Rule {
+    selector: ".vd-palette__input",
+    decls: &[
+        Decl::Height(Len::Px(36.0)),
+        Decl::Border(None),
+        Decl::Color(Paint::Token(ColorToken::Text)),
+        Decl::Font(sans(400, 16.0, 24.0)),
+    ],
+};
+
+/// `.vd-palette__list`
+pub const VD_PALETTE_LIST: Rule = Rule { selector: ".vd-palette__list", decls: &[Decl::Padding([4.0, 0.0, 4.0, 0.0])] };
+
+/// `.vd-palette__label`
+pub const VD_PALETTE_LABEL: Rule = Rule {
+    selector: ".vd-palette__label",
+    decls: &[Decl::Padding([8.0, 16.0, 4.0, 16.0]), Decl::Font(sans(500, 12.0, 16.0)), muted()],
+};
+
+/// `.vd-palette__row`
+pub const VD_PALETTE_ROW: Rule =
+    Rule { selector: ".vd-palette__row", decls: &[Decl::Gap(12.0), Decl::Padding([8.0, 16.0, 8.0, 16.0])] };
+
+/// `.vd-palette__row.is-active`
+pub const VD_PALETTE_ROW_IS_ACTIVE: Rule = Rule {
+    selector: ".vd-palette__row.is-active",
+    decls: &[Decl::Background(Paint::Token(ColorToken::AccentTint)), Decl::Color(Paint::Token(ColorToken::Accent))],
+};
+
+/// `.vd-palette__row .vd-icon`
+pub const VD_PALETTE_ROW_ICON: Rule = Rule {
+    selector: ".vd-palette__row .vd-icon",
+    decls: &[Decl::Width(Len::Px(18.0)), Decl::Height(Len::Px(18.0)), Decl::MarginTop(Len::Px(2.0)), muted()],
+};
+
+/// `.vd-palette__title`
+pub const VD_PALETTE_TITLE: Rule =
+    Rule { selector: ".vd-palette__title", decls: &[Decl::Gap(8.0), Decl::Font(sans(400, 14.0, 20.0))] };
+
+/// `.vd-palette__detail`
+pub const VD_PALETTE_DETAIL: Rule =
+    Rule { selector: ".vd-palette__detail", decls: &[muted(), Decl::Font(sans(400, 12.0, 16.0))] };
+
+/// `.vd-palette__snippet`: two lines at most.
+pub const VD_PALETTE_SNIPPET: Rule = Rule {
+    selector: ".vd-palette__snippet",
+    decls: &[Decl::MarginTop(Len::Px(2.0)), muted(), Decl::Font(sans(400, 13.0, 18.0))],
+};
+
+/// `.vd-palette__mark`
+pub const VD_PALETTE_MARK: Rule = Rule {
+    selector: ".vd-palette__mark",
+    decls: &[
+        Decl::Background(Paint::Token(ColorToken::Hit)),
+        Decl::Color(Paint::Token(ColorToken::HitInk)),
+        Decl::Radius([2.0, 2.0, 2.0, 2.0]),
+    ],
+};
+
+/// `.vd-palette__signals`
+pub const VD_PALETTE_SIGNALS: Rule = Rule { selector: ".vd-palette__signals", decls: &[Decl::Gap(4.0)] };
+
+/// `.vd-palette__badge`
+pub const VD_PALETTE_BADGE: Rule = Rule {
+    selector: ".vd-palette__badge",
+    decls: &[
+        Decl::Padding([0.0, 6.0, 0.0, 6.0]),
+        Decl::Border(Some(HAIRLINE)),
+        Decl::Radius([RADIUS_PILL, RADIUS_PILL, RADIUS_PILL, RADIUS_PILL]),
+        muted(),
+        Decl::Font(sans(500, 11.0, 16.0)),
+    ],
+};
+
+/// `.vd-palette__kbd`
+pub const VD_PALETTE_KBD: Rule = Rule {
+    selector: ".vd-palette__kbd",
+    decls: &[
+        Decl::Padding([0.0, 6.0, 0.0, 6.0]),
+        Decl::Border(Some(HAIRLINE)),
+        Decl::Radius([RADIUS_SM, RADIUS_SM, RADIUS_SM, RADIUS_SM]),
+        muted(),
+        Decl::Font(sans(400, 12.0, 18.0)),
+    ],
+};
+
+/// `.vd-palette__empty`
+pub const VD_PALETTE_EMPTY: Rule = Rule {
+    selector: ".vd-palette__empty",
+    decls: &[Decl::Padding([24.0, 16.0, 24.0, 16.0]), muted(), Decl::Font(sans(400, 14.0, 20.0))],
+};
+
+/// `.vd-palette__more`
+pub const VD_PALETTE_MORE: Rule = Rule {
+    selector: ".vd-palette__more",
+    decls: &[
+        Decl::Margin([Len::Px(4.0), Len::Px(16.0), Len::Px(8.0), Len::Px(16.0)]),
+        Decl::Height(Len::Px(32.0)),
+        Decl::Radius([RADIUS_SM, RADIUS_SM, RADIUS_SM, RADIUS_SM]),
+        Decl::Color(Paint::Token(ColorToken::Accent)),
+        Decl::Font(sans(500, 13.0, 20.0)),
+    ],
+};
+
+/// `.vd-palette__more:hover`
+pub const VD_PALETTE_MORE_HOVER: Rule =
+    Rule { selector: ".vd-palette__more:hover", decls: &[Decl::Background(Paint::Token(ColorToken::Hover))] };
+
+/// `.vd-palette__foot`
+pub const VD_PALETTE_FOOT: Rule = Rule {
+    selector: ".vd-palette__foot",
+    decls: &[
+        Decl::Gap(12.0),
+        Decl::Padding([8.0, 16.0, 8.0, 16.0]),
+        Decl::BorderTop(HAIRLINE),
+        muted(),
+        Decl::Font(sans(400, 12.0, 16.0)),
+    ],
+};
+
+/// `.vd-palette__status`
+pub const VD_PALETTE_STATUS: Rule =
+    Rule { selector: ".vd-palette__status", decls: &[Decl::Color(Paint::Token(ColorToken::Text))] };
+
 // Sizes that `$SRC` writes in the components instead of the stylesheet
 /// Width of a thumbnail picture (`thumbnail-list.tsx`): a page, and a slide, which fills its column.
 pub const THUMB_PAGE_WIDTH: f32 = 120.0;
@@ -137,3 +495,33 @@ pub const NO_TINT: Color32 = Color32::WHITE;
 /// Ctrl+wheel: `egui`'s zoom per point of wheel travel. One notch is 40 points there and 100 CSS px in `$SRC`, which
 /// zooms by `exp(0.0025)` per px.
 pub const WHEEL_ZOOM_SPEED: f32 = 0.0025 * 100.0 / 40.0;
+/// Icons inside text buttons, chips and rows: format icons and the button icons, the chevrons and closing crosses.
+pub const ICON_INLINE: f32 = 16.0;
+pub const ICON_SMALL: f32 = 14.0;
+/// How far one click on an arrow moves the sheet tabs.
+pub const SHEET_TABS_STEP: f32 = 160.0;
+/// A dash of a dashed border, and the gap after it, in widths of the line, as Chromium draws them.
+pub const DASH_WIDTHS: f32 = 2.0;
+/// The space between two columns of the properties (`.vd-modal dl`), and where the bullet of a list stands.
+pub const MODAL_DL_COLUMN_GAP: f32 = 16.0;
+pub const MODAL_BULLET: f32 = 7.0;
+/// Between a dialog and the edge of a low window, above and below it. What does not fit scrolls.
+pub const MODAL_WINDOW_MARGIN: f32 = 24.0;
+/// The palette: free space beside it, its distance from the top and its greatest height as parts of the window.
+pub const PALETTE_WINDOW_MARGIN: f32 = 16.0;
+pub const PALETTE_TOP: f32 = 0.12;
+pub const PALETTE_HEIGHT: f32 = 0.7;
+/// Rows of an excerpt in the palette.
+pub const PALETTE_SNIPPET_ROWS: usize = 2;
+/// Height of a page for its width, for the page that stands there while a file opens.
+pub const SKELETON_SHAPE: f32 = 11.0 / 8.5;
+/// Height of a slide for its width.
+pub const SLIDE_SHAPE: f32 = 9.0 / 16.0;
+/// The strip at the lower edge of the open formula that changes its height when it is dragged.
+pub const FORMULA_GRIP: f32 = 6.0;
+/// Straight pieces the coloured part of the spinner is drawn with; more are not seen at 16 px.
+pub const SPIN_ARC_STEPS: u8 = 12;
+/// Milliseconds between two frames of a spinner: smooth enough, and far fewer than the display could show.
+pub const SPIN_FRAME_MS: u32 = 33;
+/// The coloured part of a spinner: one side of four.
+pub const SPIN_PART: f32 = 0.25;

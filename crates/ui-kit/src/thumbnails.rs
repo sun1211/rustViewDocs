@@ -64,12 +64,17 @@ pub fn thumbnail_scale(size: SizePt, width_css: f64, pixels_per_point: f64) -> O
     Some(plan_bitmap(size.w, size.h, (width_css * pixels_per_point).round() / size.w).scale)
 }
 
-/// Width and height of the picture of a page.
-fn picture_size(size: SizePt, noun: PageNoun) -> Vec2 {
-    let width = match noun {
+/// The width of a picture in the sidebar.
+fn picture_width(noun: PageNoun) -> f32 {
+    // Slides are wider than pages
+    match noun {
         PageNoun::Page => THUMB_PAGE_WIDTH,
         PageNoun::Slide => THUMB_SLIDE_WIDTH,
-    };
+    }
+}
+
+/// Width and height of the picture of a page.
+fn picture_size(size: SizePt, width: f32) -> Vec2 {
     // The height keeps the shape of the page
     vec2(width, (f64::from(width) * size.h / size.w.max(MIN_PAGE_WIDTH_PT)) as f32)
 }
@@ -125,7 +130,7 @@ pub fn render_thumbnails<'t>(
     let css = Css::new(&[&VD_THUMB]);
     let chrome = css.inset().sum().y + css.gap() + css.font().line;
     let heights: Vec<f64> =
-        list.sizes.iter().map(|size| f64::from(picture_size(*size, list.noun).y + chrome)).collect();
+        list.sizes.iter().map(|size| f64::from(picture_size(*size, picture_width(list.noun)).y + chrome)).collect();
     let offsets = build_offsets(&heights, f64::from(THUMB_GAP));
     let jump = follow(ui, id, list, &offsets, outer.height());
     let shown = scroll_area(id, jump).show_viewport(ui, |ui, view| {
@@ -139,9 +144,8 @@ pub fn render_thumbnails<'t>(
         for index in range.first..=range.last {
             let Some(item) = item_at(list, index, &offsets, column, view.min.y - THUMB_LIST_PADDING) else { continue };
             // Told also while its bitmap is there, so that it is kept
-            out.wanted.extend(wanted(ui, list, &item));
-            let clicked =
-                ui.push_id(item.index, |ui| render_thumbnail(ui, look, list, &item, texture(item.index))).inner;
+            out.wanted.extend(wanted(ui, &item));
+            let clicked = ui.push_id(item.index, |ui| render_thumbnail(ui, look, &item, texture(item.index))).inner;
             out.selected = out.selected.or(clicked.then_some(item.index));
         }
         out
@@ -154,10 +158,19 @@ pub fn render_thumbnails<'t>(
 }
 
 /// One thumbnail: its page and its place on the screen.
-struct Item {
-    index: u32,
-    size: SizePt,
-    rect: Rect,
+pub(crate) struct Item {
+    pub index: u32,
+    pub size: SizePt,
+    pub rect: Rect,
+    /// The width of the picture
+    pub width: f32,
+    pub noun: PageNoun,
+    /// The page being read
+    pub current: bool,
+    /// Left out of the show
+    pub hidden: bool,
+    /// Test id and role
+    pub node: (&'static str, Role),
 }
 
 /// The thumbnail at `index` of the list scrolled by `scrolled`.
@@ -168,13 +181,24 @@ fn item_at(list: &ThumbnailList<'_>, index: i64, offsets: &[f64], column: Rect, 
     let height = (*offsets.get(at.checked_add(1)?)? - start) as f32 - THUMB_GAP;
     let top = column.top() + (start - f64::from(scrolled)) as f32;
     let rect = Rect::from_min_size(pos2(column.left(), top), vec2(column.width(), height));
-    Some(Item { index: u32::try_from(index).ok()?, size, rect })
+    // The contracts count pages in u32
+    let index = u32::try_from(index).ok()?;
+    Some(Item {
+        index,
+        size,
+        rect,
+        width: picture_width(list.noun),
+        noun: list.noun,
+        current: index == list.current,
+        // The list may be shorter than the pages
+        hidden: list.hidden.get(at).copied().unwrap_or_default(),
+        node: ("thumbnail", Role::Button),
+    })
 }
 
 /// The scale the bitmap of a thumbnail is needed at.
-fn wanted(ui: &Ui, list: &ThumbnailList<'_>, item: &Item) -> Option<WantedThumbnail> {
-    let width = f64::from(picture_size(item.size, list.noun).x);
-    let scale = thumbnail_scale(item.size, width, f64::from(ui.pixels_per_point()))?;
+pub(crate) fn wanted(ui: &Ui, item: &Item) -> Option<WantedThumbnail> {
+    let scale = thumbnail_scale(item.size, f64::from(item.width), f64::from(ui.pixels_per_point()))?;
     Some(WantedThumbnail { index: item.index, scale })
 }
 
@@ -188,34 +212,24 @@ fn picture_corner(ui: &Ui, item: &Item, css: &Css, width: f32) -> Pos2 {
 }
 
 /// A thumbnail with its number. Answers whether it was chosen.
-fn render_thumbnail(
-    ui: &Ui,
-    look: Look,
-    list: &ThumbnailList<'_>,
-    item: &Item,
-    texture: Option<&TextureHandle>,
-) -> bool {
-    let active = item.index == list.current;
-    let response = control(ui, item.rect, &TestId::from("thumbnail"), Role::Button, &list.noun.name(item.index), true);
+pub(crate) fn render_thumbnail(ui: &Ui, look: Look, item: &Item, texture: Option<&TextureHandle>) -> bool {
+    let active = item.current;
+    let (test_id, role) = item.node;
+    let response = control(ui, item.rect, &TestId::from(test_id), role, &item.noun.name(item.index), true);
     describe(ui, response.id, |node| node.set_selected(active));
     // The tint of the current one stays under the pointer
     let css = Css::new(&[&VD_THUMB]).when(response.hovered(), &VD_THUMB_HOVER).when(active, &VD_THUMB_IS_ACTIVE);
     paint_box(ui.painter(), item.rect, &css, look);
-    let size = picture_size(item.size, list.noun);
+    let size = picture_size(item.size, item.width);
     let picture = snap(Rect::from_min_size(picture_corner(ui, item, &css, size.x), size), ui.pixels_per_point());
     render_picture(ui, look, picture, texture);
-    render_marks(ui, look, picture, active, is_hidden(list, item.index));
+    render_marks(ui, look, picture, active, item.hidden);
     // The number stands below, centred like the picture
     let label = layout_line(ui, &css, look, &(u64::from(item.index) + 1).to_string());
     let below = item.rect.top() + f32::from(css.inset().top) + size.y + css.gap();
     paint_text(ui.painter(), pos2(item.rect.center().x - label.size().x / 2.0, below), label);
     paint_focus_ring(ui, &response, &css, look);
     response.clicked()
-}
-
-/// Whether a slide is hidden in the show.
-fn is_hidden(list: &ThumbnailList<'_>, index: u32) -> bool {
-    usize::try_from(index).ok().and_then(|at| list.hidden.get(at)).copied().unwrap_or_default()
 }
 
 /// The white box, and the bitmap in it once it is there.

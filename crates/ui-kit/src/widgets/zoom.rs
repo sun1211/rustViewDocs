@@ -1,12 +1,15 @@
 //! Zoom control and fit menu (port of `$SRC` `components/zoom-controls.tsx`).
 
-use eframe::egui::{Ui, Vec2};
+use eframe::egui::Ui;
 use vd_kernel::i18n::t;
 use vd_viewer_model::fit::FitMode;
 
+use super::css::Css;
+use super::draw::row;
 use super::menu::{Choice, close_popover, render_choice_menu, render_popover, render_select};
 use super::{IconButton, Look, TestId, render_icon_button};
 use crate::icons::IconName;
+use crate::style::VD_ICONBTN;
 
 /// The zoom presets of the menu, in percent.
 pub const ZOOM_PRESETS: [u32; 7] = [50, 75, 100, 125, 150, 200, 300];
@@ -80,8 +83,9 @@ pub fn fit_choices(fit: FitMode) -> Vec<Choice<ZoomEvent>> {
 
 /// Zoom out, the menu of values, zoom in.
 pub fn render_zoom(ui: &mut Ui, look: Look, zoom: &Zoom, out: &mut Vec<ZoomEvent>) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::ZERO;
+    // As high as its buttons, or it would sink in a centred row
+    let height = Css::new(&[&VD_ICONBTN]).height();
+    row(ui, height, 0.0, |ui| {
         // The three stand close together, as one control
         let less = IconButton::new("zoom-out", IconName::Minus, t("ui.zoom.out", &[])).shortcut("Ctrl –");
         if render_icon_button(ui, look, &less).clicked() {

@@ -2,21 +2,17 @@
 //! what will happen, what it concerns, and two buttons with clear names.
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::{Context, Frame, Id, Modal, Response, Sense, Ui, Vec2, vec2};
+use eframe::egui::{Context, Sense, Ui, vec2};
 use vd_kernel::i18n::{Param, t};
 use vd_viewer_model::format::format_bytes;
 
-use super::button::button_width;
 use super::css::Css;
-use super::draw::{describe, in_row, layout_line, layout_text, note, paint_box, paint_text, panel, render_text, row};
-use super::{Button, Look, TestId, render_button};
+use super::draw::{in_row, layout_line, layout_text, note, paint_text, panel, render_text};
+use super::modal::{ModalFrame, render_actions, render_head, render_modal};
+use super::{Button, Look, TestId};
 use crate::icons::{IconName, paint};
 use crate::style::app::VD_MODAL_HINT;
-use crate::style::{
-    VD_BTN, VD_MODAL, VD_MODAL_ACTIONS, VD_MODAL_BADGE, VD_MODAL_BADGE_ICON, VD_MODAL_BADGE_IS_DANGER,
-    VD_MODAL_BADGE_IS_WARNING, VD_MODAL_DETAIL, VD_MODAL_DETAIL_ICON, VD_MODAL_DETAIL_MODAL_URL, VD_MODAL_H3,
-    VD_MODAL_HEAD, VD_MODAL_P, VD_SCRIM,
-};
+use crate::style::{VD_MODAL, VD_MODAL_DETAIL, VD_MODAL_DETAIL_ICON, VD_MODAL_DETAIL_MODAL_URL, VD_MODAL_P};
 
 /// What a dialog is about; it colours the badge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +23,7 @@ pub enum ConfirmTone {
 }
 
 impl ConfirmTone {
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         // Not translated: E2E scripts read these words
         match self {
             ConfirmTone::Info => "info",
@@ -114,93 +110,15 @@ impl Confirm {
     }
 }
 
-/// The place of a dialog in memory, the same in every part of it.
-fn modal_id(confirm: &Confirm) -> Id {
-    Id::unique("modal").with(confirm.test_id.as_str())
-}
-
-/// Where the widget is kept that had the focus before a dialog, with the last frame that showed one.
-fn focus_to_return() -> Id {
-    Id::unique("focus-after-dialog")
-}
-
-/// Gives the focus back after a dialog, however it was closed. The window calls it in every frame, after everything is
-/// drawn.
-pub fn give_focus_back(ctx: &Context) {
-    let now = ctx.cumulative_pass_nr();
-    let Some((shown, before)) = ctx.data(|data| data.get_temp::<(u64, Option<Id>)>(focus_to_return())) else { return };
-    // Still open, or closed in this frame: `egui` takes the focus from all behind a dialog for one frame longer
-    if shown + 1 >= now {
-        ctx.request_repaint();
-        return;
-    }
-    ctx.data_mut(|data| data.remove::<(u64, Option<Id>)>(focus_to_return()));
-    // Something else may have taken it by now
-    if let (Some(before), None) = (before, ctx.memory(|memory| memory.focused())) {
-        ctx.memory_mut(|memory| memory.request_focus(before));
-    }
-}
-
 /// The dialog over the whole window; `Some` once the user has answered.
 pub fn render_confirm(ctx: &Context, look: Look, confirm: &Confirm) -> Option<bool> {
-    let scrim = Css::new(&[&VD_SCRIM]).fill(look);
-    // The scrim takes every click outside; the box is ours
-    let modal = Modal::new(modal_id(confirm)).backdrop_color(scrim).frame(Frame::NONE);
-    // Looked up first: opening the dialog takes the focus from what lies behind it
-    keep_focus_before(ctx, confirm);
-    let shown = modal.show(ctx, |ui| {
-        let css = Css::new(&[&VD_MODAL]);
-        let answer = panel(ui, &css, look, css.width(), |ui| render_question(ui, look, confirm)).inner;
-        // The node of the whole dialog, so nothing behind it is read
-        let node = ui.unique_id();
-        describe(ui, node, |node| {
-            node.set_role(Role::Dialog);
-            node.set_modal();
-            node.set_label(confirm.title.as_str());
-            node.set_author_id(confirm.test_id.as_str());
-        });
-        answer
-    });
-    shown.inner
-}
-
-/// Keeps the widget that had the focus when the dialog opened. In that frame the chosen button takes it.
-fn keep_focus_before(ctx: &Context, confirm: &Confirm) {
-    let opened = modal_id(confirm).with("opened");
-    let now = ctx.cumulative_pass_nr();
-    // Not shown in the pass before this one: it opens now
-    let is_new = ctx.data(|data| data.get_temp::<u64>(opened)).is_none_or(|pass| pass + 1 < now);
-    let kept = ctx.data(|data| data.get_temp::<(u64, Option<Id>)>(focus_to_return()));
-    // A dialog that follows another one keeps what the first one kept
-    let before = kept.map_or_else(|| ctx.memory(|memory| memory.focused()), |(_, before)| before);
-    ctx.data_mut(|data| {
-        data.insert_temp(opened, now);
-        data.insert_temp(opened.with("first"), is_new);
-        data.insert_temp(focus_to_return(), (now, before));
-    });
-}
-
-/// Whether this is the first frame of the dialog.
-fn is_first_frame(ui: &Ui, dialog: Id) -> bool {
-    ui.data(|data| data.get_temp(dialog.with("opened").with("first"))).unwrap_or_default()
-}
-
-/// Gives one of the buttons the focus when the dialog opens.
-fn focus_first(first: bool, focus: ConfirmFocus, cancel: &Response, confirm: &Response) {
-    // Only once, when it opens
-    if !first {
-        return;
-    }
-    // Later frames leave the focus where the user moved it
-    match focus {
-        ConfirmFocus::Cancel => cancel.request_focus(),
-        ConfirmFocus::Confirm => confirm.request_focus(),
-    }
+    let frame = ModalFrame { test_id: &confirm.test_id, name: &confirm.title, css: Css::new(&[&VD_MODAL]), top: None };
+    render_modal(ctx, look, &frame, |ui, opened| render_question(ui, look, confirm, opened))
 }
 
 /// Badge and title, message, detail box, hint, buttons.
-fn render_question(ui: &mut Ui, look: Look, confirm: &Confirm) -> Option<bool> {
-    render_head(ui, look, confirm);
+fn render_question(ui: &mut Ui, look: Look, confirm: &Confirm, opened: bool) -> Option<bool> {
+    render_head(ui, look, &confirm.title, confirm.icon, confirm.tone);
     let text = Css::new(&[&VD_MODAL_P]);
     render_text(ui, &text, look, &confirm.message, &TestId::from("confirm-message"));
     // The space CSS leaves under a paragraph
@@ -213,24 +131,7 @@ fn render_question(ui: &mut Ui, look: Look, confirm: &Confirm) -> Option<bool> {
     if let Some(hint) = &confirm.hint {
         render_text(ui, &Css::new(&[&VD_MODAL_P, &VD_MODAL_HINT]), look, hint, &TestId::from("confirm-hint"));
     }
-    render_actions(ui, look, confirm)
-}
-
-fn render_head(ui: &mut Ui, look: Look, confirm: &Confirm) {
-    let head = Css::new(&[&VD_MODAL_HEAD]);
-    let badge = Css::new(&[&VD_MODAL_BADGE])
-        .when(confirm.tone == ConfirmTone::Warning, &VD_MODAL_BADGE_IS_WARNING)
-        .when(confirm.tone == ConfirmTone::Danger, &VD_MODAL_BADGE_IS_DANGER);
-    // Badge and title share one row
-    row(ui, badge.height(), head.gap(), |ui| {
-        let (rect, _) = ui.allocate_exact_size(badge.size(), Sense::hover());
-        paint_box(ui.painter(), rect, &badge, look);
-        paint(ui.painter(), rect, Css::new(&[&VD_MODAL_BADGE_ICON]).width(), badge.ink(look), confirm.icon);
-        // The tone is told in words too, never by colour alone
-        note(ui, rect, &TestId::from("modal-badge"), Role::Image, confirm.tone.name());
-        render_text(ui, &Css::new(&[&VD_MODAL_H3]), look, &confirm.title, &TestId::from("modal-title"));
-    });
-    ui.add_space(head.margin_bottom());
+    render_answers(ui, look, confirm, opened)
 }
 
 fn render_detail(ui: &mut Ui, look: Look, detail: &ConfirmDetail) {
@@ -271,29 +172,17 @@ fn render_file(ui: &mut Ui, look: Look, name: &str, size: &str) {
     note(ui, size_rect, &TestId::from("large-file-size"), Role::Label, size);
 }
 
-/// Cancel, then the primary button, at the right edge.
-fn render_actions(ui: &mut Ui, look: Look, confirm: &Confirm) -> Option<bool> {
-    let css = Css::new(&[&VD_MODAL_ACTIONS]);
-    ui.add_space(css.margin_top());
+/// Cancel, then the primary button.
+fn render_answers(ui: &mut Ui, look: Look, confirm: &Confirm, opened: bool) -> Option<bool> {
     let button = |(test_id, label): &(TestId, String), primary: bool| Button {
         test_id: test_id.clone(),
         label: label.clone(),
         primary,
         enabled: true,
     };
-    let (cancel, open) = (button(&confirm.cancel, false), button(&confirm.confirm, true));
-    // Measured first, because the pair stands at the right edge
-    let width = button_width(ui, look, &cancel.label) + css.gap() + button_width(ui, look, &open.label);
-    let first = is_first_frame(ui, modal_id(confirm));
-    row(ui, Css::new(&[&VD_BTN]).height(), css.gap(), |ui| {
-        // Drawn in reading order, so Tab goes from Cancel to the primary button
-        let space = ui.available_width() - width - css.gap();
-        ui.allocate_exact_size(Vec2::new(space.max(0.0), 0.0), Sense::hover());
-        let (cancel, open) = (render_button(ui, look, &cancel), render_button(ui, look, &open));
-        focus_first(first, confirm.focus, &cancel, &open);
-        // One click at most is of this frame
-        let answers = [(cancel.clicked(), false), (open.clicked(), true)];
-        answers.into_iter().find(|(clicked, _)| *clicked).map(|(_, answer)| answer)
-    })
-    .inner
+    // In reading order: Tab goes from Cancel to the primary button
+    let buttons = [button(&confirm.cancel, false), button(&confirm.confirm, true)];
+    // The harmless answer has the focus
+    let focus = usize::from(confirm.focus == ConfirmFocus::Confirm);
+    render_actions(ui, look, &buttons, opened.then_some(focus)).map(|chosen| chosen > 0)
 }
