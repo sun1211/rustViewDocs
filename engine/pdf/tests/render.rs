@@ -1577,6 +1577,23 @@ mod render {
         assert_eq!(at(&b, 105.0, 100.0), WHITE);
     }
 
+    #[test]
+    fn f_pdf_20_each_part_of_a_stroke_has_its_own_dashes() {
+        // Lines of 200 points cut every 0.0005 points use up their 200,000 dashes half way, as in v1.0
+        let content = |lines: usize| {
+            let long = "0 100 m 200 100 l ".repeat(lines);
+            format!("20 w [0.0005 0.0005] 0.0005 d {long}0 50 m 80 50 l S")
+        };
+        // Nine and a short one (160,000) fit in the 2,000,000 of the whole stroke
+        let seen = [9, 10].map(|lines| {
+            let b = draw(&content(lines), "", vec![]);
+            assert_ne!(at(&b, 95.0, 100.0), WHITE, "{lines}");
+            at(&b, 40.0, 50.0) != WHITE
+        });
+        // After ten there is nothing left for the short one
+        assert_eq!(seen, [true, false]);
+    }
+
     /// Cancels its token when the first picture is asked for.
     struct CancelsOnLoad(CancelToken, Cell<u32>);
 
