@@ -331,6 +331,18 @@ fn an_icon_button_exposes_toggle_menu_and_shortcut_state() {
     assert_eq!(data("off").keyboard_shortcut(), None);
     // Only the pressed tool has the accent tint
     assert!(!fills(&h).contains(&token(LIGHT, ColorToken::AccentTint)));
+    // Its icon is drawn in the accent colour, that of the others is not
+    for look in LOOKS {
+        for (active, accent) in [(None, false), (Some(false), false), (Some(true), true)] {
+            let h = harness((), move |ui, ()| {
+                let tool = IconButton { active, ..IconButton::new(IconName::Search, "Tool") };
+                icon_button(ui, look, "tool", tool);
+            });
+            let colors = line_colors(&h);
+            assert!(!colors.is_empty());
+            assert_eq!(colors.iter().all(|c| *c == token(look, ColorToken::Accent)), accent, "{active:?}");
+        }
+    }
 }
 
 #[test]
@@ -596,6 +608,10 @@ fn a_choice_menu_marks_the_checked_row_and_answers_with_its_index() {
     let row = rect_of(&h, "choice-b");
     assert!(row.contains_rect(text));
     assert!(row.max.x - 10.0 - text.max.x >= 20.0 - 0.6, "{row:?} {text:?}");
+    // One dot, in the checked row
+    let dots = circles(&h, token(LIGHT, ColorToken::Accent));
+    assert_eq!(dots.len(), 1);
+    assert!(row.contains_rect(dots[0]), "{row:?} {dots:?}");
     // The index, not the id, is returned
     click(&mut h, "choice-b");
     assert_eq!(h.state(), &[1]);
@@ -639,6 +655,9 @@ fn the_pager_arrows_answer_and_take_the_name_of_the_noun() {
         let mut h = pager(LIGHT, noun, 9);
         assert_eq!(said(&h, "pager-previous").1.as_deref(), Some(previous));
         assert_eq!(said(&h, "pager-next").1.as_deref(), Some(next));
+        // With the keys that do the same
+        let key = |id: &'static str| node(&h, id).accesskit_node().data().keyboard_shortcut().map(str::to_owned);
+        assert_eq!((key("pager-previous").as_deref(), key("pager-next").as_deref()), (Some("PgUp"), Some("PgDn")));
         // Each arrow answers once
         click(&mut h, "pager-next");
         click(&mut h, "pager-previous");
@@ -1272,4 +1291,21 @@ fn the_popover_of_go_to_and_the_toasts_appear_at_once() {
         h.run_steps(2);
         assert!(fills(&h).contains(&solid), "{toasts}: {:?}", fills(&h));
     }
+}
+
+#[test]
+fn a_notification_stays_above_an_open_dialog_and_answers() {
+    // A window so small that the card lies over the dialog and its scrim
+    let state = (ModalState::default(), StackState::default(), Vec::new());
+    let mut h = sized(Vec2::new(420.0, 360.0), state, |ui, (modal, stack, log)| {
+        let items = [item("e", NotificationLevel::Error, None, "Broken", 1)];
+        log.extend(notification_stack(ui.ctx(), LIGHT, stack, &items));
+        confirm_dialog(ui.ctx(), LIGHT, modal, &link_confirm("https://example.com/x"));
+    });
+    h.run_steps(4);
+    // The dialog has the focus, yet the card takes the click
+    assert!(rect_of(&h, "link-modal-scrim").contains_rect(rect_of(&h, "toast-card")));
+    let at = rect_of(&h, "toast-close").center();
+    click_at(&mut h, at);
+    assert!(h.state().2.contains(&NotificationEvent::Dismiss("e".to_owned())), "{:?}", h.state().2);
 }

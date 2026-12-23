@@ -178,3 +178,27 @@ pub fn text_color<S>(harness: &Harness<'_, S>, value: &str) -> Option<Color32> {
         _ => None,
     })
 }
+
+/// The colours of the lines drawn (the icons).
+pub fn line_colors<S>(harness: &Harness<'_, S>) -> Vec<Color32> {
+    // An icon is made of paths and segments
+    let found = shapes(harness).into_iter().filter_map(|shape| match shape {
+        Shape::Path(path) => match path.stroke.color {
+            egui::epaint::ColorMode::Solid(color) => Some(color),
+            egui::epaint::ColorMode::UV(_) => None,
+        },
+        Shape::LineSegment { stroke, .. } => Some(stroke.color),
+        _ => None,
+    });
+    found.collect()
+}
+
+/// The circles drawn with this fill.
+pub fn circles<S>(harness: &Harness<'_, S>, fill: Color32) -> Vec<Rect> {
+    // Given as the box around each
+    let found = shapes(harness).into_iter().filter_map(|shape| match shape {
+        Shape::Circle(circle) if circle.fill == fill => Some(circle.visual_bounding_rect()),
+        _ => None,
+    });
+    found.collect()
+}
