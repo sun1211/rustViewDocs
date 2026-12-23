@@ -6,6 +6,7 @@ mod file_log_sink;
 mod fonts;
 mod json_key_value_store;
 mod log_sink;
+mod memory;
 mod paths;
 mod std_file_source;
 mod unsupported;
@@ -19,6 +20,7 @@ pub use file_log_sink::FileLogSink;
 pub use fonts::{PackFontProvider, system_font_dirs};
 pub use json_key_value_store::JsonKeyValueStore;
 pub use log_sink::TracingLogSink;
+pub use memory::resident_bytes;
 pub use paths::{Build, NativePaths, resolve_data_dir};
 pub use std_file_source::StdFileSource;
 pub use unsupported::{

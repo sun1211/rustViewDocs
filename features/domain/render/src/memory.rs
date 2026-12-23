@@ -24,6 +24,8 @@ const IDLE_TIMER: &str = "render.idle";
 
 #[derive(Clone, Default)]
 struct Memory {
+    /// `HIDDEN_DELAY`, or what a test chose.
+    hidden_delay: Duration,
     is_hidden: bool,
     /// The idle time is looked at every minute.
     is_watching: bool,
@@ -74,7 +76,7 @@ impl Command for Window {
         }
         // From here on the other rule holds
         memory.is_hidden = !is_visible;
-        let is_watching = memory.is_watching;
+        let (is_watching, hidden_delay) = (memory.is_watching, memory.hidden_delay);
         if is_visible {
             ctx.cancel_timer(HIDDEN_TIMER);
             if is_watching {
@@ -82,7 +84,7 @@ impl Command for Window {
             }
         } else {
             // A hidden window has its own rule
-            ctx.schedule(HIDDEN_TIMER, HIDDEN_DELAY, CommandRequest::of::<Hidden>(()));
+            ctx.schedule(HIDDEN_TIMER, hidden_delay, CommandRequest::of::<Hidden>(()));
             ctx.cancel_timer(IDLE_TIMER);
         }
         Ok(())
@@ -193,8 +195,8 @@ impl Command for IdleFor {
     }
 }
 
-pub(crate) fn install(installer: &mut Installer) -> Result<(), InstallError> {
-    installer.slice(Memory::default())?;
+pub(crate) fn install(installer: &mut Installer, hidden_delay: Duration) -> Result<(), InstallError> {
+    installer.slice(Memory { hidden_delay, ..Memory::default() })?;
     // From outside
     installer.command::<Window>()?;
     installer.command::<Suspended>()?;

@@ -2,6 +2,7 @@
 //! again is decided by the commands of this feature.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -40,6 +41,7 @@ pub struct RemoteEngine {
     /// The engine that runs now. Handles hold their own connection, so those of an older engine stay dead.
     connection: RwLock<Option<Arc<Connection>>>,
     fonts: Mutex<Fonts>,
+    renders: Arc<AtomicU64>,
     /// Where exits are reported; set once the kernel exists.
     inbox: OnceLock<Inbox>,
 }
@@ -63,6 +65,7 @@ impl RemoteEngine {
             // No engine runs until the feature starts one
             connection: RwLock::default(),
             fonts: Mutex::default(),
+            renders: Arc::default(),
             inbox: OnceLock::new(),
         }
     }
@@ -138,6 +141,12 @@ impl RemoteEngine {
         value_of!(self.connection()?.call(Request::Stats, None, &CancelToken::default()), Answer::Stats(stats) => stats)
     }
 
+    /// Pictures asked for since the app started; tests look for one that was not needed.
+    #[must_use]
+    pub fn renders(&self) -> u64 {
+        self.renders.load(Ordering::Relaxed)
+    }
+
     /// Calls that somebody waits for now; indexing gives way to them.
     #[must_use]
     pub fn foreground(&self) -> usize {
@@ -179,7 +188,7 @@ impl DocumentEngine for RemoteEngine {
         let answer = connection.call(Request::Open(Box::new(open)), Some(deadline), cancel);
         // The handle keeps this connection, so it dies with this engine
         let opened = value_of!(answer, Answer::Opened(opened) => *opened)?;
-        remote_document(connection, opened, deadline)
+        remote_document(connection, opened, deadline, Arc::clone(&self.renders))
     }
 
     fn register_fonts(&self, fonts: &[FontFile]) -> Result<(), EngineError> {

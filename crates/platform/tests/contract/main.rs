@@ -12,6 +12,7 @@ mod font_provider;
 mod key_value_store;
 mod link_launcher;
 mod log_sink;
+mod memory;
 mod native_menu;
 mod paths;
 mod platform;

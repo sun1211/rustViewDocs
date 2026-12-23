@@ -5,5 +5,12 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[dependencies]
+eframe = { workspace = true }
+png = { workspace = true }
+serde_json = { workspace = true }
+vd-contracts = { path = "../contracts" }
+vd-kernel = { path = "../kernel" }
+
 [lints]
 workspace = true

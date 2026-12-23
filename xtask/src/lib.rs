@@ -3,6 +3,7 @@
 pub mod assets;
 pub mod comments;
 pub mod design;
+pub mod e2e;
 pub mod files;
 pub mod fuzz;
 pub mod i18n;

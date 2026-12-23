@@ -3,10 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use xtask::{assets, comments, design, files, fuzz, i18n, layers, oracle, trace, ui_rule};
+use xtask::{assets, comments, design, e2e, files, fuzz, i18n, layers, oracle, trace, ui_rule};
 
-const USAGE: &str =
-    "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | oracle | fuzz | design | clean";
+const USAGE: &str = "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | e2e | oracle | fuzz | design | clean";
 
 /// The workspace root: the parent of this crate's folder.
 fn root() -> PathBuf {
@@ -91,8 +90,10 @@ fn run_trace() -> Result<(), String> {
 
 /// The shipped app must not contain the test-only control channel (ARCHITECTURE §18, I14).
 fn run_release_check() -> Result<(), String> {
-    let tree = cargo_output(&["tree", "-p", "viewdocs", "-e", "normal", "--prefix", "none"])?;
-    let found: Vec<String> = tree.lines().filter(|line| line.starts_with("vd-control ")).map(str::to_owned).collect();
+    // With the features: the fakes are one of `vd-platform`
+    let tree = cargo_output(&["tree", "-p", "viewdocs", "-e", "normal,features", "--prefix", "none"])?;
+    let is_test_only = |line: &str| line.starts_with("vd-control ") || line.starts_with("vd-platform feature \"fake\"");
+    let found: Vec<String> = tree.lines().filter(|line| is_test_only(line)).map(str::to_owned).collect();
     report("release", tree.lines().count(), "dependency lines", &found)
 }
 
@@ -151,6 +152,27 @@ fn run_fuzz() -> Result<(), String> {
     report("fuzz", runs.len(), "targets", &findings)
 }
 
+/// The end-to-end tests (`[--spec name] [--grep text] [--repeat n] [--scale factor]`), then their report.
+fn run_e2e() -> Result<(), String> {
+    let out = root().join("target/e2e");
+    let folder = out.to_string_lossy().into_owned();
+    // Results and pictures of an older run would be taken for this one's
+    if out.exists() {
+        std::fs::remove_dir_all(&out).map_err(|e| e.to_string())?;
+    }
+    let chosen: Vec<String> = std::env::args().skip(2).collect();
+    let mut args = vec!["test", "--release", "--quiet", "-p", "viewdocs", "--features", "e2e", "--test", "e2e", "--"];
+    args.extend(["--out", &folder]);
+    args.extend(chosen.iter().map(String::as_str));
+    let run = cargo(&args);
+    let results = out.join("results.json");
+    // Also after failures: the report says which
+    if results.exists() {
+        println!("{}", e2e::write(&root(), &results, &e2e::today())?);
+    }
+    run
+}
+
 /// Removes build output (`target/`), which fills the small project disk.
 fn run_clean() -> Result<(), String> {
     cargo(&["clean"])
@@ -160,6 +182,8 @@ fn run_ci() -> Result<(), String> {
     // Cheap static checks first, so a slip fails in seconds
     cargo(&["fmt", "--all", "--check"])?;
     cargo(&["clippy", "--workspace", "--all-targets", "--quiet", "--", "-D", "warnings"])?;
+    // The test build is another program, which nothing above has compiled
+    cargo(&["clippy", "-p", "viewdocs", "--features", "e2e", "--all-targets", "--quiet", "--", "-D", "warnings"])?;
     run_layers()?;
     run_comments()?;
     sources("ui-rule", ui_rule::check_file)?;
@@ -183,6 +207,7 @@ fn main() -> ExitCode {
         "assets" => run_assets(),
         "trace" => run_trace(),
         "design" => run_design(),
+        "e2e" => run_e2e(),
         "oracle" => run_oracle(),
         "fuzz" => run_fuzz(),
         "clean" => run_clean(),

@@ -2,6 +2,7 @@
 //! engine is gone; the next one that can fail says so, and the supervisor closes the document.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use vd_contracts::{
@@ -33,6 +34,8 @@ pub(crate) use value_of;
 /// The document on the other side; dropping it closes it there.
 struct Link {
     connection: Arc<Connection>,
+    /// Pictures asked for, counted over all documents.
+    renders: Arc<AtomicU64>,
     doc: u32,
     info: DocumentInfo,
     /// The deadline of find and recalculation: the open limit, as `$SRC` has it.
@@ -51,6 +54,7 @@ impl Link {
     }
 
     fn bitmap(&self, call: Call, cancel: &CancelToken) -> Result<Bitmap, EngineError> {
+        self.renders.fetch_add(1, Ordering::Relaxed);
         let answer = self.call(call, cancel);
         let bitmap =
             value_of!(answer, Answer::Bitmap { width, height, rgba } => Bitmap { width, height, rgba: rgba.0 })?;
@@ -97,10 +101,11 @@ pub(crate) fn remote_document(
     connection: Arc<Connection>,
     opened: Opened,
     limit: Duration,
+    renders: Arc<AtomicU64>,
 ) -> Result<EngineDocument, EngineError> {
     let Opened { doc, info, shape } = opened;
     let kind = info.kind;
-    let link = Link { connection, doc, info, limit };
+    let link = Link { connection, renders, doc, info, limit };
     // The shape must be the one of the kind; `link` closes the document when it is not
     Ok(match (kind, shape) {
         (DocumentKind::Word, Shape::Paged { pages }) => EngineDocument::Word(Box::new(Paged { link, pages })),

@@ -1,0 +1,349 @@
+# ViewDocs E2E Test Report (Rust app)
+
+Written by `cargo xtask e2e`; do not edit by hand. The tests start the real app with its engine process and drive
+its window through the control channel (ARCHITECTURE §17.4). Every suite also checks that the log has no error.
+
+## Summary
+
+- Cases in this app: 16 (16 pass, 0 fail)
+- v1.0 cases: 185 (0 ported, 185 not ported)
+
+## Test cases
+
+### `harness`
+
+#### answers the file picker and opens the file with a click
+
+- **Spec:** `harness`
+- **Input:** `Notes.txt`.
+- **Flow:** 1) Script a cancelled picker and click Open. 2) Script the file and click Open. 3) Wait for rest.
+- **Purpose:** A real picker would wait for a person.
+- **Expected output:** Nothing opens after the cancelled picker. Then the page shows, the engine has drawn it, and the state names the document without its folder.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+#### changes the size and the scale of the window
+
+- **Spec:** `harness`
+- **Input:** `Notes.txt`, open.
+- **Flow:** 1) Resize to 900 by 700. 2) Set the scale to 1.5. 3) Set both back.
+- **Purpose:** Layouts for small windows and sharp pages on every screen are tested with this.
+- **Expected output:** The app has the size in points both times, the scale it was given, and the page in the middle.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+#### comes to rest and then draws nothing
+
+- **Spec:** `harness`
+- **Input:** The home screen.
+- **Flow:** 1) Wait until the engine is ready and the app has settled. 2) Read the number of frames twice.
+- **Purpose:** Tests wait for rest instead of waiting for time; looking must not wake the app.
+- **Expected output:** The second number is the first one, and the app says that it is settled.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+#### drops two files
+
+- **Spec:** `harness`
+- **Input:** `Notes.txt` and `Quarterly report.docx`.
+- **Flow:** 1) Hold both files over the window. 2) Take them away. 3) Drop both.
+- **Purpose:** Opening by drag and drop is tested with this.
+- **Expected output:** The app sees 2 files over the window, then none. It got both, by their whole paths, and only from the drop.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+#### finds the home screen by its test ids
+
+- **Spec:** `harness`
+- **Input:** No document.
+- **Flow:** 1) Start the app. 2) Read the window and the elements of the home screen.
+- **Purpose:** Every other test finds what it needs by the test ids of v1.0.
+- **Expected output:** The content is 1280 by 828 points. There is one `empty-state` and one enabled `open-file-button` with a place in the window; an id that does not exist is found 0 times.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+#### kills the engine and sees it start again
+
+- **Spec:** `harness`
+- **Input:** The home screen.
+- **Flow:** 1) Read the metrics. 2) Kill the engine process. 3) Wait until the engine is ready again.
+- **Purpose:** What the app does after a crash is tested with this.
+- **Expected output:** One more engine has started, and it uses memory.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+#### moves the mouse, turns the wheel and drags
+
+- **Spec:** `harness`
+- **Input:** The home screen.
+- **Flow:** 1) Hover the Open button. 2) Turn the wheel by 120 over it. 3) Drag by 40, 30 points.
+- **Purpose:** Scrolling, zooming with the wheel and selecting text are tested with these.
+- **Expected output:** The app got the wheel movement, a press, the pointer on its way, and a release 40 and 30 points away from the press.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+#### presses a key, a key with modifiers, and types
+
+- **Spec:** `harness`
+- **Input:** The home screen.
+- **Flow:** 1) Press Tab. 2) Press Ctrl/Cmd+Shift+F. 3) Press A. 4) Type `Hallo ß`.
+- **Purpose:** Keys and text take the way of a real keyboard through the app.
+- **Expected output:** An element has the focus after Tab. The app got the F key with the command and shift keys, the letter of the A key, and the text as one piece.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+#### quits and starts again with the same data folder
+
+- **Spec:** `harness`
+- **Input:** `Notes.txt` was open before.
+- **Flow:** 1) Quit. 2) Start with the same data folder. 3) Start with a new one.
+- **Purpose:** What the app remembers is tested with this.
+- **Expected output:** The program ends with exit code 0. The recent file is there in the same folder, and not in a new one.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+#### reads a pixel and takes a picture of the window
+
+- **Spec:** `harness`
+- **Input:** `Notes.txt`, open.
+- **Flow:** 1) Wait for rest. 2) Read a pixel in the margin of the page. 3) Take a picture of the window.
+- **Purpose:** Colours and whole pictures are compared with those of v1.0.
+- **Expected output:** The margin is white. The picture is a PNG file of 1280 by 828 pixels times the scale.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+#### runs a command and lists all of them
+
+- **Spec:** `harness`
+- **Input:** `Notes.txt`, open.
+- **Flow:** 1) List the commands. 2) Close the document with `documents.close`. 3) Run a command that is not there.
+- **Purpose:** Menu items are driven this way.
+- **Expected output:** The list has `documents.close`; the home screen shows again; the unknown command is refused.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+#### starts engines that die at once
+
+- **Spec:** `harness`
+- **Input:** The hook `VIEWDOCS_E2E_ENGINE_CRASH=boot`.
+- **Flow:** 1) Start the app. 2) Wait until it gives up on the engine.
+- **Purpose:** The screen for an engine that cannot start is tested with this.
+- **Expected output:** The engine is started 4 times (3 restarts in a minute), then it is stopped.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+#### takes limits, the picker's answer and the theme of the system from its start
+
+- **Spec:** `harness`
+- **Input:** `Quarterly report.docx` (4,818 bytes), with a limit of 100 bytes and a dark system.
+- **Flow:** 1) Read the settings. 2) Click Open without scripting an answer. 3) Read the state.
+- **Purpose:** Limits are tested with small files, and a first start with both themes.
+- **Expected output:** The saved theme is dark. The file is refused, and the home screen says so.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+### `walking_skeleton`
+
+#### opens a file from the empty home screen
+
+- **Spec:** `walking_skeleton`
+- **Input:** `Notes.txt`, chosen in the scripted file picker; a new data folder.
+- **Flow:** 1) Start the app. 2) Look for recent files. 3) Click Open file. 4) Wait for the page.
+- **Purpose:** The way through every layer: window, command, platform, engine process, picture, window.
+- **Expected output:** There are no recent files. The page of `Notes.txt` shows and the home screen is gone.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+#### remembers the file and opens it again from the list
+
+- **Spec:** `walking_skeleton`
+- **Input:** The data folder of the run before.
+- **Flow:** 1) Read `settings.json`. 2) Quit and start again. 3) Click the file in the list of recent files.
+- **Purpose:** What is kept between two runs, and that it holds nothing private.
+- **Expected output:** The one entry has a name, a source id, a kind and a time; the path is nowhere but in the source id, and no text of the file is there. The list has one entry, and a click shows the page again.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+#### shows the page with the pixels of v1.0
+
+- **Spec:** `walking_skeleton`
+- **Input:** `Notes.txt`, open; the oracle picture `0@2.png` of v1.0.
+- **Flow:** 1) Set 1.5 pixels per point and a zoom of 100 %, which is the scale of the oracle picture. 2) Wait for rest. 3) Take a picture of the window and cut the page out.
+- **Purpose:** What the engine draws reaches the screen unchanged: not stretched, not shifted, in the right colours.
+- **Expected output:** All of the page that is in the window has the pixels of the oracle, within the bar of the engine tests.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+## The cases of v1.0
+
+| # | Spec | Case | State |
+|---|---|---|---|
+| 1 | 01-shell | [F-DESK-01] the home screen has the drop zone, the three formats, an Open button and nothing else | not ported (P7-01) |
+| 2 | 01-shell | [F-DESK-02] dragging files over the window highlights the drop zone and leaving removes it | not ported (P7-01) |
+| 3 | 01-shell | [F-DESK-03] dropping a file opens it, and a drop over an open document shows the veil first | not ported (P7-01) |
+| 4 | 01-shell | [F-DESK-04] every supported text and data format opens in the right viewer | not ported (P7-01) |
+| 5 | 01-shell | [F-DESK-05] a file is routed by its content, not its extension | not ported (P7-01) |
+| 6 | 01-shell | [F-DESK-06] the window title follows the open document | not ported (P7-01) |
+| 7 | 01-shell | [F-DESK-07] several documents can be open: switch from the properties dialog, and closing one selects the tab that slides into its place | not ported (P7-01) |
+| 8 | 01-shell | [F-DESK-08] opening a file that was already open again does not break the view | not ported (P7-01) |
+| 9 | 01-shell | [F-DESK-09] the home screen lists recent files newest first (five at most), reopens one, and clears the list | not ported (P7-01) |
+| 10 | 01-shell | [F-DESK-10] a recent file whose file was deleted reports that it cannot be found | not ported (P7-01) |
+| 11 | 01-shell | [F-DESK-11] a file the viewer cannot read shows one clear message per kind of problem | not ported (P7-02) |
+| 12 | 01-shell | [F-DESK-12] the engine process can crash and the app recovers | not ported (P7-02) |
+| 13 | 01-shell | [F-DESK-13] a file that changes on disk shows a banner; Reload shows the new content | not ported (P7-02) |
+| 14 | 01-shell | [F-DESK-14] full screen toggles from F11 and from the top-bar button | not ported (P7-02) |
+| 15 | 01-shell | [F-DESK-15] the application menu offers Open, and choosing it opens the scripted file | not ported (P7-01) |
+| 16 | 01-shell | [F-DESK-16] settings and recent files survive quitting and reopening the app | not ported (P7-01) |
+| 17 | 01-shell | [F-DESK-17] a document passed on the command line opens at startup | not ported (P7-01) |
+| 18 | 01-shell | [F-DESK-18] a file above the soft limit asks first: Cancel opens nothing, Open anyway opens it | not ported (P7-02) |
+| 19 | 01-shell | [F-DESK-19] a file above the hard limit is refused with the limit in the message | not ported (P7-02) |
+| 20 | 02-word | [F-DESK-20] opens a Word document with real page pixels, the pager, the status bar and the thumbnails | not ported (P6-01) |
+| 21 | 02-word | [F-DESK-21] scrolling moves the page box and the current thumbnail, and the visible page is mounted | not ported (P6-01) |
+| 22 | 02-word | [F-DESK-22] only the pages near the viewport exist as elements, however long the document is | not ported (P6-01) |
+| 23 | 02-word | [F-DESK-23] thumbnails jump to their page and the page box, buttons and keys navigate | not ported (P6-01) |
+| 24 | 02-word | [F-DESK-24] Go to (Ctrl+G) opens a popover, jumps to a page, and shakes on a wrong number | not ported (P6-01) |
+| 25 | 02-word | [F-DESK-25] search marks every match, the current one in orange, steps with Enter and Shift+Enter and wraps | not ported (P6-03) |
+| 26 | 02-word | [F-DESK-26] search scrolls to the page of the current match and marks it there | not ported (P6-03) |
+| 27 | 02-word | [F-DESK-27] Match case narrows the results, no results is said in words, and closing clears the marks | not ported (P6-03) |
+| 28 | 02-word | [F-DESK-28] zoom: buttons, presets, fit modes, shortcuts and Ctrl+wheel; the limits hold | not ported (P6-01) |
+| 29 | 02-word | [F-DESK-29] at very high zoom the visible part of the page is drawn as sharp tiles over the base bitmap | not ported (P6-01) |
+| 30 | 02-word | [F-DESK-30] the outline shows three levels, collapses and expands, follows the page, and jumps to a heading | not ported (P6-02) |
+| 31 | 02-word | [F-DESK-31] pages in a document can differ in size: the landscape section has a wide page and a wide thumbnail | not ported (P6-01) |
+| 32 | 02-word | [F-DESK-32] links: web and mail ask first, scripts and files are blocked with a message, internal links navigate | not ported (P6-02) |
+| 33 | 02-word | [F-DESK-33] selecting text and copying it puts the document's text on the clipboard | not ported (P6-02) |
+| 34 | 02-word | [F-DESK-34] the review markup and field code switches change what the page shows | not ported (P6-02) |
+| 35 | 02-word | [F-DESK-35] paper colours: white by default, dark and sepia on request; pages stay white when the app theme is dark | not ported (P6-01) |
+| 36 | 02-word | [F-DESK-36] page layout: single page shows one page at a time, two pages shows spreads, continuous scrolls | not ported (P6-01) |
+| 37 | 02-word | [F-DESK-37] the properties dialog shows the document's facts and closes with Escape or Done | not ported (P6-01) |
+| 38 | 02-word | [F-DESK-38] the sidebar toggles with F4 and the button, and the status bar can be hidden | not ported (P6-01) |
+| 39 | 02-word | [F-DESK-39] arrow keys scroll the focused page list natively | not ported (P6-01) |
+| 40 | 03-sheet | [F-DESK-45] opens a workbook: the grid is painted with a frozen header, headings, formats, cell bar, tabs and no pager | not ported (P6-05) |
+| 41 | 03-sheet | [F-DESK-46] selecting cells: click, shift+click and drag update the address, the formula and the quick stats | not ported (P6-05) |
+| 42 | 03-sheet | [F-DESK-47] arrow keys, Page keys, Home and End move the selection inside the used area; Shift extends | not ported (P6-05) |
+| 43 | 03-sheet | [F-DESK-48] Go to: from Ctrl+G and from the address box, with sheet names, and a wrong reference shakes | not ported (P6-05) |
+| 44 | 03-sheet | [F-DESK-49] sheet tabs switch sheets and reset the selection; hidden sheets are shown in italics | not ported (P6-05) |
+| 45 | 03-sheet | [F-DESK-50] the sheet list is hidden by default, opens with F4, marks hidden sheets and switches sheets | not ported (P6-05) |
+| 46 | 03-sheet | [F-DESK-51] zoom steps with Ctrl +/-, Ctrl+0 and the dropdown, and stays within 10% to 800% | not ported (P6-05) |
+| 47 | 03-sheet | [F-DESK-52] gridlines can be turned off from the More menu and come back | not ported (P6-05) |
+| 48 | 03-sheet | [F-DESK-53] search finds cells, steps through them with the selection following, names other sheets, and clears | not ported (P6-05) |
+| 49 | 03-sheet | [F-DESK-54] a link in a cell goes to its target sheet, and a web link asks before opening | not ported (P6-05) |
+| 50 | 03-sheet | [F-DESK-55] hovering a cell with a comment shows its note next to the pointer | not ported (P6-05) |
+| 51 | 03-sheet | [F-DESK-56] copying a selected range puts it on the clipboard as tab-separated text and says so | not ported (P6-05) |
+| 52 | 03-sheet | [F-DESK-57] the frozen header row stays while the body scrolls, and far rows load on demand | not ported (P6-05) |
+| 53 | 03-sheet | [F-DESK-58] recalculation is off by default, runs on request and updates stored results; hits in hidden rows are not offered | not ported (P6-05) |
+| 54 | 03-sheet | [F-DESK-59] charts, pictures, merged cells and conditional formats are drawn; a sheet can switch its own gridlines off | not ported (P6-05) |
+| 55 | 03-sheet | [F-DESK-60] a sheet of 200,000 rows opens quickly, jumps anywhere, and scrolls without long frames | not ported (P6-05) |
+| 56 | 03-sheet | [F-DESK-195] the formula bar keeps long text whole: it scrolls and selects from the keyboard, copies the selection, and opens to show every line | not ported (P6-05) |
+| 57 | 04-slides | [F-DESK-65] opens a presentation: slide thumbnails (hidden one marked), a slide fitted to the window, Present, collapsed notes | not ported (P6-06) |
+| 58 | 04-slides | [F-DESK-66] slides can be navigated with the pager, thumbnails and keys, including the hidden one | not ported (P6-06) |
+| 59 | 04-slides | [F-DESK-67] speaker notes: collapsed by default, toggled with N and the More menu, per slide, read-only | not ported (P6-06) |
+| 60 | 04-slides | [F-DESK-68] the slide grid (G) shows every slide, marks the current one, and picking a slide returns to it; Esc and More work too | not ported (P6-06) |
+| 61 | 04-slides | [F-DESK-69] search finds text on slides (including the hidden one), marks it, and moves to its slide | not ported (P6-06) |
+| 62 | 04-slides | [F-DESK-70] zoom and fit: the slide starts fitted to the page, zooming in lets it scroll, fit page restores it | not ported (P6-06) |
+| 63 | 04-slides | [F-DESK-71] a hyperlink on a slide asks before opening, like any external link | not ported (P6-06) |
+| 64 | 04-slides | [F-DESK-72] Present starts a full-window show with the slide drawn by the engine and asks the window for full screen | not ported (P6-06) |
+| 65 | 04-slides | [F-DESK-73] in the show, click steps stay on the slide, hidden slides are skipped, and the show ends after the last slide | not ported (P6-06) |
+| 66 | 04-slides | [F-DESK-74] every advance and retreat key works in the show, a click on the stage advances, and Escape leaves | not ported (P6-06) |
+| 67 | 04-slides | [F-DESK-75] the show starts from the current slide, F5 starts it too, and the controls fade after a pause and return on movement | not ported (P6-06) |
+| 68 | 04-slides | [F-DESK-76] a slide with a stored advance time moves on by itself after its animations | not ported (P6-06) |
+| 69 | 04-slides | [F-DESK-77] the properties dialog counts slides and the sidebar toggles with F4 | not ported (P6-06) |
+| 70 | 05-dialogs | [F-DESK-80] the password dialog is a labelled modal that takes focus, validates input, reports wrong passwords in words and opens with the right one | not ported (P7-03) |
+| 71 | 05-dialogs | [F-DESK-81] cancelling the password dialog opens nothing and shows no error; five wrong passwords stop the attempts | not ported (P7-03) |
+| 72 | 05-dialogs | [F-DESK-82] the font notice lists what was replaced, appears once per open, and closes with OK, Enter or Escape | not ported (P7-03) |
+| 73 | 05-dialogs | [F-DESK-83] while a dialog is open the viewer behind it ignores the keyboard, and Escape closes the dialog | not ported (P7-03) |
+| 74 | 05-dialogs | [F-DESK-84] the shortcut list and the properties dialog open from the menu and the file chip and close with Escape or their button | not ported (P7-03) |
+| 75 | 05-dialogs | [F-DESK-85] a notification says what happened, sits above the status bar, disappears by itself, and a repeat folds into the same card | not ported (P7-03) |
+| 76 | 05-dialogs | [F-DESK-86] the changed-on-disk banner offers Reload, can be dismissed, and comes back when the file changes again | not ported (P7-03) |
+| 77 | 05-dialogs | [F-DESK-87] a file that fails to open next to an open document is a message, and the open document stays | not ported (P7-03) |
+| 78 | 05-dialogs | [F-DESK-88] a large file shows progress while it opens: the loading bar and the page-shaped skeleton | not ported (P7-03) |
+| 79 | 05-dialogs | [F-DESK-177] a notification card has its parts (tone badge, message, close, countdown), pauses under the pointer, closes on request, and Try again folds into the same card | not ported (P7-03) |
+| 80 | 05-dialogs | [F-DESK-176] the large-file and link questions follow the design: tone badge, one sentence, the subject in a box, a hint, the safe button focused | not ported (P7-03) |
+| 81 | 06-layout | [F-DESK-95] Word at every width: full layout from 1200 px, drawer sidebar and merged fit menu from 768 px, phone layout below | not ported (P7-04) |
+| 82 | 06-layout | [F-DESK-96] Excel at every width: the same layouts, with the cell bar, tabs and quick stats kept | not ported (P7-04) |
+| 83 | 06-layout | [F-DESK-97] PowerPoint at every width: Present stays on tablet and desktop, goes on the phone; notes and thumbnails adapt | not ported (P7-04) |
+| 84 | 06-layout | [F-DESK-98] the home screen fits every width: the drop zone is at most 520 px and 90% wide, nothing overflows | not ported (P7-04) |
+| 85 | 06-layout | [F-DESK-99] the window cannot be made smaller than 480 x 360 | not ported (P7-04) |
+| 86 | 06-layout | [F-DESK-100] resizing keeps the reader's place and recomputes the fit | not ported (P7-04) |
+| 87 | 06-layout | [F-DESK-101] both themes set every colour token of the design system as a CSS variable, and the spacing, radius and size tokens too | not ported (P7-04) |
+| 88 | 06-layout | [F-DESK-102] the chrome is dark in the dark theme while pages stay white, and the topbar, canvas and sidebar use their own surfaces | not ported (P7-04) |
+| 89 | 06-layout | [F-DESK-103] a new install takes the system's theme once and saves it; after that only an explicit Light or Dark counts | not ported (P7-04) |
+| 90 | 06-layout | [F-DESK-104] bars, controls and panels have the sizes of the design system | not ported (P7-04) |
+| 91 | 06-layout | [F-DESK-105] type follows the design system: Inter or the system font, 14/13/12 px sizes, weights and the mono face for cells | not ported (P7-04) |
+| 92 | 06-layout | [F-DESK-106] keyboard focus shows a 2 px accent outline on every control | not ported (P7-04) |
+| 93 | 06-layout | [F-DESK-107] with reduced motion requested, transitions and the shake animation are off | not ported (P7-04) |
+| 94 | 07-keyboard | [F-DESK-110] every shortcut of the design system works in a Word document | not ported (P7-05) |
+| 95 | 07-keyboard | [F-DESK-111] shortcuts in Excel and PowerPoint: Find, Go to, zoom, sidebar; Present, notes, grid and arrows | not ported (P7-05) |
+| 96 | 07-keyboard | [F-DESK-112] typing in a field never triggers a viewer shortcut | not ported (P7-05) |
+| 97 | 07-keyboard | [F-DESK-113] hovering an icon button shows its name and shortcut after about half a second | not ported (P7-05) |
+| 98 | 07-keyboard | [F-DESK-114] every control on every screen has an accessible name | not ported (P7-05) |
+| 99 | 07-keyboard | [F-DESK-115] roles and states: tabs, menus, toggles, search, progress and status are exposed | not ported (P7-05) |
+| 100 | 07-keyboard | [F-DESK-116] the top bar is reachable with Tab in a sensible order, and Enter or Space activates the focused control | not ported (P7-05) |
+| 101 | 07-keyboard | [F-DESK-117] popovers close on Escape, on an outside click and after a choice, and only one is open at a time | not ported (P7-05) |
+| 102 | 08-visual | [F-DESK-140] home screen, empty and with recent files, light and dark | not ported (P8-02) |
+| 103 | 08-visual | [F-DESK-141] the drop veil over an open document | not ported (P8-02) |
+| 104 | 08-visual | [F-DESK-142] the error screen for a file that cannot be read | not ported (P8-02) |
+| 105 | 08-visual | [F-DESK-143] Word: continuous view with thumbnails, the outline, search highlights | not ported (P8-02) |
+| 106 | 08-visual | [F-DESK-144] Word: single page, two pages, dark and sepia paper, the status bar | not ported (P8-02) |
+| 107 | 08-visual | [F-DESK-145] Word: the zoom menu, the More menu, the Go to popover | not ported (P8-02) |
+| 108 | 08-visual | [F-DESK-146] Excel: a workbook, a selection, a chart workbook, search, the More menu | not ported (P8-02) |
+| 109 | 08-visual | [F-DESK-147] PowerPoint: the slide, notes, the slide grid, the slide show | not ported (P8-02) |
+| 110 | 08-visual | [F-DESK-148] dialogs: password (also wrong), link, font notice, properties, shortcuts | not ported (P8-02) |
+| 111 | 08-visual | [F-DESK-149] the large-file question | not ported (P8-02) |
+| 112 | 08-visual | [F-DESK-150] tablet: Word with the sidebar drawer, a workbook, a deck | not ported (P8-02) |
+| 113 | 08-visual | [F-DESK-151] phone: home, Word, a workbook, a deck, the More menu | not ported (P8-02) |
+| 114 | 09-performance | [F-DESK-160] a long Word document (1,500 paragraphs) shows its first page within 2 seconds and says how many pages it has | not ported (P7-07) |
+| 115 | 09-performance | [F-DESK-161] jumping to the end and back shows the target page within 2 seconds | not ported (P7-07) |
+| 116 | 09-performance | [F-DESK-162] scrolling through the whole document never blocks a frame for long, and memory stays bounded | not ported (P7-07) |
+| 117 | 09-performance | [F-DESK-163] search over the whole long document answers within 3 seconds | not ported (P7-07) |
+| 118 | 09-performance | [F-DESK-164] a normal Word document shows its first page within 1.5 seconds of the request, and before any thumbnail | not ported (P7-07) |
+| 119 | 10-pdf | [F-PDF-01] [F-PDF-07] opens a PDF with real page pixels, the pager, the status bar and the thumbnails | not ported (P6-04) |
+| 120 | 10-pdf | [F-PDF-06] pages can differ in size: the landscape page is wide and so is its thumbnail | not ported (P6-04) |
+| 121 | 10-pdf | [F-PDF-19] thumbnails jump to their page; the pager, Go to and the keys navigate | not ported (P6-04) |
+| 122 | 10-pdf | [F-PDF-17] search marks every match, steps with Enter and Shift+Enter, wraps, and finds a word on a later page | not ported (P6-04) |
+| 123 | 10-pdf | [F-PDF-17] Match case narrows the results and no results is said in words | not ported (P6-04) |
+| 124 | 10-pdf | [F-PDF-17] selecting text and copying it puts the page's text on the clipboard | not ported (P6-04) |
+| 125 | 10-pdf | [F-PDF-18] the bookmark outline shows two levels, collapses, follows the page, and jumps through explicit and named destinations | not ported (P6-04) |
+| 126 | 10-pdf | [F-PDF-18] links: web and mail ask first, scripts and files are blocked, a named destination navigates, a script action is no link | not ported (P6-04) |
+| 127 | 10-pdf | [F-PDF-19] at very high zoom the visible part of the page is drawn as sharp tiles over the base bitmap | not ported (P6-04) |
+| 128 | 10-pdf | [F-PDF-19] paper colours: white by default, dark and sepia on request | not ported (P6-04) |
+| 129 | 10-pdf | [F-PDF-19] page layout: single page shows one page at a time, two pages shows spreads, continuous scrolls | not ported (P6-04) |
+| 130 | 10-pdf | [F-PDF-21] the More menu of a PDF has layout and paper but no review markup or field codes; properties lists the facts | not ported (P6-04) |
+| 131 | 10-pdf | [F-PDF-05] a protected PDF asks for the password, reports a wrong one in words, and opens with the right one without keeping it | not ported (P6-04) |
+| 132 | 10-pdf | [F-PDF-03] a PDF with a wrong cross-reference table is repaired: it opens, with a notice | not ported (P6-04) |
+| 133 | 10-pdf | [F-PDF-20] a damaged PDF shows one clear message and a good file clears it; a PDF under a .docx name opens by its content | not ported (P6-04) |
+| 134 | 10-pdf | [F-PDF-21] the home screen lists PDF among the formats, and a recent PDF reopens from it | not ported (P6-04) |
+| 135 | 11-vector | [F-VEC-01] [F-VEC-03] [F-VEC-04] [F-VEC-05] [F-VEC-07] opens a VectorCraft document with one page per artboard, real pixels, the pager and the thumbnails | not ported (P6-04) |
+| 136 | 11-vector | [F-VEC-08] [F-VEC-09] [F-VEC-10] [F-VEC-16] clip groups, blend modes, outer glow and text are drawn on the first artboard | not ported (P6-04) |
+| 137 | 11-vector | [F-VEC-03] artboards can differ in size: the second is wide and so is its thumbnail | not ported (P6-04) |
+| 138 | 11-vector | [F-VEC-11] [F-VEC-12] [F-VEC-13] [F-VEC-14] live blend, radial repeat, envelope warp and an embedded image are drawn on the second artboard | not ported (P6-04) |
+| 139 | 11-vector | [F-VEC-19] thumbnails jump to their artboard; the pager, Go to and the keys navigate | not ported (P6-04) |
+| 140 | 11-vector | [F-VEC-17] search marks every match across artboards, steps, wraps, and finds a word on a later artboard | not ported (P6-04) |
+| 141 | 11-vector | [F-VEC-17] selecting text and copying it puts the artboard's text on the clipboard | not ported (P6-04) |
+| 142 | 11-vector | [F-VEC-18] the outline lists the artboards by name, follows the page and jumps to one | not ported (P6-04) |
+| 143 | 11-vector | [F-VEC-19] paper colours: dark and sepia on request, white again after | not ported (P6-04) |
+| 144 | 11-vector | [F-VEC-21] the More menu of a VectorCraft document has layout and paper but no review markup or field codes; properties lists the facts | not ported (P6-04) |
+| 145 | 11-vector | [F-VEC-01] a compressed document and one under the old .drawcraft name open | not ported (P6-04) |
+| 146 | 11-vector | [F-VEC-20] damaged and too-new documents show one clear message, and a VectorCraft file under a .docx name opens by its content | not ported (P6-04) |
+| 147 | 11-vector | [F-VEC-21] the home screen lists VectorCraft among the formats, and a recent document reopens from it | not ported (P6-04) |
+| 148 | 12-design | [F-FIG-01] [F-FIG-03] opens a FigCraft document with one page per screen, the pager, the status bar and the thumbnails | not ported (P6-04) |
+| 149 | 12-design | [F-FIG-04] [F-FIG-05] [F-FIG-06] [F-FIG-07] [F-FIG-09] [F-FIG-10] [F-FIG-11] gradient, rounded card with its shadow, donut, inside stroke, boolean, background blur and text are drawn on Home | not ported (P6-04) |
+| 150 | 12-design | [F-FIG-03] screens can differ in size: the first is wide and so is its thumbnail | not ported (P6-04) |
+| 151 | 12-design | [F-FIG-12] instances draw their stored children and the second screen shows its own colours | not ported (P6-04) |
+| 152 | 12-design | [F-FIG-15] thumbnails jump to their screen; the pager, Go to and the keys navigate | not ported (P6-04) |
+| 153 | 12-design | [F-FIG-13] search marks every match across screens, steps, wraps, and finds a word on a later screen | not ported (P6-04) |
+| 154 | 12-design | [F-FIG-13] selecting text and copying it puts the screen's text on the clipboard | not ported (P6-04) |
+| 155 | 12-design | [F-FIG-14] the outline lists the document pages with their screens, follows the page and jumps to one | not ported (P6-04) |
+| 156 | 12-design | [F-FIG-15] paper colours: dark and sepia on request, white again after | not ported (P6-04) |
+| 157 | 12-design | [F-FIG-17] the More menu of a FigCraft document has layout and paper but no review markup or field codes; properties lists the facts | not ported (P6-04) |
+| 158 | 12-design | [F-FIG-01] a bare document.json opens like the archive | not ported (P6-04) |
+| 159 | 12-design | [F-FIG-16] damaged and too-new documents show one clear message, and a FigCraft file under a .docx name opens by its content | not ported (P6-04) |
+| 160 | 12-design | [F-FIG-17] the home screen lists Figma among the formats, and a recent document reopens from it | not ported (P6-04) |
+| 161 | 12-design | [F-FIG-18] [F-FIG-19] [F-FIG-20] [F-FIG-21] opens a Figma .fig: screens, stored outlines, a component override and property, stored text and search | not ported (P6-04) |
+| 162 | 13-tabs | [F-DESK-170] each open file is a tab in a 48 px strip above the top bar: format icon, name, the active one marked, the full name as tooltip | not ported (P6-07) |
+| 163 | 13-tabs | [F-DESK-171] a click, the arrow keys in the strip and Ctrl/⌘ Tab switch documents; stepping wraps around both ends | not ported (P6-07) |
+| 164 | 13-tabs | [F-DESK-172] the + after the last tab and Ctrl/⌘ T show the file picker, and each chosen file becomes a new tab | not ported (P6-07) |
+| 165 | 13-tabs | [F-DESK-173] closing: the tab that slides into its place takes over, the last tab falls back to its left neighbour; ×, middle click and Ctrl/⌘ W close; the last close shows the home screen | not ported (P6-07) |
+| 166 | 13-tabs | [F-DESK-174] a spinner tab while a file is still opening, and a dot on a tab whose file changed on disk (with a tooltip that says so) | not ported (P6-07) |
+| 167 | 13-tabs | [F-DESK-175] at phone width the strip scrolls inside itself: the page never scrolls sideways, the + stays reachable and its tooltip stays inside the window | not ported (P6-07) |
+| 168 | 14-sharpness | [F-DESK-180] pages are shown pixel for pixel at [1, 2]x, at every zoom and for every kind of document | not ported (P7-06) |
+| 169 | 14-sharpness | [F-DESK-181] thumbnails and the slide grid are shown pixel for pixel at [1, 2]x | not ported (P7-06) |
+| 170 | 14-sharpness | [F-DESK-182] the sheet grid and the slide show are shown pixel for pixel at [1, 2]x | not ported (P7-06) |
+| 171 | 14-sharpness | [F-DESK-183] text on a page is crisp at [1, 2]x: most of its ink is dark pixels, not soft grey ones | not ported (P7-06) |
+| 172 | 15-search | [F-DESK-184] Ctrl/⌘ K opens the palette with a short list of commands, narrows it as you type, runs one with Enter and closes with Escape | not ported (P6-08) |
+| 173 | 15-search | [F-DESK-185] Ctrl/⌘ Shift+F finds text in every open document: pages, slide notes and sheet cells, with excerpts, places and badges, typos included | not ported (P6-08) |
+| 174 | 15-search | [F-DESK-186] choosing a hit opens its document at the place with the find bar on the matched word: a note's slide, a sheet's cell, a Word page | not ported (P6-08) |
+| 175 | 15-search | [F-DESK-187] the find bar offers the document's own words when nothing was found, and clicking one runs the corrected search | not ported (P6-08) |
+| 176 | 15-search | [F-DESK-188] the outline filter keeps the matching headings and their parents, forgives typos, and says when none match | not ported (P6-08) |
+| 177 | 15-search | [F-DESK-189] the home screen filters the remembered files by name, typos included, once more are remembered than listed | not ported (P6-08) |
+| 178 | 15-search | [F-DESK-190] the palette is a panel near the top with a field and grouped rows, in the light and the dark theme | not ported (P6-08) |
+| 179 | 15-search | [F-DESK-191] at phone width the palette fits the window and its rows stay readable | not ported (P6-08) |
+| 180 | 16-memory | [F-DESK-192] hidden for a while, the app releases its caches and keeps the pages on screen; shown again, the page is intact and is not rendered again | not ported (P7-07) |
+| 181 | 16-memory | [F-DESK-192] a page scrolled to after the release is rendered again, and the engine decodes its picture again | not ported (P7-07) |
+| 182 | 16-memory | [F-DESK-194] when the engine process dies the window reloads and says the viewer restarted, and documents open again | not ported (P7-02) |
+| 183 | 16-memory | [F-DESK-194] an engine that dies at every start is tried three times and then given up on: the window says so and does not spin | not ported (P7-02) |
+| 184 | 17-fractional-scale | [F-DESK-196] a Word page at fit width never makes the viewport scroll sideways at [1.25, 1.5]x, at any window width | not ported (P7-06) |
+| 185 | 17-fractional-scale | [F-DESK-196] a page zoomed in beyond the width still scrolls sideways at [1.25, 1.5]x (the fix does not hide real overflow) | not ported (P7-06) |

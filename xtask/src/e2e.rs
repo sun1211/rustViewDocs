@@ -1,0 +1,245 @@
+//! `cargo xtask e2e`: builds the app with the control channel, runs the suites of `apps/viewdocs/tests/e2e`, and writes
+//! `E2E-REPORT.md`: every case of this app with its latest result, and every v1.0 case with the step that owns it.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::Command;
+
+use serde_json::Value;
+
+use crate::trace::SRC;
+
+const SPECS: &str = "apps/desktop/e2e/specs/";
+const REPORT: &str = "apps/viewdocs/tests/e2e/E2E-REPORT.md";
+const OWNERS: &str = "docs/plan/rust-migration/tools/test-map.json";
+/// A case of this app starts with this in the report.
+const CASE: &str = "#### ";
+
+/// One v1.0 case and the step that carries it over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ported {
+    pub spec: String,
+    /// The test's name; `${dpr}` is written as the ratios it runs at.
+    pub name: String,
+    pub owner: String,
+}
+
+/// The text of `git show` at the pin.
+fn at_pin(root: &Path, args: &[&str]) -> Result<String, String> {
+    let output =
+        Command::new("git").current_dir(root).args(args).output().map_err(|e| format!("cannot run git: {e}"))?;
+    // An empty answer would make a report without cases
+    if !output.status.success() {
+        return Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&output.stderr).trim()));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The names of the tests in a spec: the first string of every `await test(`.
+#[must_use]
+pub fn names_in(spec: &str) -> Vec<String> {
+    // `for (const dpr of [1, 2])` runs the tests inside once per ratio
+    let ratios = spec.split_once("for (const dpr of ").and_then(|(_, rest)| rest.split_once(')')).map(|(list, _)| list);
+    // A test call starts its line, as `plan.py` reads it too
+    let mut names = Vec::new();
+    for line in spec.lines() {
+        let Some(call) = line.trim_start().strip_prefix("await test(") else { continue };
+        let Some(quote) = call.chars().next().filter(|c| matches!(c, '"' | '`')) else { continue };
+        let Some(name) = call.split(quote).nth(1) else { continue };
+        names.push(name.replace("${dpr}", ratios.unwrap_or("${dpr}")));
+    }
+    names
+}
+
+/// The owner step of case `number`, counted from 1: one step for a whole spec, or steps by ranges.
+#[must_use]
+pub fn owner(map: &Value, number: usize) -> Option<&str> {
+    if let Some(step) = map.as_str() {
+        return Some(step);
+    }
+    // `3` or `1-10`
+    let is_in = |range: &str| {
+        let (first, last) = range.split_once('-').unwrap_or((range, range));
+        Some((first.parse::<usize>().ok()?..=last.parse().ok()?).contains(&number))
+    };
+    // The plan's own check makes sure that ranges do not overlap
+    map.as_object()?.iter().find(|(range, _)| is_in(range) == Some(true)).and_then(|(_, step)| step.as_str())
+}
+
+/// Every v1.0 case at the pin, spec by spec.
+pub fn source_cases(root: &Path) -> Result<Vec<Ported>, String> {
+    let owners = std::fs::read_to_string(root.join(OWNERS)).map_err(|e| format!("{OWNERS}: {e}"))?;
+    let owners: Value = serde_json::from_str(&owners).map_err(|e| format!("{OWNERS}: {e}"))?;
+    let mut cases = Vec::new();
+    // The specs in the order of their names
+    for path in at_pin(root, &["ls-tree", "--name-only", SRC, SPECS])?.lines() {
+        let Some(spec) = path.strip_prefix(SPECS).and_then(|name| name.strip_suffix(".spec.mjs")) else { continue };
+        let text = at_pin(root, &["show", &format!("{SRC}:{path}")])?;
+        for (index, name) in names_in(&text).into_iter().enumerate() {
+            // A case nobody owns would be forgotten
+            let owner =
+                owner(&owners["e2e"][spec], index + 1).ok_or_else(|| format!("{spec} {}: no owner", index + 1))?;
+            cases.push(Ported { spec: spec.to_owned(), name, owner: owner.to_owned() });
+        }
+    }
+    Ok(cases)
+}
+
+/// The cases of a report that is there already: heading → the lines below it.
+#[must_use]
+pub fn entries(report: &str) -> BTreeMap<String, String> {
+    // The report is its own memory: a run renews only its own cases
+    let mut entries = BTreeMap::new();
+    for part in report.split(&format!("\n{CASE}")).skip(1) {
+        let (name, text) = part.split_once('\n').unwrap_or((part, ""));
+        // Up to the next heading
+        let text = text.split("\n#").next().unwrap_or(text);
+        entries.insert(name.trim().to_owned(), text.trim().to_owned());
+    }
+    entries
+}
+
+/// The entry of one case after a run, in the form of v1.0.
+fn entry(case: &Value, date: &str) -> String {
+    let text = |name: &str| case[name].as_str().unwrap_or_default().to_owned();
+    // One line, or the list would break
+    let result =
+        case["error"].as_str().map_or("pass".to_owned(), |error| format!("FAIL: {}", error.replace('\n', " ")));
+    // The order of v1.0
+    [
+        format!("- **Spec:** `{}`", text("spec")),
+        format!("- **Input:** {}", text("input")),
+        format!("- **Flow:** {}", text("flow")),
+        format!("- **Purpose:** {}", text("purpose")),
+        format!("- **Expected output:** {}", text("expected")),
+        format!("- **Latest result:** {result}, {date}."),
+    ]
+    .join("\n")
+}
+
+/// The spec an entry says it belongs to.
+fn spec_of(entry: &str) -> &str {
+    entry.split('`').nth(1).unwrap_or_default()
+}
+
+/// The names a v1.0 case can have here: one per ratio when it runs at several.
+fn runs_of(name: &str) -> Vec<String> {
+    let list = name.split_once('[').and_then(|(before, _)| {
+        // The id `[F-DESK-1]` is in brackets too; ratios are numbers
+        let start = name
+            .char_indices()
+            .find(|(at, c)| *c == '[' && name[at + 1..].starts_with(|c: char| c.is_ascii_digit()))?;
+        let end = name[start.0..].find(']')? + start.0;
+        let _ = before;
+        Some((start.0, end))
+    });
+    // Most run once
+    let Some((start, end)) = list else { return vec![name.to_owned()] };
+    name[start + 1..end]
+        .split(',')
+        .map(|ratio| format!("{}{}{}", &name[..start], ratio.trim(), &name[end + 1..]))
+        .collect()
+}
+
+/// How a v1.0 case stands here.
+fn state(case: &Ported, entries: &BTreeMap<String, String>) -> String {
+    // Every run has to be there
+    let found: Vec<&String> = runs_of(&case.name).iter().filter_map(|name| entries.get(name)).collect();
+    if found.len() < runs_of(&case.name).len() {
+        return format!("not ported ({})", case.owner);
+    }
+    // One failure is the state of the case
+    let results = found.iter().filter_map(|entry| entry.split("**Latest result:** ").nth(1));
+    let worst = results.max_by_key(|result| result.starts_with("FAIL")).unwrap_or_default();
+    if worst.starts_with("FAIL") { "FAIL".to_owned() } else { worst.trim_end_matches('.').to_owned() }
+}
+
+/// The whole report: the entries that were there, renewed by this run.
+#[must_use]
+pub fn report(cases: &[Ported], old: &str, results: &[Value], date: &str, machine: &str) -> String {
+    let mut entries = entries(old);
+    // The check at the end of a suite is no case of its own
+    for case in results.iter().filter(|case| case["suiteCheck"].is_null()) {
+        let name = case["name"].as_str().unwrap_or_default();
+        entries.insert(name.to_owned(), entry(case, &format!("{date} ({machine})")));
+    }
+    // Counted from the entries, so old results count too
+    let failed = entries.values().filter(|entry| entry.contains("**Latest result:** FAIL")).count();
+    let states: Vec<String> = cases.iter().map(|case| state(case, &entries)).collect();
+    let open = states.iter().filter(|state| state.starts_with("not ported")).count();
+    // The head
+    let mut lines = vec![
+        "# ViewDocs E2E Test Report (Rust app)".to_owned(),
+        String::new(),
+        "Written by `cargo xtask e2e`; do not edit by hand. The tests start the real app with its engine process and drive".to_owned(),
+        "its window through the control channel (ARCHITECTURE §17.4). Every suite also checks that the log has no error.".to_owned(),
+        String::new(),
+        "## Summary".to_owned(),
+        String::new(),
+        format!("- Cases in this app: {} ({} pass, {failed} fail)", entries.len(), entries.len() - failed),
+        format!("- v1.0 cases: {} ({} ported, {open} not ported)", cases.len(), cases.len() - open),
+        String::new(),
+        "## Test cases".to_owned(),
+    ];
+    // By spec, then by name
+    let mut by_spec: BTreeMap<&str, Vec<(&String, &String)>> = BTreeMap::new();
+    for (name, entry) in &entries {
+        by_spec.entry(spec_of(entry)).or_default().push((name, entry));
+    }
+    for (spec, entries) in by_spec {
+        lines.push(format!("\n### `{spec}`"));
+        for (name, entry) in entries {
+            lines.push(format!("\n{CASE}{name}\n\n{entry}"));
+        }
+    }
+    // One row per v1.0 case, so that none is forgotten
+    lines.push("\n## The cases of v1.0\n\n| # | Spec | Case | State |\n|---|---|---|---|".to_owned());
+    for (index, (case, state)) in cases.iter().zip(states).enumerate() {
+        lines.push(format!("| {} | {} | {} | {state} |", index + 1, case.spec, case.name.replace('|', "\\|")));
+    }
+    lines.push(String::new());
+    lines.join("\n")
+}
+
+/// Writes the report after a run that left `results.json`.
+pub fn write(root: &Path, results: &Path, date: &str) -> Result<String, String> {
+    let results = std::fs::read_to_string(results).map_err(|e| format!("{}: {e}", results.display()))?;
+    let results: Vec<Value> = serde_json::from_str(&results).map_err(|e| e.to_string())?;
+    let path = root.join(REPORT);
+    // The first run has none
+    let old = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
+    let cases = source_cases(root)?;
+    // What was not run stays as it was
+    let text = report(&cases, &old, &results, date, std::env::consts::OS);
+    std::fs::write(&path, text).map_err(|e| format!("{REPORT}: {e}"))?;
+    Ok(format!("e2e: {} v1.0 cases in {REPORT}", cases.len()))
+}
+
+/// The date in the time of the world, as `2026-12-24`.
+#[must_use]
+pub fn today() -> String {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    date_of(since.as_secs() / 86_400)
+}
+
+/// The date of a day counted from 1970-01-01.
+#[must_use]
+pub fn date_of(mut day: u64) -> String {
+    let is_leap = |year: u64| (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+    // Counted, because std knows no calendar
+    let mut year = 1970;
+    // Whole years, then whole months
+    while day >= 365 + u64::from(is_leap(year)) {
+        day -= 365 + u64::from(is_leap(year));
+        year += 1;
+    }
+    let mut month = 1;
+    for days in [31, 28 + u64::from(is_leap(year)), 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] {
+        if day < days {
+            break;
+        }
+        day -= days;
+        month += 1;
+    }
+    format!("{year}-{month:02}-{:02}", day + 1)
+}

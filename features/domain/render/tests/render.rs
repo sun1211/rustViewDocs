@@ -457,6 +457,22 @@ fn a_picture_that_comes_after_the_close_is_not_kept() {
 
 // Ported: $SRC packages/react/test/memory.test.tsx "[F-PERF-14] after the delay a hidden window drops every bitmap but the pinned page and asks the host to release; showing it again cancels a pending release"
 #[test]
+fn a_test_of_the_whole_app_can_shorten_the_wait_of_a_hidden_window() {
+    let delay = Duration::from_millis(50);
+    // Only the feature under test
+    let mut builder = TestKernelBuilder::default();
+    let releases = builder.record::<MemoryRelease>();
+    let feature = RenderFeature::new(limits()).with_hidden_delay(delay);
+    let mut k = builder.feature(feature).build().unwrap();
+    k.run(CommandRequest::of::<Window>(false)).unwrap();
+    // Not before the time, and then once
+    k.advance(delay / 2).unwrap();
+    assert_eq!(releases.all().len(), 0);
+    k.advance(delay / 2).unwrap();
+    assert_eq!(releases.all().len(), 1);
+}
+
+#[test]
 fn a_hidden_window_keeps_only_what_is_on_screen() {
     let word = FakePaged::word(9);
     let mut app = App::new(&word);

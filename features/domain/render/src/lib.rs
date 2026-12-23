@@ -14,6 +14,7 @@ pub mod ui;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use vd_contracts::{
     DocumentClosed, DocumentOpened, DocumentRevised, ErrorDescription, MemoryRelease, OpenDocument, OpenLimits,
@@ -85,6 +86,7 @@ impl Pictures {
 pub struct RenderFeature {
     limits: OpenLimits,
     page_budget: u64,
+    hidden_delay: Duration,
 }
 
 impl RenderFeature {
@@ -96,7 +98,13 @@ impl RenderFeature {
 
     #[must_use]
     pub fn with_budget(limits: OpenLimits, page_budget: u64) -> Self {
-        Self { limits, page_budget }
+        Self { limits, page_budget, hidden_delay: HIDDEN_DELAY }
+    }
+
+    /// With another waiting time than `HIDDEN_DELAY`, for tests of the whole app.
+    #[must_use]
+    pub fn with_hidden_delay(self, hidden_delay: Duration) -> Self {
+        Self { hidden_delay, ..self }
     }
 }
 
@@ -108,7 +116,7 @@ impl Feature for RenderFeature {
     fn install(&self, installer: &mut Installer) -> Result<(), InstallError> {
         installer.slice(Pictures::new(self.page_budget))?;
         plan::install(installer, self.limits, self.page_budget)?;
-        memory::install(installer)?;
+        memory::install(installer, self.hidden_delay)?;
         // Another layout: every picture is out of date, and the same places want new ones
         installer.on(|_view, event: &DocumentRevised, out| out.push(CommandRequest::of::<plan::Forget>(event.0)));
         installer.on(|_view, event: &DocumentClosed, out| out.push(CommandRequest::of::<plan::Forget>(event.0)));
