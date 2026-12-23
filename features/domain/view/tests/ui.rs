@@ -130,9 +130,14 @@ fn another_size_of_the_window_is_reported() {
     assert!(rest(&mut window) > 0);
     // Fit to the width: other sizes, other places
     assert_ne!(vm(&window).layout.pages, before.pages);
-    // Another screen has other pixels
+    // A screen with twice the pixels gets pictures with twice the pixels
+    let scale = |window: &Window| state(window).pictures.first().unwrap().scale;
+    let (zoom, before) = (state(&window).zoom, scale(&window));
     window.set_pixels_per_point(2.0);
+    window.set_size(vec2(500.0, 300.0));
     assert!(rest(&mut window) > 0);
+    let grown = scale(&window) / before;
+    assert!((grown - 2.0 * state(&window).zoom / zoom).abs() < 0.01, "{grown}");
 }
 
 #[test]
