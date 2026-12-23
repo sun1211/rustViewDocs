@@ -59,7 +59,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P4-13 | `outline`, `links`, `slide-show` | any | M | P4-11, P2-06 | A9.5 A12 B:outline,links,slide-show R:service | TODO |
 | P4-14 | `search` feature: indexing, hybrid search, suggestions | any | M | P4-12, P4-13 | A10 B:search R:service | TODO |
 | P5-01 | Tokens, component styles, i18n catalogs, fonts, icons, light/dark | any | M | P0-08 | A14 A21 | CLOSED 81f3dc7 |
-| P5-02 | ui-kit part 1: controls, popovers, fields, menus, notifications, confirmations | win | M | P5-01 | A7.3 R:widget | IN-PROGRESS |
+| P5-02 | ui-kit part 1: controls, popovers, fields, menus, notifications, confirmations | win | M | P5-01 | A7.3 R:widget | CLOSED 36b025e |
 | P5-03 | ui-kit part 2: bars, sidebar, tab strip, cell bar, dialogs, states, palette panel | win | M | P5-02, P4-04 | A7.3 R:widget | TODO |
 | P5-04 | Texture painter, virtual page list, thumbnail list | win | M | P5-01, P0-03, P4-02 | A9.3 A16 R:widget | TODO |
 | P5-05 | Minimal shell + composition root: one window, home, one page | win | L | P4-11, P5-04, P5-02 | A7.3 A9.1 A9.6 A13 A18 | TODO |
