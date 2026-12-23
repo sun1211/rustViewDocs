@@ -2,7 +2,7 @@
 
 **Goal:** the same app with the same tests runs on Windows 10+ x64 and Linux x64 (X11; Wayland best-effort).
 
-**Paths:** `$SRC` paths are from the repo root. P9-02 runs early, before P5-08 (README D7). **Before the other steps:** the
+**Paths:** `$SRC` paths are from the repo root. P9-01 runs early, before P5-08 (README D7). **Before the other steps:** the
 owner names `win-ref` and `linux-ref` (OS version, display scale), README D11. A session on another machine follows the
 same workflow; the record names the machine.
 
