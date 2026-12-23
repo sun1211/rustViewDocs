@@ -1245,6 +1245,34 @@ mod render {
         assert_eq!((b.width, b.height), (200, 200));
     }
 
+    /// A Type 3 font /T (6) whose glyph "a" runs `procedure` (7), drawn once in blue at size 100.
+    fn type_3(procedure: &str) -> Box<dyn PdfHandle> {
+        // The font names itself in its resources, so a procedure can show its own glyph
+        let font = "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 500 500] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /sq 7 0 R >> /Encoding << /Differences [97 /sq] >> /FirstChar 97 /LastChar 97 /Widths [600] /Resources << /Font << /T 6 0 R >> >> >>";
+        let extra = vec![(6, text(font)), (7, stream("", procedure.as_bytes()))];
+        let content = "0 0 1 rg BT /T 100 Tf 20 100 Td (a) Tj ET 20 20 30 30 re f";
+        open(page_with(content.as_bytes(), "/Font << /T 6 0 R >>", extra, ""))
+    }
+
+    #[test]
+    fn f_pdf_11_a_type_3_glyph_takes_the_fill_colour() {
+        // d1: the procedure is a stencil painted blue
+        let h = type_3("600 0 0 0 500 500 d1 0 0 500 500 re f");
+        assert_eq!(at(&page(h.as_ref(), 0, 1.0), 45.0, 125.0), BLUE);
+    }
+
+    #[test]
+    fn f_pdf_11_a_type_3_glyph_that_shows_itself_nests_five_levels() {
+        // Each level draws a red bar and shows the glyph again 15 points to the right
+        let h = type_3("600 0 d0 1 0 0 rg 0 0 100 500 re f BT /T 1000 Tf 150 0 Td (a) Tj ET");
+        let b = page(h.as_ref(), 0, 1.0);
+        let bars: Vec<Rgb> = (0..6).map(|k| at(&b, 25.0 + 15.0 * f64::from(k), 125.0)).collect();
+        assert_eq!(bars, [RED, RED, RED, RED, RED, WHITE]);
+        // The page goes on after the glyph, without a warning, as in v1.0
+        assert_eq!(at(&b, 35.0, 35.0), BLUE);
+        assert_eq!(h.warnings(), Vec::new());
+    }
+
     #[test]
     fn f_pdf_20_an_image_at_the_pixel_limit_is_drawn_and_one_over_it_is_skipped() {
         // Four pixels are allowed: 4 × 1 is drawn, 5 × 1 is not
