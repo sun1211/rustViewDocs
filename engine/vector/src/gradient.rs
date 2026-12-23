@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use vd_engine_base::js;
-use vd_engine_pdf::display::{ColorAt, FunctionShading, Rgb};
+use vd_engine_pdf::display::{ColorAt, FunctionShading};
 
 use crate::color::{Rgb01, mix_colors};
 use crate::model::{BoxPt, GradientKind, VGeom, VGradient, VStop};
@@ -72,7 +72,7 @@ pub struct Ramp {
 
 impl Ramp {
     /// Colour and coverage at `t`, padded at both ends.
-    fn at(&self, t: f64) -> (Rgb, f64) {
+    fn at(&self, t: f64) -> ([f64; 3], f64) {
         let last = f64::from(LUT - 1);
         // The nearest table entry, ends padded
         let i = if t.is_finite() { js::round(t * last).clamp(0.0, last) as u32 } else { 0 };
@@ -80,10 +80,8 @@ impl Ramp {
             Some(table) => table.get(i as usize).copied().unwrap_or_default(),
             None => entry_at(&self.stops, i, self.perceptual),
         };
-        let [r, g, b, a] = entry;
-        // The display list takes whole levels
-        let rgb = [r, g, b].map(|x| js::round(f64::from(x)).clamp(0.0, 255.0) as u8);
-        (rgb, f64::from(a))
+        let [r, g, b, a] = entry.map(f64::from);
+        ([r, g, b], a)
     }
 }
 

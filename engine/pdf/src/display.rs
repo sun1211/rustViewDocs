@@ -94,8 +94,9 @@ pub struct ImageRef {
     pub data: ImageData,
 }
 
-/// Colour and coverage (0 or 1) at a point of a shading's own space.
-pub type ColorAt = Box<dyn Fn(f64, f64) -> (Rgb, f64) + Send + Sync>;
+/// Colour (0..255 per channel, fractions kept: a blend mode can enlarge them) and coverage (0..1) at a point of a
+/// shading's own space.
+pub type ColorAt = Box<dyn Fn(f64, f64) -> ([f64; 3], f64) + Send + Sync>;
 
 /// A shading given as a colour lookup.
 pub struct FunctionShading {
