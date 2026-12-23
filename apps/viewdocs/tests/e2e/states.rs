@@ -1,0 +1,85 @@
+//! Draws the states of `fixtures/visual/states.toml` for `cargo xtask visual`, which compares the pictures with v1.0.
+
+use serde_json::{Value, json};
+use vd_e2e_client::{App, Case, Fixtures, Launch, Result, Session, Suite, check};
+use xtask::visual::{STATES, State, THEMES, states};
+
+pub fn suites() -> Vec<Suite> {
+    // Each state starts an app of its own
+    vec![Suite { spec: "states", name: "Pictures of states", launch: |_| Ok(Launch::default()), body: draw }]
+}
+
+/// Where the pictures go, and the one state to draw (empty: all). Set by `cargo xtask visual`.
+pub const FOLDER: &str = "VIEWDOCS_VISUAL_OUT";
+pub const ONLY: &str = "VIEWDOCS_VISUAL_STATE";
+
+fn draw(session: &mut Session<'_>) -> Result {
+    session.test(
+        Case {
+            name: "draws every state",
+            input: "`fixtures/visual/states.toml`.",
+            flow: "For each state and theme: 1) Start the app. 2) Do the steps. 3) Take a picture.",
+            purpose: "The look is compared with v1.0.",
+            expected: "A picture of each state in the size of the one of v1.0.",
+        },
+        |app, fixtures| {
+            let folder = std::path::PathBuf::from(std::env::var_os(FOLDER).ok_or("run `cargo xtask visual`")?);
+            let only = std::env::var(ONLY).unwrap_or_default();
+            // From the workspace, like the corpus
+            let file = vd_test_support::fixtures().join("..").join(STATES);
+            let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
+            let chosen: Vec<State> = states(&text)?.into_iter().filter(|s| only.is_empty() || s.id == only).collect();
+            check(!chosen.is_empty(), format!("no state {only}"))?;
+            for state in &chosen {
+                // Light first, as v1.0
+                for theme in THEMES {
+                    // A new install takes the theme of the system
+                    app.launch(&Launch { is_dark: theme == "dark", ..Launch::default() })?;
+                    reach(app, fixtures, state).map_err(|error| format!("{}.{theme}: {error}", state.id))?;
+                    // The names are those of v1.0's pictures
+                    app.shot(&folder.join(format!("{}.{theme}.png", state.id)))?;
+                }
+            }
+            Ok(())
+        },
+    );
+    Ok(())
+}
+
+fn reach(app: &mut App, fixtures: &Fixtures, state: &State) -> Result {
+    app.resize(f64::from(state.size[0]), f64::from(state.size[1]))?;
+    app.wait_until("the engine", std::time::Duration::from_secs(20), |app| Ok(app.state("engine")? == json!("Ready")))?;
+    // Then what a user would have done
+    for step in &state.steps {
+        match step.split_once(' ') {
+            Some(("open", key)) => open(app, &fixtures.path(key)?)?,
+            None if step == "home" => close_all(app)?,
+            _ => return Err(format!("no step {step}")),
+        }
+    }
+    // The mouse where v1.0 parked it: nothing is hovered
+    app.move_mouse(1.0, 1.0)?;
+    app.settle()
+}
+
+/// Opens a file without the button, which is only on the home screen, and waits until it shows or has failed.
+pub fn open(app: &mut App, path: &std::path::Path) -> Result {
+    app.execute("documents.open", json!({ "paths": [path] }))?;
+    app.settle()
+}
+
+/// The documents that are open, oldest first.
+pub fn documents(app: &mut App) -> Result<Vec<Value>> {
+    let list = app.state("documents")?["list"].clone();
+    Ok(list.as_array().into_iter().flatten().map(|document| document["id"].clone()).collect())
+}
+
+pub fn close_all(app: &mut App) -> Result {
+    for document in documents(app)? {
+        app.execute("documents.close", document)?;
+    }
+    // The home screen, and nothing on its way any more
+    app.settle()?;
+    let state = app.state("documents")?;
+    app.wait_for("empty-state").map_err(|error| format!("{error}; {state}"))
+}

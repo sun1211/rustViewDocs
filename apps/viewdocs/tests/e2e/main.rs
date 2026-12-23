@@ -1,6 +1,8 @@
 //! The end-to-end tests: the real app in a real window with its real engine process. `cargo xtask e2e` runs them.
 
+mod closed;
 mod harness;
+mod states;
 mod walking_skeleton;
 
 use std::path::Path;
@@ -11,7 +13,11 @@ use vd_e2e_client::Runner;
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // In the order of the specs
-    let suites = [harness::suites(), walking_skeleton::suites()].into_iter().flatten().collect::<Vec<_>>();
+    let mut suites = [harness::suites(), walking_skeleton::suites()].into_iter().flatten().collect::<Vec<_>>();
+    // The measurements of `cargo xtask resource` and `visual` run only by their names
+    for measuring in [closed::suites(), states::suites()].into_iter().flatten() {
+        suites.extend(args.iter().any(|arg| arg == measuring.spec).then_some(measuring));
+    }
     let program = Path::new(env!("CARGO_BIN_EXE_viewdocs"));
     // The exit code is what `cargo xtask e2e` reads
     match Runner::new(program, &args).and_then(|runner| runner.run(&suites)) {
