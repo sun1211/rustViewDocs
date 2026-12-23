@@ -363,20 +363,22 @@ fn f_vec_20_counts_every_use_once_a_layer_holds_more_than_8_patterns() {
 
 #[test]
 fn f_vec_20_charges_long_names_each_time_they_are_read() {
-    // 27 000 visits of one envelope whose kind is named with 5 MB of text
+    // 27 000 visits of one node that names something with 5 MB of text: an envelope's kind, then a symbol
     let long = "x".repeat(5_000_000);
     let envelope = node(
         json!({ "type": "envelope", "content": [boxed(0.0, 0.0, 9.0, 9.0, &[red()])], "kind": { "type": long } }),
         &[],
     );
-    let instance = |i: usize| node(json!({ "type": "symbolinstance", "symbol": format!("s{i}") }), &[]);
-    let level = |i: usize, art: Value| json!({ "name": format!("s{i}"), "art": art });
-    // Three symbols of 30 instances each, then the envelope
-    let fan = |i: usize| level(i, group(&vec![instance(i + 1); 30]));
-    let symbols = [fan(0), fan(1), fan(2), level(3, envelope)];
-    let data = of(&[instance(0)], json!({ "symbols": symbols }));
-    let h = draw_all(&data, limits()).unwrap();
-    assert!(warned(h.as_ref(), WarningCode::ObjectNotDrawn));
+    let instance = |name: &str| node(json!({ "type": "symbolinstance", "symbol": name }), &[]);
+    for leaf in [envelope, instance(&long)] {
+        let level = |name: &str, art: Value| json!({ "name": name, "art": art });
+        // Three symbols of 30 instances each, then the node
+        let fan = |name: &str, next: &str| level(name, group(&vec![instance(next); 30]));
+        let symbols = [fan("a", "b"), fan("b", "c"), fan("c", "d"), level("d", leaf)];
+        let data = of(&[instance("a")], json!({ "symbols": symbols }));
+        let h = draw_all(&data, limits()).unwrap();
+        assert!(warned(h.as_ref(), WarningCode::ObjectNotDrawn));
+    }
 }
 
 #[test]
@@ -458,4 +460,32 @@ fn f_vec_20_draws_300_000_objects_and_no_more() {
     };
     assert!(!capped(std::slice::from_ref(&all)));
     assert!(capped(&[all, boxed(0.0, 0.0, 1.0, 1.0, &[red()])]));
+}
+
+/// True when lowering `count` instances of a symbol that holds `art` leaves something out.
+fn capped_instances(art: &Value, count: usize) -> bool {
+    let instance = node(json!({ "type": "symbolinstance", "symbol": "s" }), &[]);
+    let data = of(&vec![instance; count], json!({ "symbols": [{ "name": "s", "art": art }] }));
+    let h = vector(&data);
+    // Lowering alone raises the warning
+    h.text_runs(0);
+    warned(h.as_ref(), WarningCode::ObjectNotDrawn)
+}
+
+#[test]
+fn f_vec_20_draws_8_000_000_anchors_and_no_more() {
+    // Each instance takes 99 999 anchors and one for the subpath
+    let points: Vec<(f64, f64)> = (0..99_999).map(|i| (f64::from(i % 100), f64::from(i % 7))).collect();
+    let art = path(poly(&points, false), &[red()]);
+    assert!(!capped_instances(&art, 80));
+    assert!(capped_instances(&art, 81));
+}
+
+#[test]
+fn f_vec_20_counts_the_hidden_members_a_visit_passes_over() {
+    // 10 000 hidden boxes are walked at every instance, so 201 instances pass 2 000 000 visits
+    let hidden = with(boxed(0.0, 0.0, 1.0, 1.0, &[red()]), json!({ "visible": false }));
+    let art = group(&vec![hidden; 10_000]);
+    assert!(!capped_instances(&art, 199));
+    assert!(capped_instances(&art, 201));
 }
