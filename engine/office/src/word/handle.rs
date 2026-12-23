@@ -102,6 +102,12 @@ impl Handle {
         self.page(index).map(|p| p.runs.clone()).unwrap_or_default()
     }
 
+    /// A position past the last page is the start of the one after it, so a walk over pages stays bounded.
+    fn clamped(&self, p: Pos) -> Pos {
+        let count = self.page_count();
+        if p.page < count { p } else { Pos { page: count, run: 0, offset: 0 } }
+    }
+
     fn raster(&self, page: u32, scale: f64, area: Option<RectPt>, cancel: &CancelToken) -> Result<Bitmap, EngineError> {
         if cancel.is_cancelled() {
             return Err(EngineError::Cancelled);
@@ -182,7 +188,7 @@ impl PagedHandle for Handle {
     }
 
     fn selection_rects(&self, from: Pos, to: Pos) -> Vec<PageRect> {
-        selection_rects(from, to, &|i| self.runs(i))
+        selection_rects(self.clamped(from), self.clamped(to), &|i| self.runs(i))
     }
 
     fn text_runs(&self, page: u32) -> Vec<TextRun> {
@@ -192,7 +198,7 @@ impl PagedHandle for Handle {
     fn text(&self, range: Option<(Pos, Pos)>) -> String {
         // A range uses the laid-out runs; none gives the whole document in reading order
         if let Some((from, to)) = range {
-            return selection_text(from, to, &|i| self.runs(i));
+            return selection_text(self.clamped(from), self.clamped(to), &|i| self.runs(i));
         }
         let mut out = Vec::new();
         plain(&self.model.blocks, &mut out);
