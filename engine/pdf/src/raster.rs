@@ -229,7 +229,6 @@ fn mask_of(x0: i64, y0: i64, x1: i64, y1: i64, value: impl Fn(i64, i64) -> u8) -
     let h = usize::try_from(y1.saturating_sub(y0)).unwrap_or(0);
     let mut data = Vec::with_capacity(w.saturating_mul(h));
     // Row by row
-    // Row by row
     for y in y0..y1 {
         for x in x0..x1 {
             data.push(value(x, y));
