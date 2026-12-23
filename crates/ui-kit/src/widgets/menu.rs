@@ -1,158 +1,287 @@
-//! Menus (design "MoreMenu" and the zoom and fit choices). Port of `$SRC` `components/more-menu.tsx` and of
-//! `ChoiceMenu` in `components/zoom-controls.tsx`.
+//! Popovers and menus (port of `$SRC` `components/popover.tsx`, `more-menu.tsx` and the choice menu of
+//! `zoom-controls.tsx`). `egui` keeps one open popover, so opening one closes the other.
 
-use std::sync::Arc;
-
-use eframe::egui::{Galley, Id, Pos2, Rect, Sense, Ui, Vec2, accesskit};
+use eframe::egui::accesskit::{HasPopup, Role, Toggled};
+use eframe::egui::{
+    Context, Frame, Id, Layout, Popup, PopupCloseBehavior, Rect, RectAlign, Response, Sense, SetOpenCommand, Ui,
+    UiBuilder, vec2,
+};
 use vd_viewer_model::more_items::{MAX_MORE_ITEMS, MoreAction, MoreItem};
 
-use super::paint::{self, corners, fill, font_of, ink, px};
+use super::css::{Css, px};
+use super::draw::{control, describe, in_row, layout_line, paint_box, paint_focus_ring, paint_text, panel};
 use super::{Look, TestId};
-use crate::icons::{self, IconName};
+use crate::icons::{IconName, paint};
+use crate::style::app::{VD_MENU_ITEM_CHECKED_DOT, VD_MENU_SELECT, VD_POP, VD_SELECT_EXPANDED};
 use crate::style::{
-    Rule, VD_MENU, VD_MENU_HINT, VD_MENU_ITEM, VD_MENU_ITEM_HOVER, VD_MENU_ITEM_ICON, VD_MENU_ITEM_IS_CHECKED_AFTER,
-    VD_MENU_ITEM_KBD, VD_MENU_SELECT,
+    VD_ICON, VD_MENU, VD_MENU_HINT, VD_MENU_ITEM, VD_MENU_ITEM_HOVER, VD_MENU_ITEM_ICON, VD_MENU_ITEM_KBD, VD_SELECT,
+    VD_SELECT_HOVER, VD_SELECT_ICON,
 };
 
-/// One entry of a choice menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Choice<'a> {
-    pub id: &'a str,
-    pub label: &'a str,
-    pub checked: bool,
+/// The popover that belongs to a trigger.
+fn popover_id(trigger: &TestId) -> Id {
+    Id::unique("popover").with(trigger.as_str())
 }
 
-/// What a row holds, already laid out.
-struct Row {
+/// Whether the popover of this trigger is open.
+pub fn popover_is_open(ctx: &Context, trigger: &TestId) -> bool {
+    Popup::is_id_open(ctx, popover_id(trigger))
+}
+
+/// Closes the popover of this trigger, for example after a choice.
+pub fn close_popover(ctx: &Context, trigger: &TestId) {
+    Popup::close_id(ctx, popover_id(trigger));
+}
+
+/// Which edge of the trigger the panel lines up with.
+fn panel_align(left: bool) -> RectAlign {
+    if left { RectAlign::BOTTOM_START } else { RectAlign::BOTTOM_END }
+}
+
+/// A press that is neither in the panel nor on its trigger closes the popover, wherever it is released.
+fn close_on_press_outside(trigger: &Response, panel: Rect, test_id: &TestId) {
+    // The press counts and not the release, as in a native menu
+    let outside = trigger.ctx.input(|input| {
+        let press = input.pointer.any_pressed().then(|| input.pointer.interact_pos()).flatten();
+        press.is_some_and(|at| !panel.contains(at) && !trigger.rect.contains(at))
+    });
+    // The trigger toggles by its own click
+    if outside {
+        close_popover(&trigger.ctx, test_id);
+    }
+}
+
+/// The panel under a trigger. A click on the trigger opens and closes it; a press outside or Escape closes it.
+/// It lines up with the right edge of the trigger, or with the left one.
+pub fn render_popover<R>(
+    trigger: &Response,
+    test_id: &TestId,
+    align_left: bool,
+    content: impl FnOnce(&mut Ui) -> R,
+) -> Option<R> {
+    // The trigger counts as inside: its own click toggles instead of closing twice
+    let toggle = trigger.clicked().then_some(SetOpenCommand::Toggle);
+    let popup = Popup::from_response(trigger)
+        .id(popover_id(test_id))
+        .open_memory(toggle)
+        .close_behavior(PopupCloseBehavior::IgnoreClicks)
+        .align(panel_align(align_left))
+        .gap(px(VD_POP.top()))
+        .frame(Frame::NONE);
+    // None while it is closed
+    let shown = popup.show(content)?;
+    close_on_press_outside(trigger, shown.response.rect, test_id);
+    Some(shown.inner)
+}
+
+/// The text button that opens a menu of values: its label and a chevron.
+pub(super) fn render_select(ui: &mut Ui, look: Look, test_id: &TestId, label: &str, name: &str) -> Response {
+    let open = popover_is_open(ui.ctx(), test_id);
+    let resting = Css::new(&[&VD_SELECT]);
+    let icon = Css::new(&[&VD_SELECT, &VD_SELECT_ICON]);
+    let text = layout_line(ui, &resting, look, label);
+    let inset = resting.inset();
+    // As wide as its label and the chevron need
+    let width = text.size().x + resting.gap() + icon.width() + inset.sum().x;
+    let (rect, _) = ui.allocate_exact_size(vec2(width, resting.height()), Sense::hover());
+    let response = control(ui, rect, test_id, Role::Button, name, true);
+    // The value on the button is not its name, so it is told as the value
+    describe(ui, response.id, |node| {
+        node.set_value(label);
+        node.set_has_popup(HasPopup::Menu);
+        node.set_expanded(open);
+    });
+    let css = resting.when(response.hovered(), &VD_SELECT_HOVER).when(open, &VD_SELECT_EXPANDED);
+    paint_box(ui.painter(), rect, &css, look);
+    let row = rect - inset;
+    let size = text.size();
+    paint_text(ui.painter(), in_row(row, row.left(), size).min, text);
+    // The chevron stands at the right edge
+    let chevron = in_row(row, row.right() - icon.width(), icon.size());
+    paint(ui.painter(), chevron, icon.width(), icon.ink(look), IconName::Down);
+    paint_focus_ring(ui, &response, &css, look);
+    response
+}
+
+/// What stands at the right edge of a menu row.
+enum Tail<'a> {
+    None,
+    /// The present value of the setting
+    Hint(&'a str),
+    Shortcut(&'a str),
+    /// The dot of the chosen value
+    Dot,
+}
+
+impl Tail<'_> {
+    fn dot(chosen: bool) -> Self {
+        if chosen { Tail::Dot } else { Tail::None }
+    }
+}
+
+/// One row of a menu.
+struct Row<'a> {
     test_id: TestId,
+    role: Role,
     icon: Option<IconName>,
-    label: Arc<Galley>,
-    tail: Option<Arc<Galley>>,
-    name: String,
+    label: &'a str,
+    /// Some for a value: whether it is the chosen one
     checked: Option<bool>,
+    tail: Tail<'a>,
 }
 
-impl Row {
-    /// The width the row needs to show all of it.
-    fn width(&self) -> f32 {
-        // Padding, icon, label, then what sits at the right
-        let [_, right, _, left] = VD_MENU_ITEM.padding().unwrap_or_default();
-        let between = paint::gap(&VD_MENU_ITEM);
-        let glyph = self.icon.map_or(0.0, |_| px(VD_MENU_ITEM_ICON.width()) + between);
-        let tail = self.tail.as_ref().map_or(0.0, |t| between + t.size().x);
-        // Only the checked row has the `::after` dot, so only it needs room for one
-        let checked = self.checked.filter(|checked| *checked);
-        let dot = checked.map_or(0.0, |_| between + px(VD_MENU_ITEM_IS_CHECKED_AFTER.width()));
-        left + glyph + self.label.size().x + tail + dot + right
+/// Tells whether a value is the chosen one; a row that only acts has no such state.
+fn describe_checked(ui: &Ui, response: &Response, checked: Option<bool>) {
+    if let Some(checked) = checked {
+        describe(ui, response.id, |node| node.set_toggled(Toggled::from(checked)));
     }
 }
 
-/// The box with its rows; returns the index of the row clicked.
-fn menu(ui: &mut Ui, look: Look, test_id: TestId, min_width: &Rule, rows: Vec<Row>) -> Option<usize> {
-    let [top, right, bottom, left] = VD_MENU.padding().unwrap_or_default();
-    let edge = paint::border(look, &VD_MENU).width;
-    let frame = Vec2::new(left + right + 2.0 * edge, top + bottom + 2.0 * edge);
-    // The box grows with its longest row, from its minimum width
-    let widest = rows.iter().map(Row::width).fold(px(min_width.min_width()) - frame.x, f32::max);
-    // Rows of one height stacked inside the padding
-    let height = px(VD_MENU_ITEM.height());
-    let size = Vec2::new(widest, height * rows.len() as f32) + frame;
+/// Draws a row over the whole width of the menu.
+fn render_row(ui: &mut Ui, look: Look, item: &Row<'_>) -> Response {
+    let resting = Css::new(&[&VD_MENU_ITEM]);
+    let size = vec2(ui.available_width(), resting.height());
+    // The whole row is the target, not only its text
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-    paint::card(ui.painter(), look, rect, &VD_MENU);
-    let id = ui.scope_id().with(test_id.as_str());
-    paint::mark(ui, rect, id, &test_id, accesskit::Role::Menu, "");
-    let first = rect.min + Vec2::new(left + edge, top + edge);
-    let mut clicked = None;
-    for (index, row) in rows.into_iter().enumerate() {
-        let at = Rect::from_min_size(first + Vec2::new(0.0, height * index as f32), Vec2::new(widest, height));
-        // Each row is its own button; the last one clicked wins
-        if menu_row(ui, look, id.with(index), at, row) {
-            clicked = Some(index);
-        }
+    let response = control(ui, rect, &item.test_id, item.role, item.label, true);
+    describe_checked(ui, &response, item.checked);
+    let css = resting.when(response.hovered(), &VD_MENU_ITEM_HOVER);
+    paint_box(ui.painter(), rect, &css, look);
+    let row = rect - css.inset();
+    let icon = Css::new(&[&VD_ICON, &VD_MENU_ITEM_ICON]);
+    // A menu of values has no icons, and its text starts at the edge
+    let left = row.left() + item.icon.map_or(0.0, |_| icon.width() + css.gap());
+    if let Some(name) = item.icon {
+        render_row_icon(ui, look, row, &icon, name);
     }
-    clicked
+    // Label, then what stands at the right edge
+    let text = layout_line(ui, &css, look, item.label);
+    let size = text.size();
+    paint_text(ui.painter(), in_row(row, left, size).min, text);
+    render_tail(ui, look, row, &item.tail);
+    paint_focus_ring(ui, &response, &css, look);
+    response
 }
 
-/// One row: icon, label and, at the right, the value, the shortcut or the dot of the checked choice.
-fn menu_row(ui: &mut Ui, look: Look, id: Id, rect: Rect, row: Row) -> bool {
-    let enabled = ui.is_enabled();
-    let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let response = ui.interact(rect, id, sense);
-    // Hover fills the row
-    let corner = paint::radius(&VD_MENU_ITEM);
-    if response.hovered() && enabled {
-        ui.painter().rect_filled(rect, corners(corner, rect.height()), fill(look, &VD_MENU_ITEM_HOVER));
-    }
-    let [_, right, _, left] = VD_MENU_ITEM.padding().unwrap_or_default();
-    // Left to right: icon, label
-    let mut x = rect.min.x + left;
-    if let Some(icon) = row.icon {
-        let glyph = px(VD_MENU_ITEM_ICON.width());
-        let place = Rect::from_min_size(Pos2::new(x, rect.center().y - glyph / 2.0), Vec2::splat(glyph));
-        icons::paint(ui.painter(), place, glyph, ink(look, &VD_MENU_ITEM_ICON), icon);
-        x = place.max.x + paint::gap(&VD_MENU_ITEM);
-    }
-    // Text is centred in the row
-    let middle = |height: f32| rect.center().y - height / 2.0;
-    let color = ink(look, &VD_MENU_ITEM);
-    ui.painter().galley(Pos2::new(x, middle(row.label.size().y)), row.label, color);
-    // `margin-left: auto` puts the tail and the dot at the right edge
-    if let Some(tail) = row.tail {
-        let at = Pos2::new(rect.max.x - right - tail.size().x, middle(tail.size().y));
-        ui.painter().galley(at, tail, ink(look, &VD_MENU_HINT));
-    }
-    if row.checked == Some(true) {
-        let dot = px(VD_MENU_ITEM_IS_CHECKED_AFTER.width()) / 2.0;
-        let center = Pos2::new(rect.max.x - right - dot, rect.center().y);
-        ui.painter().circle_filled(center, dot, fill(look, &VD_MENU_ITEM_IS_CHECKED_AFTER));
-    }
-    paint::focus_ring(ui, look, &response, corner);
-    let role = if row.checked.is_some() { accesskit::Role::MenuItemRadio } else { accesskit::Role::MenuItem };
-    paint::describe(&response, &row.test_id, role, &row.name, |node| {
-        // Radio semantics: the node says whether it is the checked one
-        if let Some(checked) = row.checked {
-            node.set_toggled(if checked { accesskit::Toggled::True } else { accesskit::Toggled::False });
-        }
-    });
-    enabled && response.clicked()
+fn render_row_icon(ui: &Ui, look: Look, row: Rect, css: &Css, name: IconName) {
+    paint(ui.painter(), in_row(row, row.left(), css.size()), css.width(), css.ink(look), name);
 }
 
-/// The overflow menu, 8 rows at most; returns what the clicked row does.
-pub fn more_menu(ui: &mut Ui, look: Look, items: &[MoreItem]) -> Option<MoreAction> {
-    // The builder already caps the list; this keeps another caller honest
-    let shown = items.iter().take(MAX_MORE_ITEMS);
-    let rows = shown.clone().map(|item| {
-        // The current value wins over the shortcut
-        let tail = item.value.as_deref().or(item.shortcut);
-        let rule = if item.value.is_some() { &VD_MENU_HINT } else { &VD_MENU_ITEM_KBD };
-        let name = tail.map_or_else(|| item.label.clone(), |t| format!("{} {t}", item.label));
-        Row {
-            test_id: TestId::from(format!("more-{}", item.id)),
-            icon: IconName::ALL.into_iter().find(|icon| icon.name() == item.icon),
-            label: paint::line(ui, &item.label, font_of(&VD_MENU_ITEM), ink(look, &VD_MENU_ITEM)),
-            tail: tail.map(|t| paint::line(ui, t, font_of(rule), ink(look, rule))),
-            name,
-            checked: None,
-        }
-    });
-    let rows: Vec<Row> = rows.collect();
-    // The panel returns a position, the item says what it does
-    let index = menu(ui, look, TestId::from("more-menu"), &VD_MENU, rows)?;
-    items.get(index).map(|item| item.action)
+fn render_tail(ui: &Ui, look: Look, row: Rect, tail: &Tail<'_>) {
+    // Each kind has its own rule in the stylesheet
+    match tail {
+        Tail::None => {}
+        Tail::Hint(text) => render_tail_text(ui, look, row, &Css::new(&[&VD_MENU_HINT]), text),
+        Tail::Shortcut(text) => render_tail_text(ui, look, row, &Css::new(&[&VD_MENU_ITEM_KBD]), text),
+        Tail::Dot => render_dot(ui, look, row),
+    }
 }
 
-/// A menu where one entry is checked; returns the index of the entry clicked.
-pub fn choice_menu(ui: &mut Ui, look: Look, choices: &[Choice<'_>]) -> Option<usize> {
-    // A choice has no icon and no tail
-    let rows = choices.iter().map(|choice| Row {
-        test_id: TestId::from(format!("choice-{}", choice.id)),
-        icon: None,
-        label: paint::line(ui, choice.label, font_of(&VD_MENU_ITEM), ink(look, &VD_MENU_ITEM)),
-        tail: None,
-        name: choice.label.to_owned(),
-        checked: Some(choice.checked),
+fn render_tail_text(ui: &Ui, look: Look, row: Rect, css: &Css, text: &str) {
+    let galley = layout_line(ui, css, look, text);
+    let size = galley.size();
+    paint_text(ui.painter(), in_row(row, row.right() - size.x, size).min, galley);
+}
+
+fn render_dot(ui: &Ui, look: Look, row: Rect) {
+    let css = Css::new(&[&VD_MENU_ITEM_CHECKED_DOT]);
+    paint_box(ui.painter(), in_row(row, row.right() - css.width(), css.size()), &css, look);
+}
+
+/// The width a menu needs: its minimum, or its widest row.
+fn menu_width(ui: &Ui, look: Look, css: &Css, rows: &[Row<'_>]) -> f32 {
+    let item = Css::new(&[&VD_MENU_ITEM]);
+    let icon = Css::new(&[&VD_ICON, &VD_MENU_ITEM_ICON]);
+    let line = |css: &Css, text: &str| layout_line(ui, css, look, text).size().x + item.gap();
+    let width = |row: &Row<'_>| {
+        // Icon, label and tail with a gap between them
+        let icon = row.icon.map_or(0.0, |_| icon.width() + item.gap());
+        let tail = match row.tail {
+            Tail::None => 0.0,
+            Tail::Hint(text) => line(&Css::new(&[&VD_MENU_HINT]), text),
+            Tail::Shortcut(text) => line(&Css::new(&[&VD_MENU_ITEM_KBD]), text),
+            Tail::Dot => Css::new(&[&VD_MENU_ITEM_CHECKED_DOT]).width() + item.gap(),
+        };
+        icon + layout_line(ui, &item, look, row.label).size().x + tail
+    };
+    // The insets of row and menu come on top
+    let widest = rows.iter().map(width).fold(0.0, f32::max);
+    css.min_width().max(widest + item.inset().sum().x + css.inset().sum().x)
+}
+
+/// The panel of a menu with its rows; the answer is the index of the row that was chosen.
+fn render_menu(ui: &mut Ui, look: Look, css: &Css, test_id: &TestId, rows: &[Row<'_>]) -> Option<usize> {
+    let width = menu_width(ui, look, css, rows);
+    let id = super::draw::id_of(ui, test_id);
+    // The rows belong to one node with the role of a menu
+    let space = Rect::from_min_size(ui.cursor().min, vec2(width, f32::INFINITY));
+    let menu = UiBuilder::new().scope_id(id).max_rect(space).layout(Layout::default()).accessibility_role(Role::Menu);
+    let shown = ui.scope_builder(menu, |ui| {
+        let chosen = panel(ui, css, look, width, |ui| {
+            // Every row is drawn, whichever was clicked
+            let clicks: Vec<bool> = rows.iter().map(|row| render_row(ui, look, row).clicked()).collect();
+            clicks.into_iter().position(|clicked| clicked)
+        });
+        let node = ui.unique_id();
+        describe(ui, node, |node| node.set_author_id(test_id.as_str()));
+        chosen.inner
     });
-    let rows: Vec<Row> = rows.collect();
-    // The select menu is narrower than the More menu
-    menu(ui, look, TestId::from("choice-menu"), &VD_MENU_SELECT, rows)
+    shown.inner
+}
+
+/// The overflow menu of the top bar.
+pub fn render_more_menu(ui: &mut Ui, look: Look, items: &[MoreItem], out: &mut Vec<MoreAction>) {
+    // The builder of the items keeps to eight rows; this keeps a bad caller honest
+    let items = &items[..items.len().min(MAX_MORE_ITEMS)];
+    let rows: Vec<Row<'_>> = items.iter().map(more_row).collect();
+    let chosen = render_menu(ui, look, &Css::new(&[&VD_MENU]), &TestId::from("more-menu"), &rows);
+    out.extend(chosen.and_then(|index| items.get(index)).map(|item| item.action));
+}
+
+/// Icon, label and, at the right, the present value or the shortcut.
+fn more_row(item: &MoreItem) -> Row<'_> {
+    // The value wins: a setting shows what it is now
+    let tail = match (&item.value, item.shortcut) {
+        (Some(value), _) => Tail::Hint(value),
+        (None, Some(shortcut)) => Tail::Shortcut(shortcut),
+        (None, None) => Tail::None,
+    };
+    // An icon that is not in the set leaves its place empty
+    Row {
+        test_id: TestId::from(format!("more-{}", item.id)),
+        role: Role::MenuItem,
+        icon: IconName::ALL.into_iter().find(|icon| icon.name() == item.icon),
+        label: &item.label,
+        checked: None,
+        tail,
+    }
+}
+
+/// One value of a menu in which one is chosen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Choice<T> {
+    /// `zoom-1.5`; the test id is `choice-zoom-1.5`
+    pub id: String,
+    pub label: String,
+    pub checked: bool,
+    pub value: T,
+}
+
+/// A menu of values; the answer is the one that was chosen.
+pub fn render_choice_menu<T: Clone>(ui: &mut Ui, look: Look, test_id: &TestId, choices: &[Choice<T>]) -> Option<T> {
+    let rows: Vec<Row<'_>> = choices
+        .iter()
+        // A radio item: one of the values holds
+        .map(|choice| Row {
+            test_id: TestId::from(format!("choice-{}", choice.id)),
+            role: Role::MenuItemRadio,
+            icon: None,
+            label: &choice.label,
+            checked: Some(choice.checked),
+            tail: Tail::dot(choice.checked),
+        })
+        .collect();
+    // The index tells which value was clicked
+    let chosen = render_menu(ui, look, &Css::new(&[&VD_MENU, &VD_MENU_SELECT]), test_id, &rows);
+    chosen.and_then(|index| choices.get(index)).map(|choice| choice.value.clone())
 }

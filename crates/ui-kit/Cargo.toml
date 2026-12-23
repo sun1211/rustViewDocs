@@ -7,18 +7,14 @@ publish = false
 
 [dependencies]
 vd-contracts = { path = "../contracts" }
-eframe = { workspace = true }
-serde_json = { workspace = true }
 vd-kernel = { path = "../kernel" }
 vd-viewer-model = { path = "../../libs/viewer-model" }
+eframe = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
-egui_kittest = "0.37"
+# Drives the widgets without a window (ARCHITECTURE SD1)
+egui_kittest = { workspace = true }
 
 [lints]
 workspace = true
-
-# A developer tool that draws every widget; an example is never part of a release binary
-[[example]]
-name = "kit-gallery"
-path = "examples/kit_gallery.rs"

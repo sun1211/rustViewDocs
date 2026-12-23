@@ -1,100 +1,103 @@
-//! The 4 px loading bar with the brand gradient (design "LoadingBar"). Port of `$SRC` `bars.tsx` `LoadingBar`.
+//! The bar while a file opens (port of `LoadingBar` in `$SRC` `components/bars.tsx`): the brand gradient in a pill.
 
-use eframe::egui::{Color32, Mesh, Response, Sense, Shape, Ui, Vec2, accesskit, pos2};
+use std::f32::consts::PI;
+
+use eframe::egui::accesskit::Role;
+use eframe::egui::epaint::Mesh;
+use eframe::egui::{Color32, Painter, Pos2, Rect, Response, Sense, Shape, Ui, pos2, vec2};
 use vd_kernel::i18n::t;
 
-use super::paint::{self, px};
+use super::css::{Css, color};
+use super::draw::{describe, note};
 use super::{Look, TestId};
-use crate::style::{Decl, Len, VD_PROGRESS, VD_PROGRESS_I};
-use crate::theme::BRAND_GRADIENT;
+use crate::style::{Len, Paint, VD_PROGRESS, VD_PROGRESS_I};
+use crate::theme::{BRAND_GRADIENT, PERCENT};
 
-/// Columns of the gradient mesh.
-const COLUMNS: u16 = 32;
+/// Columns of the gradient, close enough together that no step is seen.
+const COLUMNS: u16 = 96;
 
-/// The share of the bar that is filled, in percent: the rounded value up to 100, or the fixed share of an unknown one.
-pub fn progress_percent(value: Option<f32>) -> f32 {
-    // The share of an unknown value is the width of the sheet
-    let fixed = VD_PROGRESS_I.decls.iter().find_map(|decl| match decl {
-        Decl::Width(Len::Percent(percent)) => Some(*percent),
-        _ => None,
-    });
-    let fixed = fixed.unwrap_or(0.0);
-    // `Math.round`: halves go up. A negative or non-finite width is not valid CSS, so the sheet's share stays
-    let rounded = value.map(|v| (v + f32::from(1_u8) / f32::from(2_u8)).floor());
-    let whole = paint::px(Some(Len::Px(rounded.unwrap_or(fixed))));
-    let full = 100_u8;
-    if whole.is_finite() && whole >= 0.0 { whole.min(f32::from(full)) } else { fixed }
+/// The share that is filled while the progress is unknown, in percent.
+fn resting_share() -> f32 {
+    // The stylesheet gives it in percent of the track
+    match VD_PROGRESS_I.width() {
+        Some(Len::Percent(percent)) => percent,
+        _ => 0.0,
+    }
 }
 
-/// The colour of the gradient at `share` of the way along it.
-fn gradient_at(look: Look, share: f32) -> Color32 {
-    let at = share * f32::from(100_u8);
-    let stops = BRAND_GRADIENT.stops;
-    // Stops are in percent, in rising order
-    let mut from = None;
-    for &(token, stop) in stops {
-        let color = token.color32(look.theme);
-        // The first stop past the point mixes with the one before it
-        if at <= stop {
-            let Some((before, start)) = from else { return color };
-            let mix = (at - start) / (stop - start);
-            return lerp(before, color, mix);
-        }
-        from = Some((color, stop));
+/// An unknown progress has no value for a screen reader.
+fn describe_value(ui: &Ui, response: &Response, value: Option<f32>) {
+    if let Some(value) = value {
+        describe(ui, response.id, |node| node.set_numeric_value(f64::from(value)));
     }
-    from.map_or(Color32::TRANSPARENT, |(color, _)| color)
 }
 
-/// A straight mix of two colours.
-fn lerp(a: Color32, b: Color32, mix: f32) -> Color32 {
-    let channel = |x: u8, y: u8| (f32::from(x) + (f32::from(y) - f32::from(x)) * mix).round() as u8;
-    Color32::from_rgb(channel(a.r(), b.r()), channel(a.g(), b.g()), channel(a.b(), b.b()))
-}
-
-/// Draws the bar across the available width.
-pub fn loading_bar(ui: &mut Ui, look: Look, value: Option<f32>) -> Response {
-    let size = Vec2::new(ui.available_width(), px(VD_PROGRESS.height()));
-    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    let percent = progress_percent(value);
-    // The filled part, with pill ends
-    let width = rect.width() * percent / f32::from(100_u8);
-    let radius = (rect.height() / 2.0).min(width / 2.0);
-    // Round ends in the end colours, with the gradient between them
-    let mut mesh = Mesh::default();
-    let angle = BRAND_GRADIENT.angle_deg.to_radians();
-    let axis = Vec2::new(angle.sin(), -angle.cos());
-    let length = (width * axis.x).abs() + (rect.height() * axis.y).abs();
-    let center = pos2(rect.min.x + width / 2.0, rect.center().y);
-    // A CSS angle: 0 points up, 90 points right
-    let color = |point: eframe::egui::Pos2| {
-        gradient_at(look, (point - center).dot(axis) / length + f32::from(1_u8) / f32::from(2_u8))
-    };
-    // A strip of columns, each coloured by its place on the axis
-    for column in 0..=COLUMNS {
-        let x = rect.min.x + radius + (width - 2.0 * radius) * f32::from(column) / f32::from(COLUMNS);
-        let (top, bottom) = (pos2(x, rect.min.y), pos2(x, rect.max.y));
-        mesh.colored_vertex(top, color(top));
-        mesh.colored_vertex(bottom, color(bottom));
-    }
-    for column in 0..u32::from(COLUMNS) {
-        let first = column * 2;
-        mesh.add_triangle(first, first + 1, first + 2);
-        mesh.add_triangle(first + 2, first + 1, first + 3);
-    }
-    if width > 0.0 {
-        for x in [rect.min.x + radius, rect.min.x + width - radius] {
-            let end = pos2(x, rect.center().y);
-            ui.painter().add(Shape::circle_filled(end, radius, color(end)));
-        }
-        ui.painter().add(Shape::mesh(mesh));
-    }
-    // Assistive technology hears the role and the label
-    let name = t("ui.loading", &[]);
-    paint::describe(&response, &TestId::from("loading-bar"), accesskit::Role::ProgressIndicator, &name, |node| {
-        // An unknown value has none
-        if value.is_some() {
-            node.set_numeric_value(f64::from(percent));
-        }
-    });
+/// The bar over the whole width. `value` is in percent; without one a fixed share is filled.
+pub fn render_loading_bar(ui: &mut Ui, look: Look, value: Option<f32>) -> Response {
+    let track = Css::new(&[&VD_PROGRESS]);
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), track.height()), Sense::hover());
+    // A value beyond either end is drawn as that end
+    let share = value.unwrap_or(resting_share()).clamp(0.0, PERCENT) / PERCENT;
+    let bar = Rect::from_min_size(rect.min, vec2(rect.width() * share, rect.height()));
+    paint_gradient_pill(ui.painter(), look, bar);
+    // The track is the node, also when nothing is filled
+    let response = note(ui, rect, &TestId::from("loading-bar"), Role::ProgressIndicator, &t("ui.loading", &[]));
+    describe_value(ui, &response, value);
     response
+}
+
+/// The colour of the brand gradient at `at`, a CSS gradient line through the middle of `rect`.
+fn gradient_color(look: Look, rect: Rect, at: Pos2) -> Color32 {
+    let angle = BRAND_GRADIENT.angle_deg.to_radians();
+    let direction = vec2(angle.sin(), -angle.cos());
+    // CSS: the line is so long that both corners get the colour of an end
+    let length = (rect.width() * direction.x).abs() + (rect.height() * direction.y).abs();
+    let place = (PERCENT * 0.5 + (at - rect.center()).dot(direction) * PERCENT / length).clamp(0.0, PERCENT);
+    let stop = |(token, percent): (_, f32)| (color(Some(Paint::Token(token)), look), percent);
+    // The two stops around the place
+    let mut pairs = BRAND_GRADIENT.stops.windows(2).map(|pair| (stop(pair[0]), stop(pair[1])));
+    let around = pairs.clone().find(|(_, (_, end))| place <= *end).or_else(|| pairs.next_back());
+    around.map_or(Color32::TRANSPARENT, |((from, start), (to, end))| {
+        from.lerp_to_gamma(to, (place - start) / (end - start))
+    })
+}
+
+/// A pill filled with the brand gradient, its edge smoothed over one device pixel.
+pub(super) fn paint_gradient_pill(painter: &Painter, look: Look, rect: Rect) {
+    // Nothing is loaded yet, or there is no room
+    if !rect.is_positive() {
+        return;
+    }
+    let radius = (rect.height() / 2.0).min(rect.width() / 2.0);
+    let feather = 0.5 / painter.pixels_per_point();
+    let middle = rect.center().y;
+    // Half the height of the pill at `x`: full between the round ends
+    let half = |x: f32| {
+        let into_end = (rect.left() + radius - x).max(x - (rect.right() - radius)).max(0.0);
+        (radius * radius - into_end * into_end).max(0.0).sqrt() * (rect.height() / 2.0 / radius)
+    };
+    let mut mesh = Mesh::default();
+    for column in 0..=COLUMNS {
+        // Columns stand closer together near the round ends
+        let along = (PI * 0.5 * f32::from(column) / f32::from(COLUMNS)).sin().powi(2);
+        let x = rect.left() + rect.width() * along;
+        let inner = (half(x) - feather).max(0.0);
+        // Four corners per column: clear, filled, filled, clear
+        for (y, filled) in
+            [(-inner - feather * 2.0, false), (-inner, true), (inner, true), (inner + feather * 2.0, false)]
+        {
+            let at = pos2(x, middle + y);
+            let fill = if filled { gradient_color(look, rect, at) } else { Color32::TRANSPARENT };
+            mesh.colored_vertex(at, fill);
+        }
+    }
+    // Two triangles for each of the three bands between two columns
+    for column in 0..u32::from(COLUMNS) {
+        for band in 0..3 {
+            let (a, b) = (column * 4 + band, (column + 1) * 4 + band);
+            mesh.add_triangle(a, a + 1, b);
+            mesh.add_triangle(a + 1, b + 1, b);
+        }
+    }
+    painter.add(Shape::mesh(mesh));
 }
