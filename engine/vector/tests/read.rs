@@ -88,3 +88,23 @@ fn f_vec_02_detects_by_json_header_or_gzip_with_the_extension() {
     assert_eq!(detect(&zipped, "a.bin"), Value::Null);
     assert_eq!(detect(br#"{"format":"geojson"}"#, "a.json"), Value::Null);
 }
+
+// Written for P3-05: the optional gzip header fields (RFC 1952: extra 4, name 8, comment 16, header check 2)
+#[test]
+fn f_vec_01_opens_gzip_with_every_optional_header_field() {
+    let plain = gzip(&small(json!({})));
+    let fields: [(u8, &[u8]); 5] = [
+        (4, &[3, 0, 9, 9, 9]),
+        (8, b"name\0"),
+        (16, b"comment\0"),
+        (2, &[1, 2]),
+        // All together, in the order of the format
+        (30, b"\x03\0\x09\x09\x09name\0comment\0\x01\x02"),
+    ];
+    // The fields lie between the ten fixed bytes and the data
+    for (flags, extra) in fields {
+        let mut data = [&plain[..10], extra, &plain[10..]].concat();
+        data[3] = flags;
+        assert_eq!(vector(&data).page_count(), 1, "{flags}");
+    }
+}

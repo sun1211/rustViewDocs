@@ -503,6 +503,22 @@ fn f_vec_14_places_an_inline_base64_image_under_its_matrix() {
     assert!(near(at(&b, 20, 20), WHITE, 3));
 }
 
+// Written for P3-05: the URL-safe letters mean the same as the standard ones
+#[test]
+fn f_vec_14_reads_url_safe_base64() {
+    // This picture's text holds both letters that differ
+    let standard = b64(&png(9, 9, |x, y| [251, 255, 191, 255 - (x * y) as u8]));
+    assert!(standard.contains('+') && standard.contains('/'), "{standard}");
+    // Drawn from either spelling
+    let drawn = |data: &str| {
+        let images = json!({ "images": { "i1": { "mime": "image/png", "data": data } } });
+        draw_with(&[image("i1", [10.0, 0.0, 0.0, 10.0, 0.0, 0.0])], images)
+    };
+    let expected = drawn(&standard);
+    assert!(!near(at(&expected, 5, 5), WHITE, 3));
+    assert_eq!(drawn(&standard.replace('+', "-").replace('/', "_")).rgba, expected.rgba);
+}
+
 // Ported: packages/engine-ts/test/vector-render.test.ts "F-VEC-14 images > [F-VEC-14] reads images from the binary tail of a version 4 file and reports a missing one"
 #[test]
 fn f_vec_14_reads_images_from_the_binary_tail_and_reports_a_missing_one() {
@@ -629,4 +645,29 @@ fn f_vec_07_keeps_the_fraction_of_a_gradient_colour_until_it_is_painted() {
     // The other papers map the colour with its fraction cut off
     assert_eq!(row(PaperTheme::Dark, 150), [155, 154, 153, 152, 150, 149, 148, 147]);
     assert_eq!(row(PaperTheme::Sepia, 150), [100, 101, 102, 103, 105, 106, 107, 108]);
+}
+
+// Written for P3-05: one option of the format per scene, drawn by v1.0 (`data/generate-scenes.ts`)
+#[test]
+fn f_vec_draws_every_scene_as_v1() {
+    let scenes: Value = serde_json::from_str(include_str!("data/scenes.json")).unwrap();
+    let mut wrong = Vec::new();
+    for (name, scene) in scenes.as_object().unwrap() {
+        let h = vector(scene["file"].to_string().as_bytes());
+        let b = render(h.as_ref(), 0, 1.0);
+        // What is left out is reported alike
+        assert_eq!(json!(h.warnings()), scene["warnings"], "{name}");
+        // Every tenth pixel from 5, six hex digits each; two levels apart is the same (D5)
+        for (row, y) in scene["rows"].as_array().unwrap().iter().zip((5..200).step_by(10)) {
+            for (hex, x) in row.as_str().unwrap().as_bytes().chunks(6).zip((5..200).step_by(10)) {
+                let level = |i: usize| u8::from_str_radix(std::str::from_utf8(&hex[i..i + 2]).unwrap(), 16).unwrap();
+                let (got, expected) = (at(&b, x, y), [level(0), level(2), level(4)]);
+                if !near(got, expected, 2) {
+                    wrong.push(format!("{name} at {x}, {y}: {got:?}, v1.0 {expected:?}"));
+                }
+            }
+        }
+    }
+    // All scenes at once, so one failure does not hide another
+    assert!(scenes.as_object().unwrap().len() == 47 && wrong.is_empty(), "{wrong:#?}");
 }

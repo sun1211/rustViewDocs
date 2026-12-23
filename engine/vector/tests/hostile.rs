@@ -320,8 +320,8 @@ fn f_vec_20_bounds_a_pattern_that_holds_itself_through_a_blend() {
     let grey = stroke(solid(json!({ "model": "gray", "k": 0.5 })), 1.0);
     let faded = with(line(std::slice::from_ref(&grey)), json!({ "opacity": 0.5 }));
     let keys = [line(&[looped, grey]), faded];
-    // Eight steps between the keys; the first four carry the pattern
-    let spec = json!({ "spacing": { "steps": 8 } });
+    // Twelve steps between the keys; the first six carry the pattern
+    let spec = json!({ "spacing": { "steps": 12 } });
     let blend = node(json!({ "type": "blend", "children": keys, "spec": spec }), &[]);
     let start = Instant::now();
     let shape = boxed(10.0, 10.0, 100.0, 100.0, &[patterned("p0")]);
@@ -330,35 +330,56 @@ fn f_vec_20_bounds_a_pattern_that_holds_itself_through_a_blend() {
     assert!(start.elapsed() < Duration::from_secs(15));
 }
 
-#[test]
-fn f_vec_20_draws_4000_pattern_cells_and_no_more() {
-    let art = [boxed(0.0, 0.0, 2.0, 2.0, &[red()])];
-    let patterns = [pattern("p", &art)];
-    // Every isolated use renders the cell again
-    assert!(!capped(&isolated(4000, &["p"]), &patterns));
-    assert!(capped(&isolated(4001, &["p"]), &patterns));
+/// Whether an artboard with these nodes and patterns goes over a limit before anything is drawn.
+fn capped_unseen(nodes: &[Value], patterns: &[Value]) -> bool {
+    let h = vector(&of(nodes, json!({ "patterns": patterns })));
+    // Lowering alone raises the warning
+    h.text_runs(0);
+    warned(h.as_ref(), WarningCode::ObjectNotDrawn)
+}
+
+/// A pattern of one box whose cell has the largest size drawn.
+fn wide_pattern(name: &str) -> Value {
+    json!({ "name": name, "tile": { "x1": 3000, "y1": 3000 }, "art": [boxed(0.0, 0.0, 2.0, 2.0, &[red()])] })
 }
 
 #[test]
-fn f_vec_20_draws_2_000_000_pattern_cell_objects_and_no_more() {
+fn f_vec_15_keeps_the_hatch_of_many_translucent_shapes() {
+    // Each shape is a layer of its own, so its small cell is drawn again; v1.0 draws them all
+    let hatch = pattern("h", &[boxed(0.0, 0.0, 35.0, 20.0, &[red()])]);
+    let h = vector(&of(&isolated(5000, &["h"]), json!({ "patterns": [hatch] })));
+    assert_eq!(at(&render(h.as_ref(), 0, 1.0), 2, 2), RED);
+    assert!(!warned(h.as_ref(), WarningCode::ObjectNotDrawn));
+}
+
+#[test]
+fn f_vec_20_draws_16_billion_pattern_cell_pixels_and_no_more() {
+    // 2048 x 2048 pixels each time
+    let patterns = [wide_pattern("p")];
+    assert!(!capped_unseen(&isolated(3814, &["p"]), &patterns));
+    assert!(capped_unseen(&isolated(3815, &["p"]), &patterns));
+}
+
+#[test]
+fn f_vec_20_draws_4_000_000_pattern_cell_objects_and_no_more() {
     let art: Vec<Value> = (0..2000).map(|_| boxed(0.0, 0.0, 0.5, 0.5, &[red()])).collect();
     let patterns = [pattern("p", &art)];
-    // 1000 renders of 2000 objects
-    assert!(!capped(&isolated(1000, &["p"]), &patterns));
-    assert!(capped(&isolated(1001, &["p"]), &patterns));
+    // Each render counts its 2000 objects and one more: 3 999 999 in all, then over
+    assert!(!capped_unseen(&isolated(1999, &["p"]), &patterns));
+    assert!(capped_unseen(&isolated(2000, &["p"]), &patterns));
 }
 
 #[test]
 fn f_vec_20_counts_every_use_once_a_layer_holds_more_than_8_patterns() {
     let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
-    let patterns: Vec<Value> = names.iter().map(|n| pattern(n, &[boxed(0.0, 0.0, 2.0, 2.0, &[red()])])).collect();
+    let patterns: Vec<Value> = names.iter().map(|n| wide_pattern(n)).collect();
     // All on one layer: 8 cells stay cached, 9 push each other out
     // A layer is one list of ops, however many shapes are on it
     let uses = |kinds: usize| -> Vec<Value> {
         (0..4500).map(|i| boxed(0.0, 0.0, 4.0, 4.0, &[patterned(names[i % kinds])])).collect()
     };
-    assert!(!capped(&uses(8), &patterns));
-    assert!(capped(&uses(9), &patterns));
+    assert!(!capped_unseen(&uses(8), &patterns));
+    assert!(capped_unseen(&uses(9), &patterns));
 }
 
 #[test]
