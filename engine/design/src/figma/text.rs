@@ -12,7 +12,7 @@ use vd_engine_pdf::geometry::{MAX_PATH_VERBS, PdfPath};
 
 use super::kiwi::Value;
 use super::paints::{PaintEnv, paints_of};
-use super::values::{View, is_rec, list, num, size_of, str_of};
+use super::values::{View, is_rec, list, num, short_lower, size_of, str_of};
 use crate::model::{AlignH, AlignV, DStoredLine, DStoredPart, DStoredText, DText, Measure, id_key};
 
 /// Most glyphs and lines read from one text node, and characters laid out by the engine itself.
@@ -22,6 +22,8 @@ const MAX_CHARACTERS: usize = 100_000;
 /// Most UTF-16 units all the stored lines of one node may hold.
 // Why: each of 5,000 baselines may name the whole text; real baselines share it out
 pub(crate) const MAX_LINE_UNITS: usize = 1_000_000;
+/// Most UTF-16 units the lines of one text node are looked through for.
+pub(crate) const MAX_LINE_SCAN: usize = 4_000_000;
 
 /// The first `max` UTF-16 units of a string; half of a pair cut off becomes U+FFFD.
 fn head(s: &str, max: usize) -> String {
@@ -46,7 +48,7 @@ fn line_height(v: Option<&Value>) -> Measure {
     // Absent is automatic
     let measure = |unit: &str, value| Measure { unit: unit.to_owned(), value };
     let Some(v) = v.filter(|v| is_rec(Some(v))) else { return measure("auto", 0.0) };
-    let units = str_of(v.get("units"), "").to_uppercase();
+    let units = short_lower(str_of(v.get("units"), "")).to_uppercase();
     let value = num(v.get("value"), 100.0);
     // Percent of the font line height is kept as percent of the size times 1.21
     match units.as_str() {
@@ -65,14 +67,14 @@ pub(crate) fn text_style_of(view: &View) -> DText {
     // Letter spacing is in pixels or percent
     let letter_spacing = match view.rec("letterSpacing") {
         Some(v) => {
-            let pixels = str_of(v.get("units"), "PERCENT").to_uppercase() == "PIXELS";
+            let pixels = short_lower(str_of(v.get("units"), "PERCENT")).to_uppercase() == "PIXELS";
             let unit = if pixels { "pixels" } else { "percent" };
             Measure { unit: unit.to_owned(), value: num(v.get("value"), 0.0) }
         }
         None => Measure { unit: "percent".to_owned(), value: 0.0 },
     };
     // Alignment words arrive in capitals
-    let h = view.str("textAlignHorizontal", "LEFT").to_lowercase();
+    let h = short_lower(view.str("textAlignHorizontal", "LEFT"));
     let align_h = match h.as_str() {
         "center" => AlignH::Center,
         "right" => AlignH::Right,
@@ -80,7 +82,7 @@ pub(crate) fn text_style_of(view: &View) -> DText {
         _ => AlignH::Left,
     };
     // Vertical alignment
-    let align_v = match view.str("textAlignVertical", "TOP").to_lowercase().as_str() {
+    let align_v = match short_lower(view.str("textAlignVertical", "TOP")).as_str() {
         "center" => AlignV::Center,
         "bottom" => AlignV::Bottom,
         _ => AlignV::Top,
@@ -99,8 +101,8 @@ pub(crate) fn text_style_of(view: &View) -> DText {
         size: view.num("fontSize", 12.0).clamp(0.1, 1000.0),
         line_height: line_height(view.get("lineHeight")),
         letter_spacing,
-        decoration: view.str("textDecoration", "NONE").to_lowercase().replacen("strikethrough", "strike", 1),
-        text_case: view.str("textCase", "ORIGINAL").to_lowercase(),
+        decoration: short_lower(view.str("textDecoration", "NONE")).replacen("strikethrough", "strike", 1),
+        text_case: short_lower(view.str("textCase", "ORIGINAL")),
         align_h,
         align_v,
         auto_resize: auto_resize.to_owned(),
@@ -188,6 +190,7 @@ pub(crate) fn stored_text_of(
     view: &View,
     glyph_path: impl FnMut(f64) -> Option<Arc<PdfPath>>,
     env: &mut PaintEnv,
+    cost: &mut usize,
 ) -> Option<DStoredText> {
     // 1. The stored layout must exist, and must not sit below the layer that set the characters
     let stored = view.rec("derivedTextData")?;
@@ -198,6 +201,10 @@ pub(crate) fn stored_text_of(
     // 2. Glyphs and decorations, grouped by character style
     let mut parts = Parts::default();
     let fits = glyphs(&mut parts, view, stored, glyph_path, env).and_then(|()| decorations(&mut parts, stored));
+    // Glyphs, verbs and characters read count as work, whether or not the result is kept
+    let characters = str_of(data.and_then(|d| d.get("characters")), "");
+    let read = list(stored.get("glyphs")).len().min(MAX_GLYPHS).saturating_add(characters.len() / 16);
+    *cost = cost.saturating_add(read).saturating_add(parts.verbs.min(MAX_PATH_VERBS) / 4);
     if fits.is_none() {
         env.note("text-capped".to_owned());
         return None;
@@ -213,7 +220,7 @@ pub(crate) fn stored_text_of(
         let own = entries.get(&key).and_then(|e| e.get("fillPaints"));
         out.push(DStoredPart { path, fills: own.map(|v| paints_of(Some(v), env)) });
     }
-    let lines = lines_of(str_of(data.and_then(|d| d.get("characters")), ""), stored);
+    let lines = lines_of(characters, stored);
     Some(DStoredText { parts: out, lines })
 }
 
@@ -228,7 +235,7 @@ fn lines_of(characters: &str, stored: &Value) -> Vec<DStoredLine> {
     let offsets = list(stored.get("logicalIndexToCharacterOffsetMap"));
     let units: Vec<u16> = characters.encode_utf16().collect();
     let len = units.len() as f64;
-    let mut total = 0usize;
+    let (mut total, mut scanned) = (0usize, 0usize);
     // Baselines in file order
     for b in baselines.iter().take(MAX_LINES).filter(|b| is_rec(Some(b))) {
         // 1. The line's characters, without its line break and trailing spaces
@@ -236,6 +243,11 @@ fn lines_of(characters: &str, stored: &Value) -> Vec<DStoredLine> {
         let end = num(b.get("endCharacter"), len).floor().min(len);
         if end <= first {
             continue;
+        }
+        // Baselines that restate the same long run are not scanned for ever
+        scanned = scanned.saturating_add((end - first) as usize);
+        if scanned > MAX_LINE_SCAN {
+            break;
         }
         // Line breaks are white space too, so one trim does both
         let slice = units.get(first as usize..end as usize).unwrap_or_default();

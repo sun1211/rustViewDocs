@@ -10,7 +10,7 @@ use vd_engine_pdf::display::BlendMode;
 use vd_engine_pdf::geometry::{IDENTITY, apply_matrix, invert_matrix};
 
 use super::kiwi::Value;
-use super::values::{color_of, flag, is_rec, list, matrix_of, num, size_of, str_of};
+use super::values::{color_of, flag, is_rec, list, matrix_of, num, short_lower, size_of, str_of};
 use crate::model::{Align, DEffect, DPaint, DShadow, DStroke, GradientKind, Join};
 
 /// Longest image hash a file names, in bytes.
@@ -68,7 +68,7 @@ pub(crate) fn blend_of(v: Option<&Value>, env: &mut PaintEnv) -> BlendMode {
         // The display list has no other mode
         // Reported by its name
         other => {
-            env.note(format!("blend-mode:{}", other.to_lowercase()));
+            env.note(format!("blend-mode:{}", short_lower(other)));
             BlendMode::Normal
         }
     }
@@ -150,7 +150,7 @@ fn paint_of(p: &Value, env: &mut PaintEnv) -> Option<DPaint> {
         return image(p, opacity, blend, env);
     }
     // Videos, emoji and the rest
-    let name = if kind.is_empty() { "unknown".to_owned() } else { kind.to_lowercase() };
+    let name = if kind.is_empty() { "unknown".to_owned() } else { short_lower(kind) };
     env.note(format!("paint:{name}"));
     None
 }
@@ -178,7 +178,7 @@ pub(crate) fn stroke_of<'a>(side: impl Fn(&str) -> Option<&'a Value>, has_sides:
         "BEVEL" => Join::Bevel,
         _ => Join::Miter,
     };
-    let cap = str_of(side("strokeCap"), "NONE").to_lowercase();
+    let cap = short_lower(str_of(side("strokeCap"), "NONE"));
     // Finite lengths of 0 or more
     let dashes = list(side("dashPattern")).iter().filter_map(|d| match d {
         Value::Num(n) if n.is_finite() && *n >= 0.0 => Some(*n),
@@ -236,7 +236,7 @@ pub(crate) fn effects_of(v: Option<&Value>, env: &mut PaintEnv) -> Vec<DEffect> 
             }
             // Grain, noise, texture and glass are reported, not drawn
             other => {
-                env.note(format!("effect:{}", other.to_lowercase()));
+                env.note(format!("effect:{}", short_lower(other)));
                 DEffect::Other
             }
         });

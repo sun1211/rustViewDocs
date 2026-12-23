@@ -17,7 +17,7 @@ use super::geometry::{outlines_of, path_from_blob};
 use super::kiwi::{Obj, Value};
 use super::paints::{Embedded, PaintEnv, blend_of, effects_of, paints_of, stroke_of};
 use super::text::{stored_text_of, text_style_of};
-use super::values::{View, color_of, flag, guid_key, is_rec, list, matrix_of, num, size_of, str_of};
+use super::values::{View, color_of, flag, guid_key, is_rec, list, matrix_of, num, short_lower, size_of, str_of};
 use crate::model::{DColor, DNode, DPaint, DText, MAX_DEPTH, NodeSource};
 
 /// A node's key: `"session:local"`.
@@ -676,6 +676,11 @@ impl Scene {
     fn build(&self, id: f64, recipe: &Recipe, state: &mut State) -> Option<DNode> {
         // 1. The file node and the rows addressed to it inside the instance being expanded
         let base = self.node_of(&recipe.key)?;
+        // Once a budget is spent nothing more is computed only to be thrown away
+        if state.held > MAX_HELD || !state.work(0) {
+            state.note("nodes-capped");
+            return None;
+        }
         let figma = kind_of(base);
         let inst = recipe.inst.as_deref();
         let rows: &[Row] = inst.map_or(&[], |i| {
@@ -683,7 +688,8 @@ impl Scene {
             i.overrides.get(&path).map_or(&[], Vec::as_slice)
         });
         let by_prop = inst.map_or_else(Vec::new, |i| self.prop_rows(base, i));
-        if !state.work(rows.len()) {
+        // Every field of a view looks through all its rows
+        if !state.work(rows.len().saturating_mul(8)) {
             return None;
         }
         let layered = |stale: bool| {
@@ -704,7 +710,7 @@ impl Scene {
         }
         let Some(kind) = kind else {
             if figma != "DOCUMENT" && figma != "CANVAS" {
-                state.note(&format!("layer:{}", figma.to_lowercase()));
+                state.note(&format!("layer:{}", short_lower(figma)));
             }
             return None;
         };
@@ -781,6 +787,9 @@ impl Scene {
         // Containers clip their children unless switched off
         let container = matches!(kind, "frame" | "component" | "instance" | "section");
         // 4. Paints, effects and stored outlines; the notes keep the order the fields are read in
+        let dashes = list(view.get("dashPattern")).len();
+        let spent_text = state.verbs > MAX_HELD_VERBS;
+        let mut cost = dashes / 8;
         let State { notes, glyphs, .. } = state;
         let env = &mut PaintEnv { notes, blobs: &self.blobs, embedded: &self.embedded };
         let blend = blend_of(view.get("blendMode"), env);
@@ -797,10 +806,18 @@ impl Scene {
         let (fill_paths, stroke_paths) = (outlines("fillGeometry"), outlines("strokeGeometry"));
         // Stored outlines of the glyphs, or none
         let text = is_text.then(|| {
-            let stored = stored_text_of(view, |i| self.blob_path(i, glyphs), env).map(Box::new);
+            // Once the file's stored outlines are spent the engine lays the characters out itself
+            let stored = if spent_text {
+                env.note("text-capped".to_owned());
+                None
+            } else {
+                stored_text_of(view, |i| self.blob_path(i, glyphs), env, &mut cost).map(Box::new)
+            };
             Box::new(DText { stored, ..text_style_of(view) })
         });
         // Everything the lowering reads
+        // What the lists of this node took to read
+        state.work(cost);
         DNode {
             id,
             name: name.to_owned(),
@@ -864,12 +881,11 @@ fn hold(node: &mut DNode, state: &mut State) -> bool {
         }
         if let Some(stored) = &text.stored {
             let verbs: usize = stored.parts.iter().map(|p| p.path.verbs().len()).sum();
-            let verbs = state.verbs.saturating_add(verbs as u64);
-            if verbs > MAX_HELD_VERBS {
+            state.verbs = state.verbs.saturating_add(verbs as u64);
+            // Once past, stored text is not read again: the sum only grows
+            if state.verbs > MAX_HELD_VERBS {
                 text.stored = None;
                 state.note("text-capped");
-            } else {
-                state.verbs = verbs;
             }
         }
     }

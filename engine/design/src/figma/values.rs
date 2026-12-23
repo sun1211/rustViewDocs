@@ -43,6 +43,12 @@ pub(crate) fn str_of<'a>(v: Option<&'a Value>, d: &'a str) -> &'a str {
     }
 }
 
+/// The lower-case form of a word of the file, of its first 64 characters.
+// Why: every word that is compared is short, and a long one would be copied for every node that carries it
+pub(crate) fn short_lower(s: &str) -> String {
+    s.chars().take(64).collect::<String>().to_lowercase()
+}
+
 /// A boolean, else the default.
 pub(crate) fn flag(v: Option<&Value>, d: bool) -> bool {
     // Only a boolean
