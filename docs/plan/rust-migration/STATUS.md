@@ -87,7 +87,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P8-03 | macOS integration: app menu, Finder open, document types, signing-ready bundle | mac | M | P7-07, P4-07 | A7.4 A13 | TODO |
 | P8-04 | VoiceOver and keyboard-only pass | mac | M | P8-02 | A14 | TODO |
 | P8-05 | Owner visual sign-off | owner | S | P8-03, P8-04 | — | TODO |
-| P9-01 | Windows platform backends | win | L | P3-08, P4-08 | A7.4 A10 R:platform | TODO |
+| P9-01 | Windows platform backends | win | L | P3-08, P4-08 | A7.4 A10 R:platform | IN-PROGRESS |
 | P9-02 | Linux platform backends | linux | L | P3-08, P4-08 | A7.4 A10 R:platform | TODO |
 | P9-03 | Every E2E spec on Windows | win | M | P9-01, P8-02 | A17.4 | TODO |
 | P9-04 | Every E2E spec on Linux | linux | M | P9-02, P8-02 | A17.4 | TODO |
