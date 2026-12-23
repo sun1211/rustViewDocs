@@ -3433,6 +3433,13 @@ dependencies = [
 [[package]]
 name = "vd-control"
 version = "2.0.0"
+dependencies = [
+ "eframe",
+ "png",
+ "serde_json",
+ "vd-contracts",
+ "vd-kernel",
+]
 
 [[package]]
 name = "vd-dev"
@@ -3461,6 +3468,10 @@ dependencies = [
 [[package]]
 name = "vd-e2e-client"
 version = "2.0.0"
+dependencies = [
+ "serde_json",
+ "vd-test-support",
+]
 
 [[package]]
 name = "vd-engine"
@@ -4045,6 +4056,7 @@ dependencies = [
  "egui_kittest",
  "serde_json",
  "vd-contracts",
+ "vd-control",
  "vd-engine",
  "vd-feature-documents",
  "vd-feature-engine",

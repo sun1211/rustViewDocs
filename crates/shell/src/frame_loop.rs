@@ -58,6 +58,11 @@ impl<R: Root> Shell<R> {
         self.parts.kernel.read()
     }
 
+    /// For a test that drives the app; the screens only read.
+    pub fn kernel_mut(&mut self) -> &mut Kernel {
+        &mut self.parts.kernel
+    }
+
     /// Nobody can see the window, or can again: pictures are given back after a while (P4-11).
     fn tell_hidden(&mut self, ctx: &Context) {
         // Minimised, or fully behind other windows where the system tells

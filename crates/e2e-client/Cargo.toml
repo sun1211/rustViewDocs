@@ -5,5 +5,9 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[dependencies]
+serde_json = { workspace = true }
+vd-test-support = { path = "../test-support" }
+
 [lints]
 workspace = true

@@ -1,6 +1,8 @@
 //! L5: the composition root (ARCHITECTURE §9.1): the platform, the kernel with every feature, and the window.
 
 mod app;
+#[cfg(feature = "e2e")]
+pub mod e2e;
 pub mod engine_host;
 mod screen;
 
@@ -21,8 +23,13 @@ fn font_pack_dir(executable: &Path) -> PathBuf {
 
 /// The services of this OS. `data_override` stands for `VIEWDOCS_DATA_DIR`, which a release build ignores.
 pub fn native_platform(data_override: Option<PathBuf>) -> vd_platform::Result<Platform> {
+    // The fonts lie beside the program
     let executable = vd_platform::native::NativePaths::new(false, None).executable()?;
-    Platform::native(NativeConfig { is_e2e: false, data_override, font_pack_dir: font_pack_dir(&executable) })
+    Platform::native(NativeConfig {
+        is_e2e: cfg!(feature = "e2e"),
+        data_override,
+        font_pack_dir: font_pack_dir(&executable),
+    })
 }
 
 /// Opens the window and returns when it is closed.
@@ -33,6 +40,9 @@ pub fn run(args: Vec<String>) -> Result<(), Error> {
     let smoke_exit = options.iter().any(|option| option == SMOKE_EXIT_ARG);
     // Built when the window is there: the kernel wakes that window
     let create = move |cc: &eframe::CreationContext<'_>| -> Result<Box<dyn eframe::App>, Error> {
+        #[cfg(feature = "e2e")]
+        return Ok(Box::new(e2e::build(&cc.egui_ctx, platform, app::Setup::new(files, smoke_exit))?));
+        #[cfg(not(feature = "e2e"))]
         Ok(Box::new(build(&cc.egui_ctx, platform, files, smoke_exit)?))
     };
     Ok(eframe::run_native("ViewDocs", vd_shell::window_options(), Box::new(create))?)
