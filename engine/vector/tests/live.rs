@@ -11,6 +11,7 @@ use vd_contracts::{Bitmap, WarningCode};
 use vd_engine_pdf::geometry::apply_matrix;
 use vd_engine_vector::budget::Budget;
 use vd_engine_vector::live::{expand_blend, repeat_transforms};
+use vd_engine_vector::model::VPaint;
 use vd_engine_vector::model::{VBlendSpec, VKind, VNode, VRepeat};
 
 /// The blend node of two keys and a spec, as the reader reads it.
@@ -309,4 +310,106 @@ fn f_vec_13_keeps_curves_smooth_under_a_warp() {
     let b = draw(&[enveloped(path(circle(100.0, 100.0, 40.0), &[red()]), kind)]);
     assert!(near(at(&b, 100, 100), RED, 3));
     assert!(near(at(&b, 20, 20), WHITE, 3));
+}
+
+/// The x of the three steps between two dots 100 points apart, placed along the line through them.
+fn eased(kind: &str, ramp: f64) -> Vec<f64> {
+    let spec =
+        json!({ "spacing": { "steps": 3 }, "orientation": "alignToPath", "ease": { "kind": kind, "ramp": ramp } });
+    let found = blend_between(spec, dot(0.0, 0.0), dot(100.0, 0.0));
+    let (nodes, _) = expanded(&found);
+    // The keys are the first and last
+    nodes[1..4].iter().map(|n| centre(n).0 - 10.0).collect()
+}
+
+#[test]
+fn f_vec_11_eases_the_steps_along_the_spine() {
+    let same = |got: Vec<f64>, want: [f64; 3]| got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-9);
+    // The four curves of the Blend panel at a quarter, half and three quarters
+    assert!(same(eased("in", 1.0), [6.25, 25.0, 56.25]));
+    assert!(same(eased("out", 1.0), [43.75, 75.0, 93.75]));
+    assert!(same(eased("inOut", 1.0), [15.625, 50.0, 84.375]));
+    assert!(same(eased("outIn", 1.0), [37.5, 50.0, 62.5]));
+    // Half a ramp goes half of the way from even spacing
+    assert!(same(eased("in", 0.5), [15.625, 37.5, 65.625]));
+}
+
+#[test]
+fn f_vec_11_shifts_the_colours_towards_either_key() {
+    // The red share of the middle step of a blend from red to blue
+    let red_share = |shift: i32| {
+        let (nodes, _) = expanded(&blend_of(json!({ "spacing": { "steps": 1 }, "colorShift": shift })));
+        match &nodes[1].items[0].paint {
+            VPaint::Solid(rgb) => rgb[0],
+            _ => panic!("not solid"),
+        }
+    };
+    assert!((red_share(0) - 0.5).abs() < 1e-9);
+    // u^(1 / 2) towards the second key, u^2 towards the first
+    assert!((red_share(50) - (1.0 - 0.5f64.powf(0.5))).abs() < 1e-9);
+    assert!((red_share(-50) - 0.75).abs() < 1e-9);
+}
+
+#[test]
+fn f_vec_11_scales_the_steps_to_exactly_the_cap() {
+    // Two gaps of 1000 steps each must share the 1997 places beside three keys
+    let keys = [dot(0.0, 0.0), dot(50.0, 0.0), dot(100.0, 0.0)];
+    let spec = json!({ "spacing": { "steps": 1000 } });
+    let found = nodes_of(&[node(json!({ "type": "blend", "children": keys, "spec": spec }), &[])]);
+    let VKind::Blend { children, spec } = &found[0].kind else { panic!("not a blend") };
+    let (nodes, notes) = expanded(&(children.to_vec(), spec.clone()));
+    // 998 steps a gap
+    assert_eq!(nodes.len(), 3 + 2 * 998);
+    assert!(notes.iter().any(|n| n == "blend-steps-capped"));
+}
+
+#[test]
+fn f_vec_12_mirrors_alternate_rows_and_columns_of_a_grid() {
+    let grid = |rows: bool, cols: bool| {
+        let kind = json!({ "type": "grid", "rows": 2, "cols": 2, "flipRows": rows, "flipCols": cols });
+        let found = nodes_of(&[repeated(kind, &[dot(0.0, 0.0)])]);
+        let VKind::Repeat { repeat, .. } = &found[0].kind else { panic!("not a repeat") };
+        let all = repeat_transforms(repeat.as_ref().unwrap(), Some([0.0, 0.0, 20.0, 10.0]));
+        // The x and y scale of each copy, row by row
+        all.iter().map(|m| (m[0].round() as i32, m[3].round() as i32)).collect::<Vec<_>>()
+    };
+    // Columns mirror left to right, rows top to bottom
+    assert_eq!(grid(false, true), [(1, 1), (-1, 1), (1, 1), (-1, 1)]);
+    assert_eq!(grid(true, false), [(1, 1), (1, 1), (1, -1), (1, -1)]);
+}
+
+#[test]
+fn f_vec_12_draws_exactly_5000_repeat_copies() {
+    let grid = json!({ "type": "grid", "rows": 50, "cols": 100 });
+    let all = repeated(grid, &[boxed(0.0, 0.0, 1.0, 1.0, &[red()])]);
+    let once = json!({ "type": "radial", "instances": 1, "center": [100, 100] });
+    let extra = repeated(once, &[dot(0.0, 0.0)]);
+    // Warnings are those of the artboard once it is lowered
+    let capped = |nodes: &[Value]| {
+        let h = open(nodes);
+        h.text_runs(0);
+        warned(h.as_ref(), WarningCode::FeatureNotSupported) || warned(h.as_ref(), WarningCode::ObjectNotDrawn)
+    };
+    // The grid alone fills the cap; one copy more is left out
+    assert!(!capped(std::slice::from_ref(&all)));
+    assert!(capped(&[all, extra]));
+}
+
+#[test]
+fn f_vec_12_nests_8_symbols_and_no_more() {
+    // `count` symbols, each holding the next; the last holds the box
+    let chain = |count: usize| {
+        let instance = |i: usize| node(json!({ "type": "symbolinstance", "symbol": format!("s{i}") }), &[]);
+        let symbols: Vec<Value> = (0..count)
+            .map(|i| {
+                let art = if i + 1 == count { dot(0.0, 0.0) } else { instance(i + 1) };
+                json!({ "name": format!("s{i}"), "art": art })
+            })
+            .collect();
+        let h = vector(&of(&[instance(0)], json!({ "symbols": symbols })));
+        (at(&render(h.as_ref(), 0, 1.0), 5, 5), !h.warnings().is_empty())
+    };
+    // The ninth level is not drawn
+    assert_eq!(chain(8), (RED, false));
+    assert_eq!(chain(9), (WHITE, true));
 }

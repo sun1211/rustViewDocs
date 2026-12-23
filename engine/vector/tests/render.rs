@@ -578,3 +578,28 @@ fn f_vec_19_refuses_a_cancelled_or_oversized_render() {
     );
     assert_eq!(at(&render(h.as_ref(), 0, 1.0), 5, 5), RED);
 }
+
+#[test]
+fn f_vec_06_joins_with_a_miter_limit_of_10_unless_told_otherwise() {
+    // As `$SRC`, the limit is compared with 1 / sin(turn / 2): a turn of 20 degrees makes 5.8, past 4 and within 10
+    let corner = |limit: Value| {
+        let mut item = stroke(solid(rgb(0, 0, 0)), 30.0);
+        if !limit.is_null() {
+            item["miter_limit"] = limit;
+        }
+        draw(&[path(poly(&[(20.0, 100.0), (100.0, 100.0), (175.0, 127.0)], false), &[item])])
+    };
+    // A pixel only the mitred tip reaches
+    assert!(near(at(&corner(Value::Null), 104, 75), BLACK, 20));
+    assert!(near(at(&corner(json!(4)), 104, 75), WHITE, 20));
+}
+
+#[test]
+fn f_vec_06_starts_the_dashes_at_their_offset() {
+    let mut item = stroke(solid(rgb(0, 0, 0)), 10.0);
+    item["dash"] = json!({ "pattern": [20, 20], "offset": 20 });
+    let b = draw(&[path(poly(&[(20.0, 100.0), (180.0, 100.0)], false), &[item])]);
+    // The line starts in a gap
+    assert!(near(at(&b, 30, 100), WHITE, 20));
+    assert!(near(at(&b, 50, 100), BLACK, 20));
+}

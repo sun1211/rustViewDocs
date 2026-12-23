@@ -205,3 +205,35 @@ fn f_vec_17_leaves_out_hidden_turned_and_template_text() {
     assert_eq!(lines(h.as_ref()), ["shown"]);
     assert_eq!(h.text(None), "shown");
 }
+
+#[test]
+fn f_vec_16_aligns_point_and_area_text_and_adds_tracking() {
+    let run = |kind: Value, justify: &str, tracking: i32| {
+        let mut n = styled_text(100.0, 100.0, "abcd", 10.0, rgb(0, 0, 0), json!({ "tracking": tracking }));
+        n["kind"]["para"]["justify"] = json!(justify);
+        // Area text is placed by its frame, not by the matrix
+        if !kind.is_null() {
+            n["kind"]["kind"] = kind;
+            n["kind"]["xf"] = json!([1, 0, 0, 1, 0, 0]);
+        }
+        open(&[n]).text_runs(0)[0].rect
+    };
+    let left = run(Value::Null, "Left", 0);
+    assert!((left.x - 100.0).abs() < 1e-9);
+    assert!((run(Value::Null, "Center", 0).x - (100.0 - left.w / 2.0)).abs() < 1e-9);
+    assert!((run(Value::Null, "Right", 0).x - (100.0 - left.w)).abs() < 1e-9);
+    // A frame from 20 to 180
+    let area = || json!({ "kind": "area", "frame": rect(20.0, 20.0, 180.0, 180.0) });
+    assert!((run(area(), "Left", 0).x - 20.0).abs() < 1e-9);
+    assert!((run(area(), "Center", 0).x - (100.0 - left.w / 2.0)).abs() < 1e-9);
+    assert!((run(area(), "Right", 0).x - (180.0 - left.w)).abs() < 1e-9);
+    // A thousandth of the size per unit and character: four times ten points
+    assert!((run(Value::Null, "Left", 1000).w - left.w - 40.0).abs() < 1e-9);
+}
+
+#[test]
+fn f_vec_16_lays_out_100_000_characters_and_no_more() {
+    let long = "a".repeat(100_001);
+    let h = open(&[text(0.0, 100.0, &long, 10.0)]);
+    assert_eq!(h.text_runs(0)[0].text.len(), 100_000);
+}

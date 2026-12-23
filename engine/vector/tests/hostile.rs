@@ -388,3 +388,74 @@ fn f_vec_20_a_cancelled_budget_gives_nothing() {
     cancel.cancel();
     assert!(!budget.geometry(1) && !budget.visit(1) && !budget.blend_work(1));
 }
+
+#[test]
+fn f_vec_20_keeps_1000_artboards_and_sides_of_200_000() {
+    // Only the artboard list differs between the cases
+    let boards = |list: Vec<Value>| vector(&of(&[], json!({ "artboards": list })));
+    let many = (0..1001).map(|i| artboard(0.0, 0.0, 10.0, 10.0, &format!("{i}"))).collect();
+    assert_eq!(boards(many).page_count(), 1000);
+    // A side over the limit leaves the artboard out
+    let sides = vec![artboard(0.0, 0.0, 200_000.0, 10.0, "a"), artboard(0.0, 0.0, 200_001.0, 10.0, "b")];
+    let h = boards(sides);
+    assert_eq!(h.page_count(), 1);
+    assert_eq!(h.page_size(0).unwrap().w, 200_000.0);
+}
+
+#[test]
+fn f_vec_20_accepts_meshes_of_64_patches_a_side() {
+    // A grid of red points, one more each way than the patches
+    let drawn = |rows: usize, cols: usize| {
+        let points: Vec<Value> = (0..(rows + 1) * (cols + 1))
+            .map(|i| json!({ "p": [(i % (cols + 1)) as f64, (i / (cols + 1)) as f64], "color": rgb(255, 0, 0) }))
+            .collect();
+        let mesh = node(json!({ "type": "mesh", "rows": rows, "cols": cols, "points": points }), &[]);
+        let h = open(&[mesh]);
+        h.text_runs(0);
+        h.warnings().is_empty()
+    };
+    // Over the side limit in either direction is noted
+    assert!(drawn(64, 64));
+    assert!(!drawn(65, 1));
+    assert!(!drawn(1, 65));
+}
+
+#[test]
+fn f_vec_20_refuses_a_version_after_4() {
+    assert!(try_vector(&of(&[], json!({ "version": 4 })), limits()).is_ok());
+    assert_eq!(refused(&of(&[], json!({ "version": 4.5 }))), "UnsupportedFormatError");
+}
+
+#[test]
+fn f_vec_20_reads_20_000_images_and_no_more() {
+    // One more entry than the cap, all the same picture
+    let data = b64(&png(1, 1, |_, _| [255, 0, 0, 255]));
+    let images: serde_json::Map<String, Value> =
+        (0..20_001).map(|i| (format!("i{i}"), json!({ "data": data }))).collect();
+    let skipped = |key: &str| {
+        let image = node(json!({ "type": "image", "key": key, "width": 10, "height": 10 }), &[]);
+        let h = vector(&of(&[image], json!({ "images": images })));
+        h.text_runs(0);
+        warned(h.as_ref(), WarningCode::ImageSkipped)
+    };
+    // The entry after the cap counts as missing
+    assert!(!skipped("i19999"));
+    assert!(skipped("i20000"));
+}
+
+#[test]
+fn f_vec_20_draws_300_000_objects_and_no_more() {
+    // 5000 copies of a box with 60 fills
+    let fills: Vec<Value> = (0..60).map(|_| red()).collect();
+    let grid = json!({ "type": "grid", "rows": 50, "cols": 100 });
+    let source = [boxed(0.0, 0.0, 1.0, 1.0, &fills)];
+    let all = node(json!({ "type": "repeat", "kind": grid, "source": source }), &[]);
+    // Lowering alone raises the warning
+    let capped = |nodes: &[Value]| {
+        let h = open(nodes);
+        h.text_runs(0);
+        warned(h.as_ref(), WarningCode::ObjectNotDrawn)
+    };
+    assert!(!capped(std::slice::from_ref(&all)));
+    assert!(capped(&[all, boxed(0.0, 0.0, 1.0, 1.0, &[red()])]));
+}
