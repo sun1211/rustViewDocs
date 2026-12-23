@@ -11,7 +11,7 @@ mod docx;
 use std::path::Path;
 
 use docx::*;
-use vd_contracts::{EngineError, LinkTarget, WordHandle};
+use vd_contracts::{EngineError, LinkTarget, WarningCode, WordHandle};
 use vd_engine_base::image::PictureCache;
 use vd_engine_base::package::cfb::CompoundFile;
 use vd_engine_base::package::opc::OpcPackage;
@@ -290,4 +290,14 @@ fn formats_odt_span_styles_apply_to_their_text_only() {
     let model = odt("a-4b3d165a.odt");
     assert!(run(&model, "bold").0.bold);
     assert!(!run(&model, "Plain and ").0.bold);
+}
+
+// Found by fuzzing: 4,608 bytes whose pieces name the same bytes over and over gave 32 million characters, 24 seconds
+#[test]
+fn formats_doc_has_no_more_characters_than_the_file_has_bytes() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/fuzz/doc-repeated-pieces.doc");
+    let model = doc(std::fs::read(path).unwrap(), None).unwrap();
+    // Most of the text is zeros, which nobody sees. The picture marks between them show how often it was read: 72 times
+    // without a limit, 3 times until there is a character for every byte
+    assert_eq!(model.warnings, [(WarningCode::ImageSkipped, 3)]);
 }
