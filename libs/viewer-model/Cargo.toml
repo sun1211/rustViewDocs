@@ -7,3 +7,14 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+vd-contracts = { path = "../../crates/contracts" }
+vd-doc-rules = { path = "../doc-rules" }
+vd-grid-view = { path = "../grid-view" }
+vd-paged-view = { path = "../paged-view" }
+vd-search = { path = "../search" }
+
+[dev-dependencies]
+# The tests translate with the real catalogs
+vd-kernel = { path = "../../crates/kernel" }
