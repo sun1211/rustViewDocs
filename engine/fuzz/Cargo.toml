@@ -1,0 +1,205 @@
+# Fuzz targets of the readers, one for each (P10-03). A workspace of its own: they are built with coverage counters.
+# Run them with `cargo xtask fuzz`.
+[package]
+name = "vd-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+vd-contracts = { path = "../../crates/contracts" }
+vd-engine = { path = "../engine" }
+vd-engine-base = { path = "../base" }
+vd-engine-design = { path = "../design" }
+vd-formats = { path = "../../libs/formats" }
+
+# What `examples/seeds.rs` takes the parts of files out with
+[dev-dependencies]
+miniz_oxide = "0.9"
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
+vd-engine-pdf = { path = "../pdf" }
+
+# Fast enough to try many files, and every overflow is still a finding
+[profile.release]
+opt-level = 3
+debug = "line-tables-only"
+debug-assertions = true
+overflow-checks = true
+
+[[bin]]
+name = "zip"
+path = "fuzz_targets/zip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cfb"
+path = "fuzz_targets/cfb.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xml"
+path = "fuzz_targets/xml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "images"
+path = "fuzz_targets/images.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fonts"
+path = "fuzz_targets/fonts.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "docx"
+path = "fuzz_targets/docx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "doc"
+path = "fuzz_targets/doc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rtf"
+path = "fuzz_targets/rtf.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "odt"
+path = "fuzz_targets/odt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "html"
+path = "fuzz_targets/html.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "md"
+path = "fuzz_targets/md.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "txt"
+path = "fuzz_targets/txt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pptx"
+path = "fuzz_targets/pptx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xlsx"
+path = "fuzz_targets/xlsx.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xlsb"
+path = "fuzz_targets/xlsb.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "xls"
+path = "fuzz_targets/xls.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ods"
+path = "fuzz_targets/ods.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "csv"
+path = "fuzz_targets/csv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pdf_syntax"
+path = "fuzz_targets/pdf_syntax.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pdf_content"
+path = "fuzz_targets/pdf_content.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pdf_fonts"
+path = "fuzz_targets/pdf_fonts.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vector"
+path = "fuzz_targets/vector.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "design"
+path = "fuzz_targets/design.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "kiwi"
+path = "fuzz_targets/kiwi.rs"
+test = false
+doc = false
+bench = false
+
+# `cargo fuzz` sets it
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }

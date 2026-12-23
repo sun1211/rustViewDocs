@@ -4,6 +4,7 @@ pub mod assets;
 pub mod comments;
 pub mod design;
 pub mod files;
+pub mod fuzz;
 pub mod i18n;
 pub mod layers;
 pub mod oracle;
