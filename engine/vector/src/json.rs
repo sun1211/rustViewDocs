@@ -38,6 +38,29 @@ impl Json {
         }
     }
 
+    /// What reading this value may cost: its members or items, and the length of the strings in it (one level of
+    /// objects down, as a colour is).
+    #[must_use]
+    pub fn cost(&self) -> u64 {
+        self.cost_within(1)
+    }
+
+    fn cost_within(&self, down: u32) -> u64 {
+        // Strings are lowercased and copied by their readers
+        let inner = |v: &Self| match v {
+            Self::Str(s) => s.len() as u64 / 64,
+            _ if down > 0 => v.cost_within(down.saturating_sub(1)),
+            _ => 0,
+        };
+        // An array is charged by its length only
+        let (len, strings) = match self {
+            Self::Obj(members) => (members.len(), members.iter().map(|m| inner(&m.1)).fold(0, u64::saturating_add)),
+            Self::Arr(items) => (items.len(), 0),
+            _ => (0, 0),
+        };
+        strings.saturating_add(len as u64)
+    }
+
     #[must_use]
     pub fn is_object(&self) -> bool {
         matches!(self, Self::Obj(_))

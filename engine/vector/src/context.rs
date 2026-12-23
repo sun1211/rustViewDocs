@@ -17,6 +17,7 @@ use crate::color::Rgb01;
 use crate::gradient::{Ramp, fit_geom, gradient_shading, ramp_of};
 use crate::model::{BoxPt, VDocument, VPaint, VStop};
 use crate::paths::{high, low};
+use crate::text::TextObj;
 
 /// Gradient tables kept for one artboard; further gradients are sampled as they are painted.
 const MAX_TABLES: usize = 512;
@@ -38,6 +39,8 @@ pub(crate) struct Env<'a> {
     /// Symbol nesting.
     pub symbol_depth: u32,
     pub budget: Budget,
+    /// Text records already read, by the address of the record, which the document keeps alive.
+    pub texts: HashMap<usize, Arc<TextObj>>,
     pub images: HashMap<Arc<str>, Option<ImageRef>>,
     /// The bytes of each image an op refers to by number.
     pub blobs: Vec<Arc<[u8]>>,
@@ -51,6 +54,16 @@ pub(crate) struct Env<'a> {
 }
 
 impl Env<'_> {
+    /// Charges the copying or hashing of a name; false (noted) when the artboard cannot pay it.
+    pub fn affords_name(&mut self, name: &str) -> bool {
+        // One visit for each 64 bytes
+        let paid = self.budget.visit(name.len() as u64 / 64);
+        if !paid {
+            self.note("ops-capped");
+        }
+        paid
+    }
+
     pub fn note(&mut self, what: &str) {
         if !self.notes.contains(what) {
             self.notes.insert(what.to_owned());
@@ -113,6 +126,11 @@ pub(crate) fn paint_of(env: &mut Env, p: &VPaint, object: Option<BoxPt>, s: &Sta
                 Some((_, ramp)) => ramp.clone(),
                 None => {
                     let keep = env.ramps.len() < MAX_TABLES;
+                    // Without a kept ramp the stops are sorted again at every use
+                    if !keep && !env.budget.geometry(g.stops.len() as u64) {
+                        env.note("ops-capped");
+                        return None;
+                    }
                     let ramp = ramp_of(g, keep);
                     if keep {
                         env.ramps.insert(key, (g.stops.clone(), ramp.clone()));

@@ -242,8 +242,13 @@ fn read_images(root: &Json, bytes: &[u8], nul: Option<usize>, limits: &OpenLimit
         if !entry.is_object() {
             continue;
         }
+        // Once the total is passed every later image is refused, so none is copied; a blob is measured before it is
+        let spent = total > limits.max_total_bytes;
         let data: Option<Vec<u8>> = match (blob_ref(entry.get("blob")), tail) {
-            (Some(at), Some(tail)) => blob_at(bytes, tail, at).map(<[u8]>::to_vec),
+            _ if spent => None,
+            (Some(at), Some(tail)) => {
+                blob_at(bytes, tail, at).filter(|b| b.len() as u64 <= limits.max_part_bytes).map(<[u8]>::to_vec)
+            }
             _ => {
                 let text = entry.get("data").and_then(Json::as_str);
                 text.and_then(|t| base64_decode(t, limits.max_part_bytes))

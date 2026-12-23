@@ -167,13 +167,20 @@ impl Handle {
     ) -> Result<Lowered, EngineError> {
         // The display list first, then the runs
         let board = self.board(index)?;
-        let mut env = new_env(&self.doc, board, &self.deps.fonts, notes, cancel);
+        // Notes are kept apart until the artboard is done: a cancelled walk must not leave one behind
+        let mut found = IndexSet::new();
+        let mut env = new_env(&self.doc, board, &self.deps.fonts, &mut found, cancel);
         let drawn = lower_artboard(&mut env, board).and_then(|display| {
             // Laying the text out again for the runs is not charged against the drawing
-            env.budget = Budget::default();
+            env.budget = Budget { cancel: cancel.cloned(), ..Budget::default() };
             Ok((display, text_runs_of(&mut env, board)?))
         });
         let blobs = std::mem::take(&mut env.blobs);
+        // A cancelled walk stops short and must not be kept
+        if cancel.is_some_and(CancelToken::is_cancelled) {
+            return Err(EngineError::Cancelled);
+        }
+        notes.append(&mut found);
         let (display, runs) = match drawn {
             Ok(done) => done,
             Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
@@ -291,26 +298,37 @@ impl HandleBase for Handle {
 }
 
 /// The hits of one artboard's runs, up to `max` in all.
-fn page_hits(index: u32, runs: &[TextRun], query: &str, options: &FindOptions, max: usize, hits: &mut Vec<FindHit>) {
+fn page_hits(
+    index: u32,
+    runs: &[TextRun],
+    (query, options, max): (&str, &FindOptions, usize),
+    cancel: &CancelToken,
+    hits: &mut Vec<FindHit>,
+) -> Result<(), EngineError> {
     // The matched length is that of the query with its white space collapsed
     let words: Vec<&str> = query.split(is_js_space).filter(|w| !w.is_empty()).collect();
     let length = js::utf16_len(&words.join(" "));
     for run in runs {
+        if cancel.is_cancelled() {
+            return Err(EngineError::Cancelled);
+        }
+        // Units once for the run: a long line can hold as many hits as characters
+        let units: Vec<u16> = run.text.encode_utf16().collect();
         for at in find_in_text(&run.text, query, options) {
             if hits.len() >= max {
-                return;
+                return Ok(());
             }
             // From the edge of the first matched unit to the edge after the last
-            let end = at.saturating_add(length).min(js::utf16_len(&run.text));
+            let end = at.saturating_add(length).min(units.len());
             let x0 = run.edges_pt.get(at).copied().unwrap_or(run.rect.x);
             let x1 = run.edges_pt.get(end).copied().unwrap_or(run.rect.x + run.rect.w);
             // The line's full height
             let rect = RectPt { x: x0, y: run.rect.y, w: x1 - x0, h: run.rect.h };
-            let start = i64::try_from(at).unwrap_or(i64::MAX);
-            let text = js::slice(&run.text, start, i64::try_from(at.saturating_add(length)).ok());
+            let text = String::from_utf16_lossy(units.get(at.min(end)..end).unwrap_or_default());
             hits.push(FindHit::Paged { index, rect, text });
         }
     }
+    Ok(())
 }
 
 impl PagedHandle for Handle {
@@ -370,7 +388,7 @@ impl PagedHandle for Handle {
                 return Err(EngineError::Cancelled);
             }
             let page = self.lowered(index, Some(cancel))?;
-            page_hits(index, &page.runs, query, options, max, &mut hits);
+            page_hits(index, &page.runs, (query, options, max), cancel, &mut hits)?;
         }
         Ok(hits)
     }

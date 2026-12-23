@@ -326,6 +326,33 @@ pub fn node_box(n: &VNode) -> Option<BoxPt> {
     node_box_in(n, &IDENTITY)
 }
 
+/// `node_box_in` for the live objects, which symbols and repeats visit again and again: every node and anchor passed is
+/// paid for, and a spent budget ends the walk (noted).
+fn box_within(n: &VNode, m: &Matrix, budget: &mut Budget, note: &mut Note) -> Option<BoxPt> {
+    // The node itself first
+    if !budget.visit(1) {
+        note("ops-capped");
+        return None;
+    }
+    // Then what it holds
+    match &n.kind {
+        VKind::Path { path, .. } => {
+            let anchors =
+                path.subpaths.iter().map(|s| (s.anchors.len() as u64).saturating_add(1)).fold(0, u64::saturating_add);
+            if !budget.geometry(anchors) {
+                note("ops-capped");
+                return None;
+            }
+            path_bounds(path, m)
+        }
+        // A container covers its members
+        VKind::Compound { children, .. } | VKind::Group { children, .. } | VKind::Layer { children, .. } => {
+            children.iter().fold(None, |acc, c| union_box(acc, box_within(c, m, budget, note)))
+        }
+        _ => None,
+    }
+}
+
 /// Largest difference between two paints' colours (0..1); `None` when they cannot be compared.
 fn paint_difference(a: &VPaint, b: &VPaint) -> Option<f64> {
     // The widest channel difference
@@ -381,7 +408,7 @@ fn spatial_steps([a0, a1, a2, a3]: BoxPt, [b0, b1, b2, b3]: BoxPt) -> f64 {
 }
 
 /// Steps between two keys by spacing. `len` is the distance between the key centres or along the spine.
-fn step_count(a: &VNode, b: &VNode, spacing: VSpacing, len: f64) -> f64 {
+fn step_count(a: &VNode, b: &VNode, spacing: VSpacing, len: f64, budget: &mut Budget, note: &mut Note) -> f64 {
     // A fixed count or a spacing needs no colours
     match spacing {
         VSpacing::Steps(n) => return n.clamp(1.0, 1000.0),
@@ -389,7 +416,7 @@ fn step_count(a: &VNode, b: &VNode, spacing: VSpacing, len: f64) -> f64 {
         VSpacing::Smooth => {}
     }
     // Smooth colour: one step per level of colour difference, never denser than the objects' spacing
-    let boxes = node_box(a).zip(node_box(b));
+    let boxes = box_within(a, &IDENTITY, budget, note).zip(box_within(b, &IDENTITY, budget, note));
     let distance = color_distance(a, b).filter(|d| d * 255.0 > 1e-3);
     let Some(d) = distance else { return boxes.map_or(1.0, |(ba, bb)| spatial_steps(ba, bb)) };
     let levels = (255.0 * d - 0.5 - 1e-4).ceil().clamp(1.0, 254.0);
@@ -545,18 +572,21 @@ fn pair_work(a: &VPath, b: &VPath) -> u64 {
     work
 }
 
+/// The stops an item's paint holds; a flat paint counts as one.
+fn stop_count(i: &VItem) -> u64 {
+    // Only a gradient holds a list
+    match &i.paint {
+        VPaint::Gradient { gradient, .. } => gradient.stops.len() as u64,
+        _ => 1,
+    }
+}
+
 /// What one gap's steps cost: anchors and gradient stops.
 fn step_cost(pair: &PathPair, a: &VNode, b: &VNode) -> u64 {
     // Every step holds this many anchors
     let anchors = pair.a.iter().map(|s| s.anchors.len() as u64).fold(0, u64::saturating_add);
     // and its own copy of the stops
-    let stops = |n: &VNode| {
-        let of = |i: &VItem| match &i.paint {
-            VPaint::Gradient { gradient, .. } => gradient.stops.len() as u64,
-            _ => 1,
-        };
-        n.items.iter().map(of).fold(0, u64::saturating_add)
-    };
+    let stops = |n: &VNode| n.items.iter().map(stop_count).fold(0, u64::saturating_add);
     anchors.saturating_add(stops(a)).saturating_add(stops(b)).saturating_add(1)
 }
 
@@ -573,14 +603,21 @@ struct Gap<'a> {
 /// The steps between two neighbouring keys, appended to `out`.
 fn gap_steps(gap: &Gap, budget: &mut Budget, note: &mut Note, out: &mut Vec<VNode>) {
     let &Gap { a, b, index, steps, spec, spine } = gap;
-    let (Some((pa, even_odd)), Some((pb, _))) = (node_path(a), node_path(b)) else {
+    let has_path = |n: &VNode| matches!(n.kind, VKind::Path { .. } | VKind::Compound { .. });
+    if !has_path(a) || !has_path(b) {
         note(&format!("blend-key:{}", a.kind.tag()));
         return;
-    };
-    // `$SRC` matches the paths even when no step follows; nothing is drawn from it then
+    }
+    // `$SRC` matches the paths even when no step follows; nothing is drawn from it then, so nothing is copied
     if steps == 0 {
         return;
     }
+    // A spent budget answers before two compounds are merged into copies
+    if budget.blend_work == 0 {
+        note("ops-capped");
+        return;
+    }
+    let (Some((pa, even_odd)), Some((pb, _))) = (node_path(a), node_path(b)) else { return };
     if !budget.blend_work(pair_work(&pa, &pb)) {
         note("ops-capped");
         return;
@@ -630,7 +667,10 @@ pub fn expand_blend(keys: &[VNode], spec: &VBlendSpec, budget: &mut Budget, note
     // Where each key sits
     let centres: Vec<(f64, f64)> = keys
         .iter()
-        .map(|k| node_box(k).map_or((0.0, 0.0), |[x0, y0, x1, y1]| ((x0 + x1) / 2.0, (y0 + y1) / 2.0)))
+        .map(|k| {
+            let found = box_within(k, &IDENTITY, budget, note);
+            found.map_or((0.0, 0.0), |[x0, y0, x1, y1]| ((x0 + x1) / 2.0, (y0 + y1) / 2.0))
+        })
         .collect();
     let spine = spine_of(spec, &centres, budget, note);
     // Steps per gap, then scaled down together to fit the cap
@@ -647,7 +687,15 @@ pub fn expand_blend(keys: &[VNode], spec: &VBlendSpec, budget: &mut Budget, note
                 (None, Some(c), Some(d)) => js::hypot(d.0 - c.0, d.1 - c.1),
                 _ => 0.0,
             };
-            step_count(a, b, spec.spacing, len)
+            // Smooth spacing compares the colours and boxes, which is paid for
+            if spec.spacing == VSpacing::Smooth {
+                let stops = |n: &VNode| n.items.iter().map(stop_count).fold(0, u64::saturating_add);
+                if !budget.geometry(stops(a).saturating_add(stops(b))) {
+                    note("ops-capped");
+                    return 0.0;
+                }
+            }
+            step_count(a, b, spec.spacing, len, budget, note)
         })
         .collect();
     // All gaps share one cap
@@ -965,7 +1013,7 @@ pub fn expand_envelope(
 ) -> Vec<VNode> {
     let inv = invert_matrix(&frame).unwrap_or(IDENTITY);
     // The content's box in the envelope's frame
-    let found = content.iter().fold(None, |acc, n| union_box(acc, node_box_in(n, &inv)));
+    let found = content.iter().fold(None, |acc, n| union_box(acc, box_within(n, &inv, budget, note)));
     let Some(b) = found else { return content };
     let Some(map) = warp_map(kind, b, frame) else {
         note(&format!("envelope:{}", js_string(kind.get("type"))));

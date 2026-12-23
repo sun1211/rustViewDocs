@@ -4,6 +4,7 @@
 // Ported: $SRC packages/engine-ts/src/vector/lower.ts
 // Engine: $VECTORCRAFT render::renderer::{nodes, paint}, render::group, render::paint
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -17,7 +18,7 @@ use vd_engine_pdf::display::{
 };
 use vd_engine_pdf::geometry::{IDENTITY, Matrix, PdfPath, apply_matrix, mean_scale, multiply};
 
-use crate::budget::Budget;
+use crate::budget::{Budget, cells_within_budget, drop_tiled};
 use crate::context::{Env, State, box_of, bytes, op, page_box, paint_of};
 use crate::effects::effect_filters;
 use crate::live::{MAX_REPEAT_INSTANCES, expand_blend, expand_envelope, repeat_transforms};
@@ -101,6 +102,10 @@ fn has_geometry(env: &mut Env, n: u64) -> bool {
 
 /// The tiling paint of a pattern: its art lowered once in pattern space, repeated under the pattern's placement.
 fn pattern_paint(env: &mut Env, name: &str, xf: &Matrix, s: &State) -> Result<Option<Paint>, EngineError> {
+    // The name is copied into the key at every use
+    if !env.affords_name(name) {
+        return Ok(None);
+    }
     // -0 and 0 are one placement, as in the text `$SRC` keys on
     let numbers: Vec<String> = s.m.iter().chain(xf).map(|v| (v + 0.0).to_bits().to_string()).collect();
     let key = format!("{name}|{}", numbers.join(","));
@@ -288,18 +293,23 @@ fn mask_of(env: &mut Env, n: &VNode, s: &State) -> Result<Option<Arc<SoftMask>>,
 
 // ---- nodes --------------------------------------------------------------------------------------------------------
 
-/// The path of a path-like node in document space: a path as it is, a compound's visible members merged.
-fn path_of(n: &VNode) -> Option<(VPath, bool)> {
+/// The path of a path-like node in document space: a path as it is, a compound's visible members merged. `None` also
+/// when the geometry budget is already spent, before anything is copied.
+fn path_of<'a>(env: &mut Env, n: &'a VNode) -> Option<(Cow<'a, VPath>, bool)> {
+    if env.budget.geometry == 0 {
+        env.note("ops-capped");
+        return None;
+    }
     // Other kinds have no outline
     match &n.kind {
-        VKind::Path { path, even_odd, .. } => Some(((**path).clone(), *even_odd)),
+        VKind::Path { path, even_odd, .. } => Some((Cow::Borrowed(&**path), *even_odd)),
         // Hidden members do not cut holes
         VKind::Compound { children, even_odd } => {
             let subpaths = children.iter().filter(|c| c.visible).flat_map(|c| match &c.kind {
                 VKind::Path { path, .. } => path.subpaths.clone(),
                 _ => Vec::new(),
             });
-            Some((VPath { subpaths: subpaths.collect() }, *even_odd))
+            Some((Cow::Owned(VPath { subpaths: subpaths.collect() }), *even_odd))
         }
         _ => None,
     }
@@ -308,7 +318,8 @@ fn path_of(n: &VNode) -> Option<(VPath, bool)> {
 /// The shape of a document-space path under the state's matrix; `None` when the geometry budget is spent.
 fn shape_of(env: &mut Env, path: &VPath, even_odd: bool, s: &State) -> Option<Shape> {
     // Charged by the anchors to be converted
-    let points = path.subpaths.iter().map(|sp| sp.anchors.len() as u64).fold(0, u64::saturating_add);
+    let points =
+        path.subpaths.iter().map(|sp| (sp.anchors.len() as u64).saturating_add(1)).fold(0, u64::saturating_add);
     if !has_geometry(env, points) {
         return None;
     }
@@ -322,6 +333,10 @@ fn shape_of(env: &mut Env, path: &VPath, even_odd: bool, s: &State) -> Option<Sh
 fn image_ops(env: &mut Env, n: &VNode, s: &State, out: &mut Ops) {
     let VKind::Image { key, width, height, xf } = &n.kind else { return };
     let doc = env.doc;
+    // The key is looked up and copied at every use
+    if !env.affords_name(key) {
+        return;
+    }
     // A dropped or absent image has no bytes
     let data = doc.images.get(&**key).and_then(|i| i.bytes.as_ref());
     if !env.images.contains_key(key) {
@@ -361,11 +376,15 @@ fn mesh_ops(env: &mut Env, mesh: &crate::model::VMesh, s: &State, out: &mut Ops)
 /// The symbol's art under the instance matrix; nesting is bounded.
 fn symbol_ops(env: &mut Env, name: &str, xf: &Matrix, s: &State, out: &mut Ops) -> Lowering {
     let doc = env.doc;
+    if !env.affords_name(name) {
+        return Ok(());
+    }
     // A missing symbol draws nothing
     let Some(art) = doc.symbols.get(name) else {
         env.note("symbol-missing");
         return Ok(());
     };
+    // Nesting stops at a fixed depth
     if env.symbol_depth >= MAX_SYMBOL_DEPTH {
         env.note("symbol-depth");
         return Ok(());
@@ -385,6 +404,11 @@ fn repeat_ops(env: &mut Env, n: &VNode, s: &State, out: &mut Ops) -> Lowering {
         env.note("repeat-kind");
         return lower_nodes(env, source, s, out);
     };
+    // With no copy left to draw, none is worked out
+    if env.repeats >= MAX_REPEAT_INSTANCES {
+        env.note("repeat-capped");
+        return Ok(());
+    }
     // The copies are placed from the source's box
     let found = source.iter().fold(None, |acc, c| union_box(acc, box_for(c)));
     let all = repeat_transforms(repeat, found);
@@ -465,7 +489,7 @@ fn lower_body(env: &mut Env, n: &VNode, s: &State, out: &mut Ops) -> Lowering {
         }
         VKind::Layer { children, .. } | VKind::Group { children, .. } => return lower_nodes(env, children, s, out),
         VKind::Path { .. } | VKind::Compound { .. } => {
-            if let Some((path, even_odd)) = path_of(n)
+            if let Some((path, even_odd)) = path_of(env, n)
                 && let Some(shape) = shape_of(env, &path, even_odd, s)
             {
                 return lower_shape(env, n, &shape, s, out);
@@ -481,7 +505,9 @@ fn lower_body(env: &mut Env, n: &VNode, s: &State, out: &mut Ops) -> Lowering {
         // Kinds this viewer does not know
         VKind::Other { kind, children } => {
             // Their own data is not drawn; any member art is
-            env.note(&format!("object:{kind}"));
+            if env.affords_name(kind) {
+                env.note(&format!("object:{kind}"));
+            }
             return lower_nodes(env, children, s, out);
         }
     }
@@ -492,7 +518,7 @@ fn lower_body(env: &mut Env, n: &VNode, s: &State, out: &mut Ops) -> Lowering {
 fn lower_clipped(env: &mut Env, children: &[VNode], s: &State, out: &mut Ops) -> Lowering {
     // An empty group draws nothing
     let Some((first, rest)) = children.split_first() else { return Ok(()) };
-    let Some((path, even_odd)) = path_of(first) else {
+    let Some((path, even_odd)) = path_of(env, first) else {
         env.note(&format!("clip-source:{}", first.kind.tag()));
         return Ok(());
     };
@@ -532,6 +558,30 @@ struct Layered {
     mask: Option<Arc<SoftMask>>,
 }
 
+/// What one visit may walk: the members a container passes over (hidden ones too) and every effect looked up.
+fn weight(n: &VNode) -> u64 {
+    // Members of the containers, and the stored type of an envelope
+    let members = match &n.kind {
+        VKind::Layer { children, .. } | VKind::Group { children, .. } | VKind::Compound { children, .. } => {
+            children.len()
+        }
+        VKind::Blend { children, .. } | VKind::Other { children, .. } => children.len(),
+        VKind::Envelope { content, kind, .. } => {
+            content.len().saturating_add(usize::try_from(kind.cost()).unwrap_or(usize::MAX))
+        }
+        VKind::Repeat { source, .. } => source.len(),
+        _ => 0,
+    };
+    // At most 64 items of 64 effects each, so this walk is short
+    let effects = n.items.iter().flat_map(|i| i.effects.iter()).chain(n.effects.iter());
+    let looked = effects.fold(0u64, |sum, e| {
+        let cost = e.params.cost().saturating_add(e.id.len() as u64 / 64).saturating_add(1);
+        sum.saturating_add(cost)
+    });
+    // Plus one for the node
+    looked.saturating_add(members as u64).saturating_add(1)
+}
+
 /// Lowers one node, wrapping it in a group when its opacity, blend, isolation, mask or effects need one.
 fn lower_node(env: &mut Env, n: &VNode, s: &State, out: &mut Ops) -> Lowering {
     // Checked at every node
@@ -545,7 +595,8 @@ fn lower_node(env: &mut Env, n: &VNode, s: &State, out: &mut Ops) -> Lowering {
     if matches!(n.kind, VKind::Layer { template: true, .. } | VKind::Path { guide: true, .. }) {
         return Ok(());
     }
-    if !env.budget.visit(1) {
+    // A spent budget answers before the node is weighed
+    if env.budget.visits == 0 || !env.budget.visit(weight(n)) {
         env.note("ops-capped");
         return Ok(());
     }
@@ -599,7 +650,8 @@ pub(crate) fn new_env<'a>(
         ops: 0,
         repeats: 0,
         symbol_depth: 0,
-        budget: Budget::default(),
+        budget: Budget { cancel: cancel.cloned(), ..Budget::default() },
+        texts: HashMap::new(),
         // Caches live as long as the lowering
         images: HashMap::new(),
         blobs: Vec::new(),
@@ -631,5 +683,10 @@ pub(crate) fn lower_artboard(env: &mut Env, board: &VArtboard) -> Result<PageDis
     // Then the layers, bottom first
     let doc = env.doc;
     lower_nodes(env, &doc.layers, &s, &mut ops)?;
+    // Patterns nested in layers can cost far more to draw than to describe
+    if !cells_within_budget(&ops) {
+        env.note("ops-capped");
+        drop_tiled(&mut ops);
+    }
     Ok(PageDisplay { width, height, ops })
 }

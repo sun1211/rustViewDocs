@@ -6,7 +6,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use vd_contracts::{EngineError, RectPt, TextRun};
+use vd_contracts::{CancelToken, EngineError, RectPt, TextRun};
 use vd_engine_base::fonts::db::FontDb;
 use vd_engine_base::fonts::truetype::Font;
 use vd_engine_pdf::display::{BlendMode, DisplayOp, OpKind, Paint};
@@ -58,7 +58,7 @@ enum Justify {
 }
 
 /// A text object as read.
-struct TextObj {
+pub(crate) struct TextObj {
     kind: Kind,
     frame: Option<BoxPt>,
     xf: Matrix,
@@ -371,10 +371,25 @@ fn text_frame(t: &TextObj) -> Matrix {
     multiply(&corner, &t.xf)
 }
 
-/// The text object of a node, when it has something to draw.
-fn drawable(env: &mut Env, n: &VNode) -> Result<Option<TextObj>, EngineError> {
+/// The text object of a node, when it has something to draw. A record is read once for an artboard, however often
+/// symbols and repeats visit it.
+fn drawable(env: &mut Env, n: &VNode) -> Result<Option<Arc<TextObj>>, EngineError> {
     let VKind::Text { raw } = &n.kind else { return Ok(None) };
-    let t = read_text(raw, env)?;
+    // The record is shared by every visit of the node
+    let key = Arc::as_ptr(raw) as usize;
+    let t = match env.texts.get(&key) {
+        Some(t) => t.clone(),
+        None => {
+            let t = Arc::new(read_text(raw, env)?);
+            env.texts.insert(key, t.clone());
+            t
+        }
+    };
+    // Empty runs cost no characters, so the runs themselves are charged
+    if !env.budget.visit(t.runs.len() as u64) {
+        env.note("ops-capped");
+        return Ok(None);
+    }
     Ok(Some(t).filter(|t| t.kind != Kind::OnPath && !t.runs.is_empty()))
 }
 
@@ -490,6 +505,10 @@ fn walk(
 ) -> Result<(), EngineError> {
     // Hidden objects are not searched
     for n in nodes.iter().filter(|n| n.visible) {
+        // Text can be laid out many times over, so cancel is checked at each node
+        if env.cancel.is_some_and(CancelToken::is_cancelled) {
+            return Err(EngineError::Cancelled);
+        }
         match &n.kind {
             VKind::Text { .. } => {
                 if let Some(t) = drawable(env, n)? {
