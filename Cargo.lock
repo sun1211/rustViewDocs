@@ -3511,7 +3511,9 @@ dependencies = [
  "serde_json",
  "vd-contracts",
  "vd-doc-rules",
+ "vd-feature-settings",
  "vd-kernel",
+ "vd-platform",
  "vd-test-support",
  "vd-viewer-model",
 ]
@@ -3535,6 +3537,7 @@ dependencies = [
  "serde",
  "serde_json",
  "vd-contracts",
+ "vd-feature-recents",
  "vd-kernel",
  "vd-platform",
  "vd-test-support",

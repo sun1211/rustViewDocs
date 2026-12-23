@@ -17,4 +17,6 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+vd-platform = { path = "../../../crates/platform", features = ["fake"] }
+vd-feature-settings = { path = "../settings" }
 vd-test-support = { path = "../../../crates/test-support" }
