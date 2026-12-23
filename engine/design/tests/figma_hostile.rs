@@ -762,3 +762,10 @@ fn f_fig_21_follows_property_copies_to_a_depth() {
         assert_eq!(white, applies, "{copies}");
     }
 }
+
+#[test]
+fn f_fig_18_refuses_a_match_that_reaches_before_the_output() {
+    // One fixed-code block: a match of length 3 at distance 1 with nothing written yet, then the end
+    let early = [0x03, 0x02, 0x00];
+    assert_eq!(refused(&second(&early), limits()), corrupt("damaged deflate chunk"));
+}

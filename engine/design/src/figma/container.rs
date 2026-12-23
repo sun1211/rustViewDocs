@@ -91,8 +91,8 @@ fn raw_inflate(data: &[u8], max: u64, cancel: &CancelToken) -> Result<Option<Vec
     if data.is_empty() {
         return Ok(Some(Vec::new()));
     }
-    // The window bounds the decoder; the output grows only under the cap
-    let mut window = vec![0; TINFL_LZ_DICT_SIZE];
+    // The output is one buffer, grown a window at a time, so that a distance that reaches before its start is damage
+    // Why: a ring window would fill such a match with zeros, where v1.0 refuses the chunk
     let mut state = DecompressorOxide::new();
     let (mut out, mut at) = (Vec::new(), 0usize);
     let mut slices = data.chunks(DEFLATE_SLICE).peekable();
@@ -100,18 +100,26 @@ fn raw_inflate(data: &[u8], max: u64, cancel: &CancelToken) -> Result<Option<Vec
         if cancel.is_cancelled() {
             return Err(EngineError::Cancelled);
         }
-        let flags = if slices.peek().is_some() { inflate_flags::TINFL_FLAG_HAS_MORE_INPUT } else { 0 };
-        // Drain the slice: each round fills at most the rest of the window
+        let more = if slices.peek().is_some() { inflate_flags::TINFL_FLAG_HAS_MORE_INPUT } else { 0 };
+        let flags = more | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+        // Drain the slice: each round fills at most the room of one more window
         loop {
-            let (status, used, written) = decompress(&mut state, slice, &mut window, at, flags);
-            append(&mut out, window.get(at..at.saturating_add(written)).unwrap_or_default(), max)?;
-            at = at.saturating_add(written) % TINFL_LZ_DICT_SIZE;
+            out.resize(at.saturating_add(TINFL_LZ_DICT_SIZE.saturating_sub(at % TINFL_LZ_DICT_SIZE)), 0);
+            let (status, used, written) = decompress(&mut state, slice, &mut out, at, flags);
+            at = at.saturating_add(written);
+            // The cap holds while the output grows
+            if at as u64 > max {
+                return Err(too_large(at as u64, max));
+            }
             slice = slice.get(used..).unwrap_or_default();
             match status {
                 TINFLStatus::HasMoreOutput => {}
                 TINFLStatus::NeedsMoreInput => break,
                 // Bytes after the end of the stream are ignored
-                TINFLStatus::Done => return Ok(Some(out)),
+                TINFLStatus::Done => {
+                    out.truncate(at);
+                    return Ok(Some(out));
+                }
                 _ => return Ok(None),
             }
         }
