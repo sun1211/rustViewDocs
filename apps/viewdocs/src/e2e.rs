@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use eframe::egui::{Context, Theme, Ui};
 use serde_json::{Map, Value, json};
-use vd_contracts::{EngineStatus, OpenDocument, OpenDocuments, ViewSettings};
+use vd_contracts::{AppTheme, EngineStatus, OpenDocument, OpenDocuments, ViewSettings};
 use vd_control::{Control, Host, Recorded, Reply};
 use vd_feature_documents::OpenState;
 use vd_feature_engine::RemoteEngine;
@@ -16,7 +16,7 @@ use vd_feature_render::Pictures;
 use vd_feature_view::View;
 use vd_formats::{LimitOverrides, resolve_limits};
 use vd_kernel::{Kernel, ReadView};
-use vd_platform::fake::{FakeClipboard, FakeDialogs, FakeLinkLauncher, FakePower};
+use vd_platform::fake::{FakeClipboard, FakeDialogs, FakeLinkLauncher, FakePower, FakeSystemTheme};
 use vd_platform::native::resident_bytes;
 use vd_platform::{
     Clipboard, EngineChild, EngineHost, EngineProcess, ExitListener, LogLevel, LogSink, Platform, PowerEvent,
@@ -114,6 +114,11 @@ pub fn build(ctx: &Context, mut platform: Platform, setup: Setup) -> Result<Driv
     platform.clipboard = clipboard.clone();
     platform.links = links.clone();
     platform.power = power.clone();
+    // Not the theme of this computer: the pictures of a test must not depend on it
+    let is_dark = hook("VIEWDOCS_E2E_SCHEME").as_deref() == Some("dark");
+    let theme = FakeSystemTheme::default();
+    theme.set(if is_dark { AppTheme::Dark } else { AppTheme::Light });
+    platform.theme = Arc::new(theme);
     // The real ones, watched
     let engines = Arc::new(WatchedEngines { host: platform.engine_host.clone(), started: Mutex::default() });
     let log = Arc::new(WatchedLog { sink: platform.log.clone(), errors: Mutex::default() });
@@ -126,7 +131,6 @@ pub fn build(ctx: &Context, mut platform: Platform, setup: Setup) -> Result<Driv
     let control = token.map(|token| Control::start(ctx, port, token)).transpose()?;
     if let Some(control) = &control {
         // Known before the first frame: a new install saves the theme it starts with
-        let is_dark = hook("VIEWDOCS_E2E_SCHEME").as_deref() == Some("dark");
         control.recorded().set_system_theme(if is_dark { Theme::Dark } else { Theme::Light });
     }
     let services = Services { dialogs, clipboard, links, power, engines, log, engine };

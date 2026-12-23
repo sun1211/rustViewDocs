@@ -39,7 +39,12 @@ impl EngineHost for ProcessEngineHost {
         // Warnings of the engine reach our stderr, as `$SRC` inherits them
         let mut command = Command::new(&self.program);
         command.args(&self.args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
+        #[cfg(windows)]
+        super::windows::without_console(&mut command);
         let mut child = command.spawn().map_err(|_| unavailable())?;
+        // Without a job the engine still ends when its input does, so a refusal is no reason to stop here
+        #[cfg(windows)]
+        let job = super::windows::Job::around(&child).ok();
         let (Some(to_engine), Some(from_engine)) = (child.stdin.take(), child.stdout.take()) else {
             // Cannot happen with piped handles; a child without a channel is useless, so end it
             child.kill().ok();
@@ -60,7 +65,13 @@ impl EngineHost for ProcessEngineHost {
         Ok(EngineChild {
             to_engine: Box::new(to_engine),
             from_engine: Box::new(from_engine),
-            process: Box::new(ChildProcess { child, id, killed }),
+            process: Box::new(ChildProcess {
+                child,
+                id,
+                killed,
+                #[cfg(windows)]
+                _job: job,
+            }),
         })
     }
 }
@@ -114,6 +125,9 @@ struct ChildProcess {
     id: u32,
     /// We ended it on Windows, where its exit code does not say so.
     killed: Arc<AtomicBool>,
+    /// Ends the child with the app, also when the app is killed.
+    #[cfg(windows)]
+    _job: Option<super::windows::Job>,
 }
 
 impl ChildProcess {

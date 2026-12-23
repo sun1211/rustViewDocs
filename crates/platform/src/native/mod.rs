@@ -1,4 +1,4 @@
-//! The real OS services. Those of later steps answer `UnsupportedOnPlatform`.
+//! The real OS services. Those an OS does not have yet answer `UnsupportedOnPlatform`.
 
 mod clock;
 mod engine_host;
@@ -10,6 +10,8 @@ mod memory;
 mod paths;
 mod std_file_source;
 mod unsupported;
+#[cfg(windows)]
+mod windows;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -26,6 +28,10 @@ pub use std_file_source::StdFileSource;
 pub use unsupported::{
     UnsupportedClipboard, UnsupportedDialogs, UnsupportedLinkLauncher, UnsupportedNativeMenu, UnsupportedPower,
     UnsupportedSingleInstance, UnsupportedSystemTheme,
+};
+#[cfg(windows)]
+pub use windows::{
+    PipeSingleInstance, WindowsClipboard, WindowsDialogs, WindowsLinkLauncher, WindowsMenu, WindowsPower, WindowsTheme,
 };
 
 use crate::{Paths, Platform, Result};
@@ -49,8 +55,8 @@ impl Platform {
         let store = JsonKeyValueStore::new(data_dir.join("settings.json"));
         // The engine host is this executable in another mode
         let engine_host = ProcessEngineHost::new(paths.executable()?, vec![ENGINE_HOST_ARG.into()]);
-        // Services of later steps are the unsupported ones
-        Ok(Self {
+        // The same on every OS; the rest is of the OS
+        let platform = Self {
             files: Arc::new(StdFileSource),
             dialogs: Arc::new(UnsupportedDialogs),
             engine_host: Arc::new(engine_host),
@@ -62,9 +68,32 @@ impl Platform {
             power: Arc::new(UnsupportedPower),
             theme: Arc::new(UnsupportedSystemTheme),
             menu: Arc::new(UnsupportedNativeMenu),
-            log: Arc::new(FileLogSink::new(data_dir)),
+            log: Arc::new(FileLogSink::new(data_dir.clone())),
             clock: Arc::new(StdClock::new()),
             paths: Arc::new(paths),
-        })
+        };
+        Ok(with_os_services(platform, &data_dir))
     }
+}
+
+#[cfg(windows)]
+fn with_os_services(platform: Platform, data_dir: &std::path::Path) -> Platform {
+    // One app for each data folder, as `$SRC`
+    let single_instance = Arc::new(PipeSingleInstance::new(data_dir));
+    Platform {
+        dialogs: Arc::new(WindowsDialogs),
+        links: Arc::new(WindowsLinkLauncher),
+        clipboard: Arc::new(WindowsClipboard),
+        single_instance,
+        power: Arc::new(WindowsPower),
+        theme: Arc::new(WindowsTheme),
+        menu: Arc::new(WindowsMenu),
+        ..platform
+    }
+}
+
+/// macOS comes with P4-07, Linux with P9-02.
+#[cfg(not(windows))]
+fn with_os_services(platform: Platform, _data_dir: &std::path::Path) -> Platform {
+    platform
 }

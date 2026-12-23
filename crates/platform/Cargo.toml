@@ -24,7 +24,7 @@ tracing.workspace = true
 nix.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-# `GetLocalTime`: std knows no time zone
+# The local time, and the services of `src/native/windows`
 windows.workspace = true
 
 [lints]
