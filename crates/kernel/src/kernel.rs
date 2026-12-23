@@ -208,9 +208,8 @@ impl Kernel {
     /// Nothing queued, running, due or waiting for the shell (§17.4).
     #[must_use]
     pub fn is_settled(&self) -> bool {
-        // Jobs before the inbox: a job posts its completion before it stops counting as pending
+        // Effects count as jobs. Jobs before the inbox: a job posts its completion before it stops counting as pending
         self.jobs.is_idle()
-            && self.services.effects.is_idle()
             && self.services.inbox.is_empty()
             && self.queue.is_empty()
             && self.full_screen.is_none()
@@ -234,6 +233,6 @@ impl Kernel {
 impl Drop for Kernel {
     /// Settings asked for just before quitting must still be written.
     fn drop(&mut self) {
-        self.services.effects.drain(&self.services.platform);
+        self.services.effects.finish(&self.services.platform);
     }
 }

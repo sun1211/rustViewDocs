@@ -4,8 +4,8 @@
 //! not change places. The window's effects go to the shell instead.
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Condvar, Mutex, PoisonError};
 
 use vd_platform::{LogLevel, Platform};
 
@@ -58,32 +58,56 @@ impl Effect {
 }
 
 #[derive(Default)]
+struct Waiting {
+    effects: VecDeque<Effect>,
+    /// One thread is running effects and will take the rest too.
+    draining: bool,
+}
+
+#[derive(Default)]
 pub(crate) struct EffectQueue {
-    waiting: Mutex<VecDeque<Effect>>,
-    /// Held while one effect runs, so the order holds whichever threads drain the queue.
-    lane: Mutex<()>,
-    /// Waiting and running.
-    pending: AtomicUsize,
+    waiting: Mutex<Waiting>,
+    drained: Condvar,
 }
 
 impl EffectQueue {
     pub(crate) fn push(&self, effect: Effect) {
-        self.pending.fetch_add(1, Ordering::SeqCst);
-        lock(&self.waiting).push_back(effect);
+        lock(&self.waiting).effects.push_back(effect);
     }
 
-    /// Runs what waits, until nothing does.
+    /// Runs what waits, until nothing does. While another thread is at it this returns at once: a slow disk may hold
+    /// up one Io thread, never all of them.
     pub(crate) fn drain(&self, platform: &Platform) {
-        loop {
-            // Taken inside the lane: the next effect cannot overtake the one that runs
-            let _lane = lock(&self.lane);
-            let Some(effect) = lock(&self.waiting).pop_front() else { return };
-            effect.run(platform);
-            self.pending.fetch_sub(1, Ordering::SeqCst);
+        let mut waiting = lock(&self.waiting);
+        if waiting.draining {
+            return;
+        }
+        waiting.draining = true;
+        while let Some(effect) = waiting.effects.pop_front() {
+            // Unlocked while it runs, so the UI thread can go on adding effects
+            drop(waiting);
+            run_guarded(&effect, platform);
+            waiting = lock(&self.waiting);
+        }
+        // Still locked since the queue was found empty: no effect can be left behind
+        waiting.draining = false;
+        self.drained.notify_all();
+    }
+
+    /// Runs or waits for everything that was asked for.
+    pub(crate) fn finish(&self, platform: &Platform) {
+        self.drain(platform);
+        // Another thread may be running the last ones
+        let mut waiting = lock(&self.waiting);
+        while waiting.draining {
+            waiting = self.drained.wait(waiting).unwrap_or_else(PoisonError::into_inner);
         }
     }
+}
 
-    pub(crate) fn is_idle(&self) -> bool {
-        self.pending.load(Ordering::SeqCst) == 0
+/// A panic must not end the draining, or the app would wait for it for ever when it quits.
+fn run_guarded(effect: &Effect, platform: &Platform) {
+    if catch_unwind(AssertUnwindSafe(|| effect.run(platform))).is_err() {
+        platform.log.write(LogLevel::Error, &format!("effect {} panicked", effect.name()));
     }
 }
