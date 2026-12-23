@@ -4,10 +4,10 @@
 // Engine: $PDFCRAFT model::pages / Page::{crop, rotation, user_unit, view_matrix} (MAX_USER_UNIT 75,000),
 // hayro-syntax page.rs (MAX_PAGE_TREE_DEPTH 256)
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use vd_contracts::{EngineError, WarningCode};
+use vd_contracts::{EngineError, LinkRegion, WarningCode};
 
 use crate::display::{BlendMode, DisplayOp, OpKind, PageDisplay, Paint};
 use crate::document::PdfDocument;
@@ -414,4 +414,38 @@ fn draw_highlight(
         it.ops.push(DisplayOp { clip: None, alpha: 1.0, blend: BlendMode::Multiply, mask: None, kind });
     }
     Ok(())
+}
+
+/// Resolves destinations to page indexes.
+pub struct Destinations<'a> {
+    doc: &'a PdfDocument,
+    /// Page object number → page index.
+    pages: &'a HashMap<i64, u32>,
+}
+
+impl<'a> Destinations<'a> {
+    #[must_use]
+    pub fn new(doc: &'a PdfDocument, pages: &'a HashMap<i64, u32>) -> Self {
+        Self { doc, pages }
+    }
+
+    /// The page of a destination given as an array, a name, a string, or a dictionary with /D.
+    ///
+    /// # Errors
+    /// A typed error from loading a named destination.
+    pub fn resolve(&self, o: &PdfObj) -> Result<Option<u32>, EngineError> {
+        todo!()
+    }
+}
+
+/// The link regions of a page: /Link annotations with a URI or a destination in this document.
+///
+/// # Errors
+/// A typed error from loading an annotation.
+pub fn page_links(
+    doc: &PdfDocument,
+    page: &PdfPageInfo,
+    dests: &Destinations,
+) -> Result<Vec<LinkRegion>, EngineError> {
+    todo!()
 }
