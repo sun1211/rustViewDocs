@@ -129,11 +129,8 @@ impl Command for Framed {
         if let Some(picture) = params.picture {
             running.frame = Some(Arc::new(picture));
         }
-        // The transition comes on top of the animations
-        let step = &running.step;
-        let total = step.duration_ms + step.transition.as_ref().map_or(0.0, |transition| transition.duration_ms);
-        // One frame after everything has come to rest is the last
-        if params.elapsed_ms < total {
+        // The transition and the animations. One frame after everything has come to rest is the last
+        if params.elapsed_ms < running.step.duration_ms {
             ctx.schedule(KEY, FRAME_PAUSE.saturating_sub(params.took), CommandRequest::of::<Draw>(()));
         }
         Ok(())
