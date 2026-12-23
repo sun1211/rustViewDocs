@@ -3727,6 +3727,26 @@ dependencies = [
 [[package]]
 name = "vd-feature-search"
 version = "2.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vd-contracts",
+ "vd-feature-documents",
+ "vd-feature-find",
+ "vd-feature-interaction",
+ "vd-feature-notifications",
+ "vd-feature-recents",
+ "vd-feature-selection",
+ "vd-feature-settings",
+ "vd-feature-sheet",
+ "vd-feature-view",
+ "vd-formats",
+ "vd-kernel",
+ "vd-platform",
+ "vd-search",
+ "vd-test-support",
+ "vd-viewer-model",
+]
 
 [[package]]
 name = "vd-feature-selection"

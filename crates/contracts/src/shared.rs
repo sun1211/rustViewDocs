@@ -1,6 +1,7 @@
 //! What features know of each other: shared slices and events (ARCHITECTURE §5.2, §6). `ViewSettings` is a shared
 //! slice too and stands with the other models.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::{DocId, DocumentInfo, DocumentKind, EngineDocument, RecentFile, SheetSummary, SizePt, Warning, WordView};
@@ -48,17 +49,32 @@ pub struct MemoryRelease(pub MemoryLevel);
 
 /// The engine's side of an open document. It goes when its last copy does, so a job that still runs keeps it alive.
 #[derive(Clone)]
-pub struct SharedHandle(Arc<Mutex<EngineDocument>>);
+pub struct SharedHandle(Arc<Handle>);
+
+struct Handle {
+    document: Mutex<EngineDocument>,
+    waiting: AtomicUsize,
+}
 
 impl SharedHandle {
     #[must_use]
     pub fn new(document: EngineDocument) -> Self {
-        Self(Arc::new(Mutex::new(document)))
+        Self(Arc::new(Handle { document: Mutex::new(document), waiting: AtomicUsize::new(0) }))
     }
 
     /// The document, when no other job uses it. Waits for the engine: only jobs may call it, never the UI thread.
     pub fn lock(&self) -> MutexGuard<'_, EngineDocument> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        // Counted only until it is this one's turn
+        self.0.waiting.fetch_add(1, Ordering::SeqCst);
+        let document = self.0.document.lock().unwrap_or_else(PoisonError::into_inner);
+        self.0.waiting.fetch_sub(1, Ordering::SeqCst);
+        document
+    }
+
+    /// Jobs that wait for the document now. Work that nobody is waiting for should let them go first.
+    #[must_use]
+    pub fn waiting(&self) -> usize {
+        self.0.waiting.load(Ordering::SeqCst)
     }
 }
 

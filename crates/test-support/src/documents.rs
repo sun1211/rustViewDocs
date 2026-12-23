@@ -365,6 +365,8 @@ pub struct FakeSlides {
     pub media: Vec<MediaItem>,
     pub text: Vec<Vec<String>>,
     pub links: Vec<LinkRegion>,
+    /// Slides that cannot be read.
+    pub broken: Vec<u32>,
 }
 
 type OnNext = Box<dyn Fn() + Send + Sync>;
@@ -374,6 +376,7 @@ impl FakeSlides {
     /// `hidden` slides are skipped by the show; `clicks` gives a slide its click steps.
     #[must_use]
     pub fn new(count: u32, hidden: &[u32], clicks: &[(u32, u32)]) -> Self {
+        // Numbered from 1, as a reader counts
         let slide = |i: u32| SlideInfo {
             title: Some(format!("Slide {}", i + 1)),
             hidden: hidden.contains(&i),
@@ -393,7 +396,23 @@ impl FakeSlides {
         };
         // Nothing to warn of, no media and no text, until the test puts some in
         let info = info(DocumentKind::Slides, "pptx");
-        Self { info, show, warnings: LiveWarnings::default(), media: Vec::new(), text: Vec::new(), links: Vec::new() }
+        Self {
+            info,
+            show,
+            warnings: LiveWarnings::default(),
+            media: Vec::new(),
+            text: Vec::new(),
+            links: Vec::new(),
+            broken: Vec::new(),
+        }
+    }
+
+    /// Slides with these properties and lines of text.
+    #[must_use]
+    pub fn scripted(slides: Vec<(SlideInfo, Vec<String>)>) -> Self {
+        let mut deck = Self::new(0, &[], &[]);
+        (deck.show.infos, deck.text) = slides.into_iter().unzip();
+        deck
     }
 
     /// The animation of a slide, and the time after which the file moves on from it.
@@ -451,6 +470,10 @@ impl SlidesHandle for FakeSlides {
     }
 
     fn slide_info(&self, index: u32) -> Result<SlideInfo, EngineError> {
+        // As with a slide whose part of the file is damaged
+        if self.broken.contains(&index) {
+            return Err(EngineError::CorruptDocument { reason: "slide".into() });
+        }
         self.show.infos.get(index as usize).cloned().ok_or_else(|| EngineError::NotFound { what: "slide".into() })
     }
 
@@ -597,6 +620,9 @@ pub struct FakeSheet {
     sheets: Vec<SheetSummary>,
     pub warnings: LiveWarnings,
     pub hidden_rows: Vec<u32>,
+    pub hidden_cols: Vec<u32>,
+    /// The text of every cell, tab by tab and row by row, instead of the small block.
+    pub cells: Option<Vec<Vec<Vec<String>>>>,
     pub col_widths: Vec<f32>,
     pub objects: SheetObjects,
     pub recalculated: Arc<Mutex<Vec<Option<u32>>>>,
@@ -623,6 +649,8 @@ impl Default for FakeSheet {
             sheets: vec![tab("Summary", SheetVisibility::Visible), tab("Archive", SheetVisibility::Hidden)],
             warnings: LiveWarnings::default(),
             hidden_rows: Vec::new(),
+            hidden_cols: Vec::new(),
+            cells: None,
             col_widths: Vec::new(),
             objects: SheetObjects::default(),
             recalculated: Arc::default(),
@@ -655,6 +683,25 @@ impl FakeSheet {
     #[must_use]
     pub fn sized(rows: u32, cols: u32) -> Self {
         Self { used: Some((rows, cols)), ..Self::default() }
+    }
+
+    /// Tabs with these names and cells.
+    #[must_use]
+    pub fn scripted(tabs: &[(&str, SheetVisibility, &[&[&str]])]) -> Self {
+        // The tabs as the engine lists them
+        let summary = |(name, visibility, _): &(&str, SheetVisibility, &[&[&str]])| SheetSummary {
+            name: (*name).into(),
+            visibility: *visibility,
+            tab_color: None,
+        };
+        // Owned copies, because a handle outlives the test's literals
+        let rows = |rows: &[&[&str]]| rows.iter().map(|row| row.iter().map(|cell| (*cell).into()).collect()).collect();
+        let cells = Some(tabs.iter().map(|(.., cells)| rows(cells)).collect());
+        Self { sheets: tabs.iter().map(summary).collect(), cells, ..Self::default() }
+    }
+
+    fn tab(&self, sheet: u32) -> Option<&Vec<Vec<String>>> {
+        self.cells.as_ref()?.get(sheet as usize)
     }
 
     /// Runs in every `window` before the answer is made: to block or fail.
@@ -725,14 +772,19 @@ impl SheetHandle for FakeSheet {
         if self.is_damaged && sheet > 0 {
             *lock(&self.warnings) = vec![Warning { code: WarningCode::SheetSkipped, count: 1 + sheet }];
         }
-        let (used_rows, used_cols) = self.used.unwrap_or((4, 3));
+        // The size follows from the cells that the test wrote
+        let scripted = self.tab(sheet).map(|rows| {
+            let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+            (rows.len() as u32, cols as u32)
+        });
+        let (used_rows, used_cols) = scripted.or(self.used).unwrap_or((4, 3));
         // Default sizes, one frozen row, the used block of 4 × 3
         Ok(SheetGeometry {
             col_widths_css: self.col_widths.clone(),
             row_heights_css: Vec::new(),
             default_col_width_css: 64.0,
             default_row_height_css: 20.0,
-            hidden_cols: Vec::new(),
+            hidden_cols: self.hidden_cols.clone(),
             hidden_rows: self.hidden_rows.clone(),
             freeze: Some(Freeze { rows: 1, cols: 0 }),
             // No merged cells
@@ -767,6 +819,16 @@ impl SheetHandle for FakeSheet {
         if self.used.is_some() {
             return Ok(vec![cell(range.first_row, range.first_col, format!("r{}", range.first_row), false)]);
         }
+        // Written by the test: the cells that are there, inside the range
+        if let Some(rows) = self.tab(sheet) {
+            let inside = |row: u32, col: u32| {
+                (range.first_row..=range.last_row).contains(&row) && (range.first_col..=range.last_col).contains(&col)
+            };
+            let all =
+                (0..).zip(rows).flat_map(|(row, cells)| (0..).zip(cells).map(move |(col, text)| (row, col, text)));
+            let shown = all.filter(|(row, col, _)| inside(*row, *col));
+            return Ok(shown.map(|(row, col, text)| cell(row, col, text.clone(), false)).collect());
+        }
         let mut cells = Vec::new();
         // The cells of the block inside the range
         for row in range.first_row..=range.last_row.min(3) {
@@ -793,6 +855,18 @@ impl SheetHandle for FakeSheet {
     }
 
     fn find(&self, query: &str, _options: &FindOptions, _cancel: &CancelToken) -> Result<Vec<FindHit>, EngineError> {
+        // Written by the test: every cell that holds the query
+        if let Some(tabs) = &self.cells {
+            let mut hits = Vec::new();
+            for (sheet, rows) in (0..).zip(tabs) {
+                // Row by row, as the engine does it
+                for (row, cells) in (0..).zip(rows) {
+                    let named = (0..).zip(cells).filter(|(_, text)| text.contains(query));
+                    hits.extend(named.map(|(col, text)| FindHit::Cell { sheet, row, col, text: text.clone() }));
+                }
+            }
+            return Ok(hits);
+        }
         // "Q1" is the header cell, "Row" the label of each data row
         let hit = |row: u32, col: u32| FindHit::Cell { sheet: 0, row, col, text: cell_text(row, col) };
         Ok(match query {
