@@ -1100,6 +1100,7 @@ fn only_its_own_jobs_and_questions_move_an_open_on() {
     ];
     // A bad parameter would be another error, and none may succeed
     for (id, params) in steps {
+        // No origin but the feature's own work
         let result = s.run(CommandRequest::named(id, params));
         assert!(matches!(result, Err(CommandError::Forbidden { .. })), "{id}: {result:?}");
     }
