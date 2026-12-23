@@ -69,6 +69,7 @@ pub fn parse_shading(
         let (x0, y0, x1, y1) = (at(&b, 0), at(&b, 1), at(&b, 2), at(&b, 3));
         [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)]
     });
+    // Each family adds its own entries to these
     let common = Common { cs, function, bbox, background };
     match (kind, &o) {
         (Some(1.0), _) => function_shading(doc, d, common),

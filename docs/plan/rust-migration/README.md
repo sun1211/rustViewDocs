@@ -136,5 +136,5 @@ After v2.0.0, each in its own plan. Nothing here may block them: core crates sta
 
 | Later work | What stays TypeScript until then | What a later plan must decide | `$SRC` tests it will port |
 |---|---|---|---|
-| **Mobile** (iOS, Android) | `apps/mobile`, `packages/ui-native` | egui, or React Native over a native module; engine runtime and memory limits on devices | `packages/ui-native/test`, `apps/mobile/{test,e2e}`, `[F-MOB-…]`, `[F-NATIVE-…]` ids |
+| **Mobile** (iOS, Android) | `apps/mobile`, `packages/ui-native` | egui, or React Native over a native module; engine runtime and limits | `packages/ui-native/test`, `apps/mobile/{test,e2e}`, `[F-MOB-…]`, `[F-NATIVE-…]` ids |
 | **VS Code** (Doc View) | `apps/vscode`, ui-dom embedded shell | engine as `wasm32` in the extension worker, or `viewdocs --engine-host` as a sidecar; webview UI stays DOM or not | `apps/vscode/test`, `packages/ui-dom/test/embedded.test.tsx` (10) |
