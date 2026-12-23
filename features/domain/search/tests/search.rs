@@ -3,11 +3,11 @@
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use vd_contracts::{
-    ChunkLocation, DocId, EngineCapabilities, EngineDocument, FindHit, IndexState, KindCapabilities, OpenDocuments,
-    OpenLimits, Origin, SheetVisibility, SlideInfo, WordMode,
+    ChunkLocation, DocId, DocumentRevised, EngineCapabilities, EngineDocument, FindHit, IndexState, KindCapabilities,
+    OpenDocuments, OpenLimits, Origin, SharedHandle, SheetVisibility, SlideInfo, WordMode,
 };
 use vd_feature_documents::{Close as CloseDocument, DocumentsFeature, Open as OpenFile, OpenParams};
 use vd_feature_find::{
@@ -25,7 +25,7 @@ use vd_feature_settings::SettingsFeature;
 use vd_feature_sheet::SheetFeature;
 use vd_feature_view::{Change, ChangeParams, ViewFeature, ViewPatch};
 use vd_formats::{LimitsProfile, limits_for, search_limits_for};
-use vd_kernel::{Command, CommandError, CommandRequest};
+use vd_kernel::{Command, CommandError, CommandRequest, Ctx, Feature, InstallError, Installer, JobKey};
 use vd_platform::fake::FakePlatform;
 use vd_test_support::documents::{FakePaged, FakeSheet, FakeSlides};
 use vd_test_support::kernel::{FakeEngine, TestKernel, TestKernelBuilder};
@@ -62,7 +62,7 @@ impl App {
         let builder = builder.feature(SheetFeature::new(limits())).feature(FindFeature::new(limits()));
         // With the limits of the desktop
         let search = SearchFeature::new(search_limits_for(LimitsProfile::Desktop), &limits());
-        Self { k: builder.feature(search).build().unwrap(), platform }
+        Self { k: builder.feature(search).feature(Layouts).build().unwrap(), platform }
     }
 
     fn run<C: Command>(&mut self, params: C::Params) -> Result<(), CommandError> {
@@ -115,6 +115,42 @@ impl App {
 
     fn find(&self, doc: DocId) -> Find {
         self.k.kernel.read().document::<Find>(doc).unwrap().clone()
+    }
+}
+
+/// Says that a document was laid out again, at a moment that the test chooses.
+struct Layouts;
+
+struct LaidOut;
+
+impl Command for LaidOut {
+    const ID: &'static str = "test.laidOut";
+    type Params = DocId;
+    type Output = ();
+
+    fn run(ctx: &mut Ctx<'_>, doc: DocId) -> Result<(), CommandError> {
+        ctx.emit(DocumentRevised(doc));
+        Ok(())
+    }
+}
+
+impl Feature for Layouts {
+    fn id(&self) -> &'static str {
+        "test"
+    }
+
+    fn install(&self, installer: &mut Installer) -> Result<(), InstallError> {
+        installer.command::<LaidOut>()
+    }
+}
+
+/// Waits for something that another thread does; a defect ends the test and does not hang it.
+fn until(what: &str, mut is_so: impl FnMut() -> bool) {
+    // As long as the kernel has to settle
+    let end = Instant::now() + Duration::from_secs(20);
+    while !is_so() {
+        assert!(Instant::now() < end, "never: {what}");
+        std::thread::yield_now();
     }
 }
 
@@ -190,6 +226,9 @@ fn documents_are_read_one_after_the_other() {
     app.open("budget.docx");
     app.send::<Prepare>(());
     // One at a time; breaks between slices are counted in `a_slice_ends_when_its_time_is_over`
+    assert_eq!(app.states(), [IndexState::Indexing, IndexState::Pending]);
+    // Also when search is used again meanwhile
+    app.send::<Prepare>(());
     assert_eq!(app.states(), [IndexState::Indexing, IndexState::Pending]);
     // Now both can be read
     gate.store(true, Ordering::SeqCst);
@@ -283,7 +322,8 @@ fn a_document_that_closes_while_it_is_read_leaves_nothing() {
     app.send::<Prepare>(());
     app.send::<CloseDocument>(first);
     // The close has reached search, while the engine still reads
-    app.k.kernel.pump();
+    // The memory is given back while the engine is still busy with the page
+    until("freed", || app.k.kernel.pump().outcomes.iter().any(|outcome| outcome.id == "search.freed"));
     gate.store(true, Ordering::SeqCst);
     app.k.settle().unwrap();
     // The next in line had its turn, and only it is kept
@@ -322,6 +362,12 @@ fn spellings_come_when_the_document_has_been_read() {
     let doc = app.open("lease.docx");
     // The first use of search: no word is known yet
     app.send::<Suggest>(SuggestParams { doc, query: "invoise".into() });
+    let key = JobKey(format!("search.suggest/{}", doc.0));
+    until("an answer without words", || {
+        app.k.kernel.pump();
+        app.k.kernel.progress(&key).is_none()
+    });
+    assert!(app.suggestions(doc).is_empty());
     gate.store(true, Ordering::SeqCst);
     app.k.settle().unwrap();
     assert_eq!(app.suggestions(doc), ["invoice"]);
@@ -384,11 +430,80 @@ fn an_answer_grows_with_the_index_and_on_request() {
 }
 
 #[test]
+fn no_more_than_200_are_offered_even_when_there_are() {
+    // Each of the three ways of searching finds other pages first: the words side by side, both words, near words
+    let page = |index: usize| match index % 3 {
+        0 => format!("late fee {}", "and many other words of no interest ".repeat(8)),
+        1 => "fee late".to_owned(),
+        _ => "latte feee".to_owned(),
+    };
+    let lines: Vec<Vec<String>> = (0..360).map(|index| vec![page(index)]).collect();
+    let mut app = App::new(Arc::new(move |_| FakePaged::scripted_word(lines.clone()).open()));
+    app.open("lease.docx");
+    app.ask("late fee", None);
+    (0..12).for_each(|_| app.run::<More>(()).unwrap());
+    app.k.advance(TYPING_PAUSE).unwrap();
+    // There are more, but they are not offered
+    let answer = app.state().answer.unwrap();
+    assert!(answer.total > 200, "{}", answer.total);
+    assert_eq!((answer.hits.len(), app.state().can_show_more()), (200, false));
+}
+
+#[test]
+fn a_reading_that_is_out_of_date_does_not_count() {
+    // Each document has a gate of its own, and the readings are counted
+    let gates = [Arc::new(AtomicBool::new(true)), Arc::new(AtomicBool::new(false))];
+    let reads = [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))];
+    let (waits, counts) = (gates.clone(), reads.clone());
+    let make = move |name: &str| {
+        let which = usize::from(name == "budget.docx");
+        let (wait, count) = (waits[which].clone(), counts[which].clone());
+        let run = move |_| {
+            count.fetch_add(1, Ordering::SeqCst);
+            while !wait.load(Ordering::SeqCst) {
+                std::thread::yield_now();
+            }
+        };
+        FakePaged::word(1).on_text(run).open()
+    };
+    let mut app = App::new(Arc::new(make));
+    let first = app.open("lease.docx");
+    app.run::<Prepare>(()).unwrap();
+    // The first one is read; the second is held at its page
+    app.send::<OpenFile>(OpenParams { paths: vec!["/budget.docx".into()] });
+    until("the second is read", || {
+        app.k.kernel.pump();
+        reads[1].load(Ordering::SeqCst) == 1
+    });
+    let second = app.k.kernel.read().slice::<OpenDocuments>().unwrap().active.unwrap();
+    // Both are laid out again. The first is next in line, and held this time
+    gates[0].store(false, Ordering::SeqCst);
+    for doc in [first, second] {
+        app.send::<LaidOut>(doc);
+        app.k.kernel.pump();
+    }
+    // The old reading of the second ends, or was given up
+    gates[1].store(true, Ordering::SeqCst);
+    let key = JobKey(format!("search.read/{}", second.0));
+    until("the old reading is over", || {
+        app.k.kernel.pump();
+        app.k.kernel.progress(&key).is_none()
+    });
+    assert_eq!(app.states(), [IndexState::Indexing, IndexState::Pending]);
+    gates[0].store(true, Ordering::SeqCst);
+    app.k.settle().unwrap();
+    // Twice each: the old text did not pass for the new one
+    assert_eq!(reads.map(|count| count.load(Ordering::SeqCst)), [2, 2]);
+}
+
+#[test]
 fn a_question_about_a_document_that_closes_has_failed() {
     let mut app = App::new(office(Arc::default()));
     let lease = app.open("lease.docx");
     app.open("budget.docx");
     app.ask("invoice", Some(lease));
+    // The other one has the word too
+    assert_eq!(app.names(), ["lease.docx"]);
     app.run::<CloseDocument>(lease).unwrap();
     app.k.advance(TYPING_PAUSE).unwrap();
     // Its old hits lead nowhere
@@ -502,25 +617,29 @@ fn reading_gives_way_to_a_page_that_is_waited_for() {
     let handle = app.k.kernel.read().slice::<OpenDocuments>().unwrap().get(doc).unwrap().handle.clone();
     // The indexer takes the document and stops in the first page
     app.send::<Prepare>(());
-    while order.lock().unwrap().is_empty() {
-        std::thread::yield_now();
-    }
+    until("the first page", || !order.lock().unwrap().is_empty());
     // The clock says that the slice is over
     app.platform.clock.advance(Duration::from_secs(1));
-    let (waiter, log) = (handle.clone(), order.clone());
-    let reader = std::thread::spawn(move || {
-        let document = waiter.lock();
-        log.lock().unwrap().push("reader".into());
-        drop(document);
-    });
-    // Until the reader stands in line
-    while handle.waiting() == 0 {
-        std::thread::yield_now();
-    }
+    // Four in line, and each comes back at once: one that only queues up would get in between
+    let read = |log: Arc<Mutex<Vec<String>>>, handle: SharedHandle| {
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let document = handle.lock();
+                // A page takes its time; the others are in line meanwhile
+                std::thread::sleep(Duration::from_millis(3));
+                log.lock().unwrap().push("reader".into());
+                drop(document);
+            }
+        })
+    };
+    let readers: Vec<_> = (0..4).map(|_| read(order.clone(), handle.clone())).collect();
+    until("all of them wait", || handle.waiting() == 4);
     gate.store(true, Ordering::SeqCst);
-    reader.join().unwrap();
+    readers.into_iter().for_each(|reader| reader.join().unwrap());
     app.k.settle().unwrap();
-    // Not after the whole document
-    assert_eq!(*order.lock().unwrap(), ["page 0", "reader", "page 1", "page 2"]);
+    // Not after the whole document, and not between two of its pages
+    let order = order.lock().unwrap();
+    assert!(order[1..9].iter().all(|entry| entry == "reader"), "{order:?}");
+    assert_eq!((order[0].as_str(), order[9].as_str(), order[10].as_str()), ("page 0", "page 1", "page 2"));
     assert_eq!(handle.waiting(), 0);
 }
