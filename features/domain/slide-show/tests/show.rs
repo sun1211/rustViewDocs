@@ -304,6 +304,7 @@ fn quick_clicks_all_count_and_in_order() {
     click(&mut app, CommandRequest::of::<Next>(doc));
     hold.store(false, Ordering::SeqCst);
     app.k.settle().unwrap();
+    // Four steps of the engine: the move back takes none
     assert_eq!((app.at(), begun.load(Ordering::SeqCst)), (Some((3, 0)), 4));
     // Esc with two clicks still on their way: the show stays closed
     hold.store(true, Ordering::SeqCst);
@@ -345,6 +346,7 @@ fn many_quick_moves_end_where_they_would_one_by_one() {
             app.k.kernel.inbox().post(request, Origin::Ui);
         }
         app.k.settle().unwrap();
+        // One on from the slide of the second jump
         assert_eq!(app.at(), Some((3, 0)));
     }
 }
@@ -354,6 +356,7 @@ fn the_show_remembers_when_it_and_its_step_began() {
     let mut app = App::with(plain(3));
     app.start(ShowStartOptions::default(), true);
     let begin = app.running().unwrap();
+    // The first slide stays for five seconds
     app.advance(5000);
     app.next();
     let now = app.running().unwrap();
@@ -390,6 +393,7 @@ fn a_slow_engine_gets_no_pause_and_a_click_no_old_frame() {
     // A click while a frame is drawn: that frame is given up, and those of the next slide come
     hold.store(true, Ordering::SeqCst);
     app.k.kernel.dispatch(CommandRequest::of::<Stage>(StageParams { doc: app.doc, scale: 2.0 }), Origin::Ui).unwrap();
+    // The sixth frame is held by the engine now
     while times.lock().unwrap().len() < 6 {
         std::thread::yield_now();
     }
