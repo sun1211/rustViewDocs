@@ -1712,16 +1712,17 @@ mod render {
 
     #[test]
     fn f_pdf_14_the_background_of_a_shading_pattern_fills_where_it_ends() {
-        // Red to blue over the middle half, not extended; v1.0 paints the background for `sh` too
+        // Red to blue over the middle half, not extended; the background is for the pattern only (README §4, L3)
         let shading = format!(
             "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [50 0 150 0] /Function {RAMP} /Background [0 1 0] >>"
         );
+        // The same shading as a pattern and as a resource of `sh`
         let resources =
             format!("/Pattern << /P << /PatternType 2 /Shading {shading} >> >> /Shading << /S {shading} >>");
-        for content in ["/Pattern cs /P scn 0 0 200 200 re f", "/S sh"] {
+        for (content, outside) in [("/Pattern cs /P scn 0 0 200 200 re f", [0, 255, 0]), ("/S sh", WHITE)] {
             let b = draw(content, &resources, vec![]);
             // Both ends of the page lie outside the gradient
-            assert_eq!((at(&b, 20.0, 100.0), at(&b, 180.0, 100.0)), ([0, 255, 0], [0, 255, 0]), "{content}");
+            assert_eq!((at(&b, 20.0, 100.0), at(&b, 180.0, 100.0)), (outside, outside), "{content}");
         }
     }
 
