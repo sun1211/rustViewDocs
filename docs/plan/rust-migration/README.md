@@ -12,7 +12,7 @@ then stop and ask the owner (D12, [`WORKFLOW.md`](WORKFLOW.md)). Sub-agents: D13
 
 | File | What it holds | When |
 |---|---|---|
-| [`WORKFLOW.md`](WORKFLOW.md) | the loop and the numbered Implement / Test / Evaluate / Close / Fix / Stop sub-steps | read once per session |
+| [`WORKFLOW.md`](WORKFLOW.md) | the loop and its numbered sub-steps | read once per session |
 | [`STATUS.md`](STATUS.md) | the only status board: steps, dependencies, machine, risk | `plan.py next`, `plan.py start`, `plan.py set` |
 | [`stages/`](stages/) | `P0`…`P10`: per step, the numbered Implement, Test and Evaluate items; shared recipes | `plan.py brief <step>` |
 | [`RULES.md`](RULES.md) | owner rules, project rules, engine rules, VERIFY, TESTING | read once per session |
