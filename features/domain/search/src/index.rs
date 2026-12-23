@@ -146,14 +146,10 @@ impl SearchIndex {
         limits: &SearchLimits,
         cancel: &CancelToken,
     ) -> Result<SearchResponse, EngineError> {
-        if cancel.is_cancelled() {
-            return Err(EngineError::Cancelled);
-        }
         // 1. No request can widen the work beyond the limits
         let parsed = parse_search_query(&request.query);
-        let within = |asked: Option<u32>, usual: usize, most: u32| {
-            asked.map_or(usual, |n| n as usize).clamp(1, (most as usize).max(1))
-        };
+        let within =
+            |asked: Option<u32>, usual: usize, most: u32| asked.map_or(usual, |n| n as usize).min(most as usize);
         let limit = within(request.limit, DEFAULT_PAGE_SIZE, limits.max_page_size);
         let candidates = within(request.candidate_limit, DEFAULT_CANDIDATES, limits.max_candidates);
         // 2. Scope and filters are one question that every signal asks of every passage. A document that was closed
@@ -479,15 +475,15 @@ impl Reader<'_> {
     }
 }
 
-/// The cells that show something, row by row from the top. Hidden rows and columns have no place to go to.
+/// The cells that can be seen, row by row from the top. Hidden rows and columns have no place to go to.
 fn by_row(cells: Vec<CellView>, geometry: &SheetGeometry) -> BTreeMap<u32, Vec<RowCell>> {
     // Sets, because a filter may hide very many rows
     let hidden = |list: &[u32]| list.iter().copied().collect::<HashSet<u32>>();
     let (hidden_rows, hidden_cols) = (hidden(&geometry.hidden_rows), hidden(&geometry.hidden_cols));
     let mut rows: BTreeMap<u32, Vec<RowCell>> = BTreeMap::new();
     for cell in cells {
-        // Empty cells with a colour or a border come as well
-        if cell.text.trim().is_empty() || hidden_rows.contains(&cell.row) || hidden_cols.contains(&cell.col) {
+        // Empty cells come as well, when they have a colour or a border; they give no passage
+        if hidden_rows.contains(&cell.row) || hidden_cols.contains(&cell.col) {
             continue;
         }
         rows.entry(cell.row).or_default().push(RowCell { col: cell.col, text: cell.text });

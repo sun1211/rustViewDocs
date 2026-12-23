@@ -76,7 +76,6 @@ pub(crate) fn again(ctx: &mut Ctx<'_>) -> Result<(), CommandError> {
 fn rest(ctx: &mut Ctx<'_>) -> Result<(), CommandError> {
     // An answer that comes later would open the results again
     ctx.cancel_job(&JobKey(KEY.into()));
-    ctx.cancel_timer(KEY);
     ctx.slice_mut::<Search>()?.rest();
     Ok(())
 }
@@ -198,7 +197,6 @@ impl Command for Suggest {
     type Output = ();
 
     fn run(ctx: &mut Ctx<'_>, SuggestParams { doc, query }: SuggestParams) -> Result<(), CommandError> {
-        is_open(ctx, doc)?;
         // The words come from the index of the document. As in `$SRC`, search is in use from now on
         reading::prepare(ctx)?;
         *ctx.document_mut::<Suggestions>(doc)? = Suggestions { query, words: Arc::default() };
