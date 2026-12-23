@@ -206,7 +206,9 @@ fn a_password_is_forgotten_once_it_was_sent_and_never_printed() {
     assert!(!said(&h, "password-input")[0].contains("s3cret"));
     click(&mut h, "password-open");
     assert!(h.state().1 == [PasswordEvent::Submit("s3cret".into())]);
-    // Undo does not bring it back
+    // The field is empty at once, and undo does not bring the password back
+    h.run_steps(2);
+    assert!(get(&h, "password-open").accesskit_node().is_disabled());
     get(&h, "password-input").focus();
     h.run_steps(2);
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
@@ -670,7 +672,8 @@ fn f_ui_10_the_formula_bar_refuses_every_edit_and_opens() {
     // Typing, pasting, cutting, deleting and undoing change nothing
     for edit in [Event::Text("x".into()), Event::Paste("x".into()), Event::Cut] {
         h.event(edit);
-        h.run_steps(2);
+        // Already in the frame that gets the event
+        h.step();
         assert_eq!(formula(&h), long);
     }
     for key in [Key::Backspace, Key::Delete, Key::Enter] {
@@ -831,9 +834,14 @@ fn f_ui_14_the_active_tab_scrolls_into_view_as_a_whole_pill() {
     h.state_mut().tabs.iter_mut().for_each(|tab| tab.active = tab.id == "d5");
     h.run_steps(3);
     assert!(is_whole(&h, 5));
+    // From the first one to this one the strip moves until it stands at the right edge, which the change cuts off
+    for id in ["d0", "d8"] {
+        h.state_mut().tabs.iter_mut().for_each(|tab| tab.active = tab.id == id);
+        h.run_steps(3);
+    }
     h.state_mut().width = 480.0;
     h.run_steps(3);
-    assert!(is_whole(&h, 5));
+    assert!(is_whole(&h, 8));
 }
 
 #[test]
