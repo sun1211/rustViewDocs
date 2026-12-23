@@ -603,3 +603,30 @@ fn f_vec_06_starts_the_dashes_at_their_offset() {
     assert!(near(at(&b, 30, 100), WHITE, 20));
     assert!(near(at(&b, 50, 100), BLACK, 20));
 }
+
+/// Two gradients of ten levels over 200 points: a bright one as `ColorDodge` over dark grey, and a plain grey one.
+fn shallow_gradients() -> Vec<u8> {
+    // The dodge divides by what the gradient leaves of white, so a fraction of a level shows
+    let bright = gradient("linear", &[(0.0, rgb(245, 245, 245), 1.0), (1.0, rgb(255, 255, 255), 1.0)], 0.0);
+    let dodge = with(fill(bright), json!({ "blend": "ColorDodge" }));
+    let grey = gradient("linear", &[(0.0, rgb(100, 100, 100), 1.0), (1.0, rgb(110, 110, 110), 1.0)], 0.0);
+    let top = boxed(0.0, 0.0, 200.0, 100.0, &[fill(solid(rgb(5, 5, 5))), dodge]);
+    of(&[top, boxed(0.0, 100.0, 200.0, 200.0, &[fill(grey)])], json!({}))
+}
+
+// Written for P3-05: gradient colours keep their fraction until they are painted
+#[test]
+fn f_vec_07_keeps_the_fraction_of_a_gradient_colour_until_it_is_painted() {
+    let mut h = vector(&shallow_gradients());
+    let mut row = |paper: PaperTheme, y: u32| {
+        h.set_view(PdfView { paper });
+        let b = render(h.as_ref(), 0, 1.0);
+        // Points along the gradient, some between two whole levels
+        [8, 31, 53, 77, 111, 133, 151, 172].map(|x| at(&b, x, y)[0])
+    };
+    // Read from v1.0; rounding the colours first gives 128, 159, 182, 212 here
+    assert_eq!(row(PaperTheme::Light, 50), [133, 151, 174, 208, 255, 255, 255, 255]);
+    // The other papers map the colour with its fraction cut off
+    assert_eq!(row(PaperTheme::Dark, 150), [155, 154, 153, 152, 150, 149, 148, 147]);
+    assert_eq!(row(PaperTheme::Sepia, 150), [100, 101, 102, 103, 105, 106, 107, 108]);
+}
