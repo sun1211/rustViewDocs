@@ -3564,6 +3564,7 @@ name = "vd-feature-documents"
 version = "2.0.0"
 dependencies = [
  "eframe",
+ "egui_kittest",
  "serde",
  "serde_json",
  "vd-contracts",
@@ -3709,6 +3710,7 @@ name = "vd-feature-render"
 version = "2.0.0"
 dependencies = [
  "eframe",
+ "egui_kittest",
  "serde",
  "serde_json",
  "vd-contracts",
@@ -3838,6 +3840,7 @@ name = "vd-feature-view"
 version = "2.0.0"
 dependencies = [
  "eframe",
+ "egui_kittest",
  "serde",
  "serde_json",
  "vd-contracts",
@@ -3948,11 +3951,14 @@ name = "vd-shell"
 version = "2.0.0"
 dependencies = [
  "eframe",
+ "egui_kittest",
  "serde_json",
  "vd-contracts",
  "vd-kernel",
  "vd-platform",
+ "vd-test-support",
  "vd-ui-kit",
+ "vd-viewer-model",
 ]
 
 [[package]]
@@ -4036,6 +4042,7 @@ name = "viewdocs"
 version = "2.0.0"
 dependencies = [
  "eframe",
+ "egui_kittest",
  "serde_json",
  "vd-contracts",
  "vd-engine",

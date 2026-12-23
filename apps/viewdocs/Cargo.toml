@@ -35,5 +35,12 @@ vd-ui-kit = { path = "../../crates/ui-kit" }
 workspace = true
 
 [dev-dependencies]
+egui_kittest = { workspace = true, features = ["eframe"] }
+vd-platform = { path = "../../crates/platform", features = ["fake"] }
 vd-test-support = { path = "../../crates/test-support" }
 serde_json.workspace = true
+
+# Counts the frames of a real window, which needs the main thread
+[[test]]
+name = "idle"
+harness = false

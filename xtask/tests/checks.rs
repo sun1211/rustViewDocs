@@ -163,3 +163,20 @@ fn a_key_removed_from_a_rust_catalog_is_reported_by_i18n() {
     assert!(xtask::i18n::check(&root).unwrap_err().contains("ui.json"));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_bare_request_for_a_frame_is_reported_and_one_with_a_reason_or_a_time_is_not() {
+    // RS3: both forms that draw at once
+    let bare = "fn f(ctx: &Context) {\n    ctx.request_repaint();\n    ui.ctx().request_repaint_of(id);\n}\n";
+    let found = ui_rule::check_file("crates/shell/src/frame_loop.rs", bare).unwrap();
+    let said = |line: u32, name: &str| format!("{line}: a bare {name}(): use ui-kit::repaint, which names the reason");
+    assert_eq!(found, vec![said(2, "request_repaint"), said(3, "request_repaint_of")]);
+    let with_reason =
+        "fn f(ctx: &Context) {\n    repaint(ctx, Reason::Changed);\n    ctx.request_repaint_after(left);\n}\n";
+    assert_eq!(ui_rule::check_file("crates/shell/src/frame_loop.rs", with_reason).unwrap(), Vec::<String>::new());
+    // Every place that draws is held to it, but the one that names the reasons
+    for path in ["crates/ui-kit/src/widgets/a.rs", "features/domain/view/src/ui.rs"] {
+        assert_eq!(ui_rule::check_file(path, bare).unwrap().len(), 2, "{path}");
+    }
+    assert_eq!(ui_rule::check_file("crates/ui-kit/src/repaint.rs", bare).unwrap(), Vec::<String>::new());
+}

@@ -701,3 +701,31 @@ fn paged_an_empty_document_shows_nothing_and_does_not_fail() {
     h.run_steps(2);
     assert_eq!(h.state().shown, ThumbnailsShown::default());
 }
+
+#[test]
+fn a_request_for_a_place_scrolls_to_exactly_that_place() {
+    // A list of 20 pages in a window of 700; the place is where the content of the viewport starts
+    let sizes = vec![A4; 20];
+    let options = PagedOptions {
+        zoom: 1.0,
+        gap_css: 16.0,
+        viewport_width_css: 900.0,
+        mode: PageLayoutMode::Continuous,
+        current: None,
+        device_pixel_ratio: Some(1.0),
+    };
+    let layout = layout_pages(&sizes, &options);
+    for (nonce, top) in [(1, 5000.0), (2, 0.0), (3, 12_345.0)] {
+        let mut harness = harness(vec2(900.0, 700.0), 1.0, 0.0, |ui, seen: &mut f64| {
+            let height = f64::from(ui.available_height());
+            let request = ScrollRequest::to_top(&layout, top, height, nonce, false);
+            let list = PagedList { document: "d", layout: &layout, request };
+            *seen = render_paged_list(ui, LIGHT, &list, &mut |_, _| {}).view.y;
+        });
+        // The scroll shows one frame later
+        harness.run_steps(2);
+        assert!((*harness.state() - top).abs() < 0.01, "{top}: {}", harness.state());
+    }
+    // Nothing is placed yet
+    assert_eq!(ScrollRequest::to_top(&layout_pages(&[], &options), 10.0, 700.0, 1, false), None);
+}

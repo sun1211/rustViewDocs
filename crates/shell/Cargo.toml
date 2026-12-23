@@ -13,5 +13,11 @@ vd-ui-kit = { path = "../ui-kit" }
 eframe = { workspace = true }
 serde_json = { workspace = true }
 
+[dev-dependencies]
+egui_kittest = { workspace = true, features = ["eframe"] }
+vd-platform = { path = "../platform", features = ["fake"] }
+vd-test-support = { path = "../test-support" }
+vd-viewer-model = { path = "../../libs/viewer-model" }
+
 [lints]
 workspace = true

@@ -24,6 +24,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+egui_kittest = { workspace = true, features = ["wgpu"] }
 vd-engine = { path = "../../../engine/engine" }
 vd-feature-documents = { path = "../documents" }
 vd-feature-engine = { path = "../engine" }
@@ -34,3 +35,8 @@ vd-formats = { path = "../../../libs/formats" }
 vd-ipc = { path = "../../../libs/ipc" }
 vd-platform = { path = "../../../crates/platform", features = ["fake"] }
 vd-test-support = { path = "../../../crates/test-support" }
+
+# The screen, without a window
+[[test]]
+name = "ui"
+required-features = ["ui"]
