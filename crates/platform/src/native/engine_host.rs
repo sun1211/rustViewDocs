@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use vd_contracts::EngineError;
@@ -49,11 +50,17 @@ impl EngineHost for ProcessEngineHost {
         let child = Arc::new(Mutex::new(child));
         // The exit watcher: one blocked thread per child, which also reaps it
         let watched = Arc::clone(&child);
-        std::thread::spawn(move || on_exit(wait_for_exit(&watched, id)));
+        let killed = Arc::new(AtomicBool::new(false));
+        let was_killed = Arc::clone(&killed);
+        std::thread::spawn(move || {
+            let exit = wait_for_exit(&watched, id);
+            // Why: Windows has no signals, a killed process has the exit code its killer chose
+            on_exit(if was_killed.load(Ordering::SeqCst) { EngineExit::Killed } else { exit });
+        });
         Ok(EngineChild {
             to_engine: Box::new(to_engine),
             from_engine: Box::new(from_engine),
-            process: Box::new(ChildProcess { child, id }),
+            process: Box::new(ChildProcess { child, id, killed }),
         })
     }
 }
@@ -105,6 +112,19 @@ fn wait_for_exit(child: &Mutex<Child>, _id: u32) -> EngineExit {
 struct ChildProcess {
     child: Arc<Mutex<Child>>,
     id: u32,
+    /// We ended it on Windows, where its exit code does not say so.
+    killed: Arc<AtomicBool>,
+}
+
+impl ChildProcess {
+    fn end(&self) -> std::io::Result<()> {
+        let mut child = lock(&self.child);
+        // A child that ended by itself before keeps its own exit code
+        if cfg!(windows) && matches!(child.try_wait(), Ok(None)) {
+            self.killed.store(true, Ordering::SeqCst);
+        }
+        child.kill()
+    }
 }
 
 impl EngineProcess for ChildProcess {
@@ -114,13 +134,13 @@ impl EngineProcess for ChildProcess {
 
     fn kill(&self) -> Result<()> {
         // `Child::kill` does nothing for a reaped child, so no other process can be hit
-        lock(&self.child).kill().map_err(|_| EngineError::Engine { message: "could not stop the engine".into() })
+        self.end().map_err(|_| EngineError::Engine { message: "could not stop the engine".into() })
     }
 }
 
 impl Drop for ChildProcess {
     fn drop(&mut self) {
         // A dropped engine must never stay; the watcher thread reaps it
-        lock(&self.child).kill().ok();
+        self.end().ok();
     }
 }
