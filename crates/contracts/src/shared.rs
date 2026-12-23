@@ -1,7 +1,9 @@
 //! What features know of each other: shared slices and events (ARCHITECTURE §5.2, §6). `ViewSettings` is a shared
 //! slice too and stands with the other models.
 
-use crate::RecentFile;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use crate::{DocId, DocumentInfo, DocumentKind, EngineDocument, RecentFile, SheetSummary, SizePt, Warning, WordView};
 use serde::{Deserialize, Serialize};
 
 /// The recent files, newest first. Here `source_id` is a token of this session, never a path (§6).
@@ -43,3 +45,72 @@ pub enum MemoryLevel {
 /// Everything that can be rebuilt should be dropped now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MemoryRelease(pub MemoryLevel);
+
+/// The engine's side of an open document. It goes when its last copy does, so a job that still runs keeps it alive.
+#[derive(Clone)]
+pub struct SharedHandle(Arc<Mutex<EngineDocument>>);
+
+impl SharedHandle {
+    #[must_use]
+    pub fn new(document: EngineDocument) -> Self {
+        Self(Arc::new(Mutex::new(document)))
+    }
+
+    /// The document, when no other job uses it. Waits for the engine: only jobs may call it, never the UI thread.
+    pub fn lock(&self) -> MutexGuard<'_, EngineDocument> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// What everyone may know of an open document: metadata, never a path or content.
+#[derive(Clone)]
+pub struct OpenDocument {
+    pub id: DocId,
+    /// The file name without its folder.
+    pub name: String,
+    pub size_bytes: u64,
+    pub kind: DocumentKind,
+    pub info: DocumentInfo,
+    /// Pages, artboards, screens, slides or sheets.
+    pub count: u32,
+    /// What the reader skipped, as far as it is known now.
+    pub warnings: Vec<Warning>,
+    /// The warnings that the dialog after the open could not list, because they were found later.
+    pub late_warnings: Vec<Warning>,
+    pub missing_fonts: Vec<String>,
+    /// The file is no longer what is shown.
+    pub changed_on_disk: bool,
+    /// Grows when what was read from the handle before is no longer true (another layout, a recalculation).
+    pub revision: u32,
+    /// How the pages are laid out and coloured. Only Word uses more than the paper; `None` for slides and sheets.
+    pub view: Option<WordView>,
+    /// Slides share one size.
+    pub slide_size: Option<SizePt>,
+    pub sheets: Vec<SheetSummary>,
+    pub handle: SharedHandle,
+}
+
+/// The open documents in the order of their tabs. One that did not change stays the same `Arc`.
+#[derive(Clone, Default)]
+pub struct OpenDocuments {
+    pub list: Vec<Arc<OpenDocument>>,
+    pub active: Option<DocId>,
+}
+
+impl OpenDocuments {
+    #[must_use]
+    pub fn get(&self, id: DocId) -> Option<&Arc<OpenDocument>> {
+        self.list.iter().find(|document| document.id == id)
+    }
+}
+
+/// A document is open and active. After a reload it stands for `replaces`, which closes right after this event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DocumentOpened {
+    pub doc: DocId,
+    pub replaces: Option<DocId>,
+}
+
+/// A document is gone, and everything kept about it should go too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DocumentClosed(pub DocId);

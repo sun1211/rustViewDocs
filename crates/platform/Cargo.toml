@@ -23,6 +23,10 @@ tracing.workspace = true
 # For `libc::waitid`: the exit watcher waits without reaping, so a kill can never hit a reused pid
 nix.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# `GetLocalTime`: std knows no time zone
+windows.workspace = true
+
 [lints]
 workspace = true
 

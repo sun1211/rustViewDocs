@@ -33,7 +33,10 @@ pub use search::{
     ChunkLocation, ChunkPart, DocumentCoverage, IndexState, PageRange, SearchFilters, SearchHit, SearchIndexInfo,
     SearchLimits, SearchRequest, SearchResponse, SearchScope, SearchSignal, Snippet, TextRange, ViewerFindOptions,
 };
-pub use shared::{EngineRestarted, EngineStatus, MemoryLevel, MemoryRelease, RecentFiles, SettingsChanged};
+pub use shared::{
+    DocumentClosed, DocumentOpened, EngineRestarted, EngineStatus, MemoryLevel, MemoryRelease, OpenDocument,
+    OpenDocuments, RecentFiles, SettingsChanged, SharedHandle,
+};
 pub use sheet::{
     BorderEdge, Borders, CellAlign, CellFont, CellInfo, CellRange, CellView, CfBar, CfIcon, CfLook, Freeze,
     OutlineLine, SheetChart, SheetComment, SheetGeometry, SheetImage, SheetLink, SheetObjects, SheetOutline,

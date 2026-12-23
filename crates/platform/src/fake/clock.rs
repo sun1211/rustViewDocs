@@ -3,8 +3,13 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
+use vd_contracts::CivilDateTime;
+
 use super::lock;
 use crate::Clock;
+
+/// The local time of every test; it does not move.
+pub const FAKE_LOCAL: CivilDateTime = CivilDateTime { year: 2026, month: 1, day: 15, hour: 12, minute: 0, second: 0 };
 
 pub struct FakeClock {
     /// Wall and monotonic time move together.
@@ -32,5 +37,9 @@ impl Clock for FakeClock {
 
     fn monotonic(&self) -> Duration {
         lock(&self.state).1
+    }
+
+    fn local(&self) -> CivilDateTime {
+        FAKE_LOCAL
     }
 }

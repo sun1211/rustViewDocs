@@ -3562,6 +3562,24 @@ dependencies = [
 [[package]]
 name = "vd-feature-documents"
 version = "2.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vd-contracts",
+ "vd-engine",
+ "vd-feature-engine",
+ "vd-feature-interaction",
+ "vd-feature-recents",
+ "vd-feature-settings",
+ "vd-formats",
+ "vd-ipc",
+ "vd-kernel",
+ "vd-paged-view",
+ "vd-platform",
+ "vd-redact",
+ "vd-test-support",
+ "vd-viewer-model",
+]
 
 [[package]]
 name = "vd-feature-engine"
@@ -3731,6 +3749,7 @@ dependencies = [
  "tracing",
  "vd-contracts",
  "vd-platform",
+ "windows",
 ]
 
 [[package]]

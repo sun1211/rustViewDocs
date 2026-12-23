@@ -18,7 +18,7 @@ mod system_theme;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 pub use clipboard::FakeClipboard;
-pub use clock::FakeClock;
+pub use clock::{FAKE_LOCAL, FakeClock};
 pub use dialogs::FakeDialogs;
 pub use engine_host::FakeEngineHost;
 pub use file_source::{FakeFileSource, FileCall};
