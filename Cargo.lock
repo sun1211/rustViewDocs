@@ -3636,6 +3636,25 @@ dependencies = [
 [[package]]
 name = "vd-feature-links"
 version = "2.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vd-contracts",
+ "vd-feature-documents",
+ "vd-feature-interaction",
+ "vd-feature-notifications",
+ "vd-feature-recents",
+ "vd-feature-render",
+ "vd-feature-selection",
+ "vd-feature-settings",
+ "vd-feature-sheet",
+ "vd-feature-view",
+ "vd-formats",
+ "vd-kernel",
+ "vd-platform",
+ "vd-test-support",
+ "vd-viewer-model",
+]
 
 [[package]]
 name = "vd-feature-notifications"
@@ -3651,6 +3670,22 @@ dependencies = [
 [[package]]
 name = "vd-feature-outline"
 version = "2.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vd-contracts",
+ "vd-engine",
+ "vd-feature-documents",
+ "vd-feature-interaction",
+ "vd-feature-notifications",
+ "vd-feature-recents",
+ "vd-feature-settings",
+ "vd-feature-view",
+ "vd-formats",
+ "vd-kernel",
+ "vd-platform",
+ "vd-test-support",
+]
 
 [[package]]
 name = "vd-feature-recents"
@@ -3756,6 +3791,23 @@ dependencies = [
 [[package]]
 name = "vd-feature-slide-show"
 version = "2.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vd-contracts",
+ "vd-engine",
+ "vd-feature-documents",
+ "vd-feature-interaction",
+ "vd-feature-notifications",
+ "vd-feature-recents",
+ "vd-feature-settings",
+ "vd-feature-view",
+ "vd-formats",
+ "vd-kernel",
+ "vd-platform",
+ "vd-test-support",
+ "vd-viewer-model",
+]
 
 [[package]]
 name = "vd-feature-view"
