@@ -12,7 +12,16 @@
     )
 )]
 
+pub mod context;
+mod handle;
+mod lower;
 pub mod model;
 mod open;
+mod paint;
+mod read;
+mod shapes;
+pub mod text;
 
+pub use handle::create_design_handle;
+pub use lower::MAX_OPS;
 pub use open::{DesignDeps, open_design};

@@ -3401,6 +3401,7 @@ dependencies = [
  "serde_json",
  "vd-contracts",
  "vd-engine-base",
+ "vd-engine-design",
  "vd-engine-office",
  "vd-engine-pdf",
  "vd-engine-vector",

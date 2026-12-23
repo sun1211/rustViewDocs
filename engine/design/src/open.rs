@@ -8,6 +8,9 @@ use vd_contracts::{CancelToken, DesignHandle, EngineError, OpenLimits};
 use vd_engine_base::fonts::db::FontDb;
 use vd_engine_base::image::PictureCache;
 
+use crate::handle::create_design_handle;
+use crate::read::read_design_file;
+
 /// What a document shares with its engine.
 #[derive(Clone)]
 pub struct DesignDeps {
@@ -26,5 +29,7 @@ pub fn open_design(
     deps: DesignDeps,
     cancel: &CancelToken,
 ) -> Result<Box<dyn DesignHandle>, EngineError> {
-    todo!()
+    // The model is read here; screens are lowered on first use
+    let doc = read_design_file(bytes, limits, cancel)?;
+    Ok(create_design_handle(doc, limits, deps))
 }
