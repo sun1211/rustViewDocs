@@ -1,8 +1,11 @@
 //! The menu bar, the clipboard and the file dialog. The window of the menu is never shown; the other two run on a desktop
-//! and a clipboard of their own, which end with this process (nextest runs each test in one of its own).
+//! and a clipboard of their own, apart from those of the user (nextest runs each test in a process of its own).
 
-use std::path::PathBuf;
-use std::sync::mpsc::channel;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use vd_contracts::EngineError;
 use vd_platform::native::{WindowsClipboard, WindowsDialogs, WindowsMenu};
@@ -118,17 +121,47 @@ fn a_new_menu_takes_the_place_of_the_one_before() {
     // A closed window lets go of its listener
     // SAFETY: not used after this
     unsafe { DestroyWindow(window).unwrap() };
-    assert!(clicks.recv().is_err());
+    assert_eq!(clicks.recv_timeout(WAIT), Err(RecvTimeoutError::Disconnected));
 }
 
-/// Gives this process a window station, and so a clipboard, of its own.
-fn own_clipboard() {
-    // SAFETY: no names and no attributes; both live until the process ends
+/// The open clipboard of the test; closed again however the test ends, because it outlives this process.
+struct Held(HWND);
+
+impl Held {
+    fn new() -> Option<Self> {
+        let owner = window(WINDOW_EX_STYLE::default());
+        // SAFETY: a window of this thread
+        unsafe { OpenClipboard(Some(owner)) }.is_ok().then_some(Self(owner))
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        // SAFETY: opened by this thread, for this window
+        unsafe {
+            CloseClipboard().ok();
+            DestroyWindow(self.0).ok();
+        }
+    }
+}
+
+/// Moves this process to the window station without a screen, which has a clipboard apart from that of the user. All programs
+/// of a login share it, so the answer keeps it to one test at a time. `None` when a program outside these tests holds
+/// that clipboard: then nothing can be said about ours.
+fn own_clipboard() -> Option<File> {
+    let turn = File::create(Path::new(env!("CARGO_TARGET_TMPDIR")).join("clipboard.lock")).unwrap();
+    turn.lock().unwrap();
+    // SAFETY: no name and no attributes; the station stays until the process ends
     unsafe {
         let station = CreateWindowStationW(PCWSTR::null(), 0, GENERIC_ALL.0, None).unwrap();
         SetProcessWindowStation(station).unwrap();
     }
     enter(own_desktop());
+    if Held::new().is_none() {
+        println!("SKIPPED: another program holds the clipboard without a screen");
+        return None;
+    }
+    Some(turn)
 }
 
 fn own_desktop() -> HDESK {
@@ -144,45 +177,45 @@ fn enter(desktop: HDESK) {
 }
 
 fn clipboard_text() -> String {
+    let _open = Held::new().unwrap();
     // SAFETY: the text belongs to the clipboard, which stays open while it is copied
     unsafe {
-        OpenClipboard(None).unwrap();
         let memory = HGLOBAL(GetClipboardData(u32::from(CF_UNICODETEXT.0)).unwrap().0);
         let text = PWSTR(GlobalLock(memory).cast()).to_string().unwrap();
         GlobalUnlock(memory).ok();
-        CloseClipboard().unwrap();
         text
     }
 }
 
 #[test]
 fn the_clipboard_holds_the_last_text_written() {
-    own_clipboard();
+    let Some(_turn) = own_clipboard() else { return };
     for text in ["first", "Zeile 1\r\nZeile 2\t年度 😀", ""] {
         WindowsClipboard.write_text(text).unwrap();
         assert_eq!(clipboard_text(), text);
     }
 }
 
-#[test]
-fn a_clipboard_that_another_program_holds_is_an_error_and_not_a_hang() {
-    own_clipboard();
-    WindowsClipboard.write_text("before").unwrap();
-    // Held by the window of another thread, as by another program
+/// Opens the clipboard in another thread, as another program does, until something is sent or the sender is gone.
+fn held_clipboard() -> (Sender<()>, JoinHandle<()>) {
     let (send, is_held) = channel();
     let (done, wait) = channel::<()>();
     let desktop = own_desktop().0 as usize;
     let other = std::thread::spawn(move || {
         enter(HDESK(desktop as *mut _));
-        let owner = window(WINDOW_EX_STYLE::default());
-        // SAFETY: a window of this thread, which closes the clipboard again
-        unsafe { OpenClipboard(Some(owner)).unwrap() };
+        let _held = Held::new().unwrap();
         send.send(()).unwrap();
         wait.recv().ok();
-        // SAFETY: opened above
-        unsafe { CloseClipboard().unwrap() };
     });
     is_held.recv().unwrap();
+    (done, other)
+}
+
+#[test]
+fn a_clipboard_that_another_program_holds_is_an_error_and_not_a_hang() {
+    let Some(_turn) = own_clipboard() else { return };
+    WindowsClipboard.write_text("before").unwrap();
+    let (done, other) = held_clipboard();
     assert!(matches!(WindowsClipboard.write_text("after"), Err(EngineError::Engine { .. })));
     // Free again: the text of before is still there, and the next one arrives
     done.send(()).unwrap();
@@ -190,6 +223,21 @@ fn a_clipboard_that_another_program_holds_is_an_error_and_not_a_hang() {
     assert_eq!(clipboard_text(), "before");
     WindowsClipboard.write_text("later").unwrap();
     assert_eq!(clipboard_text(), "later");
+}
+
+#[test]
+fn a_clipboard_that_is_held_for_a_moment_is_waited_for() {
+    let Some(_turn) = own_clipboard() else { return };
+    let (done, other) = held_clipboard();
+    // Clipboard managers look at every new text; the delay is that of such a look
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(60));
+        done.send(()).unwrap();
+    });
+    WindowsClipboard.write_text("patient").unwrap();
+    release.join().unwrap();
+    other.join().unwrap();
+    assert_eq!(clipboard_text(), "patient");
 }
 
 /// The open dialog of this process, once it can be used.
