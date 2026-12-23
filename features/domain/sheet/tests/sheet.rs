@@ -606,6 +606,17 @@ fn a_document_of_pages_has_no_cells() {
 }
 
 #[test]
+fn a_tab_that_does_not_exist_is_refused() {
+    let mut app = App::new(&FakeSheet::default());
+    // Two tabs: 0 and 1
+    let look = LookParams { doc: app.doc, sheet: 2, ranges: Vec::new() };
+    let refused = app.run(CommandRequest::of::<Look>(look)).unwrap_err();
+    assert!(format!("{refused:?}").contains("validation"), "{refused:?}");
+    // The one on screen stays
+    assert_eq!((app.view().sheet, app.view().failure), (Some(0), None));
+}
+
+#[test]
 fn its_own_steps_are_closed_to_the_ui() {
     let mut app = App::new(&FakeSheet::default());
     let doc = app.doc;
