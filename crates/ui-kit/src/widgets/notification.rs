@@ -1,5 +1,5 @@
 //! The notification stack (port of `$SRC` `components/notifications.tsx` and the `Toast` of `bars.tsx`). Levels,
-//! durations, folding and the cap are rules of `viewer-model`; this file draws the cards and counts them down.
+//! durations, folding and the cap are rules of `viewer-model`, and the `notifications` feature counts the time down.
 
 use std::sync::Arc;
 
@@ -20,24 +20,18 @@ use crate::style::{
     VD_TOAST_ICON, VD_TOAST_ICON_ICON, VD_TOAST_IS_ERROR, VD_TOAST_IS_SUCCESS, VD_TOAST_IS_WARNING, VD_TOAST_MESSAGE,
     VD_TOAST_TITLE, VD_TOAST_TITLE_THEN_TOAST_MESSAGE,
 };
-use crate::theme::MS_PER_S;
 
 /// What happened to a card, by its id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotificationEvent {
-    /// Closed by the user, or its time is over
+    /// Closed by the user
     Dismiss(String),
     Action(String),
-}
-
-/// The countdown of a card. It stands still while the card is pointed at or has the focus.
-#[derive(Clone, Copy)]
-struct Countdown {
-    left_ms: f64,
-    /// Time of the last frame, in seconds
-    seen: f64,
-    paused: bool,
-    stamp: u32,
+    /// Pointed at or focused, or no longer: its time stands still meanwhile
+    Held {
+        id: String,
+        held: bool,
+    },
 }
 
 /// The cards in the bottom right corner of `within`, above the status bar. Nothing is drawn when there are none.
@@ -60,8 +54,8 @@ fn render_stack(ctx: &Context, look: Look, within: Rect, items: &[NotificationIt
     // A narrow window leaves the same margin on both sides
     let width = zone.width().min(within.width() - right * 2.0);
     let corner = pos2(within.right() - right, within.bottom() - bottom);
-    let area =
-        Area::new(Id::unique("toast-zone")).order(Order::Foreground).pivot(Align2::RIGHT_BOTTOM).fixed_pos(corner);
+    // Above the dialogs, as `z-toast` of `$SRC` is above `z-modal`
+    let area = Area::new(Id::unique("toast-zone")).order(Order::Tooltip).pivot(Align2::RIGHT_BOTTOM).fixed_pos(corner);
     // The cards take the pointer; the space around them does not
     let area = area.sense(Sense::hover()).accessible_name(t("ui.notify.region", &[]));
     area.show(ctx, |ui| {
@@ -74,13 +68,13 @@ fn render_stack(ctx: &Context, look: Look, within: Rect, items: &[NotificationIt
             node.set_author_id("toast-zone");
         });
         for item in items {
-            out.extend(ui.push_id(&item.id, |ui| render_card(ui, look, item)).inner);
+            ui.push_id(&item.id, |ui| render_card(ui, look, item, out));
         }
     });
 }
 
 /// One card, and what happened to it in this frame.
-fn render_card(ui: &mut Ui, look: Look, item: &NotificationItem) -> Option<NotificationEvent> {
+fn render_card(ui: &mut Ui, look: Look, item: &NotificationItem, out: &mut Vec<NotificationEvent>) {
     let parts = layout_card(ui, look, item);
     let (rect, _) = ui.allocate_exact_size(parts.size, Sense::hover());
     announce_card(ui, rect, item);
@@ -105,12 +99,12 @@ fn render_card(ui: &mut Ui, look: Look, item: &NotificationItem) -> Option<Notif
     }
     let focused = closing.has_focus() || action.as_ref().is_some_and(Response::has_focus);
     let acted = action.as_ref().is_some_and(Response::clicked);
-    // Pointed at or focused: a card never goes away under the hand of the user
-    let paused = ui.rect_contains_pointer(rect) || focused;
-    let expired = count_down(ui, item, paused);
-    // The action wins over a time that ends in the same frame
-    let dismissed = (closing.clicked() || expired).then(|| NotificationEvent::Dismiss(item.id.clone()));
-    acted.then(|| NotificationEvent::Action(item.id.clone())).or(dismissed)
+    // A card never goes away under the hand of the user
+    let held = hold_changed(ui, ui.rect_contains_pointer(rect) || focused);
+    out.extend(held.map(|held| NotificationEvent::Held { id: item.id.clone(), held }));
+    out.extend(acted.then(|| NotificationEvent::Action(item.id.clone())));
+    // Each of the two buttons says what it did
+    out.extend(closing.clicked().then(|| NotificationEvent::Dismiss(item.id.clone())));
 }
 
 /// Problems are read out at once, good news waits for its turn.
@@ -126,26 +120,13 @@ fn announce_card(ui: &Ui, rect: Rect, item: &NotificationItem) {
     describe(ui, card.id, |node| node.set_live(live));
 }
 
-/// Counts the time of a card down; true when it is over.
-fn count_down(ui: &Ui, item: &NotificationItem, paused: bool) -> bool {
-    let id = id_of(ui, &TestId::from("countdown"));
-    let now = ui.input(|input| input.time);
-    let full = Countdown { left_ms: item.duration_ms as f64, seen: now, paused, stamp: item.stamp };
-    // A repeat of the message gives the card its whole time again
-    let before = ui.data(|data| data.get_temp::<Countdown>(id)).filter(|before| before.stamp == item.stamp);
-    let mut clock = before.unwrap_or(full);
-    // The time since the last frame counts if the card was not held then
-    if !clock.paused {
-        clock.left_ms -= (now - clock.seen) * MS_PER_S;
-    }
-    clock = Countdown { seen: now, paused, ..clock };
-    ui.data_mut(|data| data.insert_temp(id, clock));
-    let over = clock.left_ms <= 0.0 && !paused;
-    // Without input no other frame would come when the time is over
-    if !paused && !over {
-        ui.ctx().request_repaint_after_secs((clock.left_ms / MS_PER_S) as f32);
-    }
-    over
+/// Whether the card is held now, when that differs from the frame before.
+fn hold_changed(ui: &Ui, held: bool) -> Option<bool> {
+    let id = id_of(ui, &TestId::from("held"));
+    // A new card is not held
+    let before = ui.data(|data| data.get_temp::<bool>(id)).unwrap_or_default();
+    ui.data_mut(|data| data.insert_temp(id, held));
+    (held != before).then_some(held)
 }
 
 /// Texts and size of a card, measured before it is drawn.

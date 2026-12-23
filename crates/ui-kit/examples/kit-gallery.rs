@@ -231,14 +231,15 @@ fn column(ui: &mut Ui, theme: AppTheme, gallery: &mut Gallery) {
 fn overlays(ctx: &Context, within: Rect, gallery: &mut Gallery) {
     let theme = if gallery.dark_overlays { AppTheme::Dark } else { AppTheme::Light };
     let look = Look { theme, reduced_motion: false };
-    // The time of a card runs here as in the app
     let mut events = Vec::new();
     render_notifications(ctx, look, within, &gallery.notifications, &mut events);
-    // Both answers take the card away
+    // Both answers take the card away; the time is counted by a feature that the gallery does not have
     for event in events {
-        let (NotificationEvent::Dismiss(id) | NotificationEvent::Action(id)) = event;
-        gallery.notifications.retain(|item| item.id != id);
+        if let NotificationEvent::Dismiss(id) | NotificationEvent::Action(id) = event {
+            gallery.notifications.retain(|item| item.id != id);
+        }
     }
+    // One dialog at a time, until it is answered
     let answered = gallery.confirm.as_ref().is_some_and(|confirm| render_confirm(ctx, look, confirm).is_some());
     if answered {
         gallery.confirm = None;

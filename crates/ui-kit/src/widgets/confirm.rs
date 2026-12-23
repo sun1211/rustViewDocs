@@ -119,33 +119,24 @@ fn modal_id(confirm: &Confirm) -> Id {
     Id::unique("modal").with(confirm.test_id.as_str())
 }
 
-/// Where the widget is kept that gets the focus after a dialog.
-fn waiting_for_focus() -> Id {
+/// Where the widget is kept that had the focus before a dialog, with the last frame that showed one.
+fn focus_to_return() -> Id {
     Id::unique("focus-after-dialog")
 }
 
-/// After an answer the keys go back to where they went before the dialog.
-fn remember_focus(ctx: &Context, answer: Option<bool>, before: Option<Id>) {
-    if let (Some(_), Some(before)) = (answer, before) {
-        // Nothing to do while the question is open
-        let now = ctx.cumulative_pass_nr();
-        ctx.data_mut(|data| data.insert_temp(waiting_for_focus(), (now, before)));
-        // The button that was pressed is gone with the dialog
-        let pressed = ctx.memory(|memory| memory.focused());
-        ctx.memory_mut(|memory| pressed.into_iter().for_each(|button| memory.surrender_focus(button)));
-        ctx.request_repaint();
-    }
-}
-
-/// Gives the focus back after a dialog. The window calls it in every frame, after everything is drawn: in the frame
-/// after a dialog `egui` still takes the focus from all that lay behind it.
+/// Gives the focus back after a dialog, however it was closed. The window calls it in every frame, after everything is
+/// drawn.
 pub fn give_focus_back(ctx: &Context) {
-    let waiting = ctx.data(|data| data.get_temp::<(u64, Id)>(waiting_for_focus()));
-    // Not yet in the frame of the answer itself
-    let Some((_, before)) = waiting.filter(|(answered, _)| *answered < ctx.cumulative_pass_nr()) else { return };
-    ctx.data_mut(|data| data.remove::<(u64, Id)>(waiting_for_focus()));
-    // The next dialog may be open by now, and has the focus
-    if ctx.memory(|memory| memory.focused()).is_none() {
+    let now = ctx.cumulative_pass_nr();
+    let Some((shown, before)) = ctx.data(|data| data.get_temp::<(u64, Option<Id>)>(focus_to_return())) else { return };
+    // Still open, or closed in this frame: `egui` takes the focus from all behind a dialog for one frame longer
+    if shown + 1 >= now {
+        ctx.request_repaint();
+        return;
+    }
+    ctx.data_mut(|data| data.remove::<(u64, Option<Id>)>(focus_to_return()));
+    // Something else may have taken it by now
+    if let (Some(before), None) = (before, ctx.memory(|memory| memory.focused())) {
         ctx.memory_mut(|memory| memory.request_focus(before));
     }
 }
@@ -156,11 +147,10 @@ pub fn render_confirm(ctx: &Context, look: Look, confirm: &Confirm) -> Option<bo
     // The scrim takes every click outside; the box is ours
     let modal = Modal::new(modal_id(confirm)).backdrop_color(scrim).frame(Frame::NONE);
     // Looked up first: opening the dialog takes the focus from what lies behind it
-    let before = focus_before(ctx, confirm);
+    keep_focus_before(ctx, confirm);
     let shown = modal.show(ctx, |ui| {
         let css = Css::new(&[&VD_MODAL]);
         let answer = panel(ui, &css, look, css.width(), |ui| render_question(ui, look, confirm)).inner;
-        remember_focus(ctx, answer, before);
         // The node of the whole dialog, so nothing behind it is read
         let node = ui.unique_id();
         describe(ui, node, |node| {
@@ -174,20 +164,20 @@ pub fn render_confirm(ctx: &Context, look: Look, confirm: &Confirm) -> Option<bo
     shown.inner
 }
 
-/// The widget that had the focus when the dialog opened. In that frame the chosen button takes it.
-fn focus_before(ctx: &Context, confirm: &Confirm) -> Option<Id> {
-    let shown = modal_id(confirm).with("opened");
+/// Keeps the widget that had the focus when the dialog opened. In that frame the chosen button takes it.
+fn keep_focus_before(ctx: &Context, confirm: &Confirm) {
+    let opened = modal_id(confirm).with("opened");
     let now = ctx.cumulative_pass_nr();
-    let last = ctx.data(|data| data.get_temp::<(u64, Option<Id>)>(shown));
-    // Shown in the pass before this one: still the same dialog
-    let open = last.filter(|(pass, _)| pass + 1 >= now);
-    let before = open.map_or_else(|| ctx.memory(|memory| memory.focused()), |(_, before)| before);
-    // Kept for the next frame, and for the buttons of this one
+    // Not shown in the pass before this one: it opens now
+    let is_new = ctx.data(|data| data.get_temp::<u64>(opened)).is_none_or(|pass| pass + 1 < now);
+    let kept = ctx.data(|data| data.get_temp::<(u64, Option<Id>)>(focus_to_return()));
+    // A dialog that follows another one keeps what the first one kept
+    let before = kept.map_or_else(|| ctx.memory(|memory| memory.focused()), |(_, before)| before);
     ctx.data_mut(|data| {
-        data.insert_temp(shown, (now, before));
-        data.insert_temp(shown.with("first"), open.is_none());
+        data.insert_temp(opened, now);
+        data.insert_temp(opened.with("first"), is_new);
+        data.insert_temp(focus_to_return(), (now, before));
     });
-    before
 }
 
 /// Whether this is the first frame of the dialog.
