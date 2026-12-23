@@ -122,6 +122,7 @@ fn unpack(chunk: &[u8]) -> Option<Vec<u8>> {
         std::io::Read::read_to_end(&mut decoder, &mut out).ok()?;
         return Some(out);
     }
+    // Within the size of a seed, so a chunk cannot fill the memory
     miniz_oxide::inflate::decompress_to_vec_with_limit(chunk, MAX_SEED).ok()
 }
 
