@@ -191,12 +191,16 @@ impl Shared {
         let abandoned = state.update(|state| {
             // An id that is not pending is ignored: each request has one answer
             let pending = state.pending.get_mut(&id)?;
-            if matches!(pending.slot, Slot::Waiting) {
-                pending.slot = Slot::Answered(body);
-                return None;
+            match pending.slot {
+                Slot::Waiting => {
+                    pending.slot = Slot::Answered(body);
+                    None
+                }
+                // A second answer: the caller has not fetched the first yet, and keeps it
+                Slot::Answered(_) => None,
+                // Only an open leaves something behind
+                Slot::Abandoned => state.pending.remove(&id).filter(|pending| pending.is_open).map(|_| body),
             }
-            // Only an open leaves something behind
-            state.pending.remove(&id).filter(|pending| pending.is_open).map(|_| body)
         });
         self.changed.notify_all();
         drop(state);
