@@ -592,6 +592,16 @@ mod font {
         assert_eq!(width(MAX_PRIVATE_DICT_BYTES + 1), Some(0.0));
     }
 
+    #[test]
+    fn font_cff_keeps_at_most_96_operands() {
+        // One line per pair of numbers: 49 pairs draw as many lines as 48
+        let count = |numbers: usize| {
+            let glyph = [op(&[0, 0], &[21]), op(&vec![1; numbers], &[5]), vec![14]].concat();
+            lines(&parse_cff(&cff(&[vec![14], glyph], &[])).unwrap().outline(1).unwrap())
+        };
+        assert_eq!((count(94), count(96), count(98)), (47, 48, 48));
+    }
+
     /// A CID-keyed CFF: glyph `g` (from 1) has CID `99 + g`, `fd_select` as given, and `dicts` font dictionaries that all
     /// name one Private DICT whose local subroutines are 65,535 entries, the first of them a line.
     fn cid_cff(glyphs: usize, fd_select: &[u8], dicts: usize) -> Vec<u8> {
@@ -656,6 +666,11 @@ mod font {
         assert!(parse_cff(&cid_cff(1000, &fd_ranges(262, 1000, 0), 1)).is_ok());
         assert_eq!(cff_error(&cid_cff(1000, &fd_ranges(263, 1000, 0), 1)), CffFormatError("FDSelect ranges"));
         assert_eq!(cff_error(&cid_cff(2, &[1], 1)), CffFormatError("FDSelect format"));
+        // Two glyphs with one CID (the charset as a plain list): the first of them answers
+        let mut twice = cid_cff(3, &fd_ranges(1, 3, 0), 1);
+        let at = twice.windows(5).position(|w| w == [2, 0, 100, 0, 1]).unwrap();
+        twice[at..at + 5].copy_from_slice(&[0, 0, 100, 0, 100]);
+        assert_eq!(parse_cff(&twice).unwrap().gid_by_cid(100), Some(1));
         // All dictionaries together keep 1,048,576 local subroutines: 16 sets of 65,535, not a 17th
         let drawn = |fd: u8| {
             let font = parse_cff(&cid_cff(2, &fd_ranges(1, 2, fd), 17)).unwrap();
@@ -929,6 +944,20 @@ mod font {
         assert!(predefined_cmap("90ms-RKSJ-H").is_none());
     }
 
+    #[test]
+    fn font_cmap_looks_back_over_nested_cid_ranges_and_reads_wmode_zero() {
+        // One wide range from code 0, then `inner` single codes from 0x10 that start after it
+        let nested = |inner: usize| {
+            let single: String = (0..inner).map(|i| format!("<{:02X}> <{:02X}> 500 ", 0x10 + i, 0x10 + i)).collect();
+            let source = format!("/WMode 0 def begincidrange <00> <FF> 100 {single}endcidrange");
+            parse_cmap(source.as_bytes()).unwrap()
+        };
+        // An inner range wins on its own code; after it the wide one applies again
+        assert_eq!((nested(2).cid(0x10, 1), nested(2).cid(0x30, 1), nested(2).vertical), (500, 148, false));
+        // The search looks at eight ranges before the nearest one, as v1.0 does
+        assert_eq!((nested(8).cid(0x30, 1), nested(9).cid(0x30, 1)), (148, 0));
+    }
+
     // ---- encodings and glyph names -------------------------------------------------------------------------
 
     #[test]
@@ -942,6 +971,8 @@ mod font {
         assert_eq!(text("uniD835DC00").as_deref(), Some("\u{1d400}"));
         assert_eq!(text("u1F600").as_deref(), Some("\u{1f600}"));
         assert_eq!((text("uni20ac"), text("u110000"), text("uD800"), text("f_nosuch")), (None, None, None, None));
+        // The u form has four to six digits
+        assert_eq!((text("u41"), text("u041"), text("u0041").as_deref()), (None, None, Some("A")));
         // A ligature of 512 parts is the longest name read
         let name = |len: usize| format!("{}ff", "f_".repeat((len - 2) / 2));
         assert_eq!(text(&name(MAX_GLYPH_NAME_BYTES)).map(|t| t.chars().count()), Some(512));
@@ -978,6 +1009,13 @@ mod font {
         assert_eq!((font.ascent, font.descent, font.vertical), (900.0, -100.0, false));
         assert!(font.decode(&[]).is_empty());
         assert!(outline_of(&font, b' ').is_none());
+    }
+
+    #[test]
+    fn font_name_without_a_plus_sign_keeps_its_capitals() {
+        // Only six capitals and a plus sign are a subset prefix
+        let font = load(vec![(6, text("<< /Subtype /TrueType /BaseFont /ABCDEFGHI >>"))]);
+        assert_eq!((font.name.as_str(), font.missing.as_deref()), ("ABCDEFGHI", Some("ABCDEFGHI")));
     }
 
     #[test]
@@ -1106,6 +1144,24 @@ mod font {
         assert_eq!(font.outline(&glyphs[0]).unwrap().bounds().unwrap()[2], 0.3);
         // Past the end of the map is glyph 0, which is blank
         assert!(font.outline(&glyphs[2]).is_none());
+    }
+
+    #[test]
+    fn font_composite_vertical_defaults_and_ranges_that_follow_each_other() {
+        // No /DW2: v1.0 takes 880 and -1000, and half the width across
+        let font = type0("/Identity-V", "<< /DW 600 /W2 [40 41 -700 120 220 50 50 -1 2 3] >>", Vec::new());
+        let glyphs = font.decode(&[0, 32, 0, 41, 0, 50]);
+        let vertical: Vec<_> = glyphs.iter().filter_map(|g| g.vertical).collect();
+        assert_eq!(
+            vertical,
+            [
+                VerticalMetrics { vx: 300.0, vy: 880.0, w1: -1000.0 },
+                VerticalMetrics { vx: 220.0, vy: 120.0, w1: -700.0 },
+                VerticalMetrics { vx: 3.0, vy: 2.0, w1: -1.0 },
+            ]
+        );
+        // Word spacing is for the one byte code 32 only
+        assert!(!glyphs[0].is_space);
     }
 
     #[test]
