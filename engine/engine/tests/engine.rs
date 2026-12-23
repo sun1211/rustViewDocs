@@ -836,9 +836,12 @@ fn engine_refuses_formats_without_a_reader() {
     let engine = engine();
     // One file of every other kind in the corpus: a typed error, never a panic
     let mut seen = 0;
+    // Read once: each list parses the whole manifest
+    let with_reader: Vec<String> =
+        word_files().into_iter().chain(slide_files()).chain(sheet_files()).map(|f| f.path).collect();
     // Detection agrees: nothing unfinished is offered
     for file in manifest().unwrap().iter().filter(|f| !f.path.ends_with(".txt")) {
-        if word_files().iter().chain(&slide_files()).chain(&sheet_files()).any(|w| w.path == file.path) {
+        if with_reader.contains(&file.path) {
             continue;
         }
         // PDF, vector art and the design files have readers now; their own tests cover them
