@@ -26,7 +26,7 @@ mod render {
     };
     use vd_engine_pdf::document::{PdfDocument, PdfLimits, pdf_limits};
     use vd_engine_pdf::geometry::{Matrix, PdfPath, apply_matrix, invert_matrix, multiply};
-    use vd_engine_pdf::raster::{RasterOptions, render_display, shrink_image};
+    use vd_engine_pdf::raster::{RasterOptions, draw_display, shrink_image};
     use vd_engine_pdf::{PdfDeps, create_pdf_handle, open_pdf, open_pdf_with};
     use vd_formats::{LimitsProfile, limits_for};
 
@@ -829,7 +829,7 @@ mod render {
     fn render(ops: Vec<DisplayOp>, scale: f64, area: Option<RectPt>, images: &dyn ImageSource) -> Bitmap {
         let page = PageDisplay { width: 200.0, height: 200.0, ops };
         let options = RasterOptions { scale, area, paper: PaperTheme::Light, cancel: None };
-        render_display(&page, &options, images).unwrap()
+        draw_display(&page, &options, images).unwrap()
     }
 
     // Ported: $SRC packages/engine-ts/test/pdf-render.test.ts "[F-PERF-07] a cache owned by the caller reduces an image once for any number of renders; without one every render reduces again"
@@ -1596,7 +1596,7 @@ mod render {
         let list = PageDisplay { width: 200.0, height: 200.0, ops: (0..5_000).map(one).collect() };
         let images = CancelsOnLoad(CancelToken::default(), Cell::new(0));
         let options = RasterOptions { scale: 1.0, area: None, paper: PaperTheme::Light, cancel: Some(&images.0) };
-        let got = render_display(&list, &options, &images);
+        let got = draw_display(&list, &options, &images);
         assert_eq!(got.err(), Some(RenderError::Cancelled));
         // The error, and how many pictures were loaded before it
         assert_eq!(images.1.get(), 99);
