@@ -34,8 +34,8 @@ pub use search::{
     SearchLimits, SearchRequest, SearchResponse, SearchScope, SearchSignal, Snippet, TextRange, ViewerFindOptions,
 };
 pub use shared::{
-    DocumentClosed, DocumentOpened, EngineRestarted, EngineStatus, MemoryLevel, MemoryRelease, OpenDocument,
-    OpenDocuments, RecentFiles, SettingsChanged, SharedHandle,
+    DocumentClosed, DocumentOpened, DocumentRevised, EngineRestarted, EngineStatus, MemoryLevel, MemoryRelease,
+    OpenDocument, OpenDocuments, RecentFiles, SettingsChanged, SharedHandle,
 };
 pub use sheet::{
     BorderEdge, Borders, CellAlign, CellFont, CellInfo, CellRange, CellView, CfBar, CfIcon, CfLook, Freeze,

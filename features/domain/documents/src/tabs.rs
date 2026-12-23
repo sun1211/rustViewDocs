@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use vd_contracts::{
-    DocId, DocumentClosed, EngineError, OpenDocument, OpenDocuments, Origin, SharedHandle, Warning, WordView,
+    DocId, DocumentClosed, DocumentRevised, EngineError, OpenDocument, OpenDocuments, Origin, SharedHandle, Warning,
+    WordView,
 };
 use vd_kernel::{
     Command, CommandError, CommandMeta, CommandRequest, Ctx, InstallError, Installer, JobEnv, JobKey, JobSpec, Origins,
@@ -263,7 +264,12 @@ impl Command for Refreshed {
         update(ctx, doc, |document| {
             (document.count, document.warnings, document.late_warnings) = (count, warnings, late);
             document.revision += u32::from(is_stale);
-        })
+        })?;
+        // Told once the new numbers stand
+        if is_stale {
+            ctx.emit(DocumentRevised(doc));
+        }
+        Ok(())
     }
 }
 

@@ -111,6 +111,10 @@ pub struct DocumentOpened {
     pub replaces: Option<DocId>,
 }
 
+/// What was read of a document before is no longer true: another layout or a recalculation. Its revision has grown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DocumentRevised(pub DocId);
+
 /// A document is gone, and everything kept about it should go too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DocumentClosed(pub DocId);
