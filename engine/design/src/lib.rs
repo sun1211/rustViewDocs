@@ -13,6 +13,7 @@
 )]
 
 pub mod context;
+pub mod figma;
 mod handle;
 mod lower;
 pub mod model;

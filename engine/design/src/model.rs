@@ -255,6 +255,9 @@ pub struct DNode {
 /// Where nodes come from.
 pub trait NodeSource: Send {
     fn get(&self, id: f64) -> Option<&DNode>;
+
+    /// Adds the notes met while nodes were made; a source that makes its nodes when asked has some late.
+    fn late_notes(&self, _into: &mut IndexSet<String>) {}
 }
 
 /// The key of a node id: `-0` and `0` are one id, as in a JavaScript `Map`.
