@@ -1,0 +1,284 @@
+//! Hostile `VectorCraft` files (F-VEC-20): size and decompression caps, nesting, object and anchor counts, blend and
+//! repeat explosions, wrong-typed fields, damaged data, a seeded mutation fuzz, linked and placed content, page
+//! truncation. Opening must end in a typed error or a handle whose pages render.
+// Test code: a broken fixture should stop the test at once
+#![allow(clippy::unwrap_used, clippy::panic)]
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::*;
+use serde_json::{Value, json};
+use vd_contracts::{CancelToken, EngineError, OpenLimits, PageRenderRequest, VectorHandle, WarningCode};
+use vd_engine_vector::read::gunzip_bounded;
+
+/// Opens and renders every artboard.
+fn draw_all(data: &[u8], limits: OpenLimits) -> Result<Box<dyn VectorHandle>, EngineError> {
+    let h = try_vector(data, limits)?;
+    // Every page is rendered, so lowering and drawing run too
+    for page in 0..h.page_count() {
+        h.render(&PageRenderRequest { page, scale: 1.0 }, &CancelToken::default())?;
+    }
+    Ok(h)
+}
+
+/// The limit an error names.
+fn limit_of(e: Option<EngineError>) -> (String, Option<u64>) {
+    // Any other outcome fails the test
+    match e {
+        Some(EngineError::Limit { limit, max, .. }) => (limit, max),
+        other => panic!("{other:?}"),
+    }
+}
+
+// Ported: packages/engine-ts/test/vector-hostile.test.ts "F-VEC-20 hostile input > [F-VEC-20] refuses a gzip bomb by its unpacked size, before it is held in memory"
+#[test]
+fn f_vec_20_refuses_a_gzip_bomb_by_its_unpacked_size() {
+    // 3 MB of zeros packs to a few KB: unpacking is cut at the cap, directly and by the open limits
+    let bomb = gzip(&vec![0; 3_000_000]);
+    assert!(bomb.len() < 10_000);
+    assert_eq!(limit_of(gunzip_bounded(&bomb, 1_000_000).err()).0, "maxUnpackedBytes");
+    assert_eq!(gunzip_bounded(&bomb, 4_000_000).unwrap().len(), 3_000_000);
+    assert_eq!(refused(&bomb), "CorruptDocumentError");
+    // The open limits cap it below the default
+    let small = OpenLimits { max_total_bytes: 1_000_000, ..limits() };
+    assert_eq!(limit_of(try_vector(&bomb, small).err()), ("maxUnpackedBytes".to_owned(), Some(1_000_000)));
+}
+
+/// `count` groups inside one another around a box.
+fn nested(count: usize) -> Value {
+    (0..count).fold(boxed(0.0, 0.0, 10.0, 10.0, &[red()]), |inner, _| group(&[inner]))
+}
+
+/// A document of one layer holding `count` empty groups.
+fn many_nodes(count: usize) -> Vec<u8> {
+    let nodes = vec![r#"{"kind":{"type":"group","children":[]}}"#; count].join(",");
+    // Written as text, to keep the memory small
+    format!(
+        r#"{{"format":"vectorcraft","document":{{"layers":[{{"kind":{{"type":"layer","children":[{nodes}]}}}}]}}}}"#
+    )
+    .into_bytes()
+}
+
+// Ported: packages/engine-ts/test/vector-hostile.test.ts "F-VEC-20 hostile input > [F-VEC-20] caps nesting depth and the number of objects"
+#[test]
+fn f_vec_20_caps_nesting_depth_and_the_number_of_objects() {
+    // 80 nested groups pass the depth cap of 64; 200 100 empty groups pass the object cap of 200 000
+    assert_eq!(refused(&of(&[nested(80)], json!({}))), "CorruptDocumentError");
+    assert_eq!(refused(&many_nodes(200_100)), "CorruptDocumentError");
+}
+
+#[test]
+fn f_vec_20_accepts_exactly_the_depth_and_object_caps_and_refuses_one_more() {
+    // The layer is depth 0, so 63 groups put the box at depth 64
+    assert!(try_vector(&of(&[nested(63)], json!({})), limits()).is_ok());
+    assert_eq!(refused(&of(&[nested(64)], json!({}))), "CorruptDocumentError");
+    // The layer counts as an object
+    assert!(try_vector(&many_nodes(199_999), limits()).is_ok());
+    assert_eq!(refused(&many_nodes(200_000)), "CorruptDocumentError");
+}
+
+/// A document of one path with `count` anchors.
+fn many_anchors(count: usize) -> Vec<u8> {
+    let anchors = vec![r#"{"p":[1,1]}"#; count].join(",");
+    // Written as text, to keep the memory small
+    format!(
+        r#"{{"format":"vectorcraft","document":{{"layers":[{{"kind":{{"type":"layer","children":[{{"kind":{{"type":"path","path":{{"subpaths":[{{"anchors":[{anchors}],"closed":true}}]}}}}}}]}}}}]}}}}"#
+    )
+    .into_bytes()
+}
+
+// Ported: packages/engine-ts/test/vector-hostile.test.ts "F-VEC-20 hostile input > [F-VEC-20] caps the number of anchors in a document"
+#[test]
+fn f_vec_20_caps_the_number_of_anchors() {
+    // Two million anchors is the cap: exactly that opens, one more is refused
+    assert!(try_vector(&many_anchors(2_000_000), limits()).is_ok());
+    assert_eq!(refused(&many_anchors(2_000_001)), "CorruptDocumentError");
+}
+
+// Ported: packages/engine-ts/test/vector-hostile.test.ts "F-VEC-20 hostile input > [F-VEC-20] caps blend steps and repeat instances and still draws"
+#[test]
+fn f_vec_20_caps_blend_steps_and_repeat_instances_and_still_draws() {
+    // A thousand steps between ten keys and a 200 × 200 grid are cut to the caps, reported and drawn in seconds
+    let keys: Vec<Value> =
+        (0..10).map(|i| boxed(f64::from(i) * 18.0, 90.0, f64::from(i) * 18.0 + 10.0, 110.0, &[red()])).collect();
+    let started = Instant::now();
+    let blend = node(json!({ "type": "blend", "children": keys, "spec": { "spacing": { "steps": 1000 } } }), &[]);
+    let grid = json!({ "type": "grid", "hSpacing": 0, "vSpacing": 0, "rows": 200, "cols": 200 });
+    let source = [boxed(0.0, 0.0, 1.0, 1.0, &[red()])];
+    let repeat = node(json!({ "type": "repeat", "kind": grid, "source": source }), &[]);
+    // Both caps are met in one page
+    let h = draw_all(&of(&[blend, repeat], json!({})), limits()).unwrap();
+    assert_eq!(count_of(h.as_ref(), WarningCode::FeatureNotSupported), 2);
+    assert!(started.elapsed() < Duration::from_secs(15), "{:?}", started.elapsed());
+}
+
+// Ported: packages/engine-ts/test/vector-hostile.test.ts "F-VEC-20 hostile input > [F-VEC-20] reads wrong-typed and out-of-range fields as their defaults"
+#[test]
+fn f_vec_20_reads_wrong_typed_and_out_of_range_fields_as_their_defaults() {
+    // Strings for numbers, huge and negative numbers, unknown names, missing paint: opens, draws, never fails
+    let anchors =
+        json!([{ "p": [0, 0] }, { "p": ["x", 5] }, { "p": [100, 0] }, { "p": [1e308, 1e308] }, { "p": [100, 100] }]);
+    let kind = json!({ "type": "path", "path": { "subpaths": [{ "anchors": anchors, "closed": "yes" }] }, "rule": 7 });
+    let items = [
+        json!({ "kind": "fill", "paint": { "type": "solid", "color": { "model": "cmyk", "c": 9, "m": -3, "y": "a", "k": 1e9 } }, "opacity": "half", "blend": "Bogus" }),
+        json!({ "kind": "stroke", "paint": { "type": "gradient", "gradient": { "kind": "Linear", "stops": [] } }, "width": -5, "cap": "Flat", "dash": { "pattern": [-1, "a"] } }),
+        json!({ "kind": "tassel" }),
+    ];
+    // The wrong types again on the node itself
+    let odd = with(node(kind, &items), json!({ "opacity": 5, "blend": 3, "visible": "no", "effects": "none" }));
+    let boards = json!([
+        artboard(0.0, 0.0, 200.0, 200.0, "Artboard 1"),
+        artboard(5.0, 5.0, 5.0, 50.0, "Artboard 1"),
+        { "id": "x", "rect": { "x0": "a" } }
+    ]);
+    // A good box beside the odd node
+    let data = of(&[odd, boxed(10.0, 10.0, 60.0, 60.0, &[red()])], json!({ "artboards": boards }));
+    assert_eq!(draw_all(&data, limits()).unwrap().page_count(), 1);
+}
+
+/// Where a member of a JSON value sits.
+#[derive(Clone)]
+enum Step {
+    Key(String),
+    Index(usize),
+}
+
+/// Every member of every object and array, as a place that can be overwritten.
+fn places(v: &Value, at: &[Step], out: &mut Vec<Vec<Step>>) {
+    // Objects by key, arrays by index
+    let members: Vec<(Step, &Value)> = match v {
+        Value::Object(o) => o.iter().map(|(k, v)| (Step::Key(k.clone()), v)).collect(),
+        Value::Array(a) => a.iter().enumerate().map(|(i, v)| (Step::Index(i), v)).collect(),
+        _ => Vec::new(),
+    };
+    // Each member, then what it holds
+    for (step, child) in members {
+        let here = [at, &[step]].concat();
+        out.push(here.clone());
+        places(child, &here, out);
+    }
+}
+
+/// Puts `new` (absent: removes a key, nulls an array element) at `path`, when the path still leads somewhere.
+fn overwrite(doc: &mut Value, path: &[Step], new: Option<&Value>) {
+    let Some((last, parents)) = path.split_last() else { return };
+    // Walk to the parent
+    let mut here = doc;
+    for step in parents {
+        // An earlier mutation may have removed the way
+        let next = match step {
+            Step::Key(k) => here.get_mut(k.as_str()),
+            Step::Index(i) => here.get_mut(*i),
+        };
+        let Some(next) = next else { return };
+        here = next;
+    }
+    // The last step is the member to change
+    match (here, last) {
+        (Value::Object(o), Step::Key(k)) => match new {
+            Some(v) => drop(o.insert(k.clone(), v.clone())),
+            None => drop(o.remove(k)),
+        },
+        (Value::Array(a), Step::Index(i)) if *i < a.len() => a[*i] = new.cloned().unwrap_or(Value::Null),
+        _ => {}
+    }
+}
+
+// Ported: packages/engine-ts/test/vector-hostile.test.ts "F-VEC-20 hostile input > [F-VEC-20] never throws for mutated documents (seeded fuzz): a typed error or a page that renders"
+#[test]
+fn f_vec_20_never_panics_for_mutated_documents() {
+    // 150 mutations of a document with every feature: each outcome is a typed error or a drawn page
+    // A gradient and a dashed stroke
+    let stops = [(0.0, rgb(255, 0, 0), 1.0), (1.0, rgb(0, 0, 255), 1.0)];
+    let dashed = with(stroke(solid(rgb(0, 0, 0)), 4.0), json!({ "dash": { "pattern": [4, 2], "offset": 1 } }));
+    let appearance = json!({ "items": [red()], "effects": [effect("blur.gaussian", json!({ "radius": 4 }))] });
+    let shape = with(
+        path(circle(100.0, 100.0, 50.0), &[fill(gradient("Radial", &stops, 0.0)), dashed]),
+        json!({ "opacity": 0.8, "appearance": appearance }),
+    );
+    // Live objects of each kind
+    let keys = [boxed(0.0, 0.0, 10.0, 10.0, &[red()]), boxed(100.0, 0.0, 110.0, 10.0, &[red()])];
+    let radial = json!({ "type": "radial", "instances": 3, "radius": 20, "center": [50, 50] });
+    let warp = json!({ "type": "warp", "style": "wave", "bend": 50 });
+    let nodes = [
+        shape,
+        node(json!({ "type": "blend", "children": keys, "spec": { "spacing": { "steps": 3 } } }), &[]),
+        node(json!({ "type": "repeat", "kind": radial, "source": [boxed(0.0, 0.0, 5.0, 5.0, &[red()])] }), &[]),
+        node(
+            json!({ "type": "envelope", "content": [boxed(0.0, 0.0, 50.0, 20.0, &[red()])], "kind": warp, "fidelity": 50 }),
+            &[],
+        ),
+        text(10.0, 150.0, "Fuzz text", 16.0),
+    ];
+    // A symbol in the table too
+    let symbols = json!([{ "name": "s", "art": boxed(0.0, 0.0, 5.0, 5.0, &[red()]) }]);
+    let base = doc(&[layer(&nodes)], json!({ "symbols": symbols }));
+    // The generator `$SRC` seeds, so the choices are the same kind
+    let mut seed: u64 = 12_345;
+    let mut rnd = |n: usize| {
+        seed = (seed * 1_664_525 + 1_013_904_223) & 0xffff_ffff;
+        usize::try_from(seed).unwrap() % n
+    };
+    // Values of the wrong type or range
+    let values: [Option<Value>; 12] = [
+        None,
+        Some(json!("x")),
+        Some(json!(-1)),
+        Some(json!(0)),
+        Some(json!(1e308)),
+        Some(json!([])),
+        Some(json!({})),
+        Some(json!([1, 2, 3])),
+        Some(json!(true)),
+        Some(json!({ "type": "path" })),
+        Some(json!("NaN")),
+        Some(json!(9_007_199_254_740_992_u64)),
+    ];
+    let (mut typed, mut drawn) = (0, 0);
+    // Each round starts from the whole document
+    for _ in 0..150 {
+        let mut mutated = base.clone();
+        let mut all = Vec::new();
+        places(&mutated["document"], &[Step::Key("document".to_owned())], &mut all);
+        // Three members replaced
+        for _ in 0..3 {
+            let place = all[rnd(all.len())].clone();
+            overwrite(&mut mutated, &place, values[rnd(values.len())].as_ref());
+        }
+        // Runs, find and copy are walked too
+        match draw_all(&bytes(&mutated), limits()) {
+            Ok(h) => {
+                h.text_runs(0);
+                find(h.as_ref(), "a", false);
+                h.text(None);
+                drawn += 1;
+            }
+            Err(_) => typed += 1,
+        }
+    }
+    assert_eq!(typed + drawn, 150);
+    assert!(drawn > 50, "{drawn} drawn");
+}
+
+// Ported: packages/engine-ts/test/vector-hostile.test.ts "F-VEC-20 hostile input > [F-VEC-20] reads no linked files, opens no placed documents, runs no plug-in effects, and truncates pages to the limit"
+#[test]
+fn f_vec_20_follows_no_links_runs_no_plugins_and_truncates_pages() {
+    // A linked image without data, a placed document and a plug-in effect are reported; extra pages are dropped
+    let linked = json!({ "type": "image", "key": "k", "width": 10, "height": 10, "xf": [1, 0, 0, 1, 0, 0], "link": { "path": "/etc/passwd" } });
+    let placed = node(json!({ "type": "placeddocument", "path": "/etc/hosts" }), &[]);
+    let appearance = json!({ "items": [red()], "effects": [effect("plugin.exec", json!({ "cmd": "rm -rf /" }))] });
+    let plugged = with(boxed(0.0, 0.0, 10.0, 10.0, &[red()]), json!({ "appearance": appearance }));
+    // Five artboards against a limit of two
+    let boards: Vec<Value> = (0..5)
+        .map(|i| artboard(0.0, f64::from(i) * 300.0, 100.0, f64::from(i) * 300.0 + 100.0, &format!("B{i}")))
+        .collect();
+    let data = of(&[node(linked, &[]), placed, plugged], json!({ "artboards": boards }));
+    let h = draw_all(&data, OpenLimits { max_pages: 2, ..limits() }).unwrap();
+    assert_eq!(h.page_count(), 2);
+    let mut codes: Vec<String> =
+        h.warnings().iter().map(|w| serde_json::to_value(w.code).unwrap().as_str().unwrap().to_owned()).collect();
+    codes.sort();
+    assert_eq!(codes, ["effect-not-drawn", "feature-not-supported", "image-skipped", "pages-truncated"]);
+}
