@@ -105,9 +105,9 @@ fn function_shading(doc: &PdfDocument, d: &PdfDict, common: Common) -> Result<Op
         let u = inv[0] * x + inv[2] * y + inv[4];
         let v = inv[1] * x + inv[3] * y + inv[5];
         if u < at(&domain, 0) || u > at(&domain, 1) || v < at(&domain, 2) || v > at(&domain, 3) {
-            return ([0; 3], 0.0);
+            return ([0.0; 3], 0.0);
         }
-        (cs.to_rgb(&function.eval(&[u, v])), 1.0)
+        (cs.to_rgb(&function.eval(&[u, v])).map(f64::from), 1.0)
     });
     Ok(Some(lookup(bbox, background, color_at)))
 }
@@ -134,11 +134,11 @@ fn gradient_shading(
     let table: Vec<Rgb> =
         (0..LUT).map(|i| cs.to_rgb(&function.eval(&[t0 + ((t1 - t0) * i as f64) / (LUT - 1) as f64]))).collect();
     // A parameter in 0..1 picks a table entry
-    let pick = move |s: f64| -> (Rgb, f64) {
+    let pick = move |s: f64| -> ([f64; 3], f64) {
         let i = js::round(s * (LUT - 1) as f64).min((LUT - 1) as f64).max(0.0);
-        (table.get(i as usize).copied().unwrap_or([0; 3]), 1.0)
+        (table.get(i as usize).copied().unwrap_or([0; 3]).map(f64::from), 1.0)
     };
-    let none = ([0; 3], 0.0);
+    let none = ([0.0; 3], 0.0);
     // Axial
     if !radial {
         let (x0, y0) = (at(&coords, 0), at(&coords, 1));

@@ -661,6 +661,145 @@ fn oracle_sheet_recalculated_cells_match_v1() {
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
+/// Vector files of the corpus: those the export opened and those it refused.
+const VECTOR_FILES: (usize, usize) = (249, 17);
+
+/// What differs between one vector file here and in the export, with whether it opened and the pictures compared.
+fn compare_vector(engine: &RustEngine, file: &CorpusFile) -> (usize, bool, Vec<String>) {
+    let oracle = Oracle::of(file);
+    let recorded = oracle.json("info.json").unwrap();
+    let bytes = file.bytes().unwrap();
+    let name = file.file_name();
+    let cancel = CancelToken::default();
+    let opened = engine.open(request(name, &bytes, desktop()), &cancel);
+    let mut out = Vec::new();
+    // v1.0 refused it: the same class of error, and the same detection
+    if let Some(class) = recorded["error"].as_str() {
+        let got = opened.err().map(|e| e.class_name().to_owned());
+        if got.as_deref() != Some(class) {
+            out.push(format!("{}: v1.0 {class}, here {got:?}", file.path));
+        }
+        if let Some(wanted) = recorded.get("detected") {
+            let got = json!(engine.detect(&bytes[..bytes.len().min(65_536)], name));
+            out.extend(differences(wanted, &got).iter().map(|d| format!("{} detected: {d}", file.path)));
+        }
+        return (0, false, out);
+    }
+    // Opened in v1.0, so it must open here
+    let handle = match opened {
+        Ok(EngineDocument::Vector(handle)) => handle,
+        other => return (0, false, vec![format!("{}: not opened as vector art: {:?}", file.path, other.err())]),
+    };
+    let mut check = |what: &str, got: Value| {
+        for d in differences(&oracle.json(what).unwrap(), &got) {
+            out.push(format!("{} {what}: {d}", file.path));
+        }
+    };
+    // Sizes, info, warnings and detection, as the export recorded them right after opening
+    let count = handle.page_count();
+    // One size per artboard, as the export lists them
+    let sizes: Vec<Value> = (0..count.min(1000)).map(|i| json!(handle.page_size(i).unwrap())).collect();
+    let mut info = json!({
+        "kind": "vector",
+        "count": count,
+        "sizes": sizes,
+        "info": handle.info(),
+        "warnings": handle.warnings(),
+        "missingFonts": handle.missing_fonts(),
+    });
+    if let Some(detected) = engine.detect(&bytes[..bytes.len().min(65_536)], name) {
+        info["detected"] = json!(detected);
+    }
+    check("info.json", info);
+    // Text runs and links of every page the export holds
+    for i in 0..count.min(1000) {
+        if oracle.has(&format!("text/{i}.json")) {
+            check(&format!("text/{i}.json"), json!(handle.text_runs(i)));
+        }
+        if oracle.has(&format!("links/{i}.json")) {
+            check(&format!("links/{i}.json"), json!(handle.links(i)));
+        }
+    }
+    check("outline.json", json!(handle.outline()));
+    // The same queries, asked of this handle
+    let queries = oracle.json("find.json").unwrap();
+    // Each recorded query is asked again
+    let finds: Vec<Value> = queries
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| {
+            let match_case = q["matchCase"].as_bool().unwrap_or(false);
+            let options = FindOptions { match_case, whole_word: false, max_results: None };
+            let hits = handle.find(q["query"].as_str().unwrap(), &options, &cancel).unwrap();
+            let mut found = q.clone();
+            found["hits"] = json!(hits);
+            found
+        })
+        .collect();
+    check("find.json", json!(finds));
+    // Each picture counts, whether it matches or not
+    // Pixels last
+    let mut pictures = 0;
+    let mut picture = |what: &str, got: Result<vd_contracts::Bitmap, EngineError>| {
+        pictures += 1;
+        match got.map(|b| oracle.image(what, &b)) {
+            Ok(Ok(diff)) if diff.within_d5() => {}
+            Ok(Ok(diff)) => out.push(format!("{} {what}: {}% differ", file.path, diff.percent())),
+            Ok(Err(e)) => out.push(format!("{} {what}: {e}", file.path)),
+            Err(e) => out.push(format!("{} {what}: {e}", file.path)),
+        }
+    };
+    // The first pages at both scales
+    for page in 0..count.min(3) {
+        for scale in [1u32, 2] {
+            let what = format!("pixels/{page}@{scale}.png");
+            if oracle.has(&what) {
+                let request = PageRenderRequest { page, scale: f64::from(scale) };
+                picture(&what, handle.render(&request, &cancel));
+            }
+        }
+    }
+    // The tile is the top left sixteenth of the first page
+    if oracle.has("pixels/0@4-tile.png") {
+        let size = handle.page_size(0).unwrap();
+        let area = RectPt { x: 0.0, y: 0.0, w: size.w / 4.0, h: size.h / 4.0 };
+        picture("pixels/0@4-tile.png", handle.render_area(&AreaRenderRequest { page: 0, scale: 4.0, area }, &cancel));
+    }
+    (pictures, true, out)
+}
+
+#[test]
+fn oracle_vector_every_vector_file_matches_v1() {
+    // Every vector file of the corpus, shared between a few threads: a handle stays on the thread that opened it
+    let engine = engine();
+    let ends = |p: &str| p.ends_with(".vectorcraft") || p.ends_with(".drawcraft");
+    let files: Vec<CorpusFile> = manifest().unwrap().into_iter().filter(|f| ends(&f.path)).collect();
+    let next = AtomicUsize::new(0);
+    let results = Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get).min(4);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                // Each worker takes the next file until there are none
+                while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let result = compare_vector(&engine, file);
+                    results.lock().unwrap().push(result);
+                }
+            });
+        }
+    });
+    let results = results.into_inner().unwrap();
+    let pictures: usize = results.iter().map(|r| r.0).sum();
+    let opened = results.iter().filter(|r| r.1).count();
+    let mut found: Vec<String> = results.into_iter().flat_map(|r| r.2).collect();
+    found.sort();
+    // The files and pictures covered, for the step record
+    println!("{} vector files, {opened} opened, {pictures} pictures compared", files.len());
+    assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
+    assert_eq!((opened, files.len() - opened), VECTOR_FILES);
+}
+
 #[test]
 fn engine_refuses_formats_without_a_reader() {
     let engine = engine();
@@ -671,8 +810,8 @@ fn engine_refuses_formats_without_a_reader() {
         if word_files().iter().chain(&slide_files()).chain(&sheet_files()).any(|w| w.path == file.path) {
             continue;
         }
-        // PDF has a reader now; its own tests cover it
-        if file.path.ends_with(".pdf") {
+        // PDF and vector art have readers now; their own tests cover them
+        if [".pdf", ".vectorcraft", ".drawcraft"].iter().any(|e| file.path.ends_with(e)) {
             continue;
         }
         let bytes = file.bytes().unwrap();
@@ -701,7 +840,7 @@ fn engine_names_the_format_it_cannot_read() {
         other => panic!("{other:?}", other = other.map(|_| ())),
     };
     // Recognised, unrecognised and empty-container files
-    assert_eq!(error("a.vectorcraft", b"{\"app\":\"VectorCraft\"}"), ("vectorcraft".to_owned(), false));
+    assert_eq!(error("a.figcraft", b"{\"format\":\"figcraft\"}"), ("figcraft".to_owned(), false));
     assert_eq!(error("a.bin", &[0, 1, 2, 3]), ("unknown".to_owned(), false));
     assert_eq!(error("a.zip", b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"), ("zip".to_owned(), false));
     // An old binary container says that converting the file would help

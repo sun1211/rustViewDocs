@@ -133,6 +133,15 @@ impl Colors {
         });
         Rgba { a: alpha, ..mapped }
     }
+
+    /// A shading's colour, which may lie between two levels; only light paper keeps the fraction.
+    fn exact(&self, [r, g, b]: [f64; 3], alpha: f64) -> Rgba {
+        if self.paper == PaperTheme::Light {
+            return Rgba { r, g, b, a: alpha };
+        }
+        // Mapped colours are looked up by whole levels, the fraction cut off
+        self.solid([r as u8, g as u8, b as u8], alpha)
+    }
 }
 
 /// Nothing painted.
@@ -559,7 +568,7 @@ impl<'a> Target<'a> {
                         return CLEAR;
                     }
                     let (rgb, cover) = (shading.color_at)(sx, sy);
-                    if cover == 0.0 { CLEAR } else { colors.solid(rgb, alpha * cover) }
+                    if cover == 0.0 { CLEAR } else { colors.exact(rgb, alpha * cover) }
                 };
                 self.canvas.fill_polylines(polys, &paint, even_odd);
             }
@@ -687,7 +696,7 @@ impl<'a> Target<'a> {
                     match f.background {
                         Some(background) if cover == 0.0 => colors.solid(background, alpha),
                         _ if cover == 0.0 => CLEAR,
-                        _ => colors.solid(rgb, alpha * cover),
+                        _ => colors.exact(rgb, alpha * cover),
                     }
                 };
                 self.canvas.fill_rect(x0, y0, x1, y1, &paint);

@@ -36,6 +36,7 @@ use vd_engine_office::word::docx::read_docx;
 use vd_engine_office::word::handle::WordDeps;
 use vd_engine_office::word::open_model;
 use vd_engine_pdf::{PdfDeps, open_pdf_with};
+use vd_engine_vector::{VectorDeps, open_vector};
 use vd_formats::{Container, Detection, detect_kind};
 
 /// The formats that have a reader. A format is listed, detected and opened only once it is here.
@@ -49,6 +50,8 @@ fn finished_formats() -> EngineCapabilities {
     };
     let slides = KindCapabilities { formats: vec!["pptx".to_owned()], password: true, ..KindCapabilities::default() };
     let pdf = KindCapabilities { formats: vec!["pdf".to_owned()], password: true, ..KindCapabilities::default() };
+    let formats = ["vectorcraft", "drawcraft"].map(str::to_owned).to_vec();
+    let vector = KindCapabilities { formats, ..KindCapabilities::default() };
     // Old .xls files can ask for a password
     let sheet = KindCapabilities {
         formats: ["xlsx", "xlsb", "xls", "ods", "csv", "tsv"].map(str::to_owned).to_vec(),
@@ -57,7 +60,7 @@ fn finished_formats() -> EngineCapabilities {
         recalc: true,
     };
     // Only .doc and .xls can ask for a password among the old formats
-    EngineCapabilities { word, slides, sheet, pdf, ..EngineCapabilities::default() }
+    EngineCapabilities { word, slides, sheet, pdf, vector, ..EngineCapabilities::default() }
 }
 
 /// Everything registered, and the database built from it.
@@ -206,6 +209,13 @@ impl DocumentEngine for RustEngine {
                 reduced_jpeg: true,
             };
             return Ok(EngineDocument::Pdf(open_pdf_with(bytes.into(), password, &request.limits, deps)?));
+        }
+        if let Some((DocumentKind::Vector, _)) = self.supported(&detection) {
+            let deps = VectorDeps {
+                fonts: self.fonts.read().unwrap_or_else(PoisonError::into_inner).db.clone(),
+                pictures: self.pictures.clone(),
+            };
+            return Ok(EngineDocument::Vector(open_vector(&bytes, &request.limits, deps)?));
         }
         // Workbooks have their own readers and handle
         if let Some((DocumentKind::Sheet, format)) = self.supported(&detection) {
