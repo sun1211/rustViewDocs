@@ -413,7 +413,7 @@ commands, draws from one read view, and sleeps. An idle app draws 0 frames.
 - **Deadlines** apply where `$SRC` has them: open, find and recalculation (`maxOpenMillis`, 60 s). The engine checks its
   `Deadline` in every long loop and answers `Timeout`; the process lives on. If no answer arrives within 5 s after the
   deadline, or within 60 s for any other request, the parent kills the process and continues as after a crash. `$SRC` has no
-  kill (it abandons the call), so this is a candidate difference in README §4. There is no ping.
+  kill (it abandons the call), so this is the approved difference L4 (README §4). There is no ping.
 - **Yielding:** indexing gives way to foreground requests, in 4 ms steps and for at most 250 ms
   (`engine/yield-policy.ts`). It says nothing about hangs.
 - **Bitmaps** cross the boundary as raw RGBA bytes (no codec: `$SRC` ADR 0026 measured that a codec does not pay).

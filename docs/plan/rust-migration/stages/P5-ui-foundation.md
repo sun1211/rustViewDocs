@@ -183,7 +183,8 @@ Port from: `apps/desktop/e2e/{long-soak,startup}.mjs`, `lib/visual.mjs` · Targe
    over 0.4 % fails the document mask.
 
 **Evaluate**
-1. `cargo xtask resource` → R0, R4, start and size within the hard gates, pasted with min and max.
+1. `cargo xtask resource` → R0, R4, start and size, pasted with min and max. On Linux they are only recorded; the hard
+   gates are checked on `mac-primary` in P7-07.
 2. Red check: a build that leaks one page texture per open fails R4.
 3. `cargo xtask visual --state home-empty` prints both mask numbers (recorded; the bar applies in P8).
 

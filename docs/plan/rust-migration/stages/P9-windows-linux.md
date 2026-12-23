@@ -2,8 +2,9 @@
 
 **Goal:** the same app with the same tests runs on Windows 10+ x64 and Linux x64 (X11; Wayland best-effort).
 
-**Paths:** `$SRC` paths are from the repo root. **Before P9:** the owner names `win-ref` and `linux-ref` (OS version,
-display scale), README D11. A session on another machine follows the same workflow; the record names the machine.
+**Paths:** `$SRC` paths are from the repo root. P9-02 runs early, before P5-08 (README D7). **Before the other steps:** the
+owner names `win-ref` and `linux-ref` (OS version, display scale), README D11. A session on another machine follows the
+same workflow; the record names the machine.
 
 A backend replaces an `Unsupported` result in `crates/platform/src/native/{windows,linux}/`, and the trait's contract
 suite passes there unchanged (recipe `R:platform`).

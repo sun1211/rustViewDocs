@@ -81,7 +81,7 @@ P4-12..14 ─► P5-08 full shell ─► P6 viewer screens ─► P7 shell and b
 | D4 | The engine runs in a child process `viewdocs --engine-host`, supervised with the `$SRC` restart policy (0 / 500 / 2000 ms, give up at the 4th exit within 60 s). Tests and `vd-dev` use it in process | `[F-DESK-12]`, `[F-DESK-194]`; a thread cannot be killed on a hang or OOM |
 | D5 | Oracle bar: strings, counts, indices and kinds equal; numbers within 1e-6; per image ≤ 0.1 % of pixels differ by more than 2 levels in a channel | V8 and Rust `std` already disagree in the last bit on up to 9 % of `sin`/`cos`/`exp` calls (measured, ARCHITECTURE §17.3) |
 | D6 | v2 reads and writes v1's `settings.json` in `dirs::config_dir()/ViewDocs`. Same app id `app.viewdocs.desktop`, product name `ViewDocs`, same file associations | no import step; downgrade possible |
-| D7 | macOS first (arm64, x64), then Windows 10+ x64 and Linux x64 (X11; Wayland best-effort) | macOS is the dev machine; `$SRC` baselines are darwin |
+| D7 | Build on Linux x64 first (X11; Wayland best-effort), then macOS (arm64, x64) and Windows 10+ x64. macOS APIs, look and measurements stay `mac`; the P5–P8 gates end on `mac-primary` | owner, 2026-12-23: no Mac at hand |
 | D8 | Look = the design file (ARCHITECTURE §21). Visual bar: same window sizes. The **document area** is ≤ 0.4 % changed pixels vs `$SRC` (the `$SRC` baseline threshold). The **chrome** is ≤ 3 % at threshold 16. The owner looks at a side-by-side sheet | engine pixels must match; UI text rendering differs from Chromium |
 | D9 | Slide audio and video: the first version shows the poster frame and a play button that opens the media in the system player (from a temp copy that is deleted on close) | egui has no media player; `$SRC` has no desktop E2E for media, only `[F-UI-20]` |
 | D10 | Mobile and VS Code stay TypeScript on `main` and are later work (§6). `packages/*` and `apps/desktop` stay in the repo, because those apps import them | your scope |
@@ -91,12 +91,12 @@ P4-12..14 ─► P5-08 full shell ─► P6 viewer screens ─► P7 shell and b
 
 ### Questions for the owner
 
-Work can start without the answers; the last column is what happens until then. Answer all before the P0 phase gate.
+Work can start without the answers; the last column is what happens until then.
 
 | Id | Question | Until answered |
 |---|---|---|
 | Q1 | May code be copied from `$SX`? It is GPL-3.0-only, and this repo has no licence yet (`$SRC` ADR 0001 is still open). Either ViewDocs v2 becomes GPL-3.0, or you, as author, allow the parts you wrote yourself (kernel, control channel, `xtask`) to be reused here under another licence | `$SX` is read for its design only. That costs most in P0-01, P4-05, P5-02 and P5-06 |
-| Q2 | May the session push `rust_migrate` (never forced) after each closed step? | CI runs on this Mac only; each gate's "CI on 3 OSes" item stays a gap |
+| Q2 | Push `rust_migrate` after each step: yes. Open: GitHub starts no CI job until billing is fixed | "CI on 3 OSes" stays a gap |
 | Q3 | UI font: as v1.0 (Inter if installed, else system; recommended) or always bundled Inter? | as v1.0 (SD9) |
 | Q4 | Confirm the resource gates of ARCHITECTURE §16.3 | they apply as written |
 
@@ -107,6 +107,7 @@ Work can start without the answers; the last column is what happens until then. 
 | L1 | A rotating log file (`viewdocs.log`, `.1`, `.2`, 1 MiB each) in the data folder; `$SRC`: stderr only | owner, 2026-12-22 (P4-06) |
 | L2 | `/W2` of vertical PDF fonts is read as `w1 vx vy` (ISO 32000-2); `$SRC` swaps `vx`, `vy` | owner, 2026-12-23 |
 | L3 | The PDF `sh` operator ignores the `/Background` of its shading (ISO 32000-2); `$SRC` paints it | owner, 2026-12-23 |
+| L4 | A hung engine is killed and restarted 5 s after its deadline (ARCHITECTURE §10); `$SRC` leaves it stuck | owner, 2026-12-23 |
 
 Candidates waiting for the owner. Each blocks the step named: that step cannot close until the owner decides
 (WORKFLOW §1, "stop early").
@@ -114,7 +115,6 @@ Candidates waiting for the owner. Each blocks the step named: that step cannot c
 | Candidate | Blocks |
 |---|---|
 | Slide media plays in the system player, not inside the slide (D9) | P6-06 |
-| A hung engine is killed and restarted 5 s after its deadline. `$SRC` only reports the timeout and leaves the engine stuck (ARCHITECTURE §10) | P4-08 |
 | One page cache of 192 MiB in place of `$SRC`'s two (192 MiB in the UI, 64 MiB in the host) | P4-11 |
 | File types shown by the OS get real names for PDF, vector and design files. `$SRC` registers them as `undefined (pdf)` (`KIND_NAMES` in `scripts/package.mjs` has only 3 kinds) | P8-03 |
 | The suite check "no console errors or page errors" becomes "no error-level log entry and no panic" | P5-06 |
