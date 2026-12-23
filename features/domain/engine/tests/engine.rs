@@ -681,8 +681,7 @@ fn a_child_that_keeps_its_deadline_is_not_restarted() {
     let timeout = EngineError::Timeout { operation: "open".into() };
     assert_eq!(s.engine.open(request("slow", 200), &cancel).err(), Some(timeout));
     assert_eq!(s.engine.open(request("a", 60_000), &cancel).err(), Some(EngineError::NeedsPassword));
-    // Longer than an exit takes to be seen
-    std::thread::sleep(Duration::from_millis(300));
+    // The same process answered, so it was not ended
     s.kernel.settle().unwrap();
     assert_eq!((s.status(), *host.spawned.lock().unwrap()), (EngineStatus::Ready, 1));
 }

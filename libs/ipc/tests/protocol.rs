@@ -214,7 +214,9 @@ fn f_proto_03_cancels_a_running_call_when_the_caller_gives_up() {
     until(|| stopped.load(Ordering::SeqCst));
     // A token that is already cancelled never reaches the engine
     assert_eq!(connection.call(render(doc, 0), None, &cancel), Err(EngineError::Cancelled));
-    assert!(running.recv_timeout(Duration::from_millis(50)).is_err());
+    // The engine answers the next request, and was not asked to render in between
+    assert!(call(&connection, Request::Stats).is_ok());
+    assert!(running.try_recv().is_err());
 }
 
 /// The app's side against a hand-written engine: `script` gets each request id and the engine's output.
@@ -509,7 +511,10 @@ fn f_perf_18_a_cancel_of_a_running_request_stops_it_with_one_answer() {
     running.recv_timeout(WAIT).unwrap();
     // A cancel of another request leaves it alone
     write_frame(&mut to_engine, FrameKind::Cancel, 99, &[]).unwrap();
-    std::thread::sleep(Duration::from_millis(30));
+    // Frames are read in order: this answer proves that the cancel before it was read
+    send(&mut to_engine, 50, Request::Stats);
+    write_frame(&mut to_engine, FrameKind::Cancel, 50, &[]).unwrap();
+    assert_eq!(receive(&mut from_engine), (50, Err(EngineError::Cancelled)));
     assert!(!stopped.load(Ordering::SeqCst));
     write_frame(&mut to_engine, FrameKind::Cancel, 2, &[]).unwrap();
     assert_eq!(receive(&mut from_engine), (2, Err(EngineError::Cancelled)));
@@ -527,6 +532,7 @@ fn f_perf_17_counts_the_calls_somebody_waits_for() {
     let gate = go.clone();
     // Each request waits for one more permission of the test
     let turn = Arc::new(AtomicUsize::new(0));
+    let arrived = turn.clone();
     let (connection, _) = scripted(CallTimes::default(), move |id, out| {
         let mine = turn.fetch_add(1, Ordering::SeqCst);
         until(|| gate.load(Ordering::SeqCst) > mine);
@@ -536,7 +542,7 @@ fn f_perf_17_counts_the_calls_somebody_waits_for() {
     std::thread::scope(|scope| {
         assert_eq!(connection.foreground(), 0);
         let opening = scope.spawn(|| call(&connection, open_request("a.docx", 60_000)));
-        std::thread::sleep(Duration::from_millis(30));
+        until(|| arrived.load(Ordering::SeqCst) == 1);
         assert_eq!(connection.foreground(), 0, "opening waits for a file, not for the reader");
         let first = scope.spawn(|| call(&connection, render(1, 0)));
         until(|| connection.foreground() == 1);
@@ -592,7 +598,9 @@ fn an_open_past_its_deadline_leaves_no_document() {
     let document = FakePaged::word(1);
     let recorded = document.recorded.clone();
     // It opens although its time is up
+    let (started, running) = channel();
     let engine = FakeEngine::default().with_open(move |_, cancel| {
+        started.send(()).unwrap_or_default();
         until(|| cancel.is_cancelled());
         Ok(document.open())
     });
@@ -600,11 +608,12 @@ fn an_open_past_its_deadline_leaves_no_document() {
     let timeout = Err(EngineError::Timeout { operation: "open".into() });
     assert_eq!(call(&connection, open_request("a.docx", 40)), timeout);
     assert_eq!(recorded.closed(), 1);
+    running.recv_timeout(WAIT).unwrap();
     // The app gives up on another one
     let cancel = CancelToken::default();
     std::thread::scope(|scope| {
         let call = scope.spawn(|| connection.call(open_request("b.docx", 60_000), None, &cancel));
-        std::thread::sleep(Duration::from_millis(30));
+        running.recv_timeout(WAIT).unwrap();
         cancel.cancel();
         assert_eq!(call.join().unwrap(), Err(EngineError::Cancelled));
     });
@@ -615,12 +624,14 @@ fn an_open_past_its_deadline_leaves_no_document() {
 fn a_document_that_opened_just_as_its_caller_left_is_closed() {
     // The answer is sent although the app has given up already
     let (seen, requests) = channel();
+    let (arrived, open_arrived) = channel();
     let go = Arc::new(AtomicBool::new(false));
     let gate = go.clone();
     let (mut engine_in, to_engine) = pipe().unwrap();
     let (from_engine, mut engine_out) = pipe().unwrap();
     std::thread::spawn(move || {
         let id = read_frame(&mut engine_in).unwrap().id;
+        arrived.send(()).unwrap();
         until(|| gate.load(Ordering::SeqCst));
         let info = serde_json::from_value(json!({"kind": "word", "sourceFormat": "txt", "encrypted": false})).unwrap();
         let shape = vd_ipc::Shape::Paged { pages: Vec::new() };
@@ -636,7 +647,7 @@ fn a_document_that_opened_just_as_its_caller_left_is_closed() {
     let cancel = CancelToken::default();
     std::thread::scope(|scope| {
         let call = scope.spawn(|| connection.call(open_request("a.txt", 60_000), None, &cancel));
-        std::thread::sleep(Duration::from_millis(30));
+        open_arrived.recv_timeout(WAIT).unwrap();
         cancel.cancel();
         assert_eq!(call.join().unwrap(), Err(EngineError::Cancelled));
     });
@@ -670,7 +681,7 @@ fn a_call_without_a_deadline_ends_a_silent_engine_too() {
     let start = Instant::now();
     std::thread::scope(|scope| {
         let hung = scope.spawn(|| call(&connection, render(1, 0)));
-        std::thread::sleep(Duration::from_millis(50));
+        until(|| connection.foreground() == 1);
         // One behind it did not hang the engine: it is told that the engine stopped
         let behind = scope.spawn(|| call(&connection, render(1, 1)));
         assert_eq!(hung.join().unwrap(), Err(EngineError::Timeout { operation: "engine".into() }));
