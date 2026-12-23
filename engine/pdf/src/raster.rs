@@ -234,6 +234,7 @@ fn mask_of(x0: i64, y0: i64, x1: i64, y1: i64, value: impl Fn(i64, i64) -> u8) -
             data.push(value(x, y));
         }
     }
+    // The box keeps its place on the canvas
     Mask { x0, y0, w, h, data }
 }
 
