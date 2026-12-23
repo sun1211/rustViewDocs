@@ -23,7 +23,7 @@ use crate::image::decode_pdf_image;
 use crate::interp::{FontStore, ImageEntry, ImageOwners, InterpContext};
 use crate::objects::{PdfDict, PdfObj, entry, text_of};
 use crate::page::{PdfPageInfo, collect_pages, hidden_groups, interpret_page};
-use crate::raster::{RasterOptions, render_display, shrink_image};
+use crate::raster::{RasterOptions, draw_display, shrink_image};
 
 /// Interpreted pages kept, and what the scan for missing fonts looks at.
 const PAGE_CACHE: usize = 10;
@@ -302,7 +302,7 @@ impl Handle {
         self.interpret(&mut cache, index, cancel)?;
         let Some(page) = cache.pages.last() else { return Err(EngineError::Validation { field: "page".into() }) };
         let options = RasterOptions { scale, area, paper: self.view.paper, cancel: Some(cancel) };
-        render_display(&page.display, &options, &PageImages { handle: self, page }).map_err(|e| match e {
+        draw_display(&page.display, &options, &PageImages { handle: self, page }).map_err(|e| match e {
             RenderError::Cancelled => EngineError::Cancelled,
             RenderError::TooLarge => EngineError::OutOfMemory,
         })

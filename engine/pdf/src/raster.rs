@@ -142,7 +142,7 @@ const CLEAR: Rgba = Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.0 };
 ///
 /// # Errors
 /// [`RenderError`] when cancelled or when the bitmap would be larger than [`MAX_CANVAS_PIXELS`].
-pub fn render_display(
+pub fn draw_display(
     page: &PageDisplay,
     options: &RasterOptions,
     images: &dyn ImageSource,
