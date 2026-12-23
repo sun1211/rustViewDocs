@@ -24,8 +24,12 @@ pub enum Noun {
 impl Noun {
     /// The `$SRC` word used in message keys.
     pub const fn word(self) -> &'static str {
-        // Interface only: the body comes with the implementation
-        todo!()
+        // The words are those of the message keys
+        match self {
+            Noun::Page => "page",
+            Noun::Slide => "slide",
+            Noun::Cell => "cell",
+        }
     }
 }
 
@@ -49,33 +53,53 @@ pub struct PageInputState {
 
 impl PageInputState {
     pub fn text(&self) -> &str {
-        // Interface only: the body comes with the implementation
-        todo!()
+        &self.text
     }
 }
 
 /// The length of the shake in seconds.
 fn shake_seconds() -> f64 {
-    // Interface only: the body comes with the implementation
-    todo!()
+    std::time::Duration::from_millis(u64::from(SHAKE_MS)).as_secs_f64()
 }
 
 /// The horizontal offset of a rejected box: 0, to the left at a quarter, to the right at three quarters, 0.
 pub fn shake_offset(elapsed: f64, reduced_motion: bool) -> f32 {
-    // Interface only: the body comes with the implementation
-    todo!()
+    // The place in the animation, in quarters of its length
+    let quarters = (elapsed / shake_seconds()) as f32 * f32::from(4_u8);
+    if reduced_motion || !(0.0..f32::from(4_u8)).contains(&quarters) {
+        return 0.0;
+    }
+    // Straight lines between the keyframes of `vd-shake`
+    if quarters < f32::from(1_u8) {
+        -SHAKE_PX * quarters
+    } else if quarters < f32::from(3_u8) {
+        SHAKE_PX * (quarters - f32::from(2_u8))
+    } else {
+        SHAKE_PX * (f32::from(4_u8) - quarters)
+    }
 }
 
 /// Whether the box is still in its invalid state, and its offset; asks for the frames of the animation.
 pub(super) fn rejection(ui: &Ui, look: Look, rejected_at: &mut Option<f64>) -> (bool, f32) {
-    // Interface only: the body comes with the implementation
-    todo!()
+    let Some(at) = *rejected_at else { return (false, 0.0) };
+    // The state ends after 150 ms of input time
+    let elapsed = ui.input(|input| input.time) - at;
+    if elapsed >= shake_seconds() {
+        *rejected_at = None;
+        return (false, 0.0);
+    }
+    // Without motion only the end of the invalid state needs a frame
+    if look.reduced_motion {
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(shake_seconds() - elapsed));
+    } else {
+        ui.ctx().request_repaint();
+    }
+    (true, shake_offset(elapsed, look.reduced_motion))
 }
 
 /// Takes the Enter of this frame, if any, so that nothing else acts on it.
 pub(super) fn take_enter(ui: &Ui) -> bool {
-    // Interface only: the body comes with the implementation
-    todo!()
+    ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter))
 }
 
 /// A one-line text box of a style entry, at `rect`. The text is edited in place.
@@ -97,8 +121,40 @@ pub(super) struct Field<'a> {
 impl Field<'_> {
     /// Draws the box and the editor inside it.
     pub(super) fn show(self, ui: &mut Ui, rect: Rect, id: Id, text: &mut String) -> Response {
-        // Interface only: the body comes with the implementation
-        todo!()
+        let corner = corners(self.radius, rect.height());
+        ui.painter().rect(rect, corner, self.fill, self.stroke, StrokeKind::Inside);
+        // The editor sits inside the border and the padding
+        let inside = rect.shrink2(Vec2::new(self.padding + self.stroke.width, 0.0));
+        // A child of its own, so the editor does not move the caller's cursor
+        let mut child = ui.new_child(UiBuilder::new().max_rect(inside));
+        // The caret takes the text colour
+        child.visuals_mut().text_cursor.stroke.color = self.ink;
+        let font = eframe::egui::FontId::proportional(self.style.size);
+        let hint = eframe::egui::RichText::new(self.placeholder).color(child.visuals().weak_text_color());
+        let edit = TextEdit::singleline(text)
+            .id(id)
+            .font(font)
+            .text_color(self.ink)
+            .hint_text(hint)
+            .frame(Frame::NONE)
+            .align(eframe::egui::Align2([self.align, Align::Center]))
+            // Enter is read by the widget, so the box keeps the focus
+            .return_key(None)
+            .desired_width(inside.width())
+            .min_size(inside.size());
+        let response = child.put(inside, edit);
+        if response.has_focus() {
+            paint::ring(ui, self.look, rect, self.radius);
+        }
+        // The node of the editor carries name and test id
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_label(self.name);
+            node.set_author_id(self.test_id.as_str());
+            if self.invalid {
+                node.set_invalid(accesskit::Invalid::True);
+            }
+        });
+        response
     }
 }
 
@@ -112,8 +168,30 @@ pub fn page_input(
     noun: Noun,
     submit: &mut dyn FnMut(&str) -> bool,
 ) -> Option<PagerStep> {
-    // Interface only: the body comes with the implementation
-    todo!()
+    // Follow the document: scrolling changes the current page, and the box shows it
+    if state.shown != Some(value) {
+        state.shown = Some(value);
+        state.text = value.to_string();
+    }
+    // Previous, box, total, next
+    let mut step = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = paint::gap(&VD_PAGER);
+        let previous = t(&format!("ui.{}.previous", noun.word()), &[]);
+        let left = IconButton { shortcut: Some("PgUp"), ..IconButton::new(IconName::Left, &previous) };
+        if icon_button(ui, look, "pager-previous", left).clicked() {
+            step = Some(PagerStep::Previous);
+        }
+        page_box(ui, look, state, value, noun, submit);
+        // The total follows the box
+        total_label(ui, look, total);
+        let next = t(&format!("ui.{}.next", noun.word()), &[]);
+        let right = IconButton { shortcut: Some("PgDn"), ..IconButton::new(IconName::Right, &next) };
+        if icon_button(ui, look, "pager-next", right).clicked() {
+            step = Some(PagerStep::Next);
+        }
+    });
+    step
 }
 
 /// The number box.
@@ -125,12 +203,55 @@ fn page_box(
     noun: Noun,
     submit: &mut dyn FnMut(&str) -> bool,
 ) {
-    // Interface only: the body comes with the implementation
-    todo!()
+    // The box keeps its place while it shakes
+    let size = Vec2::new(px(VD_PAGEINPUT.width()), px(VD_PAGEINPUT.height()));
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let (invalid, offset) = rejection(ui, look, &mut state.rejected_at);
+    let mut stroke = border(look, &VD_PAGEINPUT);
+    if invalid {
+        stroke.color = paint::color(look, VD_PAGEINPUT_IS_INVALID.border_color());
+    }
+    // One field, centred text
+    let name = t(&format!("ui.{}.input-label", noun.word()), &[]);
+    let field = Field {
+        look,
+        test_id: TestId::from("pager-input"),
+        name: &name,
+        placeholder: "",
+        style: font_of(&VD_PAGEINPUT),
+        align: Align::Center,
+        padding: 0.0,
+        radius: paint::radius(&VD_PAGEINPUT),
+        fill: fill(look, &VD_PAGEINPUT),
+        ink: ink(look, &VD_PAGEINPUT),
+        stroke,
+        invalid,
+    };
+    let response =
+        field.show(ui, rect.translate(Vec2::new(offset, 0.0)), ui.scope_id().with("pager-input"), &mut state.text);
+    // Enter validates in the caller; a bad value shakes and the box returns to the current number
+    if response.has_focus() && take_enter(ui) {
+        if !submit(&state.text) {
+            state.rejected_at = Some(ui.input(|input| input.time));
+            state.text = value.to_string();
+            ui.ctx().request_repaint();
+        }
+    // Leaving the box drops what was typed
+    } else if response.lost_focus() {
+        state.text = value.to_string();
+    }
 }
 
 /// "/ 24"
 fn total_label(ui: &mut Ui, look: Look, total: u64) {
-    // Interface only: the body comes with the implementation
-    todo!()
+    // The count is only text
+    let color = ink(look, &VD_PAGER_TOTAL);
+    let value = t("ui.pager.total", &[("total", Param::Int(i64::try_from(total).unwrap_or(i64::MAX)))]);
+    let label = paint::line(ui, &value, font_of(&VD_PAGER_TOTAL), color);
+    // With its side margins
+    let margin = paint::px(VD_PAGER_TOTAL.margin().map(|[_, right, ..]| right));
+    let size = Vec2::new(label.size().x + 2.0 * margin, label.size().y);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().galley(rect.min + Vec2::new(margin, 0.0), label, color);
+    paint::describe(&response, &TestId::from("pager-total"), accesskit::Role::Label, &value, |_| {});
 }

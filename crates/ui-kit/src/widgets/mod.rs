@@ -47,21 +47,18 @@ pub struct TestId(Cow<'static, str>);
 
 impl TestId {
     pub fn as_str(&self) -> &str {
-        // Interface only: the body comes with the implementation
-        todo!()
+        &self.0
     }
 }
 
 impl From<&'static str> for TestId {
     fn from(id: &'static str) -> Self {
-        // Interface only: the body comes with the implementation
-        todo!()
+        Self(Cow::Borrowed(id))
     }
 }
 
 impl From<String> for TestId {
     fn from(id: String) -> Self {
-        // Interface only: the body comes with the implementation
-        todo!()
+        Self(Cow::Owned(id))
     }
 }

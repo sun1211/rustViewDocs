@@ -46,36 +46,114 @@ pub struct ZoomChoice {
 
 /// Fit width, fit page and actual size as menu entries.
 pub fn fit_choices(fit: FitMode) -> Vec<ZoomChoice> {
-    // Interface only: the body comes with the implementation
-    todo!()
+    // The labels come from the catalog
+    let choice =
+        |id: &str, key: &str, checked, event| ZoomChoice { id: id.to_owned(), label: t(key, &[]), checked, event };
+    // Actual size is an action, not a mode, so it is never checked
+    vec![
+        choice("fit-width", "ui.fit.width", fit == FitMode::Width, ZoomEvent::Fit(FitMode::Width)),
+        choice("fit-page", "ui.fit.page", fit == FitMode::Page, ZoomEvent::Fit(FitMode::Page)),
+        choice("actual", "ui.zoom.actual", false, ZoomEvent::Zoom(f64::from(1_u8))),
+    ]
 }
 
 /// The entries of the zoom dropdown: the presets and, when merged, the fit options.
 pub fn zoom_choices(zoom: f64, fit: FitMode, merge_fit: bool) -> Vec<ZoomChoice> {
-    // Interface only: the body comes with the implementation
-    todo!()
+    let presets = ZOOM_PRESET_PERCENTS.map(|percent| {
+        let value = f64::from(percent) / f64::from(100_u8);
+        // A preset is checked only when the zoom is fixed and equal to it
+        let within = f64::from(CHECKED_WITHIN_PERMILLE) / f64::from(1000_u16);
+        let checked = fit == FitMode::None && (zoom - value).abs() < within;
+        // `String(value)` of the fraction: "0.5", "1", "1.25"
+        ZoomChoice { id: format!("zoom-{value}"), label: format!("{percent}%"), checked, event: ZoomEvent::Zoom(value) }
+    });
+    let mut choices = presets.to_vec();
+    if merge_fit {
+        choices.extend(fit_choices(fit));
+    }
+    choices
 }
 
 /// The button that opens a dropdown: a label and a chevron.
 fn select_trigger(ui: &mut Ui, look: Look, test_id: TestId, label: &str, name: &str) -> Response {
-    // Interface only: the body comes with the implementation
-    todo!()
+    // Text, gap and chevron between the paddings
+    let color = ink(look, &VD_SELECT);
+    let text = paint::line(ui, label, font_of(&VD_SELECT), color);
+    let [_, right, _, left] = VD_SELECT.padding().unwrap_or_default();
+    let glyph = px(VD_SELECT_ICON.width());
+    let width = left + text.size().x + paint::gap(&VD_SELECT) + glyph + right;
+    let sense = if ui.is_enabled() { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, px(VD_SELECT.height())), sense);
+    // Hover and an open menu both tint the button
+    let open = Popup::is_id_open(ui.ctx(), Popup::default_response_id(&response));
+    let corner = paint::radius(&VD_SELECT);
+    let body = if open {
+        fill(look, &VD_SELECT_IS_EXPANDED)
+    } else if response.hovered() {
+        fill(look, &VD_SELECT_HOVER)
+    } else {
+        fill(look, &VD_SELECT)
+    };
+    ui.painter().rect_filled(rect, corners(corner, rect.height()), body);
+    // The label, then the chevron
+    let text_width = text.size().x;
+    ui.painter().galley(Pos2::new(rect.min.x + left, rect.center().y - text.size().y / 2.0), text, color);
+    let at = Pos2::new(rect.min.x + left + text_width + paint::gap(&VD_SELECT), rect.center().y - glyph / 2.0);
+    let chevron = Rect::from_min_size(at, Vec2::splat(glyph));
+    icons::paint(ui.painter(), chevron, glyph, ink(look, &VD_SELECT_ICON), IconName::Down);
+    // Ring and node come last
+    paint::focus_ring(ui, look, &response, corner);
+    paint::describe(&response, &test_id, accesskit::Role::Button, name, |node| {
+        node.set_has_popup(accesskit::HasPopup::Menu);
+        node.set_expanded(open);
+        node.set_value(label);
+    });
+    response
 }
 
 /// The dropdown panel of a trigger; a choice closes it.
 fn choice_popover(look: Look, trigger: &Response, choices: &[ZoomChoice]) -> Option<ZoomEvent> {
-    // Interface only: the body comes with the implementation
-    todo!()
+    // The list opens at the left edge of its trigger
+    popover(trigger, true, |ui| {
+        let rows: Vec<Choice<'_>> =
+            choices.iter().map(|c| Choice { id: &c.id, label: &c.label, checked: c.checked }).collect();
+        // Choosing applies and closes
+        let index = choice_menu(ui, look, &rows)?;
+        ui.close();
+        choices.get(index).map(|c| c.event)
+    })
+    .flatten()
 }
 
 /// Zoom out, the percentage dropdown, zoom in.
 pub fn zoom_control(ui: &mut Ui, look: Look, props: ZoomControl<'_>) -> Option<ZoomEvent> {
-    // Interface only: the body comes with the implementation
-    todo!()
+    let mut event = None;
+    // Buttons step through the same zoom steps as the keyboard
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = paint::gap(&VD_ZOOM);
+        let out = t("ui.zoom.out", &[]);
+        let minus = IconButton { shortcut: Some("Ctrl –"), ..IconButton::new(IconName::Minus, &out) };
+        if icon_button(ui, look, "zoom-out", minus).clicked() {
+            event = Some(ZoomEvent::Out);
+        }
+        // The dropdown applies a choice and closes
+        let name = t("ui.zoom.level", &[]);
+        let trigger = select_trigger(ui, look, TestId::from("zoom-level"), props.label, &name);
+        let choices = zoom_choices(props.zoom, props.fit, props.merge_fit);
+        event = choice_popover(look, &trigger, &choices).or(event);
+        // Zoom in closes the group
+        let zoom_in = t("ui.zoom.in", &[]);
+        let plus = IconButton { shortcut: Some("Ctrl +"), ..IconButton::new(IconName::Plus, &zoom_in) };
+        if icon_button(ui, look, "zoom-in", plus).clicked() {
+            event = Some(ZoomEvent::In);
+        }
+    });
+    event
 }
 
 /// Fit width, fit page or actual size (Word and PowerPoint only).
 pub fn fit_dropdown(ui: &mut Ui, look: Look, fit: FitMode) -> Option<ZoomEvent> {
-    // Interface only: the body comes with the implementation
-    todo!()
+    let label = t("ui.fit.label", &[]);
+    let trigger = select_trigger(ui, look, TestId::from("fit-dropdown"), &label, &label);
+    choice_popover(look, &trigger, &fit_choices(fit))
 }

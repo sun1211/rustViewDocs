@@ -2,8 +2,8 @@
 //! that the design sheet does not have. They are not part of [`super::RULES`], which `[F-UI-17]` compares with the
 //! design file.
 
-use super::{Decl, Len, Paint, Rule};
-use crate::theme::{ColorToken, RADIUS_PILL, STATUSBAR_H, Z_POPOVER};
+use super::{Decl, Len, Line, LineStyle, Paint, Rule};
+use crate::theme::{ColorToken, RADIUS_PILL, RADIUS_XS, STATUSBAR_H, Z_POPOVER};
 
 /// `.vd-btn[disabled]`
 pub const VD_BTN_DISABLED: Rule =
@@ -65,6 +65,16 @@ pub const VD_TOASTZONE: Rule = Rule {
 
 /// The place of the go-to popover (inline style of `bars.tsx` `GoToPopover`)
 pub const VD_GOTO_POPOVER: Rule = Rule { selector: ".vd-popover[goto]", decls: &[Decl::Top(Len::Px(8.0))] };
+
+/// The unticked square of `.vd-check input`: the browser draws it, so it is given the input border of the design
+pub const VD_CHECK_BOX: Rule = Rule {
+    selector: ".vd-check input[box]",
+    decls: &[
+        Decl::Radius([RADIUS_XS, RADIUS_XS, RADIUS_XS, RADIUS_XS]),
+        Decl::Border(Some(Line { width: 1.0, style: LineStyle::Solid, paint: Paint::Token(ColorToken::BorderStrong) })),
+        Decl::Background(Paint::Token(ColorToken::Topbar)),
+    ],
+};
 
 /// The eye of the badge (`view-only-badge.tsx`, `size={12}`)
 pub const VD_BADGE_ICON: Rule =
