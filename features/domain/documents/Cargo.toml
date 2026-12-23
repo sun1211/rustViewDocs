@@ -5,10 +5,16 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+# The screens of this feature; only apps/viewdocs turns it on (ARCHITECTURE §5.2)
+ui = ["dep:eframe", "dep:vd-ui-kit"]
+
 [lints]
 workspace = true
 
 [dependencies]
+eframe = { workspace = true, optional = true }
+vd-ui-kit = { path = "../../../crates/ui-kit", optional = true }
 vd-contracts = { path = "../../../crates/contracts" }
 vd-formats = { path = "../../../libs/formats" }
 vd-kernel = { path = "../../../crates/kernel" }
@@ -20,6 +26,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+egui_kittest = { workspace = true, features = ["wgpu"] }
 vd-platform = { path = "../../../crates/platform", features = ["fake"] }
 vd-engine = { path = "../../../engine/engine" }
 vd-feature-engine = { path = "../engine" }
@@ -28,3 +35,8 @@ vd-feature-recents = { path = "../../core/recents" }
 vd-feature-settings = { path = "../../core/settings" }
 vd-ipc = { path = "../../../libs/ipc" }
 vd-test-support = { path = "../../../crates/test-support" }
+
+# The screen, without a window
+[[test]]
+name = "ui"
+required-features = ["ui"]

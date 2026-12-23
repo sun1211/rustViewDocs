@@ -525,3 +525,8 @@ pub const SPIN_ARC_STEPS: u8 = 12;
 pub const SPIN_FRAME_MS: u32 = 33;
 /// The coloured part of a spinner: one side of four.
 pub const SPIN_PART: f32 = 0.25;
+/// The window when it opens, and the smallest it can be made (ARCHITECTURE §9.1).
+pub const WINDOW_SIZE: [f32; 2] = [1280.0, 860.0];
+pub const WINDOW_MIN_SIZE: [f32; 2] = [480.0, 360.0];
+/// A search hit is shown this part of the viewport below its top (`$SRC` `scrollTargetFor`).
+pub const THIRDS: f64 = 3.0;

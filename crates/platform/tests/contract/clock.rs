@@ -62,3 +62,28 @@ fn the_native_local_time_is_the_system_time_in_some_zone() {
     let is_zone = |utc: i64| (minutes(local) - utc) % 15 == 0 && (minutes(local) - utc).abs() <= 14 * 60;
     assert!(is_zone(before) || is_zone(after), "{local:?}");
 }
+
+#[test]
+fn a_moment_is_shown_in_the_time_where_the_user_is() {
+    let clock = StdClock::new();
+    let since_2000 = |ms: i64| ms / 60_000 - 946_684_800 / 60;
+    // 2001-09-09 and 2023-11-14: summer and winter, so a zone with summer time has two offsets here
+    for (at_ms, year) in [(1_000_000_000_000, 2001), (1_700_000_000_000, 2023)] {
+        let local = clock.local_at(at_ms);
+        let offset = minutes(local) - since_2000(at_ms);
+        assert_eq!(local.year, year);
+        assert!(offset % 15 == 0 && offset.abs() <= 14 * 60, "{local:?}");
+    }
+    // This moment is the local time of now; a minute may end between the two questions
+    let now = i64::try_from(clock.now_ms()).unwrap();
+    assert!((minutes(clock.local()) - minutes(clock.local_at(now))).abs() <= 1);
+}
+
+#[test]
+fn a_moment_beyond_the_calendar_of_the_system_is_no_crash() {
+    // A damaged settings file can hold any number
+    let clock = StdClock::new();
+    for at_ms in [i64::MIN, -62_135_596_800_001, i64::MAX] {
+        clock.local_at(at_ms);
+    }
+}

@@ -18,6 +18,7 @@ use super::draw::{
 use super::layout::{BarNode, bar, split};
 use super::{Look, TestId};
 use crate::icons::{IconName, paint};
+use crate::repaint::{Reason, repaint};
 use crate::style::app::{FORMULA_GRIP, ICON_SMALL};
 use crate::style::{
     VD_CELLBAR, VD_CELLBAR_ADDR, VD_CELLBAR_FORMULA, VD_CELLBAR_FX, VD_CELLBAR_IS_OPEN,
@@ -66,7 +67,7 @@ fn keep_open(ui: &Ui, kept: Id, before: Open, next: Open) {
     if next != before {
         // The bar has another height in the next frame
         ui.data_mut(|data| data.insert_temp(kept, next));
-        ui.ctx().request_repaint();
+        repaint(ui.ctx(), Reason::Changed);
     }
 }
 

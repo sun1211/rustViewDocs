@@ -68,6 +68,7 @@ pub use zoom::{ZOOM_PRESETS, Zoom, ZoomEvent, fit_choices, render_fit_dropdown, 
 use vd_kernel::i18n::{Param, t};
 use vd_viewer_model::Arg;
 
+use crate::style::app::{VD_TEXT_SELECTION, WHEEL_ZOOM_SPEED};
 use crate::theme::AppTheme;
 
 /// How every widget looks at the moment.
@@ -78,10 +79,21 @@ pub struct Look {
     pub reduced_motion: bool,
 }
 
-/// Takes away what `egui` adds to scroll areas and the design does not have: the shade at the end of a list. Called once
-/// for a window, before its first frame.
+/// Takes away what `egui` has and the design does not: the shade at the end of a list, its own blue for selected text, and
+/// a zoom of the whole window. Called once for a window, before its first frame.
 pub fn prepare_context(ctx: &eframe::egui::Context) {
-    ctx.all_styles_mut(|style| style.spacing.scroll.fade.strength = 0.0);
+    // One colour in both themes, as on a page
+    let look = Look { theme: AppTheme::Light, reduced_motion: false };
+    let selection = css::Css::new(&[&VD_TEXT_SELECTION]).fill(look);
+    ctx.all_styles_mut(|style| {
+        style.spacing.scroll.fade.strength = 0.0;
+        style.visuals.selection.bg_fill = selection;
+    });
+    ctx.options_mut(|options| {
+        // The app has its own zoom; `egui` would enlarge the buttons as well
+        options.zoom_with_keyboard = false;
+        options.input_options.scroll_zoom_speed = WHEEL_ZOOM_SPEED;
+    });
 }
 
 /// The messages of the app for the helpers of `vd-viewer-model`, which know no catalog.

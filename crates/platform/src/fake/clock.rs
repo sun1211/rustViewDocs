@@ -42,4 +42,8 @@ impl Clock for FakeClock {
     fn local(&self) -> CivilDateTime {
         FAKE_LOCAL
     }
+
+    fn local_at(&self, _at_ms: i64) -> CivilDateTime {
+        FAKE_LOCAL
+    }
 }

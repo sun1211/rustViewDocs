@@ -9,6 +9,8 @@ mod jobs;
 mod opening;
 mod paths;
 mod tabs;
+#[cfg(feature = "ui")]
+pub mod ui;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};

@@ -16,7 +16,7 @@ use vd_viewer_model::viewport::{
 
 use crate::painter::{Picture, exact_rect, fit_rect, multiply_tint, paint_picture, paint_tinted, snap_to_pixel};
 use crate::style::app::{
-    NO_ZOOM, TILE_MARGIN, TILE_SCROLL_STEP, VD_OVERLAY_CUR, VD_OVERLAY_HIT, VD_PAGEBOX, VD_PAGEBOX_FAILED,
+    NO_ZOOM, THIRDS, TILE_MARGIN, TILE_SCROLL_STEP, VD_OVERLAY_CUR, VD_OVERLAY_HIT, VD_PAGEBOX, VD_PAGEBOX_FAILED,
     VD_PAGEBOX_PENDING, VD_TEXT_SELECTION,
 };
 use crate::widgets::css::Css;
@@ -34,6 +34,15 @@ pub struct ScrollRequest {
     /// CSS px below the top of the page, for a search hit.
     pub offset_css: Option<f64>,
     pub smooth: bool,
+}
+
+impl ScrollRequest {
+    /// To a place in the content, in CSS px from its top, in a list of this height. `None` when no page is placed.
+    pub fn to_top(layout: &PagedLayout, top_css: f64, height_css: f64, nonce: u64, smooth: bool) -> Option<Self> {
+        let page = layout.pages.first()?;
+        // A request inside a page puts its point a third below the upper edge, so that much is added here
+        Some(Self { page: page.index, nonce, offset_css: Some(top_css - page.rect.y + height_css / THIRDS), smooth })
+    }
 }
 
 /// The pages of one document at one zoom.

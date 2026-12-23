@@ -1,7 +1,7 @@
 //! `cargo xtask ui-rule`: RULES §2.1 rule 5. In a `render_*` function every `if` branch and `match` arm only calls one
 //! `render_*` function or pushes one intent; decisions live in named view-model functions.
 //! A widget or screen file also holds no colour or size literal: those come from `ui-kit::theme` and `ui-kit::style`
-//! (ARCHITECTURE §21.2).
+//! (ARCHITECTURE §21.2). It asks for a frame only with a reason (§16.1 RS3): through `ui-kit::repaint` or after a time.
 
 use syn::spanned::Spanned;
 use syn::visit::Visit;
@@ -110,13 +110,17 @@ pub fn check(source: &str) -> Result<Vec<String>, String> {
     Ok(functions.findings)
 }
 
+/// Files of `ui-kit` that are neither a widget nor a table.
+const SPECIAL: &[&str] = &["icons/path.rs", "repaint.rs"];
+
 /// Whether a file (path from the workspace root, `/` separated) is a widget or screen: the `ui-kit` and `shell` crates
-/// and the `ui` module of a feature. The token and style tables hold the literals, and `icons/path.rs` is curve maths.
+/// and the `ui` module of a feature. The token and style tables hold the literals, `icons/path.rs` is curve maths, and
+/// `repaint.rs` is the one place that asks for a frame at once.
 pub fn is_widget_or_screen(path: &str) -> bool {
     // The two UI crates, without the places that define the values
     let in_ui_kit = path
         .strip_prefix("crates/ui-kit/src/")
-        .is_some_and(|file| !file.starts_with("theme/") && !file.starts_with("style/") && file != "icons/path.rs");
+        .is_some_and(|file| !file.starts_with("theme/") && !file.starts_with("style/") && !SPECIAL.contains(&file));
     let in_shell = path.starts_with("crates/shell/src/");
     // A feature draws only in its `ui` module (§5.2)
     let in_feature_ui = path.starts_with("features/") && (path.ends_with("/src/ui.rs") || path.contains("/src/ui/"));
@@ -128,7 +132,7 @@ const SIZE_TYPES: &[&str] = &["Margin", "CornerRadius", "Shadow", "Stroke"];
 /// Methods whose integer argument is a size.
 const SIZE_METHODS: &[&str] = &["corner_radius", "inner_margin", "outer_margin", "rounding"];
 
-/// Walks a widget or screen file for colour and size literals.
+/// Walks a widget or screen file for colour and size literals and for frames without a reason.
 struct Literals {
     findings: Vec<String>,
 }
@@ -250,6 +254,12 @@ impl<'ast> Visit<'ast> for Literals {
     }
 
     fn visit_expr_method_call(&mut self, node: &'ast syn::ExprMethodCall) {
+        // A frame needs a reason (§16.1 RS3)
+        if node.method == "request_repaint" || node.method == "request_repaint_of" {
+            let line = node.method.span().start().line;
+            self.findings
+                .push(format!("{line}: a bare {}(): use ui-kit::repaint, which names the reason", node.method));
+        }
         // `inner_margin(8)` converts the integer into points
         if SIZE_METHODS.iter().any(|m| node.method == m) {
             node.args.iter().for_each(|arg| self.integers(arg));
