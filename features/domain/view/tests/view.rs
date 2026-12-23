@@ -305,6 +305,27 @@ fn two_quick_changes_both_count() {
 }
 
 #[test]
+fn a_change_between_the_answer_and_the_refresh_keeps_the_one_before() {
+    let word = FakePaged::word(3);
+    let mut app = App::seen(&word);
+    let doc = app.doc;
+    let change = |patch| CommandRequest::of::<Change>(ChangeParams { doc, patch });
+    // Many times, because the answer has to be there when the next change comes, and nothing tells when it is
+    for round in 0..40 {
+        let theme = if round % 2 == 0 { PaperTheme::Sepia } else { PaperTheme::Dark };
+        let told = word.recorded.word_views().len();
+        app.k.kernel.dispatch(change(paper(theme)), vd_contracts::Origin::Ui).unwrap();
+        // The engine has it; its answer follows at once
+        while word.recorded.word_views().len() == told {
+            std::thread::yield_now();
+        }
+        (0..500).for_each(|_| std::thread::yield_now());
+        app.change(ViewPatch::default()).unwrap();
+        assert_eq!(app.document().view.unwrap().paper, theme, "round {round}");
+    }
+}
+
+#[test]
 fn a_view_that_cannot_be_laid_out_is_said() {
     let word = FakePaged::word(3);
     let mut app = App::seen(&word);
