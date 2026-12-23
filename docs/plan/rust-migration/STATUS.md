@@ -37,7 +37,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P2-08 | Formula engine, conditional formats, sheet objects (charts, images, shapes, notes) | any | M | P2-07 | A5.4 A17.3 R:engine | CLOSED 9357234 |
 | P3-01 | PDF syntax, repair, filters, CCITT, security | any | M | P2-01, P1-03 | A5.4 A7.1 R:engine | CLOSED a0b56da |
 | P3-02 | PDF font programs: CFF, Type 1, CMaps, encodings | any | S | P1-05, P3-01 | A5.4 R:engine | CLOSED ec38bc2 |
-| P3-03 | PDF render: interpreter, colour, images, shadings, display list, rasteriser | any | M | P3-02 | A5.4 A12 A17.3 R:engine | IN-PROGRESS |
+| P3-03 | PDF render: interpreter, colour, images, shadings, display list, rasteriser | any | M | P3-02 | A5.4 A12 A17.3 R:engine | CLOSED 643bb4c |
 | P3-04 | PDF text, find, outline, links, hostile files | any | M | P3-03 | A5.4 A12 A17.3 R:engine | TODO |
 | P3-05 | Vector (VectorCraft) | any | M | P3-03 | A5.4 A17.3 R:engine | TODO |
 | P3-06 | Design (FigCraft) | any | M | P3-05 | A5.4 A17.3 R:engine | TODO |
