@@ -298,6 +298,6 @@ Port from: `src/services/{indexing-service,hybrid-search-service}.ts`, `apps/des
 
 ## Phase gate
 
-- [ ] `plan.py cases` of P4-01…P4-14 all ported and passing (318).
-- [ ] Every `ViewerApi` method is in a Handoff as "command / job / selector `<id>`" or "not needed: <reason>".
+- [x] `plan.py cases` of P4-01…P4-14 all ported and passing (318).
+- [x] Every `ViewerApi` method is in a Handoff as "command / job / selector `<id>`" or "not needed: <reason>".
 - [ ] CI on 3 OSes (README Q2).
