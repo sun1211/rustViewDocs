@@ -8,6 +8,9 @@ use vd_contracts::{EngineError, OpenLimits, VectorHandle};
 use vd_engine_base::fonts::db::FontDb;
 use vd_engine_base::image::PictureCache;
 
+use crate::handle::create_vector_handle;
+use crate::read::read_vector_file;
+
 /// What a document shares with its engine.
 #[derive(Clone)]
 pub struct VectorDeps {
@@ -21,5 +24,7 @@ pub struct VectorDeps {
 /// # Errors
 /// A damaged document, a newer file version or a limit.
 pub fn open_vector(bytes: &[u8], limits: &OpenLimits, deps: VectorDeps) -> Result<Box<dyn VectorHandle>, EngineError> {
-    todo!("interface only")
+    // The whole model is read here; artboards are lowered on first use
+    let doc = read_vector_file(bytes, limits)?;
+    Ok(create_vector_handle(doc, limits, deps))
 }
