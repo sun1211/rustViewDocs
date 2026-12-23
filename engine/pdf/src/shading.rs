@@ -41,7 +41,8 @@ struct Common {
     background: Option<Rgb>,
 }
 
-/// Parses a shading dictionary (or stream, for meshes). `None` when it cannot be drawn.
+/// Parses a shading dictionary (or stream, for meshes). `None` when it cannot be drawn. `in_pattern` says that a
+/// shading pattern uses it: only then its /Background is painted.
 ///
 /// # Errors
 /// A typed error from loading the shading's objects.
@@ -49,6 +50,7 @@ pub fn parse_shading(
     doc: &PdfDocument,
     obj: &PdfObj,
     resources: Option<&PdfDict>,
+    in_pattern: bool,
 ) -> Result<Option<Shading>, EngineError> {
     let o = doc.resolve(obj)?;
     // Streams are dictionaries too
@@ -61,9 +63,8 @@ pub fn parse_shading(
     }
     let fn_obj = entry(d, "Function");
     let function = if fn_obj.is_null() { None } else { parse_function(doc, fn_obj)? };
-    // The background is in the shading's colour space. As in $SRC it is painted for the sh operator too, which
-    // ISO 32000-2 rules out (/Background of a shading dictionary)
-    let background = numbers(doc, d, "Background")?.filter(|b| b.len() >= cs.n).map(|b| cs.to_rgb(&b));
+    // The background is in the shading's colour space. The sh operator ignores it; $SRC paints it (README §4, L3)
+    let background = numbers(doc, d, "Background")?.filter(|b| in_pattern && b.len() >= cs.n).map(|b| cs.to_rgb(&b));
     let bbox = numbers(doc, d, "BBox")?.filter(|b| b.len() >= 4).map(|b| {
         let (x0, y0, x1, y1) = (at(&b, 0), at(&b, 1), at(&b, 2), at(&b, 3));
         [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)]

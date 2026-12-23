@@ -703,7 +703,7 @@ impl<'c, 'a> Interpreter<'c, 'a> {
         // The pattern matrix is relative to the stream's default space
         let pattern = self.ctx.doc.resolve(&self.gs.fill.pattern)?;
         let Some(d) = pattern.as_dict() else { return Ok(None) };
-        let shading = parse_shading(self.ctx.doc, entry(d, "Shading"), self.resources.as_deref())?;
+        let shading = parse_shading(self.ctx.doc, entry(d, "Shading"), self.resources.as_deref(), true)?;
         let Some(shading) = shading else { return Ok(None) };
         Ok(Some((shading, multiply(&self.matrix_of(d)?, &self.pattern_base))))
     }
@@ -712,7 +712,7 @@ impl<'c, 'a> Interpreter<'c, 'a> {
     fn shade_op(&mut self, a: &[PdfObj]) -> Result<(), EngineError> {
         // An unknown or unusable shading draws nothing
         let object = self.lookup("Shading", name_of(a, 0))?;
-        if let Some(shading) = parse_shading(self.ctx.doc, &object, self.resources.as_deref())? {
+        if let Some(shading) = parse_shading(self.ctx.doc, &object, self.resources.as_deref(), false)? {
             let matrix = self.gs.ctm;
             self.push(false, OpKind::Shade { shading, matrix });
         }
