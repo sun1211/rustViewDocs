@@ -11,3 +11,10 @@
         clippy::panic
     )
 )]
+
+pub mod color;
+pub mod json;
+pub mod model;
+mod open;
+
+pub use open::{VectorDeps, open_vector};
