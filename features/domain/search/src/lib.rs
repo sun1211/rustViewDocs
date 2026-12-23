@@ -107,6 +107,7 @@ impl Feature for SearchFeature {
     }
 
     fn install(&self, installer: &mut Installer) -> Result<(), InstallError> {
+        // At rest: no document is known and none is read
         installer.slice(Search {
             documents: Vec::new(),
             revision: 0,
@@ -118,6 +119,7 @@ impl Feature for SearchFeature {
             index: Arc::default(),
             limits: self.0,
         })?;
+        // The commands
         reading::install(installer)?;
         ask::install(installer)?;
         // A document that is closed frees its passages; the others are read when search is in use

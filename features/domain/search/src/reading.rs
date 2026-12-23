@@ -45,6 +45,7 @@ fn add(ctx: &mut Ctx<'_>, doc: DocId) -> Result<(), CommandError> {
     if ctx.slice::<Search>()?.documents.iter().any(|known| known.doc == doc) {
         return Ok(());
     }
+    // It waits for its turn
     ctx.slice_mut::<Search>()?.documents.push(Known { doc, name, state: IndexState::Pending });
     changed(ctx)
 }
@@ -59,11 +60,13 @@ fn changed(ctx: &mut Ctx<'_>) -> Result<(), CommandError> {
 fn go_on(ctx: &mut Ctx<'_>) -> Result<(), CommandError> {
     let search = ctx.slice::<Search>()?;
     let is_busy = search.documents.iter().any(|known| known.state == IndexState::Indexing);
+    // The first that waits
     let next = search.documents.iter().find(|known| known.state == IndexState::Pending).filter(|_| !is_busy);
     let Some(doc) = next.map(|known| known.doc) else { return Ok(()) };
     let (index, limits) = (search.index.clone(), search.limits);
     let Some(document) = ctx.slice::<OpenDocuments>()?.get(doc).cloned() else { return Ok(()) };
     set(ctx, doc, IndexState::Indexing)?;
+    // The job gets the document and never its path
     let source = Source { doc, name: document.name.clone(), kind: document.kind, handle: document.handle.clone() };
     let run = move |env: &JobEnv<'_>| {
         // While a page is waiting for this document, reading waits too, but never for long

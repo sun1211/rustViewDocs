@@ -62,9 +62,11 @@ fn is_open(ctx: &Ctx<'_>, doc: DocId) -> Result<(), CommandError> {
 /// Asks the question that stands once more, after a pause; the one on its way is given up.
 pub(crate) fn again(ctx: &mut Ctx<'_>) -> Result<(), CommandError> {
     let search = ctx.slice_mut::<Search>()?;
+    // The palette is closed
     if search.asked.is_none() {
         return Ok(());
     }
+    // Shown at once, because the pause belongs to the search
     search.is_searching = true;
     ctx.cancel_job(&JobKey(KEY.into()));
     ctx.schedule(KEY, TYPING_PAUSE, CommandRequest::of::<Run>(()));
@@ -72,6 +74,7 @@ pub(crate) fn again(ctx: &mut Ctx<'_>) -> Result<(), CommandError> {
 }
 
 fn rest(ctx: &mut Ctx<'_>) -> Result<(), CommandError> {
+    // An answer that comes later would open the results again
     ctx.cancel_job(&JobKey(KEY.into()));
     ctx.cancel_timer(KEY);
     ctx.slice_mut::<Search>()?.rest();
@@ -128,6 +131,7 @@ impl Command for Run {
         }
         let scope = doc.map_or(SearchScope::All, |doc| SearchScope::Document { doc_id: doc.0.to_string() });
         let request = SearchRequest { query, scope, limit: Some(limit), offset: None, candidate_limit: None };
+        // As many as are shown, always from the first: the index may have grown
         let run = move |env: &JobEnv<'_>| {
             let answer = index.search(&request, &documents, &limits, env.cancel).ok();
             CommandRequest::of::<Answered>(AnsweredParams { answer })
@@ -142,6 +146,7 @@ impl Command for Run {
 fn answer(ctx: &mut Ctx<'_>, answer: Option<SearchResponse>) -> Result<(), CommandError> {
     let search = ctx.slice_mut::<Search>()?;
     (search.is_searching, search.has_failed) = (false, answer.is_none());
+    // Shared, because the state is copied with every command
     search.answer = answer.map(Arc::new);
     Ok(())
 }
@@ -209,6 +214,7 @@ pub(crate) fn suggest(ctx: &mut Ctx<'_>, doc: DocId) -> Result<(), CommandError>
     if query.trim().is_empty() {
         return Ok(());
     }
+    // The words are read on a pool thread, as they may be very many
     let index = ctx.slice::<Search>()?.index.clone();
     let run = move |_: &JobEnv<'_>| {
         let words = index.suggest(doc, &query);

@@ -64,6 +64,7 @@ impl SharedHandle {
 
     /// The document, when no other job uses it. Waits for the engine: only jobs may call it, never the UI thread.
     pub fn lock(&self) -> MutexGuard<'_, EngineDocument> {
+        // Counted only until it is this one's turn
         self.0.waiting.fetch_add(1, Ordering::SeqCst);
         let document = self.0.document.lock().unwrap_or_else(PoisonError::into_inner);
         self.0.waiting.fetch_sub(1, Ordering::SeqCst);

@@ -173,6 +173,7 @@ impl SearchIndex {
                 ..HybridSearchOptions::default()
             },
         )?;
+        // Counted under the same lock, so that it fits the hits
         let coverage = inner.coverage(documents, &request.scope);
         // The rest needs only the hits of this page
         drop(inner);
@@ -199,6 +200,7 @@ impl SearchIndex {
 impl Inner {
     /// How far the documents of a scope were read, in the order they came.
     fn coverage(&self, documents: &[Known], scope: &SearchScope) -> Vec<DocumentCoverage> {
+        // Only what was asked about
         let is_asked = |known: &&Known| match scope {
             SearchScope::All => true,
             SearchScope::Document { doc_id } => *doc_id == segment(known.doc),
@@ -216,6 +218,7 @@ impl Inner {
                 truncated: progress.truncated,
             }
         };
+        // The order of the tabs
         documents.iter().filter(is_asked).map(of).collect()
     }
 }
@@ -235,6 +238,7 @@ fn to_hit(hit: HybridHit<ChunkMeta>, highlight: &HashSet<String>, typed: &HashSe
         (location, ..) => location,
     };
     let matched_by = matched_signals(&hit.ranks);
+    // Everything the list needs, so that it never asks the index again
     SearchHit {
         id: hit.id,
         doc_id: subject.doc_id,
@@ -280,6 +284,7 @@ impl Reader<'_> {
             EngineDocument::Slides(handle) => handle.slide_count(),
             EngineDocument::Sheet(_) => 0,
         };
+        // By kind: each has its own idea of a unit
         match self.source.kind {
             DocumentKind::Sheet => self.sheets(),
             DocumentKind::Slides => self.slides(count),
@@ -302,6 +307,7 @@ impl Reader<'_> {
         let (source, limits) = (self.source, &self.rules.limits);
         let length = text.encode_utf16().count() as u64;
         self.index.update(self.rules, |inner| {
+            // Counted and added under one lock
             let id = segment(source.doc);
             let progress = inner.progress.entry(source.doc).or_default();
             let is_full = inner.index.segment_size(&id) >= limits.max_chunks_per_document as usize;
@@ -311,6 +317,7 @@ impl Reader<'_> {
                 return Err(Stop::Limit);
             }
             progress.chars += length;
+            // Everything a filter or a result needs is kept with the passage
             let Place { location, part, title, sheet, cells } = place;
             let subject = ChunkSubject {
                 doc_id: id.clone(),
@@ -328,6 +335,7 @@ impl Reader<'_> {
     /// `units` more were read, or could not be. Then the limit on time, and the turn of others.
     fn tick(&mut self, units: u64, is_failed: bool) -> Result<(), Stop> {
         let failed = if is_failed { units } else { 0 };
+        // Failed units count as read, or the progress would never end
         self.progress(|progress| {
             progress.done += units;
             progress.failed += failed;
@@ -347,9 +355,11 @@ impl Reader<'_> {
 
     /// Pages of placed text: runs become lines, lines become passages.
     fn pages(&mut self, count: u32) -> Result<(), Stop> {
+        // One unit is a page
         self.expect(u64::from(count))?;
         for index in 0..count {
             let runs = self.runs(index);
+            // A long page is several passages, all with its number
             for text in pack_text(&assemble_page_lines(&runs), MAX_CHUNK_CHARS) {
                 let location = ChunkLocation::Page { index };
                 self.add(text, Place { location, part: ChunkPart::Body, title: None, sheet: None, cells: None })?;
@@ -362,6 +372,7 @@ impl Reader<'_> {
     /// The text of a page or slide; the handle is held no longer than this takes.
     fn runs(&self, index: u32) -> Vec<TextRun> {
         match &*self.source.handle.lock() {
+            // Every kind with pages answers in the same way
             EngineDocument::Word(handle) => handle.text_runs(index),
             EngineDocument::Pdf(handle) => handle.text_runs(index),
             // Artboards and screens
@@ -374,6 +385,7 @@ impl Reader<'_> {
 
     /// Slides with their notes and comments. Hidden ones too, as in the find of one document.
     fn slides(&mut self, count: u32) -> Result<(), Stop> {
+        // One unit is a slide
         self.expect(u64::from(count))?;
         for index in 0..count {
             let info = match &*self.source.handle.lock() {
@@ -394,6 +406,7 @@ impl Reader<'_> {
                     self.add(chunk.text, Place { location, part: chunk.part, title, sheet: None, cells: None })?;
                 }
             }
+            // A slide that cannot be read is skipped
             self.tick(1, is_failed)?;
         }
         Ok(())
@@ -420,6 +433,7 @@ impl Reader<'_> {
             sized.push((index, name, geometry.map_err(|_| Stop::Failed)?));
         }
         self.expect(sized.iter().map(|(.., geometry)| u64::from(geometry.used_rows)).sum())?;
+        // In the order of the tabs
         for (index, name, geometry) in &sized {
             self.sheet(*index, name, geometry)?;
         }
@@ -427,6 +441,7 @@ impl Reader<'_> {
     }
 
     fn sheet(&mut self, sheet: u32, name: &str, geometry: &SheetGeometry) -> Result<(), Stop> {
+        // A passage of this sheet, at this cell
         let place = |row, col, cells| Place {
             location: ChunkLocation::Cell { sheet, row, col },
             part: ChunkPart::Body,
@@ -447,6 +462,7 @@ impl Reader<'_> {
         for first_row in (0..rows).step_by(band as usize) {
             let last_row = first_row.saturating_add(band).min(rows).saturating_sub(1);
             let range = CellRange { first_row, first_col: 0, last_row, last_col };
+            // The document is free again after each band
             let cells = match &*self.source.handle.lock() {
                 EngineDocument::Sheet(handle) => handle.window(sheet, range).ok(),
                 _ => None,
@@ -465,6 +481,7 @@ impl Reader<'_> {
 
 /// The cells that show something, row by row from the top. Hidden rows and columns have no place to go to.
 fn by_row(cells: Vec<CellView>, geometry: &SheetGeometry) -> BTreeMap<u32, Vec<RowCell>> {
+    // Sets, because a filter may hide very many rows
     let hidden = |list: &[u32]| list.iter().copied().collect::<HashSet<u32>>();
     let (hidden_rows, hidden_cols) = (hidden(&geometry.hidden_rows), hidden(&geometry.hidden_cols));
     let mut rows: BTreeMap<u32, Vec<RowCell>> = BTreeMap::new();
