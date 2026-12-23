@@ -575,6 +575,20 @@ mod text {
         assert_eq!((count(20_000), count(20_001)), (20_000, 20_000));
     }
 
+    // Hostile input: children count towards the same cap as their siblings
+    #[test]
+    fn f_pdf_20_caps_nested_bookmarks_with_their_siblings() {
+        // Object 200 has one child, 21, and 19,999 siblings after it: one bookmark too many.
+        // v1.0 keeps 19,999 at the top and the child
+        let mut items = vec!["<< /Title (x) /First 21 0 R /Next 201 0 R >>".to_owned()];
+        items.extend((1..20_000).map(|i| format!("<< /Title (x) /Next {} 0 R >>", 201 + i)));
+        let mut extra = vec![(20, "<< /First 200 0 R >>"), (21, "<< /Title (child) >>")];
+        extra.extend((200..).zip(items.iter().map(String::as_str)));
+        let bytes = pages(&["a"], &extra, "/Outlines 20 0 R", |_| String::new());
+        let outline = open(bytes).outline();
+        assert_eq!((outline.len(), outline[0].children.len()), (19_999, 1));
+    }
+
     // Hostile input: searching one huge name tree for many links stops at the step budget
     #[test]
     fn f_pdf_20_caps_the_work_of_name_tree_searches() {
