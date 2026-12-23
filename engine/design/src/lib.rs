@@ -11,3 +11,8 @@
         clippy::panic
     )
 )]
+
+pub mod model;
+mod open;
+
+pub use open::{DesignDeps, open_design};
