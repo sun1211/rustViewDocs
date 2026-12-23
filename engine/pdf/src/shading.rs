@@ -61,8 +61,8 @@ pub fn parse_shading(
     }
     let fn_obj = entry(d, "Function");
     let function = if fn_obj.is_null() { None } else { parse_function(doc, fn_obj)? };
-    // Optional /Background and /BBox apply to pattern fills only (the sh operator ignores the background)
-    // The background is in the shading's colour space
+    // The background is in the shading's colour space. As in $SRC it is painted for the sh operator too, which
+    // ISO 32000-2 rules out (/Background of a shading dictionary)
     let background = numbers(doc, d, "Background")?.filter(|b| b.len() >= cs.n).map(|b| cs.to_rgb(&b));
     let bbox = numbers(doc, d, "BBox")?.filter(|b| b.len() >= 4).map(|b| {
         let (x0, y0, x1, y1) = (at(&b, 0), at(&b, 1), at(&b, 2), at(&b, 3));

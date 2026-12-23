@@ -102,7 +102,7 @@ pub struct FunctionShading {
     pub color_at: ColorAt,
     /// Shading-space bounding box, if any.
     pub bbox: Option<BoxArray>,
-    /// Colour painted where the shading has no value (pattern fills only).
+    /// Colour painted where the shading has no value.
     pub background: Option<Rgb>,
 }
 
