@@ -5,28 +5,68 @@
 
 mod badge;
 mod button;
+mod cell_bar;
 mod confirm;
 pub(crate) mod css;
+mod dialogs;
+mod document_tabs;
 pub(crate) mod draw;
 mod field;
+mod layout;
 mod menu;
+mod modal;
 mod notification;
+mod palette;
+mod pill;
 mod progress;
+mod search_bar;
+mod sheet_tabs;
+mod sidebar;
+mod slide_show;
+mod states;
+mod strips;
+mod top_bar;
 mod zoom;
 
 use std::borrow::Cow;
 
 pub use badge::{FileChip, render_file_chip, render_view_only_badge};
 pub use button::{Button, IconButton, render_button, render_icon_button};
-pub use confirm::{Confirm, ConfirmDetail, ConfirmFocus, ConfirmTone, give_focus_back, render_confirm};
+pub use cell_bar::{CellBar, render_cell_bar};
+pub use confirm::{Confirm, ConfirmDetail, ConfirmFocus, ConfirmTone, render_confirm};
+pub use dialogs::{
+    DetailsEvent, DocumentDetails, PasswordEvent, render_details_dialog, render_password_dialog,
+    render_shortcuts_dialog, render_warnings_dialog, warning_lines,
+};
+pub use document_tabs::{DocumentTab, DocumentTabs, DocumentTabsEvent, render_document_tabs};
 pub use field::{
     FieldEvent, GoTo, GoToEvent, GoToNoun, Pager, PagerEvent, PagerNoun, SearchField, render_checkbox, render_go_to,
     render_page_input, render_search_field,
 };
 pub use menu::{Choice, close_popover, popover_is_open, render_choice_menu, render_more_menu, render_popover};
+pub use modal::give_focus_back;
 pub use notification::{NotificationEvent, render_notifications};
+pub use palette::{Palette, PaletteEvent, render_palette};
 pub use progress::render_loading_bar;
+pub use search_bar::{SearchBar, SearchBarEvent, render_search_bar};
+pub use sheet_tabs::{SheetStats, SheetTabs, render_sheet_list, render_sheet_tabs};
+pub use sidebar::{
+    OutlineEvent, Sidebar, SidebarContent, SidebarTab, render_outline, render_outline_filter, render_sidebar,
+    render_sidebar_tabs, sidebar_width,
+};
+pub use slide_show::{SlideGrid, SlideShowEvent, render_show_bar, render_slide_grid};
+pub use states::{
+    EmptyState, EmptyStateEvent, ErrorStateEvent, FILTERED_RECENT_LIMIT, HOME_RECENT_LIMIT, render_empty_state,
+    render_engine_stopped, render_error_state, render_skeleton,
+};
+pub use strips::{
+    Banner, BannerEvent, NotesPanel, StatusBar, render_banner, render_notes, render_page_indicator, render_status_bar,
+};
+pub use top_bar::{TopBar, TopBarEvent, render_top_bar};
 pub use zoom::{ZOOM_PRESETS, Zoom, ZoomEvent, fit_choices, render_fit_dropdown, render_zoom, zoom_choices};
+
+use vd_kernel::i18n::{Param, t};
+use vd_viewer_model::Arg;
 
 use crate::theme::AppTheme;
 
@@ -36,6 +76,22 @@ pub struct Look {
     pub theme: AppTheme,
     /// Transitions and the shake show their end state at once.
     pub reduced_motion: bool,
+}
+
+/// Takes away what `egui` adds to scroll areas and the design does not have: the shade at the end of a list. Called once
+/// for a window, before its first frame.
+pub fn prepare_context(ctx: &eframe::egui::Context) {
+    ctx.all_styles_mut(|style| style.spacing.scroll.fade.strength = 0.0);
+}
+
+/// The messages of the app for the helpers of `vd-viewer-model`, which know no catalog.
+fn translate(key: &str, args: &[(&str, Arg<'_>)]) -> String {
+    // The same values in the form the catalog takes
+    let params = args.iter().map(|(name, arg)| match arg {
+        Arg::Int(number) => (*name, Param::Int(*number)),
+        Arg::Text(text) => (*name, Param::Text(text)),
+    });
+    t(key, &params.collect::<Vec<_>>())
 }
 
 /// The `$SRC` `data-testid` value of a widget; E2E scripts find it by this.

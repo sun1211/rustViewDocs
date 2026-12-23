@@ -3765,6 +3765,7 @@ dependencies = [
  "egui_kittest",
  "serde_json",
  "vd-contracts",
+ "vd-grid-view",
  "vd-kernel",
  "vd-paged-view",
  "vd-viewer-model",

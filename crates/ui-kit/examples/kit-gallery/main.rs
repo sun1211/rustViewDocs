@@ -1,5 +1,10 @@
 //! Every widget of `ui-kit` in each state, light and dark side by side. For looking at, never part of a release.
 //! Run: `cargo run -p vd-ui-kit --example kit-gallery` (`-- link` or `-- large` starts with that dialog open).
+//! `-- --sheet <folder>` opens no window and writes a picture of every component of the design instead; that is what
+//! `cargo xtask design` calls.
+
+mod parts;
+mod sheet;
 
 use eframe::egui::{Context, Frame, Id, Rect, ScrollArea, Ui, vec2};
 use vd_contracts::DocumentKind;
@@ -23,6 +28,8 @@ struct Gallery {
     dark_overlays: bool,
     notifications: Vec<NotificationItem>,
     confirm: Option<Confirm>,
+    /// A component that lies over the window, by name; Escape puts it away
+    over: Option<&'static str>,
 }
 
 impl Gallery {
@@ -32,7 +39,7 @@ impl Gallery {
             "large" => large_file(),
             _ => link(),
         });
-        Self { page: 3, match_case: true, dark_overlays: false, notifications: notifications(), confirm }
+        Self { page: 3, match_case: true, dark_overlays: false, notifications: notifications(), confirm, over: None }
     }
 }
 
@@ -223,6 +230,7 @@ fn column(ui: &mut Ui, theme: AppTheme, gallery: &mut Gallery) {
             fields(ui, look, gallery);
             states(ui, look);
             menus(ui, look);
+            chrome(ui, look);
         });
     });
 }
@@ -244,6 +252,10 @@ fn overlays(ctx: &Context, within: Rect, gallery: &mut Gallery) {
     if answered {
         gallery.confirm = None;
     }
+    // The panels of the design; what they answer is not kept, so Escape is the way out
+    if ctx.input(|input| input.key_pressed(eframe::egui::Key::Escape)) {
+        gallery.over = None;
+    }
     give_focus_back(ctx);
 }
 
@@ -262,6 +274,11 @@ impl eframe::App for Gallery {
             if ui.button("Large file dialog").clicked() {
                 self.confirm = Some(large_file());
             }
+            for part in parts::design_parts().iter().filter(|part| part.over_window) {
+                if ui.button(part.name).clicked() {
+                    self.over = Some(part.name);
+                }
+            }
         });
         // Light at the left, dark at the right
         ScrollArea::both().id_salt(Id::unique("gallery")).show(ui, |ui| {
@@ -273,18 +290,45 @@ impl eframe::App for Gallery {
         // Last, so they lie on top
         let ctx = ui.ctx().clone();
         overlays(&ctx, ctx.content_rect(), self);
+        let theme = if self.dark_overlays { AppTheme::Dark } else { AppTheme::Light };
+        // One panel at a time
+        if let Some(part) = parts::design_parts().iter().find(|part| self.over == Some(part.name)) {
+            (part.draw)(ui, Look { theme, reduced_motion: false });
+        }
     }
 }
 
-fn main() -> eframe::Result {
-    let dialog = std::env::args().nth(1);
+/// The components of the design that lie in the page.
+fn chrome(ui: &mut Ui, look: Look) {
+    for part in parts::design_parts().iter().filter(|part| !part.over_window) {
+        ui.label(part.name);
+        // Each in a room of the size it is made for
+        // The components share test ids
+        ui.push_id(part.name, |ui| {
+            ui.allocate_ui(part.size, |ui| {
+                ui.set_max_size(part.size);
+                (part.draw)(ui, look);
+            });
+        });
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = std::env::args().skip(1);
+    let dialog = args.next();
+    // Pictures instead of a window
+    if dialog.as_deref() == Some("--sheet") {
+        let folder = args.next().ok_or("--sheet needs a folder")?;
+        return Ok(sheet::write(std::path::Path::new(&folder))?);
+    }
     let viewport = eframe::egui::ViewportBuilder::default().with_inner_size(vec2(1500.0, 980.0));
     // Any backend will do
     let options = eframe::NativeOptions { viewport, ..Default::default() };
     // The bundled faces, as on a computer without Inter
     let create = move |cc: &eframe::CreationContext<'_>| -> Result<Box<dyn eframe::App>, _> {
         cc.egui_ctx.set_fonts(vd_ui_kit::fonts::definitions(vd_ui_kit::fonts::bundled_inter()));
+        vd_ui_kit::widgets::prepare_context(&cc.egui_ctx);
         Ok(Box::new(Gallery::new(dialog.as_deref())))
     };
-    eframe::run_native("ViewDocs kit gallery", options, Box::new(create))
+    Ok(eframe::run_native("ViewDocs kit gallery", options, Box::new(create))?)
 }

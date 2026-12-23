@@ -18,6 +18,7 @@ use super::draw::{
 };
 use super::{Button, IconButton, Look, TestId, render_button, render_icon_button};
 use crate::icons::{IconName, paint};
+use crate::style::app::VD_FILTERFIELD_FOCUS;
 use crate::style::{
     VD_CHECK, VD_CHECK_INPUT, VD_PAGEINPUT, VD_PAGEINPUT_IS_INVALID, VD_PAGER, VD_PAGER_TOTAL, VD_POPOVER,
     VD_POPOVER_ROW, VD_POPOVER_ROW_INPUT, VD_POPOVER_TITLE, VD_SEARCH_FIELD, VD_SEARCH_FIELD_FOCUS,
@@ -26,33 +27,46 @@ use crate::theme::{ColorToken, MS_PER_S, SHAKE_MS, SHAKE_PX};
 
 /// A key that does something in a field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FieldKey {
+pub(super) enum FieldKey {
     Enter,
     ShiftEnter,
     Escape,
 }
 
 /// What one field looks like.
-struct Field<'a> {
+pub(super) struct Field<'a> {
     /// Its place in memory, given by the owner: a row around the field has a scope of its own
-    id: Id,
-    test_id: &'a TestId,
+    pub id: Id,
+    pub test_id: &'a TestId,
     /// Accessible name
-    name: &'a str,
-    hint: &'a str,
-    css: Css,
-    align: Align,
-    size: Vec2,
+    pub name: &'a str,
+    pub hint: &'a str,
+    pub css: Css,
+    pub align: Align,
+    pub size: Vec2,
+    pub kind: FieldKind,
+}
+
+/// What is typed into a field.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum FieldKind {
+    Text,
+    /// Dots instead of the letters
+    Password,
+    /// Escape empties it; an empty one leaves the key to the window
+    Filter,
+    /// The box around it shows the focus
+    Bare,
 }
 
 /// What happened in a field.
-struct Typed {
-    response: Response,
-    key: Option<FieldKey>,
+pub(super) struct Typed {
+    pub response: Response,
+    pub key: Option<FieldKey>,
 }
 
 /// Takes the key that belongs to a focused field, so neither `egui` nor the window acts on it too.
-fn take_key(ui: &Ui, id: Id) -> Option<FieldKey> {
+fn take_key(ui: &Ui, id: Id, keeps_escape: bool) -> Option<FieldKey> {
     // A key belongs to the field that has the focus, and to no other
     if !ui.memory(|memory| memory.has_focus(id)) {
         return None;
@@ -63,16 +77,17 @@ fn take_key(ui: &Ui, id: Id) -> Option<FieldKey> {
         (Modifiers::NONE, Key::Enter, FieldKey::Enter),
         (Modifiers::NONE, Key::Escape, FieldKey::Escape),
     ];
-    ui.input_mut(|input| keys.into_iter().find(|(with, key, _)| input.consume_key(*with, *key)).map(|(_, _, key)| key))
+    let mut kept = keys.into_iter().filter(|(_, _, key)| keeps_escape || *key != FieldKey::Escape);
+    ui.input_mut(|input| kept.find(|(with, key, _)| input.consume_key(*with, *key)).map(|(_, _, key)| key))
 }
 
 /// A one-line text field that edits `text`.
-fn render_field(ui: &mut Ui, look: Look, field: &Field<'_>, text: &mut String) -> Typed {
+pub(super) fn render_field(ui: &mut Ui, look: Look, field: &Field<'_>, text: &mut String) -> Typed {
     // The place stays; only what is drawn in it shakes
     let (place, _) = ui.allocate_exact_size(field.size, Sense::hover());
     let id = field.id;
     let rect = place.translate(vec2(shake_offset(ui, look, id), 0.0));
-    let key = take_key(ui, id);
+    let key = take_key(ui, id, field.kind != FieldKind::Filter || !text.is_empty());
     let focused = ui.memory(|memory| memory.has_focus(id));
     let css = field.css.clone().when(is_invalid(ui, id), &VD_PAGEINPUT_IS_INVALID);
     paint_box(ui.painter(), rect, &css, look);
@@ -84,6 +99,7 @@ fn render_field(ui: &mut Ui, look: Look, field: &Field<'_>, text: &mut String) -
         .text_color(css.ink(look))
         .frame(Frame::NONE)
         .align(Align2([field.align, Align::Center]))
+        .password(field.kind == FieldKind::Password)
         .event_filter(filter);
     let response = ui.place(rect - css.inset(), edit);
     // The hint is ours too, in the muted colour
@@ -95,7 +111,7 @@ fn render_field(ui: &mut Ui, look: Look, field: &Field<'_>, text: &mut String) -
         node.set_author_id(field.test_id.as_str());
         node.set_label(field.name);
     });
-    if focused {
+    if focused && field.kind != FieldKind::Bare {
         render_field_focus(ui, look, rect, &css);
     }
     Typed { response, key }
@@ -110,7 +126,7 @@ fn render_hint(ui: &Ui, look: Look, row: Rect, css: &Css, hint: &str) {
 }
 
 /// The focus ring around the whole field, not around the text in it.
-fn render_field_focus(ui: &Ui, look: Look, rect: Rect, css: &Css) {
+pub(super) fn render_field_focus(ui: &Ui, look: Look, rect: Rect, css: &Css) {
     use crate::theme::{FOCUS_RING_COLOR, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH};
     let color = FOCUS_RING_COLOR.color32(look.theme);
     let stroke = eframe::egui::Stroke::new(FOCUS_RING_WIDTH, color);
@@ -120,7 +136,7 @@ fn render_field_focus(ui: &Ui, look: Look, rect: Rect, css: &Css) {
 }
 
 /// Gives a field that was not shown in the last frame the focus, with its text selected.
-fn focus_when_opened(ui: &Ui, id: Id, text: &str) {
+pub(super) fn focus_when_opened(ui: &Ui, id: Id, text: &str) {
     let shown = id.with("shown-in-pass");
     let now = ui.ctx().cumulative_pass_nr();
     let before = ui.data_mut(|data| {
@@ -263,7 +279,8 @@ fn render_page_field(ui: &mut Ui, look: Look, pager: &Pager<'_>, name: &str) -> 
     let focused = ui.memory(|memory| memory.has_focus(id));
     let mut draft = kept.filter(|_| focused).unwrap_or_else(|| fresh.clone());
     let css = Css::new(&[&VD_PAGEINPUT]);
-    let field = Field { id, test_id: &test_id, name, hint: "", size: css.size(), css, align: Align::Center };
+    let size = css.size();
+    let field = Field { id, test_id: &test_id, name, hint: "", size, css, align: Align::Center, kind: FieldKind::Text };
     let typed = render_field(ui, look, &field, &mut draft.text);
     // Only Enter submits; what is not a page is never told
     let submitted = typed.key == Some(FieldKey::Enter);
@@ -327,14 +344,46 @@ pub fn render_search_field(ui: &mut Ui, look: Look, search: &SearchField<'_>, ou
     let size = vec2(search.width, css.height());
     // The border shows the focus as well
     let css = css.when(focused, &VD_SEARCH_FIELD_FOCUS);
-    let field = Field { id, test_id: &test_id, name: &label, hint: &label, css, align: Align::LEFT, size };
+    let field = Field {
+        id,
+        test_id: &test_id,
+        name: &label,
+        hint: &label,
+        css,
+        align: Align::LEFT,
+        size,
+        kind: FieldKind::Text,
+    };
     let mut text = search.query.to_owned();
+    // The field gives the text back only when it has changed
     let typed = render_field(ui, look, &field, &mut text);
     // Typing and a key can come in one frame; the query is told first
     if typed.response.changed() {
         out.push(FieldEvent::Query(text));
     }
     out.extend(typed.key.map(FieldEvent::from));
+}
+
+/// A field that narrows a list while the user types; `Some` is the new text. Escape empties it first.
+pub(super) fn render_filter_field(
+    ui: &mut Ui,
+    look: Look,
+    test_id: &TestId,
+    css: Css,
+    hint: &str,
+    value: &str,
+) -> Option<String> {
+    let id = id_of(ui, test_id);
+    let focused = ui.memory(|memory| memory.has_focus(id));
+    let size = vec2(css.width_in(ui.available_width()), css.height());
+    // The border shows the focus as well
+    let css = css.when(focused, &VD_FILTERFIELD_FOCUS);
+    let field = Field { id, test_id, name: hint, hint, css, align: Align::LEFT, size, kind: FieldKind::Filter };
+    let mut text = value.to_owned();
+    let typed = render_field(ui, look, &field, &mut text);
+    // An empty field has let Escape through, so the window can close something
+    let emptied = (typed.key == Some(FieldKey::Escape)).then(String::new);
+    emptied.or_else(|| typed.response.changed().then_some(text))
 }
 
 /// A tick box with its label; `Some` is the new state after a click.
@@ -449,7 +498,8 @@ fn render_go_to_row(ui: &mut Ui, look: Look, go_to: &GoTo<'_>, noun: &str) -> Op
     // The field takes what the button leaves
     let size = vec2(ui.available_width() - gap - button_width(ui, look, &go), css.height());
     let hint = t(&format!("ui.goto.{noun}-placeholder"), &[]);
-    let field = Field { id, test_id: &test_id, name: noun, hint: &hint, css, align: Align::LEFT, size };
+    let field =
+        Field { id, test_id: &test_id, name: noun, hint: &hint, css, align: Align::LEFT, size, kind: FieldKind::Text };
     let button = Button { test_id: TestId::from("goto-submit"), label: go, primary: true, enabled: true };
     let height = Css::new(&[&crate::style::VD_BTN]).height();
     let (key, clicked) = row(ui, height, gap, |ui| {
