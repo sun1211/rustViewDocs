@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use vd_contracts::CancelToken;
 use vd_engine_pdf::display::{DisplayOp, OpKind, Paint, TilingPattern};
+use vd_engine_pdf::geometry::mean_scale;
 
 /// Most anchors, path verbs, mesh triangles and interpolated stops one artboard may produce.
 pub const MAX_GEOMETRY: u64 = 8_000_000;
@@ -15,10 +16,14 @@ pub const MAX_VISITS: u64 = 2_000_000;
 /// Most anchor comparisons blend matching may make.
 pub const MAX_BLEND_WORK: u64 = 200_000_000;
 
-/// Most times the rasteriser may draw a pattern cell for one artboard, and most ops it may draw inside those cells.
-/// A cell is kept per layer only, so patterns under translucent objects inside patterns multiply level by level.
-pub const MAX_CELL_RENDERS: u64 = 4_000;
-pub const MAX_CELL_OPS: u64 = 2_000_000;
+/// Most ops the rasteriser may draw inside pattern cells for one artboard (each render of a cell counts as one more),
+/// and most pixels those cells may have at scale 1. A cell is kept per layer only, so patterns under translucent objects
+/// inside patterns multiply level by level. How often a cell is drawn is no measure by itself: a map can hatch many
+/// thousand translucent shapes, each with a tiny cell.
+pub const MAX_CELL_OPS: u64 = 4_000_000;
+pub const MAX_CELL_PIXELS: u64 = 16_000_000_000;
+/// Largest side of a cell the rasteriser draws.
+const MAX_CELL_SIDE: f64 = 2048.0;
 /// Cells the rasteriser keeps for one layer; with more patterns in a layer every use may render again.
 const KEPT_CELLS: usize = 8;
 
@@ -62,22 +67,22 @@ impl Budget {
     }
 }
 
-/// Cell renders and the ops drawn in them.
+/// The ops drawn in cells and the pixels of those cells.
 #[derive(Clone, Copy, Default)]
 struct CellWork {
-    renders: u64,
     ops: u64,
+    pixels: u64,
 }
 
 impl CellWork {
     fn add(&mut self, other: Self) {
         // A hostile file can pass 2^64
-        self.renders = self.renders.saturating_add(other.renders);
         self.ops = self.ops.saturating_add(other.ops);
+        self.pixels = self.pixels.saturating_add(other.pixels);
     }
 
     fn fits(self) -> bool {
-        self.renders <= MAX_CELL_RENDERS && self.ops <= MAX_CELL_OPS
+        self.ops <= MAX_CELL_OPS && self.pixels <= MAX_CELL_PIXELS
     }
 }
 
@@ -149,7 +154,11 @@ impl Cells {
         }
         // Lowering bounds how deep patterns hold patterns
         let mut work = self.layer(&p.ops);
-        work.add(CellWork { renders: 1, ops: p.ops.len() as u64 });
+        // The cell's size as the rasteriser works it out
+        let scale = mean_scale(&p.matrix);
+        let side = |step: f64| (step * scale).ceil().clamp(1.0, MAX_CELL_SIDE);
+        let pixels = (side(p.xstep) * side(p.ystep)) as u64;
+        work.add(CellWork { ops: (p.ops.len() as u64).saturating_add(1), pixels });
         self.known.insert(key, work);
         work
     }
