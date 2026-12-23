@@ -1,10 +1,16 @@
 //! `EngineHost`: the echo channel, exits and kill over both; real processes for the native host.
 
-use std::io::{BufRead, BufReader, Read, Write};
+// The process checks at the end use Unix tools (`ps`, `kill`)
+#[cfg(unix)]
+use std::io::{BufRead, BufReader};
+use std::io::{Read, Write};
 use std::path::PathBuf;
+#[cfg(unix)]
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 use vd_contracts::EngineError;
 use vd_platform::fake::FakeEngineHost;
