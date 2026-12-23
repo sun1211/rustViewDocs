@@ -429,6 +429,26 @@ pub const MAX_NAME_STEPS: usize = 20_000_000;
 /// Longest /URI kept, in bytes; a longer link is dropped. A limit v1.0 lacks: many links may name one huge string.
 pub const MAX_URL_BYTES: usize = 8192;
 
+/// Name-tree nodes met by one lookup. By address, so a tree of many thousand nodes costs one probe per node; `kept`
+/// holds the nodes so no address is reused.
+#[derive(Default)]
+struct SeenNodes {
+    addresses: HashSet<usize>,
+    kept: Vec<Arc<PdfDict>>,
+}
+
+impl SeenNodes {
+    /// Notes the node; `false` when it was met before.
+    fn insert(&mut self, node: &Arc<PdfDict>) -> bool {
+        // A shared node has one address, whichever parent names it
+        let new = self.addresses.insert(Arc::as_ptr(node) as usize);
+        if new {
+            self.kept.push(node.clone());
+        }
+        new
+    }
+}
+
 /// Resolves destinations to page indexes.
 pub struct Destinations<'a> {
     doc: &'a PdfDocument,
@@ -488,7 +508,7 @@ impl<'a> Destinations<'a> {
         let Some(tree) = self.doc.dict(entry(&names, "Dests"))? else { return Ok(None) };
         // Names are one byte per character, so comparing bytes orders them as v1.0 does
         let key: Vec<u8> = name.chars().map(|c| u8::try_from(c).unwrap_or(u8::MAX)).collect();
-        let found = self.search_tree(&tree, &key, 0, &mut Vec::new())?;
+        let found = self.search_tree(&tree, &key, 0, &mut SeenNodes::default())?;
         if found.is_null() { Ok(None) } else { self.resolve_at(&found, deeper) }
     }
 
@@ -505,13 +525,12 @@ impl<'a> Destinations<'a> {
         node: &Arc<PdfDict>,
         key: &[u8],
         depth: u32,
-        seen: &mut Vec<Arc<PdfDict>>,
+        seen: &mut SeenNodes,
     ) -> Result<PdfObj, EngineError> {
-        // Depth and a seen list bound the walk over a tree that points back at itself
-        if depth > MAX_NAME_DEPTH || !self.step() || seen.iter().any(|n| Arc::ptr_eq(n, node)) {
+        // Depth and the nodes already met bound the walk over a tree that points back at itself
+        if depth > MAX_NAME_DEPTH || !self.step() || !seen.insert(node) {
             return Ok(PdfObj::Null);
         }
-        seen.push(node.clone());
         // A leaf holds (key, destination) pairs
         if let Some(pairs) = self.doc.resolve(entry(node, "Names"))?.as_array() {
             for [name, value] in pairs.as_chunks::<2>().0 {
