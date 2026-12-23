@@ -7,3 +7,24 @@ publish = false
 
 [lints]
 workspace = true
+
+[dependencies]
+vd-contracts = { path = "../../../crates/contracts" }
+vd-doc-rules = { path = "../../../libs/doc-rules" }
+vd-grid-view = { path = "../../../libs/grid-view" }
+vd-kernel = { path = "../../../crates/kernel" }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+vd-engine = { path = "../../../engine/engine" }
+vd-feature-documents = { path = "../documents" }
+vd-feature-find = { path = "../find" }
+vd-feature-interaction = { path = "../../core/interaction" }
+vd-feature-notifications = { path = "../../core/notifications" }
+vd-feature-recents = { path = "../../core/recents" }
+vd-feature-settings = { path = "../../core/settings" }
+vd-feature-view = { path = "../view" }
+vd-formats = { path = "../../../libs/formats" }
+vd-platform = { path = "../../../crates/platform", features = ["fake"] }
+vd-test-support = { path = "../../../crates/test-support" }
