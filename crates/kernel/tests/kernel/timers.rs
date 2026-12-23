@@ -58,12 +58,15 @@ fn setting_a_timer_again_restarts_it_and_cancelling_removes_it() {
 #[test]
 fn timers_that_are_due_together_run_in_the_order_of_their_moments_then_of_setting() {
     let mut k = kernel();
-    k.run(after("a", 20 * MS, "third")).unwrap();
-    k.run(after("b", 10 * MS, "first")).unwrap();
-    k.run(after("c", 10 * MS, "second")).unwrap();
+    k.run(after("late", 20 * MS, "9")).unwrap();
+    // Eight at one moment: an order by chance would hardly be this one
+    for (key, text) in [("h", "1"), ("a", "2"), ("g", "3"), ("b", "4"), ("f", "5"), ("c", "6"), ("e", "7"), ("d", "8")]
+    {
+        k.run(after(key, 10 * MS, text)).unwrap();
+    }
     // The app slept past all of them
     k.advance(Duration::from_secs(1)).unwrap();
-    assert_eq!(notes(&k), ["first@Timer", "second@Timer", "third@Timer"]);
+    assert_eq!(notes(&k), (1..=9).map(|n| format!("{n}@Timer")).collect::<Vec<_>>());
 }
 
 #[test]

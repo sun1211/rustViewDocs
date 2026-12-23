@@ -154,6 +154,7 @@ pub const WAIT: Duration = Duration::from_secs(10);
 pub fn settle(kernel: &mut Kernel) {
     let start = Instant::now();
     while !kernel.is_settled() {
+        // Pumping again and again is enough for a test; the app waits for `wake`
         assert!(start.elapsed() < WAIT, "the kernel did not settle");
         kernel.pump();
     }

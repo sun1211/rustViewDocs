@@ -39,6 +39,7 @@ fn i1_the_store_changes_only_when_a_command_commits() {
     k.kernel.inbox().post(add("a"), Origin::Ui);
     assert_eq!(k.kernel.check(add("b"), Origin::Ui), Ok(()));
     assert_eq!((k.kernel.read().version(), notes(&k)), (0, vec![]));
+    assert!(!k.kernel.is_settled(), "mail waits");
     // One command, one version
     k.settle().unwrap();
     assert_eq!((k.kernel.read().version(), notes(&k)), (1, vec!["a@Ui".to_owned()]));

@@ -1,15 +1,16 @@
 //! Effects, events, the dispatcher log and the order of things after a commit.
 
 use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use vd_contracts::Origin;
-use vd_kernel::{CommandRequest, Effect, Enqueue, Feature, InstallError, Installer, ReadView};
+use vd_kernel::{CommandRequest, Effect, Enqueue, Feature, InstallError, Installer, Pool, ReadView};
 use vd_platform::fake::{FakePlatform, StoreCall};
 use vd_platform::{KeyValueStore, LinkLauncher, LogLevel};
 use vd_test_support::kernel::{FakeEngine, TestKernelBuilder};
 
-use crate::common::{NoteFeature, WAIT, Written, add, kernel, notes, script, settle};
+use crate::common::{NoteFeature, Notes, WAIT, Written, add, job, kernel, notes, script, settle};
 
 fn write(key: &str, value: &str) -> Effect {
     Effect::WriteValue { key: key.into(), value: value.into() }
@@ -155,10 +156,83 @@ fn settings_asked_for_just_before_quitting_are_still_written() {
     // The app quits while the disk is slow: the drop waits for both writes, in order
     starts.recv_timeout(WAIT).unwrap();
     assert!(!k.is_settled());
-    open.send(()).unwrap();
+    let (returned, returns) = mpsc::channel();
+    let opener = std::thread::spawn(move || {
+        // A drop that does not wait returns while the write is still blocked
+        let too_early = returns.recv_timeout(Duration::from_millis(200)).is_ok();
+        open.send(()).unwrap();
+        too_early
+    });
     // Dropping the kernel is quitting
     drop(k);
+    returned.send(()).unwrap_or_default();
+    assert!(!opener.join().unwrap(), "the app quit before the write was done");
     assert_eq!(*values.lock().unwrap(), ["slow", "last"]);
+}
+
+#[test]
+fn an_effect_of_a_later_command_waits_for_the_one_that_runs() {
+    let (open, gate) = mpsc::channel();
+    let (started, starts) = mpsc::channel();
+    let values = Arc::new(Mutex::new(Vec::new()));
+    let mut platform = FakePlatform::default().platform();
+    platform.store = Arc::new(SlowStore { gate: Mutex::new(gate), started, values: values.clone() });
+    let mut k = kernel_with(platform);
+    // One command, one write
+    let one = |value: &'static str| {
+        script(move |ctx| {
+            ctx.effect(write("a", value));
+            Ok(())
+        })
+    };
+    // The first write blocks on one Io thread; three threads are free for the others
+    k.dispatch(one("slow"), Origin::Ui).unwrap();
+    starts.recv_timeout(WAIT).unwrap();
+    for value in ["1", "2", "3"] {
+        k.dispatch(one(value), Origin::Ui).unwrap();
+    }
+    // Other Io work still gets a thread, and its end shows that the waiting writes had their chance to overtake
+    k.dispatch(job(None, Pool::Io, |_| "page".into()), Origin::Ui).unwrap();
+    let start = Instant::now();
+    while k.read().slice::<Notes>().unwrap().0.is_empty() && start.elapsed() < WAIT / 2 {
+        k.pump();
+    }
+    assert_eq!(
+        (k.read().slice::<Notes>().unwrap().0.clone(), values.lock().unwrap().clone()),
+        (vec!["page".to_owned()], vec![])
+    );
+    open.send(()).unwrap();
+    settle(&mut k);
+    // One after the other, in the order of the commands
+    assert_eq!(*values.lock().unwrap(), ["slow", "1", "2", "3"]);
+}
+
+struct Bomb;
+impl LinkLauncher for Bomb {
+    fn open(&self, url: &str) -> vd_platform::Result<()> {
+        panic!("{url}")
+    }
+}
+
+#[test]
+fn an_effect_that_panics_is_logged_without_its_value_and_does_not_block_the_queue() {
+    let fakes = FakePlatform::default();
+    let mut platform = fakes.platform();
+    // Opening a link panics, copying works
+    platform.links = Arc::new(Bomb);
+    let mut k = kernel_with(platform);
+    for effect in [Effect::OpenUrl("https://secret.example/".into()), Effect::CopyText("after".into())] {
+        let request = script(move |ctx| {
+            ctx.effect(effect.clone());
+            Ok(())
+        });
+        k.dispatch(request, Origin::Ui).unwrap();
+    }
+    // The panic text holds the URL, the log line must not. Both effects end, and quitting does not hang
+    settle(&mut k);
+    drop(k);
+    assert_eq!(fakes.clipboard.text(), "after");
+    assert!(fakes.log.lines().contains(&(LogLevel::Error, "effect open-url panicked".to_owned())));
 }
 
 struct Listener(&'static str);
