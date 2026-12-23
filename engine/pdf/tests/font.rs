@@ -1135,10 +1135,10 @@ mod font {
         assert_eq!(glyphs.iter().map(|g| g.key).collect::<Vec<_>>(), [1, 2, 3, 40, 43]);
         // The map sends CID 1 to glyph 3 ('C') and CID 2 to glyph 4, which no character reaches
         assert_eq!(unicode_of(&glyphs), ["C", "", "", "", ""]);
-        // v1.0 takes the second and third number of an entry as vy and vx
-        assert_eq!(glyphs[0].vertical, Some(VerticalMetrics { vx: 200.0, vy: 100.0, w1: -500.0 }));
+        // ISO 32000-2 §9.7.4.3: w1, then the position vector vx vy. v1.0 swaps the last two (README §4, L2)
+        assert_eq!(glyphs[0].vertical, Some(VerticalMetrics { vx: 100.0, vy: 200.0, w1: -500.0 }));
         assert_eq!(glyphs[1].vertical, Some(VerticalMetrics { vx: 100.0, vy: 800.0, w1: -900.0 }));
-        assert_eq!(glyphs[3].vertical, Some(VerticalMetrics { vx: 220.0, vy: 120.0, w1: -700.0 }));
+        assert_eq!(glyphs[3].vertical, Some(VerticalMetrics { vx: 120.0, vy: 220.0, w1: -700.0 }));
         assert!(font.vertical && font.embedded);
         assert_eq!((font.ascent, font.descent), (880.0, -120.0));
         assert_eq!(font.outline(&glyphs[0]).unwrap().bounds().unwrap()[2], 0.3);
@@ -1156,8 +1156,8 @@ mod font {
             vertical,
             [
                 VerticalMetrics { vx: 300.0, vy: 880.0, w1: -1000.0 },
-                VerticalMetrics { vx: 220.0, vy: 120.0, w1: -700.0 },
-                VerticalMetrics { vx: 3.0, vy: 2.0, w1: -1.0 },
+                VerticalMetrics { vx: 120.0, vy: 220.0, w1: -700.0 },
+                VerticalMetrics { vx: 2.0, vy: 3.0, w1: -1.0 },
             ]
         );
         // Word spacing is for the one byte code 32 only

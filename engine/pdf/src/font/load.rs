@@ -660,7 +660,7 @@ impl Composite {
             let vertical = self.cmap.vertical.then(|| {
                 let [vy, w1] = self.default_vertical;
                 let own = self.vertical.get(&width_key(cid as f64));
-                own.map_or(VerticalMetrics { vx: width / 2.0, vy, w1 }, |&[w1, vy, vx]| VerticalMetrics { vx, vy, w1 })
+                own.map_or(VerticalMetrics { vx: width / 2.0, vy, w1 }, |&[w1, vx, vy]| VerticalMetrics { vx, vy, w1 })
             });
             // Only a one-byte 32 takes word spacing
             let is_space = len == 1 && code == 32;
@@ -725,7 +725,7 @@ fn read_widths(doc: &PdfDocument, array: &[PdfObj]) -> Result<HashMap<u64, f64>,
     Ok(out)
 }
 
-/// The `/W2` array: `c [w1 vx vy …]` and `c1 c2 w1 vx vy`.
+/// The `/W2` array: `c [w1 vx vy …]` and `c1 c2 w1 vx vy`. `$SRC` swaps vx and vy (README §4, L2).
 fn read_vertical(array: &[PdfObj]) -> HashMap<u64, [f64; 3]> {
     let mut out = HashMap::new();
     // The budget counts every entry written
