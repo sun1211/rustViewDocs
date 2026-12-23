@@ -472,6 +472,7 @@ fn failed_starts_are_counted_by_the_clock_of_the_platform() {
             Err(EngineError::EngineUnavailable { engine: "secret".into() })
         }
     }
+    // The first start and the first restart both fail
     let mut s = Setup::over(Arc::new(Broken));
     s.start();
     s.wait_for(EngineStatus::Restarting { attempt: 2 });

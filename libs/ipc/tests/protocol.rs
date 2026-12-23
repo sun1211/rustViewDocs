@@ -772,6 +772,17 @@ fn a_request_over_the_limit_is_refused_and_the_engine_stays() {
 }
 
 #[test]
+fn an_engine_that_no_longer_reads_is_reported_as_stopped() {
+    // Its output stays open, so only the failed write tells that it is gone
+    let (engine_in, to_engine) = pipe().unwrap();
+    let (from_engine, _engine_out) = pipe().unwrap();
+    drop(engine_in);
+    let connection = Connection::new(Box::new(from_engine), Box::new(to_engine), short_times(), Box::new(|| {}));
+    // Not the error of a request that is too large
+    assert!(matches!(call(&connection, Request::Stats), Err(EngineError::Engine { .. })));
+}
+
+#[test]
 fn the_largest_picture_fits_into_a_frame() {
     // 16384 × 16384 pixels, the largest that is ever rendered, and its description
     let pixels = 16_384 * 16_384 * 4;
