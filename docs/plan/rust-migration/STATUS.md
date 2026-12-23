@@ -64,7 +64,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P5-04 | Texture painter, virtual page list, thumbnail list | win | M | P5-01, P0-03, P4-02 | A9.3 A16 R:widget | CLOSED ef1ae6f |
 | P5-05 | Minimal shell + composition root: one window, home, one page | win | L | P4-11, P5-04, P5-02 | A7.3 A9.1 A9.6 A13 A18 | CLOSED f5bdc4e |
 | P5-06 | Control channel, `e2e-client`, `xtask e2e`, fixtures, E2E report | win | M | P5-05, P0-05, P0-06 | A17.4 | CLOSED 3ea8e74 |
-| P5-07 | Walking skeleton: home → open → exact page → restart → recent | win | M | P5-06 | A7.3 A9.2 A9.3 | IN-PROGRESS |
+| P5-07 | Walking skeleton: home → open → exact page → restart → recent | win | M | P5-06 | A7.3 A9.2 A9.3 | CLOSED ca59887 |
 | P5-09 | Resource harness and early visual check | win | M | P5-07, P0-08 | A16 A17.1 | TODO |
 | P5-08 | Full shell: menu bar, shortcuts, modals, drops, full screen, breakpoints | win | L | P5-09, P5-03, P9-01, P4-12 | A7.3 A14 A9.6 B:shell R:widget | TODO |
 | P6-01 | Paged screen (Word): pager, thumbnails, zoom, tiles, layouts, paper, properties | win | M | P5-08, P2-04 | A7.3 A9.3 B:view,render R:ui | TODO |
