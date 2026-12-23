@@ -309,3 +309,5 @@ pub fn png(w: u32, h: u32, pixel: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
     }
     out
 }
+
+pub mod figma;
