@@ -175,10 +175,8 @@ impl Command for Drawn {
 
     fn run(ctx: &mut Ctx<'_>, DrawnParams { key, result }: DrawnParams) -> Result<(), CommandError> {
         let planner = ctx.slice_mut::<Planner>()?;
-        // Cancelled at the last moment: another one may be on its way under the same key
-        if !planner.queue.finish(&key) {
-            return Ok(());
-        }
+        // It was not cancelled: the end of a job that was never arrives
+        planner.queue.finish(&key);
         // A picture both lists want is a page
         let is_page = planner.wanted.get(&key).is_some_and(|want| want.is_page);
         let budget = if is_page { planner.page_budget } else { SMALL_BUDGET };

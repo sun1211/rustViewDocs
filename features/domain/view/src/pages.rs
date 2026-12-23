@@ -14,6 +14,7 @@ use vd_kernel::{
     Pool,
 };
 use vd_paged_view::handles::{page_count_of, page_size_of};
+use vd_paged_view::zoom::CSS_PER_PT;
 use vd_viewer_model::viewport::{mounted_pages, scroll_target_for};
 
 use crate::look::{Screen, is_within};
@@ -71,8 +72,8 @@ pub(crate) fn show(ctx: &mut Ctx<'_>, doc: DocId) -> Result<(), CommandError> {
     ask(ctx, doc)
 }
 
-/// Shows a page: its top, or a point in it (`offset_css` from its top).
-pub(crate) fn go_to(view: &mut View, page: u32, offset_css: Option<f64>, is_smooth: bool) {
+/// Shows a page: its top, or a point in it (`offset_pt` below its top).
+pub(crate) fn go_to(view: &mut View, page: u32, offset_pt: Option<f64>, is_smooth: bool) {
     // A number from the page box or a link may lie outside
     let last = u32::try_from(view.sizes.len()).unwrap_or(u32::MAX).saturating_sub(1);
     view.current = page.min(last);
@@ -81,6 +82,8 @@ pub(crate) fn go_to(view: &mut View, page: u32, offset_css: Option<f64>, is_smoo
         return;
     }
     let height = view.own.screen.height;
+    // The page knows points, the scroll position the zoom
+    let offset_css = offset_pt.map(|points| points * view.zoom * CSS_PER_PT);
     if let Some(top) = scroll_target_for(&view.layout, view.current, height, offset_css) {
         view.scroll_to(top, is_smooth);
     }

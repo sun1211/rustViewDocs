@@ -149,7 +149,8 @@ impl Command for Zoom {
                 return show_or_keep(ctx, doc);
             }
         };
-        (view.fit, view.own.zoom) = (FitMode::None, clamp_zoom(zoom));
+        // Brought into its limits where it is shown
+        (view.fit, view.own.zoom) = (FitMode::None, zoom);
         show_or_keep(ctx, doc)
     }
 }
@@ -170,9 +171,9 @@ pub struct GoToParams {
     pub doc: DocId,
     /// One past the end means the last.
     pub page: u32,
-    /// A point below the top of the page to bring into view, in CSS px (a search hit).
+    /// A point below the top of the page to bring into view, in points of the page (a search hit).
     #[serde(default)]
-    pub offset_css: Option<f64>,
+    pub offset_pt: Option<f64>,
     #[serde(default)]
     pub is_smooth: bool,
 }
@@ -186,7 +187,7 @@ impl Command for GoTo {
     type Output = ();
 
     fn run(ctx: &mut Ctx<'_>, params: GoToParams) -> Result<(), CommandError> {
-        let GoToParams { doc, page, offset_css, is_smooth } = params;
+        let GoToParams { doc, page, offset_pt, is_smooth } = params;
         let view = ctx.document_mut::<View>(doc)?;
         // Before the pages are known it is where the document will start
         if !view.is_ready() {
@@ -194,7 +195,7 @@ impl Command for GoTo {
             return Ok(());
         }
         // The scroll position first, then what is there
-        go_to(view, page, offset_css, is_smooth);
+        go_to(view, page, offset_pt, is_smooth);
         show(ctx, doc)
     }
 }
