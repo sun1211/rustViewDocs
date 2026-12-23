@@ -223,6 +223,7 @@ fn f_fig_01_takes_the_last_record_of_an_id_in_key_order() {
     // Written as 10000 then 9000: the one under 10000 counts, unless a name follows
     let numbers = format!(r#""10000":{},"9000":{}"#, record(20), record(10));
     let named = format!(r#""name":{},{numbers}"#, record(30));
+    // The width tells which record was taken
     for (records, width) in [(numbers, 20.0), (named, 30.0)] {
         let text = format!(r#"{{"format":"figcraft","version":1,"pages":[1],"nodes":{{{records},{page}}}}}"#);
         assert_eq!(design(text.as_bytes()).page_size(0).unwrap().w, width, "{text}");

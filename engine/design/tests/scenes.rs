@@ -17,6 +17,7 @@ fn bytes_of(v: &Value) -> Vec<u8> {
 
 /// What differs between one scene here and in v1.0.
 fn compare(name: &str, scene: &Value, picture: &[u8]) -> Vec<String> {
+    // The document as a zip with the shared picture
     let h = design(&archive(&scene["doc"], &[("pic", picture)]));
     let b = render(h.as_ref(), 0, 1.0);
     let mut out = Vec::new();
@@ -27,7 +28,6 @@ fn compare(name: &str, scene: &Value, picture: &[u8]) -> Vec<String> {
         out.push(format!("{name}: {}% of the pixels differ", diff.percent()));
     }
     // Then everything the handle reports
-    // (all of it as JSON, as it was recorded)
     let got = json!({
         "size": h.page_size(0).unwrap(),
         "warnings": h.warnings(),
