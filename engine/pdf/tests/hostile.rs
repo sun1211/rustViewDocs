@@ -245,4 +245,31 @@ mod hostile {
         }
         as_recorded("mutations", files);
     }
+
+    // Written for P3-04: a name tree of 100,000 empty nodes, searched by links whose names are absent
+    #[test]
+    fn f_pdf_20_searches_a_huge_name_tree_in_linear_time() {
+        const GROUPS: u32 = 25;
+        const KIDS: u32 = 4000;
+        let kids = |from: u32, count: u32| -> Vec<u8> {
+            let refs: String = (from..from + count).map(|i| format!("{i} 0 R ")).collect();
+            text(&format!("<< /Kids [{refs}] >>"))
+        };
+        // Object 6 is the root; its groups start at 100 and their nodes at 1000
+        let mut objects = vec![(6, kids(100, GROUPS))];
+        for g in 0..GROUPS {
+            let first = 1000 + g * KIDS;
+            objects.push((100 + g, kids(first, KIDS)));
+            objects.extend((first..first + KIDS).map(|i| (i, text("<< >>"))));
+        }
+        // Ten links, each a search of the whole tree
+        let links: String =
+            (0..10).map(|i| format!("<< /Subtype /Link /Rect [0 0 9 9] /Dest (absent{i}) >> ")).collect();
+        let page = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] /Annots [{links}] >>");
+        let handle = open(one_page("/Names << /Dests 6 0 R >>", &page, objects));
+        // Comparing each node with every earlier one takes minutes here; one probe per node takes a few seconds
+        let started = std::time::Instant::now();
+        assert_eq!(handle.links(0), Vec::new());
+        assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+    }
 }
