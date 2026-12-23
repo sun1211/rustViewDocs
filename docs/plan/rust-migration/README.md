@@ -7,7 +7,7 @@ tests (the running app) prove each part. **Mobile and VS Code are not in this pl
 
 ## 1. How to use this folder
 
-One working session does one step at a time, by itself: **Implement → Test → Evaluate → Close**, with one fix round,
+One session does one step at a time: **Implement → Test → Evaluate → Close**, with one fix round,
 then stop and ask the owner (D12, [`WORKFLOW.md`](WORKFLOW.md)). Sub-agents: D13.
 
 | File | What it holds | When |
@@ -20,7 +20,7 @@ then stop and ask the owner (D12, [`WORKFLOW.md`](WORKFLOW.md)). Sub-agents: D13
 | `tools/test-map.json`, `tools/unit-cases.json` | the owner step of every `$SRC` test case, and every runtime case name | `plan.py cases <step>` |
 | `results/<step>.md` | the record of a step: each round's Implement, Test, Evaluate, then Handoff or Gap | `plan.py start` writes it |
 
-**Start:** open a Claude Code session in `viewDocs/` on `rust_migrate` (branched from `main` @ `7ee47e8`) and say: *"Do the next step of the Rust migration: follow
+**Start:** open a session in `viewDocs/` on `rust_migrate` and say: *"Do the next step of the Rust migration: follow
 `docs/plan/rust-migration/WORKFLOW.md`."*
 
 ## 2. Names
