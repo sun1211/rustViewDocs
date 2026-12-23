@@ -307,6 +307,37 @@ fn the_exit_of_an_older_engine_changes_nothing() {
 }
 
 #[test]
+fn an_exit_one_window_ago_is_not_in_the_attempt_that_is_shown() {
+    let mut s = Setup::over(plain());
+    s.start();
+    // The first two exits are almost one window apart, so the second restart waits for 500 ms
+    for (generation, at_ms) in [(1, 0), (2, RESTART_WINDOW_MS - 1)] {
+        let ended = json!({ "generation": generation, "at_ms": at_ms });
+        s.kernel.kernel.inbox().post(CommandRequest::named("engine.exited", ended), Origin::EngineExit);
+        s.kernel.settle().unwrap();
+    }
+    s.advance(500);
+    s.wait_for(EngineStatus::Ready);
+    // The third is exactly one window after the first: only the second still counts beside it
+    let ended = json!({ "generation": 3, "at_ms": RESTART_WINDOW_MS });
+    s.kernel.kernel.inbox().post(CommandRequest::named("engine.exited", ended), Origin::EngineExit);
+    s.kernel.settle().unwrap();
+    assert_eq!(s.status(), EngineStatus::Restarting { attempt: 2 });
+}
+
+#[test]
+fn a_second_supervisor_is_refused_by_name() {
+    // Two supervisors would start two engines
+    let clock = FakePlatform::default().clock;
+    let engine = Arc::new(RemoteEngine::new(plain(), clock));
+    let mut builder = TestKernelBuilder::default().feature(EngineFeature { engine: engine.clone() });
+    builder = builder.feature(EngineFeature { engine });
+    // The kernel tells features apart by their name
+    let refused = builder.build().err();
+    assert!(matches!(refused, Some(InstallError::DuplicateFeature("engine"))), "{refused:?}");
+}
+
+#[test]
 fn an_engine_that_ended_before_its_start_was_reported_is_not_ready() {
     let mut s = Setup::over(plain());
     s.start();
