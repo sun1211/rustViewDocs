@@ -811,21 +811,24 @@ fn oracle_vector_every_vector_file_matches_v1() {
     assert_eq!((opened, files.len() - opened), VECTOR_FILES);
 }
 
-/// `FigCraft` files of the corpus (those the export opened and those it refused), and the Figma files not read yet.
+/// Design files of the corpus: those the export opened and those it refused, `FigCraft` and Figma.
 const DESIGN_FILES: (usize, usize) = (191, 15);
-const FIGMA_FILES: usize = 28;
+const FIGMA_FILES: (usize, usize) = (21, 7);
 
 #[test]
-fn oracle_design_every_figcraft_file_matches_v1() {
-    // Every FigCraft file; the Figma files are only counted
+fn oracle_design_every_design_file_matches_v1() {
+    // Every FigCraft and every Figma file
     let all = manifest().unwrap();
-    let files: Vec<CorpusFile> = all.iter().filter(|f| f.path.ends_with(".figcraft")).cloned().collect();
-    let figma = all.iter().filter(|f| f.path.ends_with(".fig")).count();
-    let (pictures, opened, found) = compare_all(&files);
-    // The files and pictures covered, for the step record
-    println!("{} FigCraft files, {opened} opened, {pictures} pictures compared, {figma} .fig left out", files.len());
-    assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
-    assert_eq!(((opened, files.len() - opened), figma), (DESIGN_FILES, FIGMA_FILES));
+    let mut counts = Vec::new();
+    for (end, name) in [(".figcraft", "FigCraft"), (".fig", "Figma")] {
+        let files: Vec<CorpusFile> = all.iter().filter(|f| f.path.ends_with(end)).cloned().collect();
+        let (pictures, opened, found) = compare_all(&files);
+        // The files and pictures covered, for the step record
+        println!("{} {name} files, {opened} opened, {pictures} pictures compared", files.len());
+        assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
+        counts.push((opened, files.len() - opened));
+    }
+    assert_eq!(counts, [DESIGN_FILES, FIGMA_FILES]);
 }
 
 #[test]
@@ -838,8 +841,8 @@ fn engine_refuses_formats_without_a_reader() {
         if word_files().iter().chain(&slide_files()).chain(&sheet_files()).any(|w| w.path == file.path) {
             continue;
         }
-        // PDF, vector art and FigCraft have readers now; their own tests cover them
-        if [".pdf", ".vectorcraft", ".drawcraft", ".figcraft"].iter().any(|e| file.path.ends_with(e)) {
+        // PDF, vector art and the design files have readers now; their own tests cover them
+        if [".pdf", ".vectorcraft", ".drawcraft", ".figcraft", ".fig"].iter().any(|e| file.path.ends_with(e)) {
             continue;
         }
         let bytes = file.bytes().unwrap();
@@ -853,14 +856,11 @@ fn engine_refuses_formats_without_a_reader() {
             _ => false,
         };
         assert!(refused, "{}", file.path);
-        // A damaged archive named for a design goes to the FigCraft reader, which names the damage
-        let found = engine.detect(&bytes, file.file_name()).map(|d| d.format);
-        let expected = (file.path == "design/a-0d02d842.fig").then(|| "figcraft".to_owned());
-        assert_eq!(found, expected, "{}", file.path);
+        assert_eq!(engine.detect(&bytes, file.file_name()).map(|d| d.format), None, "{}", file.path);
         seen += 1;
     }
-    // What is left without a reader, the 28 Figma files among it
-    assert_eq!(seen, 79);
+    // What is left without a reader
+    assert_eq!(seen, 51);
 }
 
 #[test]
@@ -872,7 +872,7 @@ fn engine_names_the_format_it_cannot_read() {
         other => panic!("{other:?}", other = other.map(|_| ())),
     };
     // Recognised, unrecognised and empty-container files
-    assert_eq!(error("a.fig", b"fig-kiwi\x0f\0\0\0"), ("fig".to_owned(), false));
+    assert_eq!(error("a.fig", b"fig-jam.\x0f\0\0\0"), ("FigJam whiteboard".to_owned(), false));
     assert_eq!(error("a.bin", &[0, 1, 2, 3]), ("unknown".to_owned(), false));
     assert_eq!(error("a.zip", b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"), ("zip".to_owned(), false));
     // An old binary container says that converting the file would help

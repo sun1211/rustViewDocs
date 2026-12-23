@@ -11,6 +11,7 @@ use vd_engine_base::package::opc::OpcPackage;
 use vd_engine_vector::json;
 use vd_engine_vector::model::num;
 
+use crate::figma;
 use crate::model::{DDocument, ImageBytes, read_document, str_of};
 
 /// Newest file version this reader understands.
@@ -30,23 +31,23 @@ fn is_hash(hash: &str) -> bool {
     (1..=128).contains(&hash.len()) && hash.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Reads a `FigCraft` file into the document model.
+/// Reads a `FigCraft` or Figma file into the document model.
 pub(crate) fn read_design_file(
     bytes: Vec<u8>,
     limits: &OpenLimits,
     cancel: &CancelToken,
 ) -> Result<DDocument, EngineError> {
-    // A bare Figma canvas is a format of its own, not read yet
-    let figma = || EngineError::UnsupportedFormat { format: "fig".to_owned(), legacy: false };
-    if bytes.starts_with(b"fig-") {
-        return Err(figma());
+    // A bare Figma canvas has its own reader
+    if bytes.starts_with(figma::FIG_MAGIC) {
+        return figma::read_fig_document(figma::Source::Bare(bytes), limits, cancel);
     }
     // 1. The JSON text: from the archive's `document.json`, or the bytes themselves
     let (json, package) = if is_zip(&bytes) {
+        let length = bytes.len();
         let mut package = OpcPackage::open(bytes, *limits)?;
         // An archive with a canvas is a Figma file, whatever else it holds
         if package.has("canvas.fig") {
-            return Err(figma());
+            return figma::read_fig_document(figma::Source::Zip(Box::new(package), length), limits, cancel);
         }
         let json = package.bytes("document.json")?.ok_or_else(|| corrupt("no document.json"))?;
         (json, Some(RefCell::new(package)))

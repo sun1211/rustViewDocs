@@ -61,14 +61,14 @@ fn f_fig_01_refuses_a_newer_version_and_other_data() {
     assert_eq!(refused(b"", limits()), unsupported("unknown"));
 }
 
-// A Figma canvas is refused until its reader exists (P3-07), bare or inside an archive
+// A Figma canvas goes to the Figma reader, bare or inside an archive; one with no chunks is damaged
 #[test]
-fn f_fig_01_refuses_canvas_files_for_now() {
-    // The error names the format
-    let fig_error = EngineError::UnsupportedFormat { format: "fig".to_owned(), legacy: false };
+fn f_fig_01_hands_canvas_files_to_the_figma_reader() {
+    // A canvas with a header and no chunks
     let in_zip = zip(&[("canvas.fig", b"fig-kiwi\x0f\0\0\0")], false);
-    assert_eq!(refused(b"fig-kiwi\x0f\0\0\0", limits()), fig_error);
-    assert_eq!(refused(&in_zip, limits()), fig_error);
+    let no_chunks = corrupt("canvas.fig needs a schema and a message chunk");
+    assert_eq!(refused(b"fig-kiwi\x0f\0\0\0", limits()), no_chunks);
+    assert_eq!(refused(&in_zip, limits()), no_chunks);
 }
 
 // A byte-order mark before the JSON is dropped, in the archive and alone
@@ -164,21 +164,22 @@ fn f_fig_14_names_what_has_no_name() {
     assert_eq!(h.info().title, None);
 }
 
-// The engine turns most Figma files away by their content; the reader does so itself for those that reach it
+// The reader takes a canvas by its magic, and an archive by its canvas even when it also holds a document
 #[test]
-fn f_fig_01_reader_refuses_a_canvas_it_is_given() {
-    let fig_error = EngineError::UnsupportedFormat { format: "fig".to_owned(), legacy: false };
+fn f_fig_01_reader_takes_a_canvas_it_is_given() {
     // The reader is called directly
     let open = |bytes: Vec<u8>| {
         let pictures = Arc::new(Mutex::new(PictureCache::new(1 << 20)));
         let deps = DesignDeps { fonts: Arc::new(FontDb::new()), pictures };
         open_design(bytes, &limits(), deps, &CancelToken::default()).err()
     };
+    let no_header = corrupt("canvas.fig has no header");
     // Bare, and in an archive that also holds a document
-    assert_eq!(open(b"fig-kiwi\x0f\0\0\0".to_vec()), Some(fig_error.clone()));
+    let no_chunks = corrupt("canvas.fig needs a schema and a message chunk");
+    assert_eq!(open(b"fig-kiwi\x0f\0\0\0".to_vec()), Some(no_chunks));
     let both = zip(&[("canvas.fig", b"fig-"), ("document.json", &bare(&small()))], false);
-    assert_eq!(open(both.clone()), Some(fig_error.clone()));
-    assert_eq!(refused(&both, limits()), fig_error);
+    assert_eq!(open(both.clone()), Some(no_header.clone()));
+    assert_eq!(refused(&both, limits()), no_header);
 }
 
 // The text of the whole document: a blank line between screens, none for a screen without text

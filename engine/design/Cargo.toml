@@ -10,6 +10,8 @@ workspace = true
 
 [dependencies]
 indexmap.workspace = true
+miniz_oxide.workspace = true
+ruzstd.workspace = true
 vd-contracts = { path = "../../crates/contracts" }
 vd-doc-rules = { path = "../../libs/doc-rules" }
 vd-engine-base = { path = "../base" }
@@ -17,7 +19,6 @@ vd-engine-pdf = { path = "../pdf" }
 vd-engine-vector = { path = "../vector" }
 
 [dev-dependencies]
-miniz_oxide.workspace = true
 serde_json.workspace = true
 vd-engine = { path = "../engine" }
 vd-formats = { path = "../../libs/formats" }
