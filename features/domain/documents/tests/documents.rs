@@ -336,6 +336,7 @@ fn formats_that_cannot_be_read_do_not_reach_the_engine() {
     // Bytes of no format, and a real deck of PowerPoint 97
     files.add("/x/a.bin", "a.bin", b"\x01\x02nonsense\x00");
     files.add("/x/old.ppt", "old.ppt", &corpus("slides/a-0a406ff9.ppt"));
+    files.add("/x/new.xlsb", "new.xlsb", &corpus("other/a-3cb12e1d.xlsb"));
     // What the message names: the format, or the one that the name claims
     let mut failed = |path: &str| {
         s.open(&[path]);
@@ -349,6 +350,10 @@ fn formats_that_cannot_be_read_do_not_reach_the_engine() {
     // Another text: it can be saved in the new format
     assert_eq!(key, "error.legacy-format");
     assert_eq!(params, [("format", ErrorParam::Text("ppt".into()))]);
+    // Known and not read by this engine, but no old format: saving it anew would not help
+    let (key, params) = failed("/x/new.xlsb");
+    assert_eq!(key, "error.unsupported-format");
+    assert_eq!(params, [("format", ErrorParam::Text("xlsb".into()))]);
     assert!(s.engine.opened().is_empty());
 }
 
@@ -457,6 +462,33 @@ fn an_open_that_takes_too_long_is_given_up() {
     s.k.advance(Duration::from_millis(1)).unwrap();
     assert_eq!((s.failure().as_deref(), s.state().opening.len()), (Some("error.timeout"), 0));
     assert!(s.state().failure.unwrap().can_retry);
+}
+
+#[test]
+fn two_requests_at_once_have_names_and_deadlines_of_their_own() {
+    let begun = Arc::new(AtomicBool::new(false));
+    let mut s = Setup::engine(OpenLimits { max_open_millis: 5_000, ..limits() }, blocking(&begun));
+    // What the system calls them differs from their paths, so the look has something to correct
+    let docx = corpus("word/a-ab5c44b9.docx");
+    s.k.platform.files.add("/x/1", "first.docx", &docx);
+    s.k.platform.files.add("/x/2", "second.docx", &docx);
+    let send = |s: &mut Setup, path: &str| {
+        begun.store(false, Ordering::SeqCst);
+        s.k.kernel.inbox().post(CommandRequest::of::<Open>(OpenParams { paths: vec![path.into()] }), Origin::Ui);
+        pump_until(s, &begun);
+    };
+    // The second one begins a second later
+    send(&mut s, "/x/1");
+    s.k.platform.clock.advance(Duration::from_millis(1_000));
+    send(&mut s, "/x/2");
+    let names = |s: &Setup| s.state().opening.into_iter().map(|opening| opening.file_name).collect::<Vec<_>>();
+    assert_eq!(names(&s), ["first.docx", "second.docx"]);
+    // Each ends 5 s after its own begin
+    s.k.platform.clock.advance(Duration::from_millis(4_000));
+    s.k.kernel.pump();
+    assert_eq!((names(&s), s.state().failure.unwrap().file_name), (vec!["second.docx".into()], "first.docx".into()));
+    s.k.advance(Duration::from_millis(1_000)).unwrap();
+    assert_eq!((names(&s), s.state().failure.unwrap().file_name), (Vec::<String>::new(), "second.docx".into()));
 }
 
 /// Pumps until the engine has begun to open.
@@ -1111,6 +1143,7 @@ fn only_its_own_jobs_and_questions_move_an_open_on() {
         ("documents.password", json!({ "attempt": 1, "answer": "x" })),
         ("documents.timedOut", json!(1)),
         ("documents.changed", json!(1)),
+        ("documents.refresh", json!({ "doc": 1 })),
         ("documents.refreshed", json!({ "doc": 1 })),
         ("documents.engineLost", Value::Null),
     ];
