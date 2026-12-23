@@ -119,8 +119,18 @@ pub const TOOLTIP_DELAY_MS: u32 = 500;
 /// The shake of an invalid page number, and how far it moves to each side.
 pub const SHAKE_MS: u32 = 150;
 pub const SHAKE_PX: f32 = 3.0;
+/// Milliseconds in a second: the motion tokens are in ms, `egui` counts seconds.
+pub const MS_PER_S: f64 = 1000.0;
 /// One turn of the spinner.
 pub const SPIN_MS: u32 = 800;
+
+// Units the widgets reckon in
+/// The opacity of an element that no rule fades.
+pub const OPAQUE: f32 = 1.0;
+/// A hairline is never thinner than one device pixel.
+pub const DEVICE_PIXEL: f32 = 1.0;
+/// Percent of the whole.
+pub const PERCENT: f32 = 100.0;
 
 // Icon geometry (design "Iconography"): paths on a 24-unit grid, round stroke, the "more" glyph as three dots
 pub const ICON_GRID: f32 = 24.0;

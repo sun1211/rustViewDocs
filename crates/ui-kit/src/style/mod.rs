@@ -2,6 +2,7 @@
 //! every number and colour from here or from `theme`. A state variant is its own entry (`VD_BTN_HOVER`,
 //! `VD_BTN_IS_PRIMARY`); `[F-UI-17]` compares all of them with the design file.
 
+pub mod app;
 pub mod design;
 mod rules;
 
@@ -228,6 +229,17 @@ getters! {
     shadow: Shadow -> &'static [ShadowLayer],
     font: Font -> Font,
     opacity: Opacity -> f32,
+    brightness: Brightness -> f32,
+    font_size: FontSize -> f32,
+    line_height: LineHeight -> f32,
+    margin_top: MarginTop -> Len,
+    margin_bottom: MarginBottom -> Len,
+    margin_left: MarginLeft -> Len,
+    tone: Tone -> Paint,
+    tone_ink: ToneInk -> Paint,
+    top: Top -> Len,
+    right: Right -> Len,
+    bottom: Bottom -> Len,
 }
 
 /// The entry of a selector.

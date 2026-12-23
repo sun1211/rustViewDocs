@@ -7,8 +7,14 @@ publish = false
 
 [dependencies]
 vd-contracts = { path = "../contracts" }
+vd-kernel = { path = "../kernel" }
+vd-viewer-model = { path = "../../libs/viewer-model" }
 eframe = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+# Drives the widgets without a window (ARCHITECTURE SD1)
+egui_kittest = { workspace = true }
 
 [lints]
 workspace = true
