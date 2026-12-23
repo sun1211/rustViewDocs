@@ -1,12 +1,13 @@
-//! The `PdfHandle` over an open document: info, warnings, page sizes and rendering. Interpreted pages are kept (a few,
-//! least recently used first out) so zooming re-rasterises without re-interpreting. Text, find, outline and links join
-//! with the text step; until then they are empty.
+//! The `PdfHandle` over an open document: info, warnings, page sizes, rendering, text, find, bookmarks and links.
+//! Interpreted pages are kept (a few, least recently used first out) so zooming re-rasterises without re-interpreting.
 // Ported: $SRC packages/engine-ts/src/pdf/handle.ts
 
-use std::cell::RefCell;
-use std::collections::{BTreeSet, HashSet};
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use vd_doc_rules::find::{find_in_text, is_js_space as is_query_space};
+use vd_doc_rules::selection::{position_at, selection_rects, selection_text};
 use vd_engine_base::fonts::db::FontDb;
 use vd_engine_base::image::{JpegScale, PictureCache, Scope};
 use vd_engine_base::scene::{DEFAULT_PICTURE_BYTES, RenderError};
@@ -22,11 +23,16 @@ use crate::document::PdfDocument;
 use crate::image::decode_pdf_image;
 use crate::interp::{FontStore, ImageEntry, ImageOwners, InterpContext};
 use crate::objects::{PdfDict, PdfObj, entry, text_of};
-use crate::page::{PdfPageInfo, collect_pages, hidden_groups, interpret_page};
+use crate::outline::read_outline;
+use crate::page::{Destinations, PdfPageInfo, collect_pages, hidden_groups, interpret_page, page_links};
 use crate::raster::{RasterOptions, draw_display, shrink_image};
+use crate::text::{build_runs, page_text};
 
-/// Interpreted pages kept, and what the scan for missing fonts looks at.
+/// Interpreted pages kept (the ones being viewed), pages whose text alone is kept (find, indexing), pages whose
+/// links are kept, and what the scan for missing fonts looks at.
 const PAGE_CACHE: usize = 10;
+const RUNS_CACHE: usize = 64;
+const LINKS_CACHE: usize = 64;
 const MISSING_SCAN_PAGES: usize = 200;
 const MISSING_SCAN_FONTS: usize = 2000;
 
@@ -53,6 +59,7 @@ struct Page {
     index: u32,
     display: PageDisplay,
     images: Vec<ImageEntry>,
+    runs: Arc<Vec<TextRun>>,
     /// Cache keys of the page's inline images, which go when the page does.
     inline: RefCell<Scope>,
 }
@@ -64,6 +71,11 @@ struct Cache {
     owners: ImageOwners,
     /// Least recently used first.
     pages: Vec<Page>,
+    /// Text of pages read without being viewed, least recently used first.
+    runs: Vec<(u32, Arc<Vec<TextRun>>)>,
+    /// The page whose text was read last, in case it is shown next.
+    stash: Option<Page>,
+    links: Vec<(u32, Vec<LinkRegion>)>,
 }
 
 struct Handle {
@@ -75,6 +87,9 @@ struct Handle {
     view: PdfView,
     deps: PdfDeps,
     hidden_ocgs: HashSet<i64>,
+    /// Page object numbers → indexes, for destinations and bookmarks.
+    page_index: HashMap<i64, u32>,
+    outline: OnceCell<Vec<OutlineItem>>,
     missing: Vec<String>,
     cache: RefCell<Cache>,
     /// Cache keys of the document's image objects and their reductions.
@@ -118,7 +133,29 @@ pub fn create_pdf_handle(doc: PdfDocument, deps: PdfDeps) -> Result<Box<dyn PdfH
     // Both are fixed for the life of the document
     let missing = scan_missing_fonts(&doc, &pages)?;
     let (cache, pictures) = (RefCell::default(), RefCell::default());
-    Ok(Box::new(Handle { doc, info, pages, truncated, view, deps, hidden_ocgs, missing, cache, pictures }))
+    // A page object listed twice keeps its first index
+    // Direct page objects have no number and cannot be named
+    let mut page_index = HashMap::new();
+    for (index, page) in (0u32..).zip(&pages) {
+        if page.num >= 0 {
+            page_index.entry(page.num).or_insert(index);
+        }
+    }
+    let outline = OnceCell::new();
+    Ok(Box::new(Handle {
+        doc,
+        info,
+        pages,
+        truncated,
+        view,
+        deps,
+        hidden_ocgs,
+        page_index,
+        outline,
+        missing,
+        cache,
+        pictures,
+    }))
 }
 
 /// Whether a base font name is one of the standard 14 (or their common other names).
@@ -244,13 +281,8 @@ impl Handle {
         page.ok_or_else(|| EngineError::Validation { field: "page".into() })
     }
 
-    /// Interprets the page unless it is cached, and makes it the most recently used one.
-    fn interpret(&self, cache: &mut Cache, index: u32, cancel: &CancelToken) -> Result<(), EngineError> {
-        if let Some(at) = cache.pages.iter().position(|p| p.index == index) {
-            let page = cache.pages.remove(at);
-            cache.pages.push(page);
-            return Ok(());
-        }
+    /// Interprets a page without keeping it; a failure gives a blank page and a warning.
+    fn interpret(&self, cache: &mut Cache, index: u32, cancel: &CancelToken) -> Result<Page, EngineError> {
         // The index is checked before anything is made
         let info = self.page(index)?;
         let mut images = Vec::new();
@@ -267,21 +299,76 @@ impl Handle {
             cancel: Some(cancel),
         };
         // A page that cannot be read is shown blank, with a warning; a cancelled one is not kept
-        let display = match interpret_page(&mut context, info) {
-            Ok(page) => page.display,
+        let (display, runs) = match interpret_page(&mut context, info) {
+            Ok(page) => (page.display, build_runs(&page.glyphs)),
             Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
             Err(_) => {
                 self.doc.warn(WarningCode::ObjectNotDrawn);
-                PageDisplay { width: info.width, height: info.height, ops: Vec::new() }
+                (PageDisplay { width: info.width, height: info.height, ops: Vec::new() }, Vec::new())
             }
         };
+        Ok(Page { index, display, images, runs: Arc::new(runs), inline: RefCell::default() })
+    }
+
+    /// Makes the page the most recently used of the page cache, interpreting it when needed.
+    fn view_page(&self, cache: &mut Cache, index: u32, cancel: &CancelToken) -> Result<(), EngineError> {
+        if let Some(at) = cache.pages.iter().position(|p| p.index == index) {
+            let page = cache.pages.remove(at);
+            cache.pages.push(page);
+            return Ok(());
+        }
+        // The page whose text was just read is the one about to be shown: it is reused
+        let page = match cache.stash.take_if(|p| p.index == index) {
+            Some(page) => page,
+            None => self.interpret(cache, index, cancel)?,
+        };
         // The least recently used page goes, its inline pictures with it
-        cache.pages.push(Page { index, display, images, inline: RefCell::default() });
+        cache.pages.push(page);
         if cache.pages.len() > PAGE_CACHE {
             let mut old = cache.pages.remove(0);
             locked(&self.deps.pictures).forget(old.inline.get_mut());
         }
         Ok(())
+    }
+
+    /// The text runs of a page; a page that is not being viewed is read without entering the page cache.
+    fn runs_of(&self, index: u32, cancel: &CancelToken) -> Result<Arc<Vec<TextRun>>, EngineError> {
+        // A page that does not exist has no text
+        if self.page(index).is_err() {
+            return Ok(Arc::default());
+        }
+        let mut cache = self.cache.borrow_mut();
+        // A page being viewed answers from the page cache, without changing its place: reading is not viewing
+        if let Some(page) = cache.pages.iter().find(|p| p.index == index) {
+            return Ok(page.runs.clone());
+        }
+        // A page read for its text before moves to the end of the runs cache
+        if let Some(at) = cache.runs.iter().position(|r| r.0 == index) {
+            let kept = cache.runs.remove(at);
+            let runs = kept.1.clone();
+            cache.runs.push(kept);
+            return Ok(runs);
+        }
+        // Only the runs are kept, and the page itself in the one-entry stash
+        let page = self.interpret(&mut cache, index, cancel)?;
+        let runs = page.runs.clone();
+        cache.stash = Some(page);
+        cache.runs.push((index, runs.clone()));
+        if cache.runs.len() > RUNS_CACHE {
+            cache.runs.remove(0);
+        }
+        Ok(runs)
+    }
+
+    /// The runs for the callers that cannot cancel; no runs for a page that does not exist.
+    fn runs(&self, index: u32) -> Vec<TextRun> {
+        self.runs_of(index, &CancelToken::default()).map(|r| r.to_vec()).unwrap_or_default()
+    }
+
+    /// A position past the last page is the start of the page after it, so a walk over pages stays bounded.
+    fn clamped(&self, pos: Pos) -> Pos {
+        let count = self.page_count();
+        if pos.page < count { pos } else { Pos { page: count, run: 0, offset: 0 } }
     }
 
     /// Rasterises a page or a rectangle of it.
@@ -299,7 +386,7 @@ impl Handle {
         self.page(index)?;
         let mut cache = self.cache.borrow_mut();
         // The page asked for is now the last of the cache
-        self.interpret(&mut cache, index, cancel)?;
+        self.view_page(&mut cache, index, cancel)?;
         let Some(page) = cache.pages.last() else { return Err(EngineError::Validation { field: "page".into() }) };
         let options = RasterOptions { scale, area, paper: self.view.paper, cancel: Some(cancel) };
         draw_display(&page.display, &options, &PageImages { handle: self, page }).map_err(|e| match e {
@@ -366,32 +453,96 @@ impl PagedHandle for Handle {
         self.raster(request.page, request.scale, Some(request.area), cancel)
     }
 
-    fn hit_test(&self, _page: u32, _point: PointPt) -> Option<Hit> {
-        None
+    fn hit_test(&self, page: u32, point: PointPt) -> Option<Hit> {
+        // A page that does not exist has nothing under any point
+        self.page(page).ok()?;
+        // Links take priority over text positions
+        let inside = |l: &LinkRegion| {
+            let r = l.rect;
+            point.x >= r.x && point.x <= r.x + r.w && point.y >= r.y && point.y <= r.y + r.h
+        };
+        let link = self.links(page).into_iter().find(inside);
+        let pos = position_at(page, &self.runs(page), point);
+        (link.is_some() || pos.is_some()).then_some(Hit { pos, link, shape_id: None })
     }
 
-    fn selection_rects(&self, _from: Pos, _to: Pos) -> Vec<PageRect> {
-        Vec::new()
+    fn selection_rects(&self, from: Pos, to: Pos) -> Vec<PageRect> {
+        selection_rects(self.clamped(from), self.clamped(to), &|i| self.runs(i))
     }
 
-    fn text_runs(&self, _page: u32) -> Vec<TextRun> {
-        Vec::new()
+    fn text_runs(&self, page: u32) -> Vec<TextRun> {
+        self.runs(page)
     }
 
-    fn text(&self, _range: Option<(Pos, Pos)>) -> String {
-        String::new()
+    fn text(&self, range: Option<(Pos, Pos)>) -> String {
+        // A range uses the page runs
+        if let Some((from, to)) = range {
+            return selection_text(self.clamped(from), self.clamped(to), &|i| self.runs(i));
+        }
+        // No range gives every page's text in order, pages separated by a blank line
+        let pages = (0..self.page_count()).map(|i| page_text(&self.runs(i)));
+        pages.filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n")
     }
 
-    fn find(&self, _query: &str, _options: &FindOptions, _cancel: &CancelToken) -> Result<Vec<FindHit>, EngineError> {
-        Err(EngineError::UnsupportedOnPlatform { feature: "pdf-find".into() })
+    fn find(&self, query: &str, options: &FindOptions, cancel: &CancelToken) -> Result<Vec<FindHit>, EngineError> {
+        let mut hits = Vec::new();
+        // No limit given means every hit
+        let max = options.max_results.map_or(usize::MAX, |m| usize::try_from(m).unwrap_or(usize::MAX));
+        // v1.0 sizes a hit by the collapsed query, which is not cut at the query length cap
+        let words: Vec<&str> = query.split(is_query_space).filter(|w| !w.is_empty()).collect();
+        let length = words.join(" ").encode_utf16().count();
+        // Pages are searched in order until enough is found
+        for index in 0..self.page_count() {
+            if hits.len() >= max {
+                break;
+            }
+            if cancel.is_cancelled() {
+                return Err(EngineError::Cancelled);
+            }
+            for run in self.runs_of(index, cancel)?.iter() {
+                let found = find_in_text(&run.text, query, options);
+                if found.is_empty() {
+                    continue;
+                }
+                let units: Vec<u16> = run.text.encode_utf16().collect();
+                // Each hit carries the exact edge-based rectangle of its characters
+                for at in found {
+                    if hits.len() >= max {
+                        break;
+                    }
+                    let end = at.saturating_add(length);
+                    let x0 = run.edges_pt.get(at).copied().unwrap_or(run.rect.x);
+                    let x1 = run.edges_pt.get(end.min(units.len())).copied().unwrap_or(run.rect.x + run.rect.w);
+                    let rect = RectPt { x: x0, y: run.rect.y, w: x1 - x0, h: run.rect.h };
+                    let shown = units.get(at.min(units.len())..end.min(units.len())).unwrap_or_default();
+                    hits.push(FindHit::Paged { index, rect, text: String::from_utf16_lossy(shown) });
+                }
+            }
+        }
+        Ok(hits)
     }
 
     fn outline(&self) -> Vec<OutlineItem> {
-        Vec::new()
+        // A tree that cannot be read gives no bookmarks
+        let read = || read_outline(&self.doc, &Destinations::new(&self.doc, &self.page_index)).unwrap_or_default();
+        self.outline.get_or_init(read).clone()
     }
 
-    fn links(&self, _page: u32) -> Vec<LinkRegion> {
-        Vec::new()
+    fn links(&self, page: u32) -> Vec<LinkRegion> {
+        // A page that does not exist has no links
+        let Ok(info) = self.page(page) else { return Vec::new() };
+        let mut cache = self.cache.borrow_mut();
+        // Link regions are worked out once per page and kept for a while
+        if let Some((_, links)) = cache.links.iter().find(|l| l.0 == page) {
+            return links.clone();
+        }
+        let dests = Destinations::new(&self.doc, &self.page_index);
+        let links = page_links(&self.doc, info, &dests).unwrap_or_default();
+        cache.links.push((page, links.clone()));
+        if cache.links.len() > LINKS_CACHE {
+            cache.links.remove(0);
+        }
+        links
     }
 }
 

@@ -3453,9 +3453,11 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "serde_json",
  "vd-contracts",
+ "vd-doc-rules",
  "vd-engine",
  "vd-engine-base",
  "vd-formats",
+ "vd-test-support",
 ]
 
 [[package]]
