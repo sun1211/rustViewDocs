@@ -80,6 +80,7 @@ impl Ramp {
             Some(table) => table.get(i as usize).copied().unwrap_or_default(),
             None => entry_at(&self.stops, i, self.perceptual),
         };
+        // Fractions of a level are kept for the blend
         let [r, g, b, a] = entry.map(f64::from);
         ([r, g, b], a)
     }

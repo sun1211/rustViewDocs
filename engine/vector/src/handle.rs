@@ -253,9 +253,10 @@ impl Handle {
         self.lowered(index, None).map_or_else(|_| Vec::new(), |p| p.runs.clone())
     }
 
-    /// A selection end past the last artboard is brought back, so a hostile position cannot make a long walk.
+    /// A position past the last artboard is the start of the one after it, so a walk over artboards stays bounded.
     fn clamped(&self, p: Pos) -> Pos {
-        Pos { page: p.page.min(self.page_count().saturating_sub(1)), ..p }
+        let count = self.page_count();
+        if p.page < count { p } else { Pos { page: count, run: 0, offset: 0 } }
     }
 }
 
@@ -355,7 +356,7 @@ impl PagedHandle for Handle {
     }
 
     fn selection_rects(&self, from: Pos, to: Pos) -> Vec<PageRect> {
-        selection_rects(from, self.clamped(to), &|i| self.runs(i))
+        selection_rects(self.clamped(from), self.clamped(to), &|i| self.runs(i))
     }
 
     fn text_runs(&self, page: u32) -> Vec<TextRun> {
@@ -365,7 +366,7 @@ impl PagedHandle for Handle {
     fn text(&self, range: Option<(Pos, Pos)>) -> String {
         // A range is the shared selection rule's job
         if let Some((from, to)) = range {
-            return selection_text(from, self.clamped(to), &|i| self.runs(i));
+            return selection_text(self.clamped(from), self.clamped(to), &|i| self.runs(i));
         }
         // Every artboard's text in order, a blank line between artboards
         let pages = (0..self.page_count()).map(|i| {
