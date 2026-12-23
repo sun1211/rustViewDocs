@@ -797,12 +797,14 @@ fn time_spent_on_sending_a_file_is_not_time_of_the_engine() {
     // The engine takes the file after more time than one request may last, and answers a little later
     let (mut engine_in, to_engine) = pipe().unwrap();
     let (from_engine, mut engine_out) = pipe().unwrap();
-    std::thread::spawn(move || {
+    let engine = std::thread::spawn(move || {
         // Slow is the behaviour under test
         std::thread::sleep(short_times().other + Duration::from_millis(100));
         let frame = read_frame(&mut engine_in).unwrap();
         std::thread::sleep(Duration::from_millis(100));
         answer(&mut engine_out, frame.id, Answer::Done);
+        // Kept open: an engine that is gone is ended as well, which is not what this is about
+        engine_out
     });
     let killed = Arc::new(AtomicBool::new(false));
     let kill = killed.clone();
@@ -812,6 +814,7 @@ fn time_spent_on_sending_a_file_is_not_time_of_the_engine() {
     let bytes = Blob(vec![0u8; 4 * 1024 * 1024].into());
     assert_eq!(call(&connection, Request::Detect { head: bytes, name: "x".into() }), Ok(Answer::Done));
     assert!(!killed.load(Ordering::SeqCst));
+    drop(engine.join().unwrap());
 }
 
 #[test]
