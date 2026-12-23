@@ -144,7 +144,15 @@ const scenes: Record<string, any> = {
   "stroke-sides-short": [stroked(strokeOf(6, "center", { sides: [20, 20, 20] }))],
   "stroke-sides-component-set": [stroked(strokeOf(6, "center", { sides: [20, 0, 0, 0] }), {}, "componentSet")],
   "stroke-without-shape": [fig("group", {}, [box("rectangle", 30, 30, 80, 80, { fills: [red] })]), box("mystery", 100, 100, 50, 50, { strokes: [black], stroke: strokeOf(9, "center") })],
+  "stroke-network-inside": [vec(net(nested, loops, [{ loops: [[0, 1, 2, 3]] }]), { stroke: strokeOf(12, "inside") })],
+  "stroke-network-outside": [vec(net([[60, 60], [120, 60], [90, 120]], [[0, 1], [1, 2], [2, 0]], [{ loops: [[0, 1, 2]] }]), { stroke: strokeOf(14, "outside") })],
+  "stroke-inside-evenodd": [vec(net([[90, 10], [140, 160], [10, 70], [170, 70], [40, 160]], [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0]], [{ loops: [[0, 1, 2, 3, 4]], winding: "evenOdd" }]), { stroke: strokeOf(16, "inside") })],
+  "stroke-align-default": [stroked({ weight: 16 })],
+  "stroke-sides-instance": [fig("instance", { transform: at(40, 40), width: 120, height: 110, strokes: [black], stroke: strokeOf(2, "center", { sides: [4, 10, 16, 0] }) })],
   // The scene walk
+  "frame-clip-default": [fig("frame", { transform: at(40, 40), width: 90, height: 90, fills: [grey] }, [rect(50, 50, 90, 60, red)])],
+  "frame-clips-blurred-group": [frame(30.5, 30.5, 90, 90, { clip: true, fills: [grey] }, [fig("group", { opacity: 0.8, effects: [blur("layerBlur", 12)] }, [rect(40, 40, 120, 90, red)])])],
+  "node-listed-twice": "twice",
   "frame-clips-rounded": [frame(30, 30, 120, 110, { clip: true, fills: [grey], corners: { radii: [40, 40, 40, 40] }, strokes: [black], stroke: strokeOf(6, "outside") }, [rect(-10, -10, 90, 200, red), frame(60, 20, 200, 60, { clip: true }, [rect(0, 0, 200, 200, blue)])])],
   "group-moves-children": [fig("group", { transform: at(40, 50) }, [rect(0, 0, 60, 40, red), rect(30, 20, 60, 40, blue)])],
   "shared-child": "shared",
@@ -239,7 +247,14 @@ const out: Record<string, any> = {};
 const images = { pic: new Uint8Array(picture) };
 for (const [name, scene] of Object.entries(scenes)) {
   // The whole screen is a 200 × 200 frame over a white canvas
-  const doc: any = figDoc([{ background: white, children: [frame(0, 0, 200, 200, {}, scene === "shared" ? [rect(10, 10, 50, 50, red)] : scene)] }]);
+  const doc: any = figDoc([{ background: white, children: [frame(0, 0, 200, 200, {}, typeof scene === "string" ? [rect(10, 10, 50, 50, red)] : scene)] }]);
+  if (scene === "twice") {
+    // Two records claim one id: the one with the larger key counts, whatever the order in the file
+    const screen = Object.values(doc.nodes).find((n: any) => n.type === "frame") as any;
+    const record = doc.nodes[screen.children[0]];
+    for (const [key, paint] of [["9000", blue], ["10000", green]] as const) doc.nodes[key] = { ...record, id: 70, fills: [paint] };
+    screen.children = [70];
+  }
   if (scene === "shared") {
     const screen = Object.values(doc.nodes).find((n: any) => n.type === "frame") as any;
     doc.nodes["90"] = { id: 90, type: "group", children: screen.children, transform: [1, 0, 0, 1, 100, 0] };

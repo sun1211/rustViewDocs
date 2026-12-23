@@ -27,7 +27,6 @@ fn compare(name: &str, scene: &Value, picture: &[u8]) -> Vec<String> {
         out.push(format!("{name}: {}% of the pixels differ", diff.percent()));
     }
     // Then everything the handle reports
-    // What was reported
     let got = json!({
         "size": h.page_size(0).unwrap(),
         "warnings": h.warnings(),
@@ -49,5 +48,5 @@ fn f_fig_draws_every_scene_as_v1() {
     let wrong: Vec<String> = scenes.iter().flat_map(|(name, scene)| compare(name, scene, &picture)).collect();
     // All scenes at once, so one failure does not hide another
     assert!(wrong.is_empty(), "{} differences\n{}", wrong.len(), wrong.join("\n"));
-    assert_eq!(scenes.len(), 174);
+    assert_eq!(scenes.len(), 182);
 }
