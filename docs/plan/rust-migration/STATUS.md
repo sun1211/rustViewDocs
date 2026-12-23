@@ -57,7 +57,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P4-11 | `render` + `view`: queue, cache, tiles, thumbnails, zoom, memory release | any | M | P4-10, P4-02 | A9.3 A9.5 A16 B:render,view R:service | CLOSED 651c2cc |
 | P4-12 | `sheet`, `selection`, `find` | any | M | P4-11, P2-07 | A9.4 A9.5 B:sheet,selection,find R:service | CLOSED fee4ab3 |
 | P4-13 | `outline`, `links`, `slide-show` | any | M | P4-11, P2-06 | A9.5 A12 B:outline,links,slide-show R:service | CLOSED 3b0b74c |
-| P4-14 | `search` feature: indexing, hybrid search, suggestions | any | M | P4-12, P4-13 | A10 B:search R:service | IN-PROGRESS |
+| P4-14 | `search` feature: indexing, hybrid search, suggestions | any | M | P4-12, P4-13 | A10 B:search R:service | CLOSED 22858e3 |
 | P5-01 | Tokens, component styles, i18n catalogs, fonts, icons, light/dark | any | M | P0-08 | A14 A21 | CLOSED 81f3dc7 |
 | P5-02 | ui-kit part 1: controls, popovers, fields, menus, notifications, confirmations | win | M | P5-01 | A7.3 R:widget | CLOSED 4292ced |
 | P5-03 | ui-kit part 2: bars, sidebar, tab strip, cell bar, dialogs, states, palette panel | win | M | P5-02, P4-04 | A7.3 R:widget | CLOSED 01293c2 |
