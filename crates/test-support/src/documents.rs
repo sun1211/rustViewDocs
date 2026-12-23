@@ -34,6 +34,9 @@ pub struct Recorded {
     closed: Arc<Mutex<u32>>,
 }
 
+/// Warnings a test may change while the handle is open, as when a real one lays out.
+pub type LiveWarnings = Arc<Mutex<Vec<Warning>>>;
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -69,7 +72,7 @@ impl Recorded {
 pub struct FakePaged {
     pub info: DocumentInfo,
     pub size: SizePt,
-    pub warnings: Vec<Warning>,
+    pub warnings: LiveWarnings,
     pub missing_fonts: Vec<String>,
     /// The lines of each page; its length is the page count.
     pub pages: Vec<Vec<String>>,
@@ -97,7 +100,7 @@ impl FakePaged {
             pages,
             outline,
             // Nothing to report and nothing to follow
-            warnings: Vec::new(),
+            warnings: LiveWarnings::default(),
             missing_fonts: Vec::new(),
             links: Vec::new(),
             recorded: Recorded::default(),
@@ -212,7 +215,7 @@ impl HandleBase for Paged {
     }
 
     fn warnings(&self) -> Vec<Warning> {
-        self.0.warnings.clone()
+        lock(&self.0.warnings).clone()
     }
 
     fn missing_fonts(&self) -> Vec<String> {
@@ -334,6 +337,7 @@ paper!(PdfHandle, VectorHandle, DesignHandle);
 pub struct FakeSlides {
     info: DocumentInfo,
     show: FakeShow,
+    pub warnings: LiveWarnings,
     pub media: Vec<MediaItem>,
     pub text: Vec<Vec<String>>,
     pub links: Vec<LinkRegion>,
@@ -354,7 +358,7 @@ impl FakeSlides {
         // Not started: `current` is empty until `start`
         let show = FakeShow { infos: (0..count).map(slide).collect(), order: Vec::new(), at: 0, click: 0, on: false };
         let info = info(DocumentKind::Slides, "pptx");
-        Self { info, show, media: Vec::new(), text: Vec::new(), links: Vec::new() }
+        Self { info, show, warnings: LiveWarnings::default(), media: Vec::new(), text: Vec::new(), links: Vec::new() }
     }
 
     #[must_use]
@@ -373,7 +377,7 @@ impl HandleBase for FakeSlides {
     }
 
     fn warnings(&self) -> Vec<Warning> {
-        Vec::new()
+        lock(&self.warnings).clone()
     }
 
     fn missing_fonts(&self) -> Vec<String> {
@@ -517,6 +521,7 @@ impl SlideShow for FakeShow {
 pub struct FakeSheet {
     info: DocumentInfo,
     sheets: Vec<SheetSummary>,
+    pub warnings: LiveWarnings,
     pub hidden_rows: Vec<u32>,
     pub col_widths: Vec<f32>,
     pub objects: SheetObjects,
@@ -531,6 +536,7 @@ impl Default for FakeSheet {
             info: info(DocumentKind::Sheet, "xlsx"),
             // The widths are empty: every column has the default width
             sheets: vec![tab("Summary", SheetVisibility::Visible), tab("Archive", SheetVisibility::Hidden)],
+            warnings: LiveWarnings::default(),
             hidden_rows: Vec::new(),
             col_widths: Vec::new(),
             objects: SheetObjects::default(),
@@ -567,7 +573,7 @@ impl HandleBase for FakeSheet {
     }
 
     fn warnings(&self) -> Vec<Warning> {
-        Vec::new()
+        lock(&self.warnings).clone()
     }
 
     fn missing_fonts(&self) -> Vec<String> {

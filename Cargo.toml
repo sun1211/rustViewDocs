@@ -72,6 +72,7 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 dirs = "6"
 notify = "8"
 nix = { version = "0.30", default-features = false }
+windows = { version = "0.62", default-features = false, features = ["Win32_Foundation", "Win32_System_SystemInformation"] }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]

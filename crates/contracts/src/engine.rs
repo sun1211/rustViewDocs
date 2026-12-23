@@ -186,3 +186,20 @@ pub enum EngineDocument {
     Slides(Box<dyn SlidesHandle>),
     Sheet(Box<dyn SheetHandle>),
 }
+
+impl EngineDocument {
+    /// What every kind can answer.
+    #[must_use]
+    pub fn base(&self) -> &dyn HandleBase {
+        match self {
+            // A handle of one kind is a handle of any kind
+            Self::Word(handle) => &**handle,
+            Self::Pdf(handle) => &**handle,
+            Self::Vector(handle) => &**handle,
+            // Screens, slides and sheets alike
+            Self::Design(handle) => &**handle,
+            Self::Slides(handle) => &**handle,
+            Self::Sheet(handle) => &**handle,
+        }
+    }
+}

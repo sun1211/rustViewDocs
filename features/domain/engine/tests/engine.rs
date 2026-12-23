@@ -623,7 +623,7 @@ fn check_paged<H: PagedHandle + ?Sized>(direct: &mut H, remote: &mut H) {
 fn a_remote_word_document_answers_like_the_engine() {
     let mut word = FakePaged::word(2);
     // Something to report, so that an empty answer is seen as wrong
-    word.warnings = vec![Warning { code: WarningCode::FontsSubstituted, count: 1 }];
+    word.warnings.lock().unwrap().push(Warning { code: WarningCode::FontsSubstituted, count: 1 });
     word.missing_fonts = vec!["Calibri".into()];
     let recorded = word.recorded.clone();
     let (_s, direct, remote) = both(move || word.open());

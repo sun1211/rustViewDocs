@@ -19,6 +19,9 @@ pub trait Event: Any + Send + Sync {}
 impl Event for vd_contracts::SettingsChanged {}
 impl Event for vd_contracts::EngineRestarted {}
 impl Event for vd_contracts::MemoryRelease {}
+impl Event for vd_contracts::DocumentOpened {}
+impl Event for vd_contracts::DocumentRevised {}
+impl Event for vd_contracts::DocumentClosed {}
 
 pub(crate) type EventBox = Box<dyn Any + Send + Sync>;
 
