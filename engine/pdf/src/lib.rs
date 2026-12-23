@@ -14,6 +14,7 @@
 
 pub mod ccitt;
 pub mod crypt;
+pub mod display;
 pub mod document;
 pub mod filters;
 pub mod font;
@@ -23,5 +24,6 @@ pub mod objects;
 mod open;
 pub mod page;
 pub mod parser;
+pub mod text;
 
 pub use open::open_pdf;
