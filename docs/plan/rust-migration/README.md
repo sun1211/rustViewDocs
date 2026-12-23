@@ -108,7 +108,7 @@ Work can start without the answers; the last column is what happens until then.
 | L2 | `/W2` of vertical PDF fonts is read as `w1 vx vy` (ISO 32000-2); `$SRC` swaps `vx`, `vy` | owner, 2026-12-23 |
 | L3 | The PDF `sh` operator ignores the `/Background` of its shading (ISO 32000-2); `$SRC` paints it | owner, 2026-12-23 |
 | L4 | A hung engine is killed and restarted 5 s after its deadline (ARCHITECTURE §10); `$SRC` leaves it stuck | owner, 2026-12-23 |
-| L5 | One page cache of 192 MiB (P4-11); `$SRC` has two, 192 MiB in the UI and 64 MiB in the host | owner, 2026-12-23 |
+| L5 | One page cache of 192 MiB (P4-11); `$SRC` has two (192 in the UI, 64 in the host) | owner, 2026-12-23 |
 | L6 | "No console errors or page errors" is "no error-level log entry and no panic" (P5-06) | owner, 2026-12-23 |
 | L7 | Slide audio and video play in the system player, not inside the slide (D9, P6-06) | owner, 2026-12-23 |
 | L8 | `[F-DESK-101]` "every colour token as a CSS variable" is "every token is in the theme" (P7-04) | owner, 2026-12-23 |
@@ -122,7 +122,7 @@ Candidates waiting for the owner. Each blocks the step named: that step cannot c
 | File types shown by the OS get real names for PDF, vector and design files. `$SRC` registers them as `undefined (pdf)` (`KIND_NAMES` in `scripts/package.mjs` has only 3 kinds) | P8-03 |
 | Not ported: the V8 code cache, asar, Electron fuses, the DevTools menu item, `embedded.test.tsx` (VS Code), and 2 cases of `photo-fixtures.test.ts` that test the TypeScript fixture builder itself | P3 phase gate, P10-07 |
 
-## 5. `$SRC` fixes on `main` after `7ee47e8` that must be ported
+## 5. `$SRC` fixes on `main` after `7ee47e8` to port
 
 A fix that changes engine output also re-exports the affected oracle files (P0-07 script) in the same commit series.
 

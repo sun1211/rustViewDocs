@@ -7,6 +7,17 @@ publish = false
 
 [dependencies]
 eframe = { workspace = true }
+vd-engine = { path = "../../engine/engine" }
+vd-ipc = { path = "../../libs/ipc" }
+vd-platform = { path = "../../crates/platform" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+vd-contracts = { path = "../../crates/contracts" }
+vd-feature-engine = { path = "../../features/domain/engine" }
+vd-formats = { path = "../../libs/formats" }
+vd-kernel = { path = "../../crates/kernel" }
+vd-test-support = { path = "../../crates/test-support" }
+serde_json.workspace = true

@@ -51,7 +51,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P4-05 | Kernel + test kernel harness | any | L | P4-06 | A6 A7.1 A7.2 A8 A10 A20 | CLOSED 845a4de |
 | P4-06 | Platform: traits + fakes; files, settings store, fonts, paths, log, child process | any | M | P4-01, P0-06 | A7.4 A13 R:platform | CLOSED a21981d |
 | P4-07 | Platform: macOS watcher, power, theme, clipboard, dialogs, menu, links, single instance | mac | M | P4-06 | A7.4 R:platform | TODO |
-| P4-08 | `ipc`, engine-host mode, `engine` feature (supervision, fonts, memory release) | any | L | P2-01, P4-04, P4-05, P0-02 | A7.1 A7.4 A10 A11 A12 B:engine R:service | IN-PROGRESS |
+| P4-08 | `ipc`, engine-host mode, `engine` feature (supervision, fonts, memory release) | any | L | P2-01, P4-04, P4-05, P0-02 | A7.1 A7.4 A10 A11 A12 B:engine R:service | CLOSED 450154a |
 | P4-09 | Core features: settings, recents, interaction, notifications | any | M | P4-04, P4-05 | A13 A14 B:settings,recents,interaction,notifications R:service | CLOSED 8b536ba |
 | P4-10 | `documents`: open pipeline, password, limits, warnings, reload, tabs | any | L | P4-08, P4-09 | A6 A9.2 A11 A12 B:documents R:service | TODO |
 | P4-11 | `render` + `view`: queue, cache, tiles, thumbnails, zoom, memory release | any | M | P4-10, P4-02 | A9.3 A9.5 A16 B:render,view R:service | TODO |
@@ -59,7 +59,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P4-13 | `outline`, `links`, `slide-show` | any | M | P4-11, P2-06 | A9.5 A12 B:outline,links,slide-show R:service | TODO |
 | P4-14 | `search` feature: indexing, hybrid search, suggestions | any | M | P4-12, P4-13 | A10 B:search R:service | TODO |
 | P5-01 | Tokens, component styles, i18n catalogs, fonts, icons, light/dark | any | M | P0-08 | A14 A21 | CLOSED 81f3dc7 |
-| P5-02 | ui-kit part 1: controls, popovers, fields, menus, notifications, confirmations | win | M | P5-01 | A7.3 R:widget | IN-PROGRESS |
+| P5-02 | ui-kit part 1: controls, popovers, fields, menus, notifications, confirmations | win | M | P5-01 | A7.3 R:widget | CLOSED 36b025e |
 | P5-03 | ui-kit part 2: bars, sidebar, tab strip, cell bar, dialogs, states, palette panel | win | M | P5-02, P4-04 | A7.3 R:widget | TODO |
 | P5-04 | Texture painter, virtual page list, thumbnail list | win | M | P5-01, P0-03, P4-02 | A9.3 A16 R:widget | TODO |
 | P5-05 | Minimal shell + composition root: one window, home, one page | win | L | P4-11, P5-04, P5-02 | A7.3 A9.1 A9.6 A13 A18 | TODO |

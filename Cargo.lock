@@ -3549,6 +3549,18 @@ version = "2.0.0"
 [[package]]
 name = "vd-feature-engine"
 version = "2.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vd-contracts",
+ "vd-feature-engine",
+ "vd-formats",
+ "vd-ipc",
+ "vd-kernel",
+ "vd-platform",
+ "vd-test-support",
+ "vd-viewer-model",
+]
 
 [[package]]
 name = "vd-feature-find"
@@ -3657,6 +3669,13 @@ dependencies = [
 [[package]]
 name = "vd-ipc"
 version = "2.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "vd-contracts",
+ "vd-formats",
+ "vd-test-support",
+]
 
 [[package]]
 name = "vd-kernel"
@@ -3726,6 +3745,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "vd-contracts",
+ "vd-doc-rules",
  "vd-engine",
  "vd-formats",
  "vd-kernel",
@@ -3795,6 +3815,15 @@ name = "viewdocs"
 version = "2.0.0"
 dependencies = [
  "eframe",
+ "serde_json",
+ "vd-contracts",
+ "vd-engine",
+ "vd-feature-engine",
+ "vd-formats",
+ "vd-ipc",
+ "vd-kernel",
+ "vd-platform",
+ "vd-test-support",
 ]
 
 [[package]]

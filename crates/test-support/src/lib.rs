@@ -1,6 +1,7 @@
 //! Test: test kernel, corpus and oracle compare.
 
 pub mod corpus;
+pub mod documents;
 pub mod images;
 pub mod kernel;
 pub mod oracle;
