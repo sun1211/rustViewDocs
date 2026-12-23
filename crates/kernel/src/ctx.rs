@@ -93,6 +93,16 @@ impl Ctx<'_> {
         self.requests.timers.push(TimerOp::Cancel(key.to_owned()));
     }
 
+    /// Stops the clock of a timer; it keeps the time it has left.
+    pub fn pause_timer(&mut self, key: &str) {
+        self.requests.timers.push(TimerOp::Pause(key.to_owned()));
+    }
+
+    /// Lets a paused timer go on with the time it had left.
+    pub fn resume_timer(&mut self, key: &str) {
+        self.requests.timers.push(TimerOp::Resume(key.to_owned()));
+    }
+
     /// Runs another command after this one is committed.
     pub fn enqueue(&mut self, request: CommandRequest) {
         self.requests.follow_ups.push(request);

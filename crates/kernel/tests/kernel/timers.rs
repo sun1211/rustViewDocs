@@ -84,3 +84,39 @@ fn a_timer_too_far_away_never_runs_and_a_waiting_timer_does_not_keep_the_app_bus
     k.settle().unwrap();
     assert_eq!(notes(&k), ["now@Timer"]);
 }
+
+#[test]
+fn a_paused_timer_keeps_the_time_it_has_left() {
+    let mut k = kernel();
+    k.run(after("a", 50 * MS, "a")).unwrap();
+    // Ten milliseconds are left
+    k.advance(40 * MS).unwrap();
+    let pause = || {
+        script(|ctx| {
+            ctx.pause_timer("a");
+            ctx.pause_timer("unknown");
+            Ok(())
+        })
+    };
+    // A second pause changes nothing, and a paused timer never wakes the app
+    k.run(pause()).unwrap();
+    k.advance(100 * MS).unwrap();
+    k.run(pause()).unwrap();
+    assert_eq!((notes(&k).len(), k.kernel.next_timer()), (0, None));
+    let resume = || {
+        script(|ctx| {
+            ctx.resume_timer("a");
+            ctx.resume_timer("unknown");
+            Ok(())
+        })
+    };
+    // Ten were left; resuming a running timer does not start them again
+    k.run(resume()).unwrap();
+    k.advance(5 * MS).unwrap();
+    k.run(resume()).unwrap();
+    k.advance(4 * MS).unwrap();
+    assert!(notes(&k).is_empty());
+    // The tenth millisecond
+    k.advance(MS).unwrap();
+    assert_eq!(notes(&k), ["a@Timer"]);
+}
