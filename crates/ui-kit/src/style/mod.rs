@@ -2,9 +2,11 @@
 //! every number and colour from here or from `theme`. A state variant is its own entry (`VD_BTN_HOVER`,
 //! `VD_BTN_IS_PRIMARY`); `[F-UI-17]` compares all of them with the design file.
 
+mod app;
 pub mod design;
 mod rules;
 
+pub use app::*;
 pub use rules::*;
 
 use crate::theme::{AppTheme, ColorToken, Rgba, ShadowLayer};
