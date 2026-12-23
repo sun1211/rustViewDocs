@@ -51,6 +51,7 @@ const warp = (kind: any) => node({ type: "envelope", kind, frame: [1, 0, 0, 1, 0
 const scenes: Record<string, any> = {
   // Gradients
   "gradient-focal-outside": flood(gradient("Radial", geom({ focal: { x: 300, y: 140 } }))),
+  "gradient-focal-just-outside": flood(gradient("Radial", geom({ focal: { x: 190, y: 140 } }))),
   "gradient-focal-inside": flood(gradient("Radial", geom({ focal: { x: 130, y: 90 } }))),
   "gradient-aspect": flood(gradient("Radial", geom({ aspect: 0.4 }))),
   "gradient-angle-30": flood(gradient("Linear", { angle: 30 })),
