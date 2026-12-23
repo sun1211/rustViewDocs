@@ -3,10 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use xtask::{assets, comments, design, files, i18n, layers, oracle, trace, ui_rule};
+use xtask::{assets, comments, design, files, fuzz, i18n, layers, oracle, trace, ui_rule};
 
 const USAGE: &str =
-    "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | oracle | design | clean";
+    "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | oracle | fuzz | design | clean";
 
 /// The workspace root: the parent of this crate's folder.
 fn root() -> PathBuf {
@@ -140,6 +140,17 @@ fn run_oracle() -> Result<(), String> {
     self::report("oracle", report.files.len(), "files", &oracle::missing(&manifest, &report))
 }
 
+/// The fuzz targets of `engine/fuzz`, for a time each: `[--time seconds] [--jobs n] [target…]`.
+fn run_fuzz() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let options = fuzz::Options::parse(&args)?;
+    // The seeds and the found files stay in the build folder, target by target
+    let runs = fuzz::run(&root(), &options)?;
+    runs.iter().for_each(|run| println!("{run}"));
+    let findings: Vec<String> = runs.iter().filter_map(fuzz::Run::finding).collect();
+    report("fuzz", runs.len(), "targets", &findings)
+}
+
 /// Removes build output (`target/`), which fills the small project disk.
 fn run_clean() -> Result<(), String> {
     cargo(&["clean"])
@@ -173,6 +184,7 @@ fn main() -> ExitCode {
         "trace" => run_trace(),
         "design" => run_design(),
         "oracle" => run_oracle(),
+        "fuzz" => run_fuzz(),
         "clean" => run_clean(),
         _ => Err(USAGE.to_owned()),
     };
