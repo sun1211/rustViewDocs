@@ -1292,6 +1292,7 @@ mod render {
 
     /// A filled rectangle of a display list.
     fn rect(x: f64, y: f64, w: f64, h: f64) -> PdfPath {
+        // Four corners in order, then closed
         let mut path = PdfPath::default();
         path.move_to(x, y);
         path.line_to(x + w, y);
