@@ -53,7 +53,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P4-07 | Platform: macOS watcher, power, theme, clipboard, dialogs, menu, links, single instance | mac | M | P4-06 | A7.4 R:platform | TODO |
 | P4-08 | `ipc`, engine-host mode, `engine` feature (supervision, fonts, memory release) | any | L | P2-01, P4-04, P4-05, P0-02 | A7.1 A7.4 A10 A11 A12 B:engine R:service | CLOSED 450154a |
 | P4-09 | Core features: settings, recents, interaction, notifications | any | M | P4-04, P4-05 | A13 A14 B:settings,recents,interaction,notifications R:service | CLOSED 8b536ba |
-| P4-10 | `documents`: open pipeline, password, limits, warnings, reload, tabs | any | L | P4-08, P4-09 | A6 A9.2 A11 A12 B:documents R:service | TODO |
+| P4-10 | `documents`: open pipeline, password, limits, warnings, reload, tabs | any | L | P4-08, P4-09 | A6 A9.2 A11 A12 B:documents R:service | IN-PROGRESS |
 | P4-11 | `render` + `view`: queue, cache, tiles, thumbnails, zoom, memory release | any | M | P4-10, P4-02 | A9.3 A9.5 A16 B:render,view R:service | TODO |
 | P4-12 | `sheet`, `selection`, `find` | any | M | P4-11, P2-07 | A9.4 A9.5 B:sheet,selection,find R:service | TODO |
 | P4-13 | `outline`, `links`, `slide-show` | any | M | P4-11, P2-06 | A9.5 A12 B:outline,links,slide-show R:service | TODO |
