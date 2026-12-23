@@ -22,7 +22,7 @@ mod render {
     use vd_engine_pdf::ccitt::run_codes;
     use vd_engine_pdf::display::{
         BlendMode, BooleanOp, Clip, DisplayOp, GroupFilter, ImageData, ImageRef, ImageSource, OpKind, PageDisplay,
-        Paint, PdfImage, Rgb,
+        Paint, PdfImage, Rgb, SoftMask,
     };
     use vd_engine_pdf::document::{PdfDocument, PdfLimits, pdf_limits};
     use vd_engine_pdf::geometry::{Matrix, PdfPath, apply_matrix, invert_matrix, multiply};
@@ -1596,5 +1596,203 @@ mod render {
         let got = render_display(&list, &options, &images);
         assert_eq!(got.err(), Some(RenderError::Cancelled));
         assert_eq!(images.1.get(), 99);
+    }
+
+    // ---- entries and edges of the operators ------------------------------------------------------------------
+
+    /// Font /V (6): one glyph, code 1, a 500 × 700 square from x = 100, shown downwards. Its own vertical metrics hang
+    /// it from (300, 800) and move the text 900 down.
+    fn vertical_font() -> Vec<(u32, Vec<u8>)> {
+        // The composite font, its descendant, the descriptor and the program
+        vec![
+            (6, text("<< /Type /Font /Subtype /Type0 /BaseFont /T /Encoding /Identity-V /DescendantFonts [7 0 R] >>")),
+            (
+                7,
+                text(
+                    "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /T /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 600 /W2 [1 [-900 300 800]] /FontDescriptor 8 0 R >>",
+                ),
+            ),
+            (
+                8,
+                text(
+                    "<< /Type /FontDescriptor /FontName /T /Flags 4 /FontBBox [0 0 700 700] /ItalicAngle 0 /Ascent 700 /Descent 0 /CapHeight 700 /StemV 80 /FontFile3 9 0 R >>",
+                ),
+            ),
+            (9, stream("/Subtype /CIDFontType0C", include_bytes!("data/square.cff"))),
+        ]
+    }
+
+    #[test]
+    fn f_pdf_09_vertical_text_hangs_from_its_own_position_vector() {
+        // Size 100 at (100, 180): the first square covers x 80 to 130 and y 100 to 170, the second one starts 90 lower
+        let b = draw("BT /V 100 Tf 100 180 Td <00010001> Tj ET", "/Font << /V 6 0 R >>", vertical_font());
+        let seen = [(105.0, 135.0), (85.0, 105.0), (125.0, 165.0), (105.0, 45.0)].map(|(x, y)| at(&b, x, y));
+        assert_eq!(seen, [BLACK; 4]);
+        let around = [(75.0, 135.0), (135.0, 135.0), (105.0, 175.0), (105.0, 90.0)].map(|(x, y)| at(&b, x, y));
+        assert_eq!(around, [WHITE; 4]);
+    }
+
+    #[test]
+    fn f_pdf_09_text_modes_four_to_seven_clip_what_follows() {
+        // Mode 7 only clips, mode 4 fills too: the red page shows inside the glyph only
+        for mode in [4, 7] {
+            let content = format!("BT /V 100 Tf {mode} Tr 100 180 Td <0001> Tj ET 1 0 0 rg 0 0 200 200 re f");
+            let b = draw(&content, "/Font << /V 6 0 R >>", vertical_font());
+            assert_eq!((at(&b, 105.0, 135.0), at(&b, 20.0, 20.0)), (RED, WHITE), "{mode}");
+        }
+    }
+
+    #[test]
+    fn f_pdf_15_a_graphics_state_sets_the_font_and_keeps_its_size_when_none_is_given() {
+        // /A gives font and size; /B gives the font only, so the 100 set by Tf stays
+        let resources = "/Font << /V 6 0 R >> /ExtGState << /A << /Font [6 0 R 100] >> /B << /Font [6 0 R] >> >>";
+        for content in ["BT /A gs 100 180 Td <0001> Tj ET", "BT /V 100 Tf /B gs 100 180 Td <0001> Tj ET"] {
+            let b = draw(content, resources, vertical_font());
+            assert_eq!((at(&b, 105.0, 135.0), at(&b, 105.0, 90.0)), (BLACK, WHITE), "{content}");
+        }
+    }
+
+    #[test]
+    fn f_pdf_15_every_blend_mode_name_selects_its_mode() {
+        // Orange-gray (0.8 0.4 0.2) painted over blue-gray (0.25 0.5 0.9)
+        let modes = [
+            ("Multiply", [51, 51, 46]),
+            ("Screen", [217, 179, 235]),
+            ("Overlay", [102, 103, 215]),
+            ("Darken", [64, 102, 51]),
+            ("Lighten", [204, 128, 230]),
+            ("ColorDodge", [255, 213, 255]),
+            ("ColorBurn", [16, 0, 130]),
+            ("HardLight", [179, 102, 92]),
+            ("SoftLight", [102, 115, 216]),
+            ("Difference", [140, 26, 179]),
+            ("Exclusion", [166, 128, 189]),
+            ("Hue", [204, 102, 51]),
+        ];
+        // An unknown or unsupported name paints as Normal; the first known name of a list counts
+        for (name, colour) in modes {
+            let resources = format!("/ExtGState << /B << /BM /{name} >> /L << /BM [/Nothing /{name}] >> >>");
+            for state in ["B", "L"] {
+                let content = format!("0.25 0.5 0.9 rg 0 0 200 200 re f /{state} gs 0.8 0.4 0.2 rg 0 0 200 200 re f");
+                assert_eq!(at(&draw(&content, &resources, vec![]), 100.0, 100.0), colour, "{name} {state}");
+            }
+        }
+    }
+
+    #[test]
+    fn f_pdf_14_a_pattern_with_negative_steps_tiles_like_one_with_positive_steps() {
+        // Red 10 × 10 squares every 20 points
+        let dict = "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 20 20] /XStep -20 /YStep -20 /Resources << >>";
+        let cell = stream(dict, b"1 0 0 rg 0 0 10 10 re f");
+        let b = draw("/Pattern cs /P scn 0 0 200 200 re f", "/Pattern << /P 6 0 R >>", vec![(6, cell)]);
+        assert_eq!(
+            [(5.0, 5.0), (145.0, 85.0), (15.0, 5.0), (5.0, 15.0)].map(|(x, y)| at(&b, x, y)),
+            [RED, RED, WHITE, WHITE]
+        );
+    }
+
+    #[test]
+    fn f_pdf_14_a_pattern_in_a_form_starts_at_the_space_of_the_form() {
+        // The form is moved by 5 points, so the tiles are too
+        let form = stream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Matrix [1 0 0 1 5 5] /Resources << /Pattern << /P 6 0 R >> >>",
+            b"/Pattern cs /P scn 0 0 200 200 re f",
+        );
+        let b = draw("/Fm Do", "/XObject << /Fm 7 0 R >>", vec![(6, tile(1)), (7, form)]);
+        assert_eq!([(12.0, 12.0), (22.0, 22.0), (2.0, 2.0)].map(|(x, y)| at(&b, x, y)), [RED, WHITE, WHITE]);
+    }
+
+    #[test]
+    fn f_pdf_14_the_background_of_a_shading_pattern_fills_where_it_ends() {
+        // Red to blue over the middle half, not extended; v1.0 paints the background for `sh` too
+        let shading = format!(
+            "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [50 0 150 0] /Function {RAMP} /Background [0 1 0] >>"
+        );
+        let resources =
+            format!("/Pattern << /P << /PatternType 2 /Shading {shading} >> >> /Shading << /S {shading} >>");
+        for content in ["/Pattern cs /P scn 0 0 200 200 re f", "/S sh"] {
+            let b = draw(content, &resources, vec![]);
+            assert_eq!((at(&b, 20.0, 100.0), at(&b, 180.0, 100.0)), ([0, 255, 0], [0, 255, 0]), "{content}");
+        }
+    }
+
+    #[test]
+    fn f_pdf_14_a_free_form_mesh_continues_from_the_edge_its_flag_names() {
+        // A triangle (0,0) (100,0) (0,100) in hundredths; the next point (100,100) joins edge BC for 1, AC for 2
+        let dict = "/ShadingType 4 /ColorSpace /DeviceGray /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 255 0 255 0 1]";
+        for (flag, upper, lower) in [(1, BLACK, BLACK), (2, WHITE, BLACK)] {
+            let data = [0, 0, 0, 0, 0, 100, 0, 0, 0, 0, 100, 0, flag, 100, 100, 0];
+            let b = draw("/S sh", "/Shading << /S 6 0 R >>", vec![(6, stream(dict, &data))]);
+            assert_eq!((at(&b, 90.0, 50.0), at(&b, 20.0, 20.0)), (upper, lower), "{flag}");
+        }
+    }
+
+    #[test]
+    fn f_pdf_15_base_state_off_hides_every_group_but_those_that_are_on() {
+        // Two layers, both off by /BaseState; the second is in /ON
+        let catalog = "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [6 0 R 7 0 R] /D << /BaseState /OFF /ON [7 0 R] >> >> >>";
+        let extra = vec![(1, text(catalog)), (6, text("<< /Type /OCG >>")), (7, text("<< /Type /OCG >>"))];
+        let content = "1 0 0 rg /OC /A BDC 0 0 50 50 re f EMC /OC /B BDC 100 100 50 50 re f EMC";
+        let b = draw(content, "/Properties << /A 6 0 R /B 7 0 R >>", extra);
+        assert_eq!((at(&b, 25.0, 25.0), at(&b, 125.0, 125.0)), (WHITE, RED));
+    }
+
+    #[test]
+    fn f_pdf_15_a_luminosity_mask_weighs_red_green_and_blue() {
+        // Black painted through a mask of pure red, green and blue bands: 0.3, 0.59 and 0.11 of it shows
+        let group = stream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Group << /S /Transparency /CS /DeviceRGB >>",
+            b"1 0 0 rg 0 0 60 200 re f 0 1 0 rg 60 0 60 200 re f 0 0 1 rg 120 0 80 200 re f",
+        );
+        let resources = "/ExtGState << /Mk << /SMask << /Type /Mask /S /Luminosity /G 6 0 R >> >> >>";
+        let b = draw("/Mk gs 0 g 0 0 200 200 re f", resources, vec![(6, group)]);
+        assert_eq!([30.0, 90.0, 160.0].map(|x| at(&b, x, 100.0)[0]), [178, 105, 227]);
+    }
+
+    #[test]
+    fn f_pdf_15_an_inverted_mask_shows_what_it_would_hide() {
+        // The mask is opaque on the left half; a display list may ask for its opposite
+        let left = || vec![filled(rect(0.0, 0.0, 100.0, 200.0), BLACK, BlendMode::Normal)];
+        let none = Source::new(PdfImage { width: 1, height: 1, stencil: false, rgba: vec![0; 4].into() }, false);
+        for (invert, seen) in [(false, (RED, WHITE)), (true, (WHITE, RED))] {
+            let mask = SoftMask { luminosity: false, ops: left(), backdrop: [0; 3], invert, bounds: None };
+            let mut page = filled(rect(0.0, 0.0, 200.0, 200.0), RED, BlendMode::Normal);
+            page.mask = Some(Arc::new(mask));
+            let b = render(vec![page], 1.0, None, &none);
+            assert_eq!((at(&b, 50.0, 100.0), at(&b, 150.0, 100.0)), seen, "{invert}");
+        }
+    }
+
+    #[test]
+    fn f_pdf_16_an_annotation_with_the_no_view_flag_is_not_shown() {
+        // Flag 32 is NoView, 4 is Print
+        for (flags, colour) in [(32, WHITE), (4, RED)] {
+            let stamp = annot(&format!("/Subtype /Stamp /F {flags} /Rect [0 0 100 100] /AP << /N 7 0 R >>"));
+            let b = annotated("", vec![(6, stamp), (7, appearance("1 0 0"))], "6 0 R");
+            assert_eq!(at(&b, 50.0, 50.0), colour, "{flags}");
+        }
+    }
+
+    #[test]
+    fn f_pdf_07_dashes_keep_their_length_along_the_line() {
+        // Twenty on, twenty off: after 180 points the pattern has not drifted
+        let b = draw("8 w [20] 0 d 0 100 m 200 100 l S", "", vec![]);
+        let seen = [1.0, 18.0, 21.0, 38.0, 161.0, 178.0, 181.0, 198.0].map(|x| at(&b, x, 100.0));
+        assert_eq!(seen, [BLACK, BLACK, WHITE, WHITE, BLACK, BLACK, WHITE, WHITE]);
+    }
+
+    #[test]
+    fn f_pdf_13_only_jpeg_data_is_read_under_the_dct_filter() {
+        // A 1 × 1 BMP named DCTDecode is skipped with the warning
+        let mut bmp = b"BM\x3a\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\x18\0".to_vec();
+        bmp.extend([0; 24]);
+        bmp.extend([0, 0, 255, 0]);
+        // The same bytes are a picture to the shared decoder
+        let shared = vd_engine_base::image::decode_image(&bmp, 100, JpegScale::Full);
+        assert_eq!(shared.map(|b| (b.width, b.height)), Some((1, 1)));
+        let dict = "/Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceRGB /Filter /DCTDecode";
+        let h = open(page_with(PLACE.as_bytes(), IM, vec![(6, image(dict, &bmp))], ""));
+        assert_eq!(inked(&page(h.as_ref(), 0, 1.0), 200), 0);
+        assert_eq!(warned(h.as_ref(), WarningCode::ImageSkipped), 1);
     }
 }
