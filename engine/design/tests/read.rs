@@ -214,3 +214,17 @@ fn f_fig_11_lays_text_out_without_fonts() {
     };
     assert_eq!(h.text_runs(0), [line(5.0, "ab"), line(17.0, "cd")]);
 }
+
+// Written for P3-06: of records that claim one id the last counts, number keys first and by value, as v1.0 reads them
+#[test]
+fn f_fig_01_takes_the_last_record_of_an_id_in_key_order() {
+    let record = |w: u32| format!(r#"{{"id":70,"type":"frame","width":{w},"height":10}}"#);
+    let page = r#""1":{"id":1,"type":"page","children":[70]}"#;
+    // Written as 10000 then 9000: the one under 10000 counts, unless a name follows
+    let numbers = format!(r#""10000":{},"9000":{}"#, record(20), record(10));
+    let named = format!(r#""name":{},{numbers}"#, record(30));
+    for (records, width) in [(numbers, 20.0), (named, 30.0)] {
+        let text = format!(r#"{{"format":"figcraft","version":1,"pages":[1],"nodes":{{{records},{page}}}}}"#);
+        assert_eq!(design(text.as_bytes()).page_size(0).unwrap().w, width, "{text}");
+    }
+}

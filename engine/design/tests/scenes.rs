@@ -27,6 +27,7 @@ fn compare(name: &str, scene: &Value, picture: &[u8]) -> Vec<String> {
         out.push(format!("{name}: {}% of the pixels differ", diff.percent()));
     }
     // Then everything the handle reports
+    // (all of it as JSON, as it was recorded)
     let got = json!({
         "size": h.page_size(0).unwrap(),
         "warnings": h.warnings(),
