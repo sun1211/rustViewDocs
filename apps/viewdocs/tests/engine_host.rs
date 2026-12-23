@@ -48,6 +48,7 @@ impl EngineProcess for Shared {
 impl EngineHost for Killable {
     fn spawn(&self, on_exit: ExitListener) -> Result<EngineChild, EngineError> {
         let child = native().spawn(on_exit)?;
+        // Kept by the test as well, so the feature and the test can both end it
         let process: Arc<dyn EngineProcess> = Arc::from(child.process);
         self.0.lock().unwrap().push(process.clone());
         Ok(EngineChild { process: Box::new(Shared(process)), ..child })
@@ -65,9 +66,11 @@ struct App {
 fn app() -> App {
     let platform = FakePlatform::default();
     let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    // The pack the app ships: other fonts would give other pixels
     for font in PackFontProvider::for_this_os(pack).bundled_fonts().unwrap() {
         platform.fonts.add_bundled(font);
     }
+    // The parts as the composition root puts them together
     let host = Arc::new(Killable::default());
     let engine = Arc::new(RemoteEngine::new(host.clone(), platform.clock.clone()));
     let mut builder = TestKernelBuilder::default()
@@ -77,6 +80,7 @@ fn app() -> App {
     let restarted = builder.record::<EngineRestarted>();
     let mut kernel = builder.build().unwrap();
     engine.report_to(kernel.kernel.inbox());
+    // As at launch
     kernel.kernel.inbox().post(CommandRequest::of::<Start>(()), Origin::Launch);
     kernel.settle().unwrap();
     let app = App { kernel, engine, restarted, host };
@@ -99,6 +103,7 @@ impl App {
             limits: limits_for(LimitsProfile::Desktop),
             today,
         };
+        // Text files are Word documents
         match vd_contracts::DocumentEngine::open(&*self.engine, request, &CancelToken::default()).unwrap() {
             EngineDocument::Word(handle) => handle,
             _ => panic!("not a Word document"),
@@ -119,11 +124,13 @@ fn text_files_render_through_the_child_with_the_pixels_of_v1() {
     let mut pictures = 0;
     for file in text_files() {
         let (oracle, handle) = (Oracle::of(&file), app.open(&file));
+        // Text first: a wrong run explains wrong pixels
         assert_eq!(
             differences(&oracle.json("text/0.json").unwrap(), &json!(handle.text_runs(0))),
             Vec::<String>::new()
         );
         assert_eq!(differences(&oracle.json("outline.json").unwrap(), &json!(handle.outline())), Vec::<String>::new());
+        // Both scales, where the export has them
         for scale in [1.0, 2.0] {
             let name = format!("pixels/0@{scale}.png");
             if !oracle.has(&name) {
@@ -135,6 +142,7 @@ fn text_files_render_through_the_child_with_the_pixels_of_v1() {
             pictures += 1;
         }
     }
+    // A test that compared nothing must not pass
     assert!(pictures >= 3, "{pictures} pictures compared");
 }
 
@@ -165,6 +173,7 @@ fn a_child_killed_while_it_renders_is_an_engine_error_and_the_next_open_works() 
     killer.join().unwrap();
     assert!(matches!(error, EngineError::Engine { .. }), "{error:?}");
     let end = Instant::now() + WAIT;
+    // The feature hears of the exit and starts the next one
     while app.restarted.all().is_empty() {
         assert!(Instant::now() < end, "{:?}", app.status());
         app.kernel.settle().unwrap();

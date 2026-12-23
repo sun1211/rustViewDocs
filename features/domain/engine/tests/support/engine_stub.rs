@@ -41,6 +41,7 @@ impl DocumentEngine for Stub {
 }
 
 fn main() -> ExitCode {
+    // Dead before it has read a byte
     if std::env::args().any(|arg| arg == "--die") {
         return ExitCode::from(3);
     }

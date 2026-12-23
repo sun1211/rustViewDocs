@@ -33,10 +33,12 @@ struct Served {
 }
 
 fn served(engine: Arc<FakeEngine>) -> Served {
+    // The two pipes a child process has
     let (engine_in, to_engine) = pipe().unwrap();
     let (from_engine, engine_out) = pipe().unwrap();
     let (tell, ended) = channel();
     std::thread::spawn(move || {
+        // Numbers that can only come from here
         let stats = || EngineStats { documents: 0, picture_bytes: 7, media_bytes: 9 };
         serve(&*engine, &stats, engine_in, engine_out, move || tell.send(()).unwrap_or_default());
     });
@@ -56,6 +58,7 @@ fn opening(document: FakePaged) -> Arc<FakeEngine> {
 fn open_request(name: &str, max_open_millis: u64) -> Request {
     let mut limits = limits_for(LimitsProfile::Desktop);
     limits.max_open_millis = max_open_millis;
+    // Any date and bytes: the fakes do not read them
     let today = CivilDateTime { year: 2024, month: 1, day: 15, hour: 12, minute: 0, second: 0 };
     let bytes = Blob(b"bytes".as_slice().into());
     Request::Open(Box::new(OpenRequest { name: name.into(), bytes, password: None, limits, today }))
@@ -66,6 +69,7 @@ fn call(connection: &Connection, request: Request) -> Result<Answer, EngineError
 }
 
 fn open(connection: &Connection, name: &str) -> Opened {
+    // Opening is no part of what these tests check
     match call(connection, open_request(name, 60_000)).unwrap() {
         Answer::Opened(opened) => *opened,
         other => panic!("{other:?}"),
@@ -82,6 +86,7 @@ fn find(doc: u32, query: &str) -> Request {
 
 /// Polls until `ready`; fails loudly instead of letting an assertion see a half-finished state.
 fn until(ready: impl Fn() -> bool) {
+    // Bounded, so a hang is a failure
     let end = Instant::now() + WAIT;
     while !ready() {
         assert!(Instant::now() < end, "timed out");
@@ -112,6 +117,7 @@ fn arguments() -> EngineError {
 
 /// A `find` or `render` script that waits for its cancel and says so.
 fn until_cancelled(started: Sender<()>, stopped: Arc<AtomicBool>) -> impl Fn(&CancelToken) -> Result<(), EngineError> {
+    // Says that it runs, waits, says that it stopped
     move |cancel| {
         started.send(()).unwrap_or_default();
         until(|| cancel.is_cancelled());
@@ -133,6 +139,7 @@ fn f_proto_01_calls_the_engine_and_moves_pixels_beside_the_json() {
     // Every pixel arrived, and arrived as it was
     assert_eq!(rgba.0.len(), 612 * 792 * 4);
     assert!(rgba.0.iter().all(|byte| *byte == 255));
+    // A call without pixels
     let Answer::Pages(pages) = call(&connection, Request::Call { doc: opened.doc, call: Call::Pages }).unwrap() else {
         panic!("no pages")
     };
@@ -173,6 +180,7 @@ fn f_proto_02_refuses_bad_arguments_and_unknown_requests_before_the_engine_runs(
         send_json(&mut to_engine, id, &body);
         assert_eq!(receive(&mut from_engine), (id, Err(arguments())), "{body}");
     }
+    // None of them reached the document
     assert_eq!(recorded.rendered(), Vec::<u32>::new());
     // The largest values that are allowed reach the document, which knows no such page
     send_json(&mut to_engine, 30, &render(json!(2_000_000), json!(64.0)));
@@ -226,6 +234,7 @@ fn scripted(
 ) -> (Arc<Connection>, Arc<AtomicUsize>) {
     let (mut engine_in, to_engine) = pipe().unwrap();
     let (from_engine, mut engine_out) = pipe().unwrap();
+    // Reads until the app closes its end; cancels are left out
     std::thread::spawn(move || {
         while let Ok(frame) = read_frame(&mut engine_in) {
             if frame.kind == FrameKind::Request {
@@ -233,6 +242,7 @@ fn scripted(
             }
         }
     });
+    // Counted, because a second kill would be a fault as well
     let kills = Arc::new(AtomicUsize::new(0));
     let killed = kills.clone();
     let kill = Box::new(move || {
@@ -256,6 +266,7 @@ fn f_proto_04_ignores_an_answer_that_nobody_waits_for() {
         // The old answer again, with another text
         answer(out, id, Answer::Text("too late".into()));
     });
+    // Each call gets its own answer, and the engine is not ended for the others
     for id in 1..=3 {
         assert_eq!(call(&connection, Request::Stats), Ok(Answer::Text(format!("answer {id}"))));
     }
@@ -296,6 +307,7 @@ fn f_proto_08_every_request_reaches_the_engine_and_a_call_of_another_kind_is_ref
         _ => Ok(FakePaged::pdf(2).open()),
     }));
     let connection = connected(engine.clone());
+    // The versions must agree
     let hello = call(&connection, Request::Hello { version: PROTOCOL_VERSION }).unwrap();
     assert!(
         matches!(hello, Answer::Hello { version: PROTOCOL_VERSION, api_version, .. } if api_version == ENGINE_API_VERSION)
@@ -310,6 +322,7 @@ fn f_proto_08_every_request_reaches_the_engine_and_a_call_of_another_kind_is_ref
         call(&connection, Request::Detect { head: Blob::default(), name: "x".into() }),
         Ok(Answer::Detection(None))
     );
+    // A page of a workbook, a sheet or a show of a PDF
     let kind = EngineError::Validation { field: "kind".into() };
     assert_eq!(call(&connection, render(sheet, 0)), Err(kind.clone()));
     for call_of_a_sheet in [Call::Styles, Call::Recalc { sheet: None }, Call::ShowNext] {
@@ -337,6 +350,7 @@ fn f_proto_06_closing_fails_pending_calls_and_stops_what_the_engine_still_runs()
     std::thread::scope(|scope| {
         let pending = scope.spawn(|| call(&connection, render(doc, 0)));
         running.recv_timeout(WAIT).unwrap();
+        // Closed while the render still runs
         assert!(!connection.is_closed());
         connection.close();
         assert!(matches!(pending.join().unwrap(), Err(EngineError::Engine { .. })));
@@ -344,6 +358,7 @@ fn f_proto_06_closing_fails_pending_calls_and_stops_what_the_engine_still_runs()
     // The end of its input ends the service, also while a call runs
     ended.recv_timeout(WAIT).unwrap();
     until(|| stopped.load(Ordering::SeqCst));
+    // A later call is told the same, and not kept waiting
     assert!(connection.is_closed());
     assert!(matches!(call(&connection, Request::Stats), Err(EngineError::Engine { .. })));
 }
@@ -367,6 +382,7 @@ fn held() -> Held {
     });
     let rendered = document.recorded.clone();
     let mut served = served(opening(document));
+    // Open already, so every test starts at its renders
     send(&mut served.to_engine, 0, open_request("a.docx", 60_000));
     assert!(receive(&mut served.from_engine).1.is_ok());
     Held { served, release, rendered }
@@ -439,6 +455,7 @@ fn f_search_15_refuses_malformed_searches_before_the_engine_runs() {
     });
     let connection = connected(opening(document));
     let doc = open(&connection, "a.docx").doc;
+    // One search with its two arguments that have limits
     let search = |query: String, max_results| {
         let options = FindOptions { max_results, ..FindOptions::default() };
         call(&connection, Request::Call { doc, call: Call::Find { query, options } })
@@ -461,11 +478,13 @@ fn f_search_15_refuses_malformed_searches_before_the_engine_runs() {
 fn f_proto_09_release_memory_reaches_the_engine_and_anything_else_is_refused() {
     let engine = opening(FakePaged::word(1));
     let Served { mut from_engine, mut to_engine, .. } = served(engine.clone());
+    // Both levels of the app are this request
     for id in 1..=2 {
         send(&mut to_engine, id, Request::ReleaseMemory);
         assert_eq!(receive(&mut from_engine), (id, Ok(Answer::Done)));
     }
     assert_eq!(engine.released(), 2);
+    // An argument it does not have, a list, a number
     for (id, body) in (900..).zip([json!({"ReleaseMemory": "everything"}), json!(["ReleaseMemory"]), json!(7)]) {
         send_json(&mut to_engine, id, &body);
         assert!(matches!(receive(&mut from_engine), (got, Err(EngineError::Validation { .. })) if got == id), "{body}");
@@ -485,6 +504,7 @@ fn f_perf_18_requests_cancelled_before_they_start_never_reach_the_engine() {
         // Answered while the first render still runs
         assert_eq!(receive(&mut served.from_engine), (id, Err(EngineError::Cancelled)));
     }
+    // The others run in the order they came
     release.store(true, Ordering::SeqCst);
     for id in [1, 3, 5] {
         let (answered, result) = receive(&mut served.from_engine);
@@ -586,6 +606,7 @@ fn a_call_past_its_deadline_is_a_timeout_and_the_document_stays() {
     let timeout = Err(EngineError::Timeout { operation: "find".into() });
     let limit = Some(Duration::from_millis(60));
     let start = Instant::now();
+    // Too late is too late, also with a result
     assert_eq!(connection.call(find(opened.doc, "page"), limit, &CancelToken::default()), timeout);
     assert!(start.elapsed() >= Duration::from_millis(60), "not before its time");
     assert_eq!(connection.call(find(opened.doc, "page"), limit, &CancelToken::default()), timeout);
@@ -607,6 +628,7 @@ fn an_open_past_its_deadline_leaves_no_document() {
     let connection = connected(Arc::new(engine));
     let timeout = Err(EngineError::Timeout { operation: "open".into() });
     assert_eq!(call(&connection, open_request("a.docx", 40)), timeout);
+    // The document it opened all the same is closed again
     assert_eq!(recorded.closed(), 1);
     running.recv_timeout(WAIT).unwrap();
     // The app gives up on another one
@@ -630,12 +652,14 @@ fn a_document_that_opened_just_as_its_caller_left_is_closed() {
     let (mut engine_in, to_engine) = pipe().unwrap();
     let (from_engine, mut engine_out) = pipe().unwrap();
     std::thread::spawn(move || {
+        // The open has arrived; its answer waits for the test
         let id = read_frame(&mut engine_in).unwrap().id;
         arrived.send(()).unwrap();
         until(|| gate.load(Ordering::SeqCst));
         let info = serde_json::from_value(json!({"kind": "word", "sourceFormat": "txt", "encrypted": false})).unwrap();
         let shape = vd_ipc::Shape::Paged { pages: Vec::new() };
         answer(&mut engine_out, id, Answer::Opened(Box::new(Opened { doc: 77, info, shape })));
+        // What the app sends from now on
         while let Ok(frame) = read_frame(&mut engine_in) {
             if frame.kind == FrameKind::Request {
                 seen.send(vd_ipc::decode_request(frame.body)).unwrap();
@@ -651,6 +675,7 @@ fn a_document_that_opened_just_as_its_caller_left_is_closed() {
         cancel.cancel();
         assert_eq!(call.join().unwrap(), Err(EngineError::Cancelled));
     });
+    // Now the answer comes, and nobody is there
     go.store(true, Ordering::SeqCst);
     let request = requests.recv_timeout(WAIT).unwrap();
     assert!(matches!(request, Some(Request::Close { doc: 77 })));
@@ -667,6 +692,7 @@ fn an_engine_that_ignores_a_deadline_is_ended_after_the_grace_time() {
     let deadline = Some(Duration::from_millis(100));
     let result = connection.call(find(1, "x"), deadline, &CancelToken::default());
     assert_eq!(result, Err(EngineError::Timeout { operation: "find".into() }));
+    // Deadline and grace time, not the longer time of other calls
     let took = start.elapsed();
     assert!((Duration::from_millis(200)..Duration::from_millis(400)).contains(&took), "{took:?}");
     assert_eq!(kills.load(Ordering::SeqCst), 1);
@@ -687,6 +713,7 @@ fn a_call_without_a_deadline_ends_a_silent_engine_too() {
         assert_eq!(hung.join().unwrap(), Err(EngineError::Timeout { operation: "engine".into() }));
         assert!(matches!(behind.join().unwrap(), Err(EngineError::Engine { .. })));
     });
+    // After the time of calls without a deadline, once
     assert!(start.elapsed() >= Duration::from_millis(400));
     assert_eq!(kills.load(Ordering::SeqCst), 1);
 }
@@ -695,6 +722,7 @@ fn a_call_without_a_deadline_ends_a_silent_engine_too() {
 fn waiting_behind_slow_requests_is_not_a_hang() {
     // Three of them take longer together than one may
     let (connection, kills) = scripted(short_times(), |id, out| {
+        // Slow is the behaviour under test: each stays within its own time
         std::thread::sleep(Duration::from_millis(250));
         answer(out, id, Answer::Done);
     });
@@ -707,6 +735,7 @@ fn waiting_behind_slow_requests_is_not_a_hang() {
                 })
             })
             .collect();
+        // All three are answered, and the engine lives
         for call in calls {
             assert_eq!(call.join().unwrap(), Ok(Answer::Done));
         }
@@ -750,6 +779,7 @@ fn a_length_over_the_limit_or_an_unknown_kind_is_no_frame() {
 #[test]
 fn an_oversized_frame_ends_the_service() {
     let Served { mut from_engine, mut to_engine, ended } = served(opening(FakePaged::word(1)));
+    // Only the length: no such body is ever sent
     to_engine.write_all(&head(MAX_FRAME_BYTES as u32 + 1, 1)).unwrap();
     ended.recv_timeout(WAIT).unwrap();
     assert_eq!(read_frame(&mut from_engine).unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
@@ -760,6 +790,7 @@ fn an_engine_that_sends_an_oversized_frame_is_ended() {
     let (connection, kills) = scripted(CallTimes::default(), |_, out| {
         out.write_all(&head(MAX_FRAME_BYTES as u32 + 1, 3)).unwrap();
     });
+    // Nothing after it can be trusted
     assert!(matches!(call(&connection, Request::Stats), Err(EngineError::Engine { .. })));
     until(|| kills.load(Ordering::SeqCst) == 1);
 }
@@ -788,6 +819,7 @@ fn an_open_request_arrives_whole_and_its_password_only_as_a_secret() {
     let mut limits = limits_for(LimitsProfile::Desktop);
     // A number that needs every bit of its mantissa
     limits.max_render_scale = 0.1 + 0.2;
+    // A leap day at the last second but one
     let today = CivilDateTime { year: 2024, month: 2, day: 29, hour: 23, minute: 59, second: 58 };
     let request = OpenRequest {
         name: "ü.docx".into(),
@@ -797,6 +829,7 @@ fn an_open_request_arrives_whole_and_its_password_only_as_a_secret() {
         today,
     };
     assert_eq!(call(&connection, Request::Open(Box::new(request))), Err(EngineError::WrongPassword));
+    // What the engine was given, field by field
     let facts = seen.lock().unwrap().take().unwrap();
     assert_eq!(facts, ("ü.docx".into(), vec![0, 255, 1], Some("pä\"ss".into()), limits, today));
     // Fonts travel the same way
@@ -817,6 +850,7 @@ fn a_request_without_a_caller_is_carried_out() {
     let recorded = document.recorded.clone();
     let connection = connected(opening(document));
     let doc = open(&connection, "a.docx").doc;
+    // Nobody waits for this one
     connection.post(Request::Close { doc });
     until(|| recorded.closed() == 1);
     // Its answer is not taken for that of the next call
