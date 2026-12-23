@@ -669,5 +669,5 @@ fn f_vec_draws_every_scene_as_v1() {
         }
     }
     // All scenes at once, so one failure does not hide another
-    assert!(scenes.as_object().unwrap().len() == 47 && wrong.is_empty(), "{wrong:#?}");
+    assert!(scenes.as_object().unwrap().len() == 51 && wrong.is_empty(), "{wrong:#?}");
 }

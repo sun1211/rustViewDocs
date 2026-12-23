@@ -93,9 +93,10 @@ const scenes: Record<string, any> = {
   "text-area-justify-right": [text("one two three four", { size: 26 }, { kind: area, para: { justify: "JustifyRight", auto_leading: 150 } })],
   "text-area-center": [text("one two three four", { size: 26 }, { kind: area, para: { justify: "Center" } })],
 };
-for (const style of ["arc", "arcLower", "arch", "bulge", "flag", "wave", "fish", "rise", "fisheye", "inflate", "squeeze", "twist"]) {
+for (const style of ["arc", "arcLower", "arcUpper", "shellLower", "shellUpper", "arch", "bulge", "flag", "wave", "fish", "rise", "fisheye", "inflate", "squeeze", "twist"]) {
   scenes["warp-" + style] = [warp({ type: "warp", style, bend: 45, h: 20, v: -15, horizontal: style !== "wave" })];
 }
+scenes["warp-arc-down"] = [warp({ type: "warp", style: "arc", bend: -60 })];
 
 const engine = createTsEngine();
 await engine.registerFonts(readFontPack(v1 + "/packages/fonts"));
