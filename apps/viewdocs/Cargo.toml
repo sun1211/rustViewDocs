@@ -41,6 +41,7 @@ vd-ui-kit = { path = "../../crates/ui-kit" }
 workspace = true
 
 [dev-dependencies]
+vd-e2e-client = { path = "../../crates/e2e-client" }
 egui_kittest = { workspace = true, features = ["eframe"] }
 vd-platform = { path = "../../crates/platform", features = ["fake"] }
 vd-test-support = { path = "../../crates/test-support" }
@@ -50,3 +51,10 @@ serde_json.workspace = true
 [[test]]
 name = "idle"
 harness = false
+
+# Opens windows and takes its own arguments: `cargo xtask e2e`
+[[test]]
+name = "e2e"
+path = "tests/e2e/main.rs"
+harness = false
+required-features = ["e2e"]

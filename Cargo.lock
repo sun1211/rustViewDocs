@@ -4057,6 +4057,7 @@ dependencies = [
  "serde_json",
  "vd-contracts",
  "vd-control",
+ "vd-e2e-client",
  "vd-engine",
  "vd-feature-documents",
  "vd-feature-engine",
