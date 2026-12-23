@@ -80,6 +80,10 @@ pub struct FakePaged {
     /// Links of the first page.
     pub links: Vec<LinkRegion>,
     pub recorded: Recorded,
+    /// The picture every render gives, made once, so that drawing takes no memory of its own.
+    pub picture: Option<Bitmap>,
+    /// What `set_view` of a Word document answers when it cannot be laid out that way. May change while it is open.
+    pub view_error: Arc<Mutex<Option<EngineError>>>,
     on_render: Option<OnRender>,
     on_find: Option<OnFind>,
 }
@@ -104,6 +108,8 @@ impl FakePaged {
             missing_fonts: Vec::new(),
             links: Vec::new(),
             recorded: Recorded::default(),
+            picture: None,
+            view_error: Arc::default(),
             // No script until a test sets one
             on_render: None,
             on_find: None,
@@ -248,7 +254,9 @@ impl PagedHandle for Paged {
         if let Some(run) = &self.0.on_render {
             run(request.page, cancel)?;
         }
-        Ok(blank_bitmap(self.0.size.w, self.0.size.h, request.scale))
+        // The picture of the test, or a blank page of the right size
+        let blank = || blank_bitmap(self.0.size.w, self.0.size.h, request.scale);
+        Ok(self.0.picture.clone().unwrap_or_else(blank))
     }
 
     fn render_area(&self, request: &AreaRenderRequest, _cancel: &CancelToken) -> Result<Bitmap, EngineError> {
@@ -317,7 +325,7 @@ impl PagedHandle for Paged {
 impl WordHandle for Paged {
     fn set_view(&mut self, view: WordView) -> Result<(), EngineError> {
         lock(&self.0.recorded.word_views).push(view);
-        Ok(())
+        lock(&self.0.view_error).clone().map_or(Ok(()), Err)
     }
 }
 
