@@ -5,7 +5,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 16 (16 pass, 0 fail)
+- Cases in this app: 17 (17 pass, 0 fail)
 - v1.0 cases: 185 (0 ported, 185 not ported)
 
 ## Test cases
@@ -127,6 +127,17 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Read the settings. 2) Click Open without scripting an answer. 3) Read the state.
 - **Purpose:** Limits are tested with small files, and a first start with both themes.
 - **Expected output:** The saved theme is dark. The file is refused, and the home screen says so.
+- **Latest result:** pass, 2026-12-23 (windows).
+
+### `launches`
+
+#### [P9-01] a second launch opens its file in the running app and ends
+
+- **Spec:** `launches`
+- **Input:** `Notes.txt` as the argument of a second launch with the same data folder.
+- **Flow:** 1) Start the app. 2) Start the program again with the file. 3) Wait for it to end.
+- **Purpose:** Opening a file in Explorer while the app runs must not start a second app.
+- **Expected output:** The second launch ends without an error, and the first window shows the page of the file.
 - **Latest result:** pass, 2026-12-23 (windows).
 
 ### `walking_skeleton`

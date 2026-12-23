@@ -19,6 +19,8 @@ mod platform;
 mod power;
 mod single_instance;
 mod system_theme;
+#[cfg(windows)]
+mod windows;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};

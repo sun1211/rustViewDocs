@@ -2,6 +2,7 @@
 //! `eframe` sleeps by, so it is checked here; `apps/viewdocs/tests/idle.rs` counts the frames of a real window.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -150,6 +151,12 @@ struct App {
 
 impl App {
     fn new(when_ready: Vec<CommandRequest>) -> Self {
+        let (send, waiting) = channel();
+        when_ready.into_iter().for_each(|request| send.send(request).unwrap());
+        Self::with_launches(waiting)
+    }
+
+    fn with_launches(when_ready: Receiver<CommandRequest>) -> Self {
         let (platform, script) = (FakePlatform::default(), Arc::new(Mutex::new(Script::default())));
         let (services, screen) = (platform.platform(), Screen(script.clone()));
         let mut inbox = None;
@@ -291,6 +298,25 @@ fn files_of_the_command_line_wait_until_the_engine_is_ready_and_open_once() {
     app.window.step();
     app.rest();
     assert_eq!(app.ran().len(), 3);
+}
+
+#[test]
+fn files_of_a_later_launch_open_in_the_running_app() {
+    let (send, waiting) = channel();
+    let mut app = App::with_launches(waiting);
+    // One comes before the engine is ready, and one long after
+    send.send(note("early.docx")).unwrap();
+    app.window.step();
+    assert_eq!(app.ran(), []);
+    app.post(CommandRequest::of::<Ready>(()));
+    app.window.step();
+    send.send(note("late.docx")).unwrap();
+    app.window.step();
+    let expected = [("early.docx".to_owned(), Origin::Launch), ("late.docx".to_owned(), Origin::Launch)];
+    assert_eq!(app.ran(), expected);
+    // What it changed is drawn, and then the app sleeps
+    app.rest();
+    assert_eq!((app.shown().0.last().map(String::as_str), app.sleeps_for()), (Some("late.docx"), Duration::MAX));
 }
 
 #[test]

@@ -35,6 +35,10 @@ workspace = true
 vd-platform = { path = ".", features = ["fake"] }
 syn.workspace = true
 
+[target.'cfg(windows)'.dev-dependencies]
+# Tests of the clipboard and the dialog run away from those of the user
+windows = { workspace = true, features = ["Win32_System_Console", "Win32_System_StationsAndDesktops"] }
+
 # A stand-in engine host and parent process for the child-process tests; never part of a release
 [[bin]]
 name = "vd-platform-engine-stub"

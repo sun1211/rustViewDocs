@@ -2,6 +2,7 @@
 
 mod closed;
 mod harness;
+mod launches;
 mod states;
 mod walking_skeleton;
 
@@ -13,7 +14,8 @@ use vd_e2e_client::Runner;
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // In the order of the specs
-    let mut suites = [harness::suites(), walking_skeleton::suites()].into_iter().flatten().collect::<Vec<_>>();
+    let mut suites =
+        [harness::suites(), walking_skeleton::suites(), launches::suites()].into_iter().flatten().collect::<Vec<_>>();
     // The measurements of `cargo xtask resource` and `visual` run only by their names
     for measuring in [closed::suites(), states::suites()].into_iter().flatten() {
         suites.extend(args.iter().any(|arg| arg == measuring.spec).then_some(measuring));
