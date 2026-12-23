@@ -522,21 +522,24 @@ fn f_perf_18_requests_cancelled_before_they_start_never_reach_the_engine() {
 #[test]
 fn f_perf_18_a_cancel_of_a_running_request_stops_it_with_one_answer() {
     let (started, running) = channel();
-    let stopped = Arc::new(AtomicBool::new(false));
-    let script = until_cancelled(started, stopped.clone());
-    let document = FakePaged::word(1).on_render(move |_, cancel| script(cancel));
+    // The test looks at the token itself: the call notices a cancel only a moment later
+    let document = FakePaged::word(1).on_render(move |_, cancel| {
+        started.send(cancel.clone()).unwrap();
+        until(|| cancel.is_cancelled());
+        Err(EngineError::Cancelled)
+    });
     let Served { mut from_engine, mut to_engine, .. } = served(opening(document));
     send(&mut to_engine, 1, open_request("a.docx", 60_000));
     assert!(receive(&mut from_engine).1.is_ok());
     send(&mut to_engine, 2, render(1, 0));
-    running.recv_timeout(WAIT).unwrap();
+    let token = running.recv_timeout(WAIT).unwrap();
     // A cancel of another request leaves it alone
     write_frame(&mut to_engine, FrameKind::Cancel, 99, &[]).unwrap();
     // Frames are read in order: this answer proves that the cancel before it was read
     send(&mut to_engine, 50, Request::Stats);
     write_frame(&mut to_engine, FrameKind::Cancel, 50, &[]).unwrap();
     assert_eq!(receive(&mut from_engine), (50, Err(EngineError::Cancelled)));
-    assert!(!stopped.load(Ordering::SeqCst));
+    assert!(!token.is_cancelled());
     write_frame(&mut to_engine, FrameKind::Cancel, 2, &[]).unwrap();
     assert_eq!(receive(&mut from_engine), (2, Err(EngineError::Cancelled)));
     // Cancelling it again after its answer brings no second one
