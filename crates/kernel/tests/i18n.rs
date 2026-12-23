@@ -126,6 +126,8 @@ mod i18n {
         ] {
             assert!(has_message(&format!("warning.{code}")), "warning.{code}");
         }
+        // And an unknown key has none, or the checks above would prove nothing
+        assert!(!has_message("ui.no-such-key"));
         // The catalogs were loaded, not just a handful of keys
         assert!(message_keys().len() > 100);
     }

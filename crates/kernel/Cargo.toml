@@ -6,7 +6,15 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+vd-contracts = { path = "../contracts" }
+vd-platform = { path = "../platform" }
+serde = { workspace = true }
 serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+vd-test-support = { path = "../test-support" }
+vd-platform = { path = "../platform", features = ["fake"] }
 
 [lints]
 workspace = true

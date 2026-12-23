@@ -7,10 +7,16 @@ publish = false
 
 [dependencies]
 vd-contracts = { path = "../contracts" }
+vd-kernel = { path = "../kernel" }
+vd-platform = { path = "../platform", features = ["fake"] }
 serde.workspace = true
 serde_json.workspace = true
 png.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+vd-engine = { path = "../../engine/engine" }
+vd-formats = { path = "../../libs/formats" }
 
 [lints]
 workspace = true
