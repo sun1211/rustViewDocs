@@ -12,9 +12,11 @@ workspace = true
 indexmap.workspace = true
 miniz_oxide.workspace = true
 vd-contracts = { path = "../../crates/contracts" }
+vd-doc-rules = { path = "../../libs/doc-rules" }
 vd-engine-base = { path = "../base" }
 
 [dev-dependencies]
 serde_json.workspace = true
 vd-engine = { path = "../engine" }
 vd-formats = { path = "../../libs/formats" }
+vd-test-support = { path = "../../crates/test-support" }

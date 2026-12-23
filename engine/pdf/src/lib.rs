@@ -26,6 +26,7 @@ pub mod image;
 pub mod interp;
 pub mod objects;
 mod open;
+pub mod outline;
 pub mod page;
 pub mod parser;
 pub mod raster;

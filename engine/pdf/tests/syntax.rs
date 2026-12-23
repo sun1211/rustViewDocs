@@ -3,6 +3,8 @@
 // Test code: a broken fixture should stop the test at once
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+mod common;
+
 // The module name puts every test under `test(syntax)`, the step's test command
 mod syntax {
     use std::sync::Arc;
@@ -17,9 +19,11 @@ mod syntax {
     use vd_engine_pdf::document::{PdfDocument, pdf_limits};
     use vd_engine_pdf::filters::{decode_stream, inflate, lzw_decode};
     use vd_engine_pdf::objects::{PdfDict, PdfObj, PdfRef, PdfStream, entry, text_of};
-    use vd_engine_pdf::open_pdf;
     use vd_engine_pdf::parser::Lexer;
+    use vd_engine_pdf::{PdfDeps, open_pdf, open_pdf_with};
     use vd_formats::{LimitsProfile, detect_kind, format_for_extension, limits_for};
+
+    use crate::common::{pack, variant};
 
     fn desktop() -> OpenLimits {
         limits_for(LimitsProfile::Desktop)
@@ -370,6 +374,268 @@ mod syntax {
         assert_eq!(l.max_pages, limits_for(LimitsProfile::Mobile).max_pages);
         assert!(l.max_stream_bytes <= 256 * 1024 * 1024);
         assert!(PdfDocument::open(simple(0).into(), None, l).unwrap().object_count() > 3);
+    }
+
+    // ---- structure, repair and encryption, read as text ----------------------------------------------------
+
+    /// What a test reads of a file of v1.0's: its text, its `repaired` count and its title.
+    fn read(bytes: Vec<u8>, password: Option<&str>) -> Result<(String, u32, Option<String>), EngineError> {
+        // With the font pack, so glyph widths are the real ones
+        let deps = PdfDeps { fonts: pack(), ..PdfDeps::default() };
+        let h = open_pdf_with(bytes.into(), password, &desktop(), deps)?;
+        let repaired = h.warnings().iter().find(|w| w.code == WarningCode::Repaired).map_or(0, |w| w.count);
+        Ok((h.text(None), repaired, h.info().title.clone()))
+    }
+
+    /// The text of v1.0's simple file, opened with nothing to repair.
+    fn whole() -> (String, u32, Option<String>) {
+        ("Hello PDF world".to_owned(), 0, Some("Test Title".to_owned()))
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-02] opens a file with classic table"
+    #[test]
+    fn f_pdf_02_opens_a_file_with_classic_table() {
+        // This structural form gives the same page text and no repair warning
+        assert_eq!(read(variant("table"), None), Ok(whole()));
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-02] opens a file with xref stream"
+    #[test]
+    fn f_pdf_02_opens_a_file_with_xref_stream() {
+        // This structural form gives the same page text and no repair warning
+        assert_eq!(read(variant("stream"), None), Ok(whole()));
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-02] opens a file with xref stream with object streams"
+    #[test]
+    fn f_pdf_02_opens_a_file_with_xref_stream_with_object_streams() {
+        // This structural form gives the same page text and no repair warning
+        assert_eq!(read(variant("objstm"), None), Ok(whole()));
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-02] opens a file with junk before the header"
+    #[test]
+    fn f_pdf_02_opens_a_file_with_junk_before_the_header() {
+        // This structural form gives the same page text and no repair warning
+        assert_eq!(read(variant("junk"), None), Ok(whole()));
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-02] follows /Prev through an incremental update"
+    #[test]
+    fn f_pdf_02_follows_prev_through_an_incremental_update() {
+        // The update replaces the content stream; the newest definition of object 4 wins
+        let mut bytes = variant("table");
+        let file = String::from_utf8_lossy(&bytes).into_owned();
+        let old: usize = file[file.rfind("startxref").unwrap() + 10..].lines().next().unwrap().parse().unwrap();
+        let at = bytes.len();
+        bytes.extend_from_slice(
+            b"4 0 obj\n<< /Length 46 >>\nstream\nBT /F1 24 Tf 72 700 Td (Updated text) Tj ET\nendstream\nendobj\n",
+        );
+        // The appended table lists only object 4 and chains to the old one
+        let table = bytes.len();
+        let update = format!(
+            "xref\n4 1\n{at:010} 00000 n \ntrailer\n<< /Size 7 /Root 1 0 R /Prev {old} >>\nstartxref\n{table}\n%%EOF\n"
+        );
+        bytes.extend_from_slice(update.as_bytes());
+        assert_eq!(read(bytes, None).map(|r| (r.0, r.1)), Ok(("Updated text".to_owned(), 0)));
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-02] reads a hybrid file: a classic table plus /XRefStm for objects in an object stream"
+    #[test]
+    fn f_pdf_02_reads_a_hybrid_file() {
+        // Objects 1 and 2 (catalog, page tree) live in an object stream listed only by the XRefStm
+        let mut out = b"%PDF-1.5\n".to_vec();
+        let mut offsets = [0; 8];
+        let content = "BT /F1 20 Tf 10 100 Td (Hybrid ok) Tj ET";
+        // The page, its content and the font are plain objects
+        let body = [
+            (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>".to_owned()),
+            (4, format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len())),
+            (5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned()),
+        ];
+        for (num, body) in body {
+            offsets[num] = out.len();
+            out.extend_from_slice(format!("{num} 0 obj\n{body}\nendobj\n").as_bytes());
+        }
+        // Object stream 6: the header pairs, then the two dictionaries
+        let inner = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>"];
+        let head = format!("1 0 2 {} ", inner[0].len() + 1);
+        let packed = compress_to_vec_zlib(format!("{head}{} {} ", inner[0], inner[1]).as_bytes(), 6);
+        let mut object = |num: usize, dict: String, data: &[u8], out: &mut Vec<u8>| {
+            offsets[num] = out.len();
+            out.extend_from_slice(format!("{num} 0 obj\n<< {dict} /Length {} >>\nstream\n", data.len()).as_bytes());
+            out.extend_from_slice(data);
+            out.extend_from_slice(b"\nendstream\nendobj\n");
+        };
+        object(6, format!("/Type /ObjStm /N 2 /First {} /Filter /FlateDecode", head.len()), &packed, &mut out);
+        // The XRefStm: rows of type, offset and index for objects 1 and 2
+        let rows = [2u8, 0, 0, 6, 0, 2, 0, 0, 6, 1];
+        let stream_at = out.len();
+        object(7, "/Type /XRef /Size 8 /W [1 3 1] /Index [1 2]".to_owned(), &rows, &mut out);
+        // The classic table covers the others
+        let at = out.len();
+        let mut table = "xref\n0 8\n0000000000 65535 f \n".to_owned();
+        for &offset in offsets.iter().skip(1) {
+            match offset {
+                0 => table.push_str("0000000000 00000 f \n"),
+                o => table.push_str(&format!("{o:010} 00000 n \n")),
+            }
+        }
+        table.push_str(&format!("trailer\n<< /Size 8 /Root 1 0 R /XRefStm {stream_at} >>\nstartxref\n{at}\n%%EOF\n"));
+        out.extend_from_slice(table.as_bytes());
+        assert_eq!(read(out, None).map(|r| (r.0, r.1)), Ok(("Hybrid ok".to_owned(), 0)));
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-03] rebuilds the table for offsets that point at the wrong bytes and records a repair"
+    #[test]
+    fn f_pdf_03_rebuilds_the_table_for_offsets_that_point_at_the_wrong_bytes() {
+        // The page still gives its text; the warning tells the file was damaged
+        let title: Option<&str> = Some("Test Title");
+        assert_eq!(read(variant("badoffsets"), None), Ok(("Hello PDF world".to_owned(), 1, title.map(str::to_owned))));
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-03] rebuilds the table for no cross-reference data at all and records a repair"
+    #[test]
+    fn f_pdf_03_rebuilds_the_table_for_no_cross_reference_data_at_all() {
+        // The page still gives its text; the warning tells the file was damaged
+        let title: Option<&str> = Some("Test Title");
+        assert_eq!(read(variant("none"), None), Ok(("Hello PDF world".to_owned(), 1, title.map(str::to_owned))));
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-03] rebuilds the table for no trailer and records a repair"
+    #[test]
+    fn f_pdf_03_rebuilds_the_table_for_no_trailer() {
+        // The page still gives its text; the warning tells the file was damaged
+        let title: Option<&str> = None;
+        assert_eq!(read(variant("notrailer"), None), Ok(("Hello PDF world".to_owned(), 1, title.map(str::to_owned))));
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-03] repairs a file cut off before its xref and trailer"
+    #[test]
+    fn f_pdf_03_repairs_a_file_cut_off_before_its_xref_and_trailer() {
+        // A truncated download: everything after the objects is gone
+        let mut bytes = variant("table");
+        bytes.truncate(bytes.windows(7).position(|w| w == b"xref\n0 ").unwrap());
+        assert_eq!(read(bytes, None), Ok(("Hello PDF world".to_owned(), 1, None)));
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-03] repairs object-stream files whose whole tail (xref stream and trailer) is lost"
+    #[test]
+    fn f_pdf_03_repairs_object_stream_files_whose_whole_tail_is_lost() {
+        // The catalog sits in an object stream and nothing names it any more
+        let mut bytes = variant("objstm");
+        let marker = b"obj\n<< /Type /XRef";
+        let xref = bytes.windows(marker.len()).rposition(|w| w == marker).unwrap();
+        let cut = bytes[..xref - 1].iter().rposition(|&b| b == b'\n').unwrap() + 1;
+        bytes.truncate(cut);
+        assert_eq!(read(bytes, None), Ok(("Hello PDF world".to_owned(), 1, None)));
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-05] opens RC4 40-bit (R2) with the empty user password and decrypts text and metadata"
+    #[test]
+    fn f_pdf_05_opens_rc4_40_bit_r2_with_the_empty_user_password() {
+        // Strings (the /Info entries) and streams (the page content) are decrypted with their per-object keys
+        assert_eq!(read(variant("rc4-40-open"), None), Ok(whole()));
+        assert!(open(&variant("rc4-40-open")).unwrap().info().encrypted);
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-05] opens RC4 128-bit (R3) with the empty user password and decrypts text and metadata"
+    #[test]
+    fn f_pdf_05_opens_rc4_128_bit_r3_with_the_empty_user_password() {
+        // Strings (the /Info entries) and streams (the page content) are decrypted with their per-object keys
+        assert_eq!(read(variant("rc4-128-open"), None), Ok(whole()));
+        assert!(open(&variant("rc4-128-open")).unwrap().info().encrypted);
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-05] opens AES-128 (R4) with the empty user password and decrypts text and metadata"
+    #[test]
+    fn f_pdf_05_opens_aes_128_r4_with_the_empty_user_password() {
+        // Strings (the /Info entries) and streams (the page content) are decrypted with their per-object keys
+        assert_eq!(read(variant("aes-128-open"), None), Ok(whole()));
+        assert!(open(&variant("aes-128-open")).unwrap().info().encrypted);
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-05] opens AES-256 (R5) with the empty user password and decrypts text and metadata"
+    #[test]
+    fn f_pdf_05_opens_aes_256_r5_with_the_empty_user_password() {
+        // Strings (the /Info entries) and streams (the page content) are decrypted with their per-object keys
+        assert_eq!(read(variant("aes-256-r5-open"), None), Ok(whole()));
+        assert!(open(&variant("aes-256-r5-open")).unwrap().info().encrypted);
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-05] opens AES-256 (R6) with the empty user password and decrypts text and metadata"
+    #[test]
+    fn f_pdf_05_opens_aes_256_r6_with_the_empty_user_password() {
+        // Strings (the /Info entries) and streams (the page content) are decrypted with their per-object keys
+        assert_eq!(read(variant("aes-256-r6-open"), None), Ok(whole()));
+        assert!(open(&variant("aes-256-r6-open")).unwrap().info().encrypted);
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-05] asks for the password of RC4 40-bit (R2), rejects a wrong one, accepts the user and the owner password"
+    #[test]
+    fn f_pdf_05_asks_for_the_password_of_rc4_40_bit_r2() {
+        // The same file with a user password: asked for, rejected when wrong, then either password opens it
+        let bytes = variant("rc4-40-locked");
+        assert_eq!(read(bytes.clone(), None), Err(EngineError::NeedsPassword));
+        assert_eq!(read(bytes.clone(), Some("nope")), Err(EngineError::WrongPassword));
+        for password in ["secret", "owner"] {
+            assert_eq!(read(bytes.clone(), Some(password)), Ok(whole()));
+        }
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-05] asks for the password of RC4 128-bit (R3), rejects a wrong one, accepts the user and the owner password"
+    #[test]
+    fn f_pdf_05_asks_for_the_password_of_rc4_128_bit_r3() {
+        // The same file with a user password: asked for, rejected when wrong, then either password opens it
+        let bytes = variant("rc4-128-locked");
+        assert_eq!(read(bytes.clone(), None), Err(EngineError::NeedsPassword));
+        assert_eq!(read(bytes.clone(), Some("nope")), Err(EngineError::WrongPassword));
+        for password in ["secret", "owner"] {
+            assert_eq!(read(bytes.clone(), Some(password)), Ok(whole()));
+        }
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-05] asks for the password of AES-128 (R4), rejects a wrong one, accepts the user and the owner password"
+    #[test]
+    fn f_pdf_05_asks_for_the_password_of_aes_128_r4() {
+        // The same file with a user password: asked for, rejected when wrong, then either password opens it
+        let bytes = variant("aes-128-locked");
+        assert_eq!(read(bytes.clone(), None), Err(EngineError::NeedsPassword));
+        assert_eq!(read(bytes.clone(), Some("nope")), Err(EngineError::WrongPassword));
+        for password in ["secret", "owner"] {
+            assert_eq!(read(bytes.clone(), Some(password)), Ok(whole()));
+        }
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-05] asks for the password of AES-256 (R5), rejects a wrong one, accepts the user and the owner password"
+    #[test]
+    fn f_pdf_05_asks_for_the_password_of_aes_256_r5() {
+        // The same file with a user password: asked for, rejected when wrong, then either password opens it
+        let bytes = variant("aes-256-r5-locked");
+        assert_eq!(read(bytes.clone(), None), Err(EngineError::NeedsPassword));
+        assert_eq!(read(bytes.clone(), Some("nope")), Err(EngineError::WrongPassword));
+        for password in ["secret", "owner"] {
+            assert_eq!(read(bytes.clone(), Some(password)), Ok(whole()));
+        }
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-05] asks for the password of AES-256 (R6), rejects a wrong one, accepts the user and the owner password"
+    #[test]
+    fn f_pdf_05_asks_for_the_password_of_aes_256_r6() {
+        // The same file with a user password: asked for, rejected when wrong, then either password opens it
+        let bytes = variant("aes-256-r6-locked");
+        assert_eq!(read(bytes.clone(), None), Err(EngineError::NeedsPassword));
+        assert_eq!(read(bytes.clone(), Some("nope")), Err(EngineError::WrongPassword));
+        for password in ["secret", "owner"] {
+            assert_eq!(read(bytes.clone(), Some(password)), Ok(whole()));
+        }
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-syntax.test.ts "[F-PDF-05] decrypts a cross-reference-stream file with AES (strings in object streams are not double-decrypted)"
+    #[test]
+    fn f_pdf_05_decrypts_a_cross_reference_stream_file_with_aes() {
+        // Object streams are encrypted as a whole; what is inside them is not decrypted again
+        assert_eq!(read(variant("aes-128-stream"), None), Ok(whole()));
     }
 
     // ---- the card's own cases ------------------------------------------------------------------------------

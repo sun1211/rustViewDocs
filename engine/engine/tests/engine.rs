@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 use vd_contracts::{
     AreaRenderRequest, CancelToken, CellRange, CellView, CivilDateTime, DocumentEngine, EngineDocument, EngineError,
-    EngineOpenRequest, FindOptions, FontFile, OpenLimits, PageRenderRequest, RectPt, Secret, SheetHandle,
+    EngineOpenRequest, FindOptions, FontFile, OpenLimits, PageRenderRequest, PdfHandle, RectPt, Secret, SheetHandle,
     ShowStartOptions, SlideRenderRequest, SlidesHandle, WordHandle,
 };
 use vd_engine::RustEngine;
@@ -20,6 +20,17 @@ use vd_test_support::oracle::{Oracle, differences};
 /// PDF files of the corpus, and the pictures the export holds for them.
 const PDF_FILES: usize = 615;
 const PDF_PICTURES: usize = 1370;
+/// The export of those files that hold a document: text pages, links pages, outlines, searches and queries.
+const PDF_PARTS: PdfParts = PdfParts { text: 549, links: 549, outlines: 438, finds: 1314 };
+
+/// Text parts of the export that were compared.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct PdfParts {
+    text: usize,
+    links: usize,
+    outlines: usize,
+    finds: usize,
+}
 
 #[path = "../../office/tests/common/objects.rs"]
 mod objects;
@@ -217,8 +228,56 @@ fn oracle_word_every_word_file_matches_v1() {
     assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
 }
 
-/// What differs between one PDF here and in the export: page sizes, info, warnings, missing fonts and pixels.
-fn compare_pdf(engine: &RustEngine, file: &CorpusFile) -> (usize, Vec<String>) {
+/// What differs between one PDF's text layer and the export: runs and links of each exported page, bookmarks and the
+/// three searches.
+fn compare_pdf_text(file: &CorpusFile, oracle: &Oracle, handle: &dyn PdfHandle) -> (PdfParts, Vec<String>) {
+    // Each part is counted, so a comparison that did not happen is seen
+    let mut parts = PdfParts::default();
+    let mut found = Vec::new();
+    let mut check = |what: &str, got: Value| {
+        for d in differences(&oracle.json(what).unwrap(), &got) {
+            found.push(format!("{} {what}: {d}", file.path));
+        }
+    };
+    // In the order the export asked: text and links page by page
+    // The export holds the first pages only
+    for i in 0..handle.page_count() {
+        if oracle.has(&format!("text/{i}.json")) {
+            check(&format!("text/{i}.json"), json!(handle.text_runs(i)));
+            parts.text += 1;
+        }
+        if oracle.has(&format!("links/{i}.json")) {
+            check(&format!("links/{i}.json"), json!(handle.links(i)));
+            parts.links += 1;
+        }
+    }
+    // Then the bookmarks
+    check("outline.json", json!(handle.outline()));
+    parts.outlines += 1;
+    // The same queries, asked of this handle
+    let finds: Vec<Value> = oracle
+        .json("find.json")
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|q| {
+            let match_case = q["matchCase"].as_bool().unwrap_or(false);
+            let options = FindOptions { match_case, whole_word: false, max_results: None };
+            let hits = handle.find(q["query"].as_str().unwrap(), &options, &CancelToken::default()).unwrap();
+            let mut answered = q.clone();
+            answered["hits"] = json!(hits);
+            parts.finds += 1;
+            answered
+        })
+        .collect();
+    check("find.json", json!(finds));
+    (parts, found)
+}
+
+/// What differs between one PDF here and in the export: page sizes, info, warnings, missing fonts, text, links,
+/// bookmarks, searches and pixels.
+fn compare_pdf(engine: &RustEngine, file: &CorpusFile) -> (usize, PdfParts, Vec<String>) {
     let oracle = Oracle::of(file);
     let recorded = oracle.json("info.json").unwrap();
     let bytes = file.bytes().unwrap();
@@ -232,13 +291,16 @@ fn compare_pdf(engine: &RustEngine, file: &CorpusFile) -> (usize, Vec<String>) {
         let got = opened.err().map(|e| e.class_name().to_owned());
         let same = got.as_deref() == Some(class);
         let found = (!same).then(|| format!("{}: v1.0 {class}, here {got:?}", file.path));
-        return (0, found.into_iter().collect());
+        return (0, PdfParts::default(), found.into_iter().collect());
     }
     let handle = match opened {
         Ok(EngineDocument::Pdf(handle)) => handle,
-        other => return (0, vec![format!("{}: not opened as a PDF: {:?}", file.path, other.err())]),
+        other => {
+            let found = format!("{}: not opened as a PDF: {:?}", file.path, other.err());
+            return (0, PdfParts::default(), vec![found]);
+        }
     };
-    // Everything the export records but the text, which joins with the next step
+    // What is known right after opening comes first, as in the export
     let count = handle.page_count();
     // The export records at most this many sizes, right after opening
     let sizes: Vec<Value> = (0..count.min(1000)).map(|i| json!(handle.page_size(i).unwrap())).collect();
@@ -255,6 +317,8 @@ fn compare_pdf(engine: &RustEngine, file: &CorpusFile) -> (usize, Vec<String>) {
     expected.as_object_mut().unwrap().remove("detected");
     let mut found: Vec<String> =
         differences(&expected, &info).iter().map(|d| format!("{} info.json: {d}", file.path)).collect();
+    let (parts, text) = compare_pdf_text(file, &oracle, handle.as_ref());
+    found.extend(text);
     // Each picture counts, whether it matches or not
     let mut pictures = 0;
     let mut check = |what: &str, got: Result<vd_contracts::Bitmap, EngineError>| {
@@ -282,7 +346,7 @@ fn compare_pdf(engine: &RustEngine, file: &CorpusFile) -> (usize, Vec<String>) {
         let area = RectPt { x: 0.0, y: 0.0, w: size.w / 4.0, h: size.h / 4.0 };
         check("pixels/0@4-tile.png", handle.render_area(&AreaRenderRequest { page: 0, scale: 4.0, area }, &cancel));
     }
-    (pictures, found)
+    (pictures, parts, found)
 }
 
 #[test]
@@ -306,11 +370,19 @@ fn oracle_pdf_every_pdf_matches_v1() {
     });
     let results = results.into_inner().unwrap();
     let pictures: usize = results.iter().map(|r| r.0).sum();
-    let mut found: Vec<String> = results.into_iter().flat_map(|r| r.1).collect();
+    // The parts compared are added up over the files
+    let sum = |a: PdfParts, b: PdfParts| PdfParts {
+        text: a.text + b.text,
+        links: a.links + b.links,
+        outlines: a.outlines + b.outlines,
+        finds: a.finds + b.finds,
+    };
+    let parts = results.iter().map(|r| r.1).fold(PdfParts::default(), sum);
+    let mut found: Vec<String> = results.into_iter().flat_map(|r| r.2).collect();
     found.sort();
     // The files and pictures covered, for the step record
-    println!("{} PDF files, {pictures} pictures compared", files.len());
-    assert_eq!((files.len(), pictures), (PDF_FILES, PDF_PICTURES));
+    println!("{} PDF files, {pictures} pictures, {parts:?} compared", files.len());
+    assert_eq!((files.len(), pictures, parts), (PDF_FILES, PDF_PICTURES, PDF_PARTS));
     assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
 }
 
