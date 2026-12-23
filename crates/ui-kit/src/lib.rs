@@ -2,6 +2,9 @@
 
 pub mod fonts;
 pub mod icons;
+pub mod paged_list;
+pub mod painter;
 pub mod style;
 pub mod theme;
+pub mod thumbnails;
 pub mod widgets;

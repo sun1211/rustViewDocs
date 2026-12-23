@@ -226,6 +226,8 @@ getters! {
     color: Color -> Paint,
     border_color: BorderColor -> Paint,
     border: Border -> Option<Line>,
+    outline: Outline -> Line,
+    outline_offset: OutlineOffset -> f32,
     shadow: Shadow -> &'static [ShadowLayer],
     font: Font -> Font,
     opacity: Opacity -> f32,

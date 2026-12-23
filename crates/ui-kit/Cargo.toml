@@ -8,13 +8,14 @@ publish = false
 [dependencies]
 vd-contracts = { path = "../contracts" }
 vd-kernel = { path = "../kernel" }
+vd-paged-view = { path = "../../libs/paged-view" }
 vd-viewer-model = { path = "../../libs/viewer-model" }
 eframe = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
-# Drives the widgets without a window (ARCHITECTURE SD1)
-egui_kittest = { workspace = true }
+# Drives the widgets without a window (ARCHITECTURE SD1); `wgpu` reads the drawn pixels back
+egui_kittest = { workspace = true, features = ["wgpu"] }
 
 [lints]
 workspace = true

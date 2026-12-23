@@ -16,7 +16,7 @@ use crate::style::Line;
 use crate::theme::{DEVICE_PIXEL, FOCUS_RING_COLOR, FOCUS_RING_OFFSET, FOCUS_RING_WIDTH, MS_PER_S, TRANSITION_MS};
 
 /// A rectangle moved to whole device pixels, so hairlines stay sharp at every scale.
-fn snap(rect: Rect, scale: f32) -> Rect {
+pub(crate) fn snap(rect: Rect, scale: f32) -> Rect {
     let whole = |v: f32| (v * scale).round() / scale;
     Rect::from_min_max(pos2(whole(rect.min.x), whole(rect.min.y)), pos2(whole(rect.max.x), whole(rect.max.y)))
 }
@@ -28,7 +28,7 @@ fn border(rect: Rect, radius: CornerRadius, line: Line, color: Color32, scale: f
 }
 
 /// The shadows, fill and border of a box.
-pub(super) fn box_shapes(rect: Rect, css: &Css, look: Look, scale: f32) -> Vec<Shape> {
+pub(crate) fn box_shapes(rect: Rect, css: &Css, look: Look, scale: f32) -> Vec<Shape> {
     // Fill and border share the same whole pixels
     let rect = snap(rect, scale);
     let radius = css.radius(rect.height());
@@ -47,12 +47,12 @@ pub(super) fn box_shapes(rect: Rect, css: &Css, look: Look, scale: f32) -> Vec<S
     shadows.chain([fill]).chain(line).collect()
 }
 
-pub(super) fn paint_box(painter: &Painter, rect: Rect, css: &Css, look: Look) {
+pub(crate) fn paint_box(painter: &Painter, rect: Rect, css: &Css, look: Look) {
     painter.extend(box_shapes(rect, css, look, painter.pixels_per_point()));
 }
 
 /// The ring of the design's `:focus-visible`: outside the control, with a gap.
-pub(super) fn paint_focus_ring(ui: &Ui, response: &Response, css: &Css, look: Look) {
+pub(crate) fn paint_focus_ring(ui: &Ui, response: &Response, css: &Css, look: Look) {
     // Only the control that takes the keys has one
     if !response.has_focus() {
         return;
@@ -65,7 +65,7 @@ pub(super) fn paint_focus_ring(ui: &Ui, response: &Response, css: &Css, look: Lo
 }
 
 /// Text laid out in the font and colour of `css`, wrapped at `width`; with `rows` it ends in "…".
-pub(super) fn layout_text(ui: &Ui, css: &Css, look: Look, text: &str, width: f32, rows: Option<usize>) -> Arc<Galley> {
+pub(crate) fn layout_text(ui: &Ui, css: &Css, look: Look, text: &str, width: f32, rows: Option<usize>) -> Arc<Galley> {
     let font = css.font();
     let format = TextFormat {
         font_id: font_id(font),
@@ -88,39 +88,39 @@ pub(super) fn layout_text(ui: &Ui, css: &Css, look: Look, text: &str, width: f32
 }
 
 /// One line of text at its natural width.
-pub(super) fn layout_line(ui: &Ui, css: &Css, look: Look, text: &str) -> Arc<Galley> {
+pub(crate) fn layout_line(ui: &Ui, css: &Css, look: Look, text: &str) -> Arc<Galley> {
     layout_text(ui, css, look, text, f32::INFINITY, None)
 }
 
 /// Draws text in its own colour, at `min`.
-pub(super) fn paint_text(painter: &Painter, min: Pos2, galley: Arc<Galley>) {
+pub(crate) fn paint_text(painter: &Painter, min: Pos2, galley: Arc<Galley>) {
     // Every section carries its colour, so the fallback is never seen
     painter.galley(min, galley, Color32::PLACEHOLDER);
 }
 
 /// The rectangle of `size` in the middle of the height of `row`, `left` px from its left edge.
-pub(super) fn in_row(row: Rect, left: f32, size: Vec2) -> Rect {
+pub(crate) fn in_row(row: Rect, left: f32, size: Vec2) -> Rect {
     Rect::from_min_size(pos2(left, row.center().y - size.y / 2.0), size)
 }
 
 /// Writes more into the node of a widget.
-pub(super) fn describe(ui: &Ui, id: Id, write: impl FnOnce(&mut Node)) {
+pub(crate) fn describe(ui: &Ui, id: Id, write: impl FnOnce(&mut Node)) {
     ui.ctx().accesskit_node_builder(id, write);
 }
 
 /// Names the node of a widget: role, name, enabled and test id.
-pub(super) fn announce(ui: &Ui, response: &Response, test_id: &TestId, role: Role, name: &str, enabled: bool) {
+pub(crate) fn announce(ui: &Ui, response: &Response, test_id: &TestId, role: Role, name: &str, enabled: bool) {
     response.widget_info(|| WidgetInfo::labeled(role, enabled, name));
     describe(ui, response.id, |node| node.set_author_id(test_id.as_str()));
 }
 
 /// The place in memory of a widget inside its parent.
-pub(super) fn id_of(ui: &Ui, test_id: &TestId) -> Id {
+pub(crate) fn id_of(ui: &Ui, test_id: &TestId) -> Id {
     ui.scope_id().with(test_id.as_str())
 }
 
 /// A control at `rect`. A disabled one still shows its tooltip but takes no click and no focus.
-pub(super) fn control(ui: &Ui, rect: Rect, test_id: &TestId, role: Role, name: &str, enabled: bool) -> Response {
+pub(crate) fn control(ui: &Ui, rect: Rect, test_id: &TestId, role: Role, name: &str, enabled: bool) -> Response {
     // Without the click sense `egui` gives it no focus either
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let response = ui.interact(rect, id_of(ui, test_id), sense);
@@ -129,14 +129,14 @@ pub(super) fn control(ui: &Ui, rect: Rect, test_id: &TestId, role: Role, name: &
 }
 
 /// Text that only informs, as a node of its own.
-pub(super) fn note(ui: &Ui, rect: Rect, test_id: &TestId, role: Role, text: &str) -> Response {
+pub(crate) fn note(ui: &Ui, rect: Rect, test_id: &TestId, role: Role, text: &str) -> Response {
     let response = ui.interact(rect, id_of(ui, test_id), Sense::hover());
     announce(ui, &response, test_id, role, text, true);
     response
 }
 
 /// A paragraph as wide as its parent allows.
-pub(super) fn render_text(ui: &mut Ui, css: &Css, look: Look, text: &str, test_id: &TestId) -> Response {
+pub(crate) fn render_text(ui: &mut Ui, css: &Css, look: Look, text: &str, test_id: &TestId) -> Response {
     // Laid out first: its height is known only after wrapping
     let galley = layout_text(ui, css, look, text, ui.available_width(), None);
     let (rect, _) = ui.allocate_exact_size(galley.size(), Sense::hover());
@@ -145,7 +145,7 @@ pub(super) fn render_text(ui: &mut Ui, css: &Css, look: Look, text: &str, test_i
 }
 
 /// A row whose parts are centred in `height`, `gap` apart.
-pub(super) fn row<R>(ui: &mut Ui, height: f32, gap: f32, content: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
+pub(crate) fn row<R>(ui: &mut Ui, height: f32, gap: f32, content: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
     let size = vec2(ui.available_width(), height);
     ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
         // The gap is the only space between the parts
@@ -156,7 +156,7 @@ pub(super) fn row<R>(ui: &mut Ui, height: f32, gap: f32, content: impl FnOnce(&m
 }
 
 /// A box of `width` around `content`, which stacks downwards without gaps.
-pub(super) fn panel<R>(
+pub(crate) fn panel<R>(
     ui: &mut Ui,
     css: &Css,
     look: Look,
@@ -179,7 +179,7 @@ pub(super) fn panel<R>(
 }
 
 /// 0 to 1 while a state fades in or out.
-pub(super) fn fade(ui: &Ui, look: Look, id: Id, on: bool) -> f32 {
+pub(crate) fn fade(ui: &Ui, look: Look, id: Id, on: bool) -> f32 {
     let time = if look.reduced_motion { 0.0 } else { (f64::from(TRANSITION_MS) / MS_PER_S) as f32 };
     ui.ctx().animate_bool_with_time(id, on, time)
 }
