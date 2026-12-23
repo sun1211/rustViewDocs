@@ -1,5 +1,7 @@
 //! ViewDocs desktop app. P0-01: an empty window; `--smoke-exit` closes it after the first frame.
 
+mod engine_host;
+
 use std::process::ExitCode;
 
 /// The window of the skeleton app.
@@ -18,6 +20,10 @@ impl eframe::App for App {
 }
 
 fn main() -> ExitCode {
+    // The same program is the engine process (§9.1 step 1); it never opens a window
+    if std::env::args().nth(1).as_deref() == Some(vd_platform::native::ENGINE_HOST_ARG) {
+        return engine_host::run();
+    }
     let smoke_exit = std::env::args().any(|arg| arg == "--smoke-exit");
     // Window sizes of ARCHITECTURE §9.1: 1280×860, never smaller than 480×360
     let viewport =

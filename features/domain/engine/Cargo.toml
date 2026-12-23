@@ -1,9 +1,34 @@
 [package]
 name = "vd-feature-engine"
-description = "L3: engine feature"
+description = "L3: the engine process: supervision, the remote engine, fonts, memory release"
 version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+# The stand-in engine of the child-process tests, never a release
+stub = []
+
+[dependencies]
+vd-contracts = { path = "../../../crates/contracts" }
+vd-ipc = { path = "../../../libs/ipc" }
+vd-kernel = { path = "../../../crates/kernel" }
+vd-platform = { path = "../../../crates/platform" }
+vd-viewer-model = { path = "../../../libs/viewer-model" }
+serde.workspace = true
+
 [lints]
 workspace = true
+
+[dev-dependencies]
+vd-feature-engine = { path = ".", features = ["stub"] }
+vd-formats = { path = "../../../libs/formats" }
+vd-test-support = { path = "../../../crates/test-support" }
+serde_json.workspace = true
+
+# An engine host that hangs, obeys or dies at the start, as its test asks
+[[bin]]
+name = "vd-feature-engine-stub"
+path = "tests/support/engine_stub.rs"
+test = false
+required-features = ["stub"]

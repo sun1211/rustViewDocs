@@ -17,6 +17,8 @@ pub trait Event: Any + Send + Sync {}
 
 // The events of ARCHITECTURE §5.2 that features share are declared in contracts
 impl Event for vd_contracts::SettingsChanged {}
+impl Event for vd_contracts::EngineRestarted {}
+impl Event for vd_contracts::MemoryRelease {}
 
 pub(crate) type EventBox = Box<dyn Any + Send + Sync>;
 

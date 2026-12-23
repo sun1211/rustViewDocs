@@ -215,6 +215,7 @@ pub struct FakeEngine {
     on_open: Option<OnOpen>,
     opened: Mutex<Vec<String>>,
     fonts: Mutex<Vec<String>>,
+    released: Mutex<u32>,
 }
 
 impl FakeEngine {
@@ -245,6 +246,12 @@ impl FakeEngine {
     #[must_use]
     pub fn opened(&self) -> Vec<String> {
         lock(&self.opened).clone()
+    }
+
+    /// How often `release_memory` was called.
+    #[must_use]
+    pub fn released(&self) -> u32 {
+        *lock(&self.released)
     }
 
     /// Ids of the registered fonts.
@@ -279,5 +286,9 @@ impl DocumentEngine for FakeEngine {
     fn register_fonts(&self, fonts: &[FontFile]) -> Result<(), EngineError> {
         lock(&self.fonts).extend(fonts.iter().map(|font| font.id.clone()));
         Ok(())
+    }
+
+    fn release_memory(&self) {
+        *lock(&self.released) += 1;
     }
 }
