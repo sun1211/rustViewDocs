@@ -468,15 +468,15 @@ fn a_hidden_window_keeps_only_what_is_on_screen() {
     assert_eq!(app.pictures().count(), 4);
     // Hidden and shown again before the time is over: nothing happens
     app.run(CommandRequest::of::<Window>(false)).unwrap();
-    app.k.advance(HIDDEN_DELAY - Duration::from_millis(1)).unwrap();
+    app.k.advance(Duration::from_millis(29_999)).unwrap();
     app.run(CommandRequest::of::<Window>(true)).unwrap();
     app.k.advance(HIDDEN_DELAY).unwrap();
     assert_eq!((app.releases.all().len(), app.pictures().count()), (0, 4));
     // Hidden for the whole time, and told twice that it is
     app.run(CommandRequest::of::<Window>(false)).unwrap();
-    app.k.advance(HIDDEN_DELAY / 2).unwrap();
+    app.k.advance(Duration::from_secs(15)).unwrap();
     app.run(CommandRequest::of::<Window>(false)).unwrap();
-    app.k.advance(HIDDEN_DELAY / 2).unwrap();
+    app.k.advance(Duration::from_secs(15)).unwrap();
     assert_eq!(app.releases.all(), [MemoryRelease(MemoryLevel::Background)]);
     assert!(app.picture(doc, &page(0, 1.0)).is_some() && app.picture(doc, &page(4, 0.2)).is_some());
     assert_eq!((app.pictures().count(), app.engine.released()), (2, 1));
@@ -648,7 +648,7 @@ fn slides_have_steps_and_no_tiles_and_sheets_have_no_pictures() {
     let tile = PictureItem { area: Some(RectPt { x: 0.0, y: 0.0, w: 9.0, h: 9.0 }), ..page(0, 1.0) };
     app.plan(slides, PictureList::Pages, &[built, step, tile]);
     let (built, step) = (app.picture(slides, &built).unwrap(), app.picture(slides, &step).unwrap());
-    assert!(!Arc::ptr_eq(&built, &step));
+    assert_eq!((pixels(&built).rgba[0], pixels(&step).rgba[0]), (255, 1));
     assert_eq!(app.failure(slides, &tile).as_deref(), Some("error.validation"));
     // The app draws the grid of a sheet itself
     let sheet = app.open("/s.xlsx");
@@ -664,7 +664,9 @@ fn a_picture_with_too_many_pixels_is_refused_before_it_is_drawn() {
     let mut app = App::new(&word);
     let doc = app.open("/a.docx");
     // No scale is no scale either
-    let bad = [page(0, 1.0), page(0, 0.0), page(0, -1.0)];
+    let small = Some(RectPt { x: 0.0, y: 0.0, w: 9.0, h: 9.0 });
+    let sharp = PictureItem { area: small, ..page(0, limits().max_render_scale + 0.1) };
+    let bad = [page(0, 1.0), page(0, 0.0), page(0, -1.0), sharp];
     app.plan(doc, PictureList::Pages, &bad);
     assert!(bad.iter().all(|item| app.failure(doc, item).as_deref() == Some("error.limit")));
     assert!(word.recorded.rendered().is_empty());

@@ -2,12 +2,14 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use vd_contracts::{
-    DocId, EngineCapabilities, EngineDocument, EngineError, KindCapabilities, OpenDocument, OpenDocuments, OpenLimits,
-    PageLayoutMode, PaperTheme, PdfView, Picture, PictureItem, SizePt, WordMode,
+    CancelToken, CivilDateTime, DocId, DocumentEngine, EngineCapabilities, EngineDocument, EngineError,
+    EngineOpenRequest, KindCapabilities, OpenDocument, OpenDocuments, OpenLimits, PageLayoutMode, PaperTheme, PdfView,
+    Picture, PictureItem, SizePt, WordMode,
 };
 use vd_feature_documents::{Close, DocumentsFeature, Open, OpenParams, Reload};
 use vd_feature_interaction::InteractionFeature;
@@ -95,7 +97,7 @@ impl App {
     }
 
     fn go_to(&mut self, page: u32) {
-        let params = GoToParams { doc: self.doc, page, offset_css: None, is_smooth: false };
+        let params = GoToParams { doc: self.doc, page, offset_pt: None, is_smooth: false };
         self.run(CommandRequest::of::<GoTo>(params)).unwrap();
     }
 
@@ -352,16 +354,31 @@ fn text_is_read_once_and_dropped_when_it_is_far_away() {
 
 #[test]
 fn scrolling_does_not_start_a_read_again_that_is_on_its_way() {
-    let mut app = App::new(&FakePaged::word(9));
-    let inbox = app.k.kernel.inbox();
-    // Every frame of a scroll comes before the engine has answered
-    for top in 0..5 {
-        inbox.post(CommandRequest::of::<Viewport>(app.viewport(f64::from(top))), vd_contracts::Origin::Ui);
+    let (begun, go_on) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicBool::new(false)));
+    let (count, gate) = (begun.clone(), go_on.clone());
+    // The engine takes its time with the text
+    let mut app = App::new(&FakePaged::word(9).on_text(move |_| {
+        count.fetch_add(1, Ordering::SeqCst);
+        while !gate.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+    }));
+    let look = |app: &mut App, top: u32| {
+        let viewport = CommandRequest::of::<Viewport>(app.viewport(f64::from(top)));
+        app.k.kernel.dispatch(viewport, vd_contracts::Origin::Ui).unwrap();
+    };
+    look(&mut app, 0);
+    // Reached only when something hangs
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    while begun.load(Ordering::SeqCst) == 0 {
+        assert!(std::time::Instant::now() < end, "the text was not asked for");
+        std::thread::yield_now();
     }
-    let outcomes = app.k.settle().unwrap();
-    // A read that was started again would end twice, or never
-    let read = outcomes.iter().filter(|outcome| outcome.id == "view.contentRead").count();
-    assert_eq!((read, app.view().contents.len()), (1, 1));
+    // Four more frames of a scroll; one of them asking anew would read the page a second time
+    (1..5).for_each(|top| look(&mut app, top));
+    go_on.store(true, Ordering::SeqCst);
+    app.k.settle().unwrap();
+    assert_eq!((begun.load(Ordering::SeqCst), app.view().contents.len()), (1, 1));
 }
 
 #[test]
@@ -425,11 +442,12 @@ fn going_to_a_page_or_a_point_in_it_scrolls_there() {
     // The gap above the page stays visible
     assert_eq!(view.scroll.top_css, view.layout.pages[3].rect.y - 16.0);
     assert_eq!((view.current, view.visible.unwrap().first), (3, 3));
-    // A search hit 500 px down the page comes to a third of the window; a glide is for the UI to do
-    let params = GoToParams { doc: app.doc, page: 6, offset_css: Some(500.0), is_smooth: true };
+    // A search hit 200 pt down the page comes to a third of the window; a glide is for the UI to do
+    let offset = 200.0 * view.zoom * 96.0 / 72.0;
+    let params = GoToParams { doc: app.doc, page: 6, offset_pt: Some(200.0), is_smooth: true };
     app.run(CommandRequest::of::<GoTo>(params)).unwrap();
     let scroll = app.view().scroll;
-    assert_eq!((scroll.top_css, scroll.is_smooth), (view.layout.pages[6].rect.y + 500.0 - 200.0, true));
+    assert_eq!((scroll.top_css, scroll.is_smooth), (view.layout.pages[6].rect.y + offset - 200.0, true));
     // The same place again is another scroll
     app.run(CommandRequest::of::<GoTo>(params)).unwrap();
     assert_eq!(app.view().scroll.number, scroll.number + 1);
@@ -519,18 +537,39 @@ fn a_reload_keeps_the_page_and_the_zoom() {
 
 #[test]
 fn a_document_that_got_shorter_ends_at_its_last_page() {
-    let pages = Arc::new(std::sync::atomic::AtomicU32::new(9));
+    let pages = Arc::new(AtomicU32::new(9));
     let count = pages.clone();
-    let mut app = App::with(move || FakePaged::word(count.load(std::sync::atomic::Ordering::SeqCst)).open());
+    let mut app = App::with(move || FakePaged::word(count.load(Ordering::SeqCst)).open());
     app.look(0.0);
     // On the last page of nine
     app.go_to(8);
     // Somebody saved it with two
-    pages.store(2, std::sync::atomic::Ordering::SeqCst);
+    pages.store(2, Ordering::SeqCst);
     app.run(CommandRequest::of::<Reload>(app.doc)).unwrap();
     app.doc = app.k.kernel.read().slice::<OpenDocuments>().unwrap().active.unwrap();
     app.look(0.0);
     assert_eq!((app.view().sizes.len(), app.view().current), (2, 1));
+}
+
+#[test]
+fn another_layout_with_fewer_pages_ends_at_its_last_page() {
+    // Eight pages on paper, one endless page in the browser view
+    let bytes = std::fs::read(vd_test_support::fixtures().join("corpus/word/a-5559719c.docx")).unwrap();
+    let mut app = App::with(move || {
+        let today = CivilDateTime { year: 2026, month: 1, day: 2, hour: 3, minute: 4, second: 5 };
+        let name = "a.docx".into();
+        let request =
+            EngineOpenRequest { name, bytes: bytes.as_slice().into(), password: None, limits: limits(), today };
+        vd_engine::RustEngine::new().open(request, &CancelToken::default()).unwrap()
+    });
+    app.look(0.0);
+    // One page at a time: no scroll position says which page is there
+    app.run(CommandRequest::named("settings.update", json!({ "layout": "single" }))).unwrap();
+    app.go_to(7);
+    assert_eq!((app.view().sizes.len(), app.view().current), (8, 7));
+    app.change(ViewPatch { mode: Some(WordMode::Web), ..ViewPatch::default() }).unwrap();
+    let view = app.view();
+    assert_eq!((view.sizes.len(), view.current, view.pictures.len()), (1, 0, 1));
 }
 
 #[test]
