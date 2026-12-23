@@ -11,6 +11,20 @@ use vd_contracts::Bitmap;
 /// How far a number may be from the oracle's.
 pub const NUMBER_TOLERANCE: f64 = 1e-6;
 
+/// What a test prints for each file and picture it compared; `cargo xtask oracle` adds them up.
+pub const FILE_LINE: &str = "oracle file:";
+pub const PICTURE_LINE: &str = "oracle picture:";
+
+/// Tells `cargo xtask oracle` that a corpus file (`<kind>/<name>`) was compared.
+pub fn compared(path: &str) {
+    println!("{FILE_LINE} {path}");
+}
+
+/// Tells it how far a picture is from the oracle's.
+pub fn compared_picture(path: &str, percent: f64) {
+    println!("{PICTURE_LINE} {percent}% {path}");
+}
+
 /// The oracle folder of one corpus file.
 pub struct Oracle {
     folder: PathBuf,
@@ -35,7 +49,11 @@ impl Oracle {
 
     /// Compares a bitmap with one the oracle drew, at the D5 bar.
     pub fn image(&self, relative: &str, actual: &Bitmap) -> Result<ImageDiff, FixtureError> {
-        Ok(compare_images(&read_png(&self.folder.join(relative))?, actual, D5_LEVELS))
+        let path = self.folder.join(relative);
+        let diff = compare_images(&read_png(&path)?, actual, D5_LEVELS);
+        // Bitmaps of two sizes have no share of different pixels
+        compared_picture(&path.to_string_lossy(), if diff.same_size { diff.percent() } else { 100.0 });
+        Ok(diff)
     }
 }
 

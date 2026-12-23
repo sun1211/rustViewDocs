@@ -18,6 +18,7 @@ use vd_engine_base::image::{
 use vd_engine_base::js::number_to_string as num;
 use vd_engine_base::scene::{Anchor, BoxPt, ItemKind, Paint};
 use vd_test_support::images::read_png;
+use vd_test_support::oracle::{compared, compared_picture};
 
 fn sha(bytes: &[u8]) -> String {
     // The first 16 hex digits, as the generator writes them
@@ -312,6 +313,7 @@ fn image_corpus_decodes_byte_equal_to_the_oracle() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_str().unwrap().to_owned();
         let folder = fixtures.join("oracle/images").join(&name);
+        compared(&format!("images/{name}"));
         let info: Value = serde_json::from_str(&std::fs::read_to_string(folder.join("info.json")).unwrap()).unwrap();
         let got = decode_image(&std::fs::read(&path).unwrap(), MAX_IMAGE_PIXELS, JpegScale::Full);
         if info.get("error").is_some() {
@@ -324,6 +326,7 @@ fn image_corpus_decodes_byte_equal_to_the_oracle() {
         // Pictures too large to commit have only their size recorded
         if folder.join("image.png").exists() {
             assert!(got.rgba == read_png(&folder.join("image.png")).unwrap().rgba, "{name}: pixels differ");
+            compared_picture(&name, 0.0);
             count += 1;
         }
     }

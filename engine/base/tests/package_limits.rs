@@ -156,14 +156,14 @@ fn package_media_is_the_same_allocation_and_xml_is_not_kept_as_bytes() {
     let mut package = OpcPackage::open(bytes, desktop()).unwrap();
     let first = package.bytes("ppt/media/p.jpg").unwrap().unwrap();
     assert!(Arc::ptr_eq(&first, &package.bytes("ppt/media/p.jpg").unwrap().unwrap()));
-    assert_eq!(package.media_bytes(), 64);
+    assert_eq!(package.media().bytes(), 64);
     // An XML part is read again each time
     let xml = package.bytes("ppt/slide.xml").unwrap().unwrap();
     assert!(!Arc::ptr_eq(&xml, &package.bytes("ppt/slide.xml").unwrap().unwrap()));
-    assert_eq!(package.media_bytes(), 64);
+    assert_eq!(package.media().bytes(), 64);
     // Releasing gives the bytes back; the next read is a new allocation with the same content
-    package.release_media();
-    assert_eq!(package.media_bytes(), 0);
+    package.media().release();
+    assert_eq!(package.media().bytes(), 0);
     let again = package.bytes("ppt/media/p.jpg").unwrap().unwrap();
     assert!(!Arc::ptr_eq(&first, &again));
     assert_eq!(first, again);

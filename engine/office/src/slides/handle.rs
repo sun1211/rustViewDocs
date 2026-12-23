@@ -12,7 +12,7 @@ use vd_contracts::{
 use vd_doc_rules::find::{find_in_text, normalize_query};
 use vd_doc_rules::outline::{FlatHeading, build_outline_tree};
 use vd_engine_base::fonts::db::FontDb;
-use vd_engine_base::package::opc::OpcPackage;
+use vd_engine_base::package::opc::{Media, OpcPackage};
 use vd_engine_base::scene::{BoxPt, ImageCache, RenderError, RenderOptions, Scene, ShapeState, rasterise_scene};
 
 use super::anim::shape_states;
@@ -77,10 +77,10 @@ struct Handle {
     pair: Mutex<Option<Pair>>,
 }
 
-/// An open deck: the handle, and a weak hold on its package.
-pub type Opened = (Box<dyn SlidesHandle>, Weak<Mutex<OpcPackage>>);
+/// An open deck: the handle, and a weak hold on the pictures its package keeps.
+pub type Opened = (Box<dyn SlidesHandle>, Weak<Media>);
 
-/// Reads a `.pptx` package and opens a handle over it; also returns a weak hold on the package.
+/// Reads a `.pptx` package and opens a handle over it; also returns a weak hold on its kept pictures.
 ///
 /// # Errors
 /// A presentation that cannot be read.
@@ -90,7 +90,7 @@ pub fn open_slides(package: OpcPackage, deps: SlidesDeps) -> Result<Opened, Engi
     Ok((Box::new(handle), held))
 }
 
-fn build(mut package: OpcPackage, deps: SlidesDeps) -> Result<(Handle, Weak<Mutex<OpcPackage>>), EngineError> {
+fn build(mut package: OpcPackage, deps: SlidesDeps) -> Result<(Handle, Weak<Media>), EngineError> {
     // Embedded fonts are seen by this deck only
     let deck = read_pptx(&mut package)?;
     let fonts = if deck.embedded_fonts.is_empty() {
@@ -107,11 +107,11 @@ fn build(mut package: OpcPackage, deps: SlidesDeps) -> Result<(Handle, Weak<Mute
         author: deck.author.clone(),
     };
     let rendered = Rendered { scenes: VecDeque::new(), warnings: deck.warnings.clone(), fonts: Vec::new() };
+    let held = Arc::downgrade(package.media());
     let package = Arc::new(Mutex::new(package));
-    let held = Arc::downgrade(&package);
     let handle = Handle {
         deck,
-        // The handle owns the package; the engine holds it weakly
+        // The handle owns the package; the engine holds its pictures weakly
         package,
         deps,
         fonts,

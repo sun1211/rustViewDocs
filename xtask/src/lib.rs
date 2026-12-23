@@ -6,5 +6,6 @@ pub mod design;
 pub mod files;
 pub mod i18n;
 pub mod layers;
+pub mod oracle;
 pub mod trace;
 pub mod ui_rule;

@@ -3437,6 +3437,18 @@ version = "2.0.0"
 [[package]]
 name = "vd-dev"
 version = "2.0.0"
+dependencies = [
+ "png",
+ "serde",
+ "serde_json",
+ "vd-contracts",
+ "vd-engine",
+ "vd-engine-base",
+ "vd-formats",
+ "vd-grid-view",
+ "vd-platform",
+ "vd-test-support",
+]
 
 [[package]]
 name = "vd-doc-rules"

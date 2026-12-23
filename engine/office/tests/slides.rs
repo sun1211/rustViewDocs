@@ -791,6 +791,8 @@ fn slides_rendering_never_writes_into_the_shared_picture_bytes() {
         max_search_results: limits.max_search_results,
         encrypted: false,
     };
+    // Shares the kept pictures with the package of the deck
+    let mut beside = package.fork();
     let (h, held) = open_slides(package, deps).unwrap();
     // Full size and reduced, so both decode paths run
     for i in 0..3 {
@@ -798,8 +800,8 @@ fn slides_rendering_never_writes_into_the_shared_picture_bytes() {
         render(&h, i, 0.1, None);
     }
     // The part the open deck keeps is still the file's
-    let package = held.upgrade().unwrap();
-    let kept = package.lock().unwrap().bytes("ppt/media/master.jpg").unwrap().unwrap();
+    assert!(held.upgrade().unwrap().bytes() > 0);
+    let kept = beside.bytes("ppt/media/master.jpg").unwrap().unwrap();
     assert_eq!(&kept[..], &wanted[..]);
 }
 

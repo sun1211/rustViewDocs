@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use xtask::{assets, comments, design, files, i18n, layers, trace, ui_rule};
+use xtask::{assets, comments, design, files, i18n, layers, oracle, trace, ui_rule};
 
-const USAGE: &str = "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | design | clean";
+const USAGE: &str =
+    "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | oracle | design | clean";
 
 /// The workspace root: the parent of this crate's folder.
 fn root() -> PathBuf {
@@ -111,6 +112,34 @@ fn run_design() -> Result<(), String> {
     Ok(())
 }
 
+/// The engine against v1.0 on the whole corpus: every file compared, every picture within the bar (ARCHITECTURE §17.3).
+fn run_oracle() -> Result<(), String> {
+    // The tests fail on a picture over the bar; their output says what they compared
+    let args = ["nextest", "run", "-p", "vd-engine", "-p", "vd-engine-base", "-E", "test(oracle)", "--no-fail-fast"];
+    let output = Command::new(env!("CARGO"))
+        .current_dir(root())
+        .args(args)
+        .args(["--success-output", "final", "--status-level", "none"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    let text = [output.stdout, output.stderr].map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).concat();
+    if !output.status.success() {
+        // Everything but the lines this command is for
+        text.lines().filter(|line| !line.contains("oracle picture:") && !line.contains("oracle file:")).for_each(
+            |line| {
+                println!("{line}");
+            },
+        );
+        return Err("the oracle tests failed".to_owned());
+    }
+    let report = oracle::read(&text);
+    // What should have been compared
+    let manifest = std::fs::read_to_string(root().join("fixtures/corpus/MANIFEST.md")).map_err(|e| e.to_string())?;
+    let (worst, name) = &report.worst;
+    println!("oracle: {} files, {} pictures, worst {worst:.4} % {name}", report.files.len(), report.pictures);
+    self::report("oracle", report.files.len(), "files", &oracle::missing(&manifest, &report))
+}
+
 /// Removes build output (`target/`), which fills the small project disk.
 fn run_clean() -> Result<(), String> {
     cargo(&["clean"])
@@ -143,6 +172,7 @@ fn main() -> ExitCode {
         "assets" => run_assets(),
         "trace" => run_trace(),
         "design" => run_design(),
+        "oracle" => run_oracle(),
         "clean" => run_clean(),
         _ => Err(USAGE.to_owned()),
     };
