@@ -7,6 +7,7 @@
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use indexmap::{IndexMap, IndexSet};
 use vd_contracts::{CancelToken, EngineError};
@@ -30,6 +31,9 @@ const MAX_ROWS: usize = 200_000;
 /// Most entries looked at while instances are expanded: rows, path steps, main layers, property values.
 // Why: nested instances multiply every list; a real file of 100,000 instances with 200 rows each stays below
 const MAX_WORK: u64 = 200_000_000;
+/// Most rows and property values kept at one time for instances whose layers are not all made yet.
+// Why: a top-level instance keeps its rows until its screen is drawn, and nested instances copy them
+const MAX_LIVE_ROWS: usize = 2_000_000;
 /// Most list entries (paints, stops, children, outlines, eighths of characters) all made nodes may hold.
 const MAX_HELD: u64 = 16_000_000;
 /// Most path verbs of stored text all made nodes may hold; text past it is laid out by the engine.
@@ -72,6 +76,16 @@ struct Inst {
     symbols: Vec<Key>,
     /// Component property values by the root definition's key; outer instances' values win.
     props: HashMap<Key, Value>,
+    /// What this context adds to the count of rows kept, given back when the last layer is made.
+    kept: usize,
+    live: Arc<AtomicUsize>,
+}
+
+impl Drop for Inst {
+    fn drop(&mut self) {
+        // The count is only read by the scene that owns the context
+        self.live.fetch_sub(self.kept, Ordering::Relaxed);
+    }
 }
 
 /// What a node id stands for: the file node, the instance it is expanded in, and a section's transform.
@@ -101,6 +115,8 @@ struct State {
     work: u64,
     held: u64,
     verbs: u64,
+    /// Rows and property values of the instance contexts still alive.
+    live: Arc<AtomicUsize>,
 }
 
 impl State {
@@ -667,7 +683,15 @@ impl Scene {
         }
         let mut symbols = outer.map_or_else(Vec::new, |o| o.symbols.clone());
         symbols.push(sym.clone());
-        Some((Inst { path: own, overrides, symbols, props }, sym))
+        // 5. What stays in memory until the layers are made
+        let kept = overrides.values().map(Vec::len).fold(props.len(), usize::saturating_add);
+        let live = state.live.clone();
+        let inst = Inst { path: own, overrides, symbols, props, kept, live };
+        if inst.live.fetch_add(kept, Ordering::Relaxed).saturating_add(kept) > MAX_LIVE_ROWS {
+            state.note("nodes-capped");
+            return None;
+        }
+        Some((inst, sym))
     }
 
     // ---- nodes ---------------------------------------------------------------------------------------------------
