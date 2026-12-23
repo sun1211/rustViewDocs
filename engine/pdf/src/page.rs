@@ -1,19 +1,20 @@
 //! The page tree (ISO 32000-2 §7.7.3) with inherited attributes, boxes, /Rotate and /UserUnit. Content streams,
-//! annotations and links join this module with the interpreter.
+//! annotation appearances, link regions and destinations.
 // Ported: $SRC packages/engine-ts/src/pdf/page.ts
 // Engine: $PDFCRAFT model::pages / Page::{crop, rotation, user_unit, view_matrix} (MAX_USER_UNIT 75,000),
 // hayro-syntax page.rs (MAX_PAGE_TREE_DEPTH 256)
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use vd_contracts::{EngineError, LinkRegion, WarningCode};
+use vd_contracts::{EngineError, LinkRegion, LinkTarget, RectPt, WarningCode};
 
 use crate::display::{BlendMode, DisplayOp, OpKind, PageDisplay, Paint};
 use crate::document::PdfDocument;
 use crate::geometry::{IDENTITY, Matrix, PdfPath, apply_matrix, multiply};
 use crate::interp::{Budget, InterpContext, Interpreter};
-use crate::objects::{PdfDict, PdfObj, PdfRef, PdfStream, entry};
+use crate::objects::{PdfDict, PdfObj, PdfRef, PdfStream, entry, text_of};
 use crate::text::PlacedGlyph;
 
 /// A page with its inherited attributes resolved.
@@ -416,17 +417,31 @@ fn draw_highlight(
     Ok(())
 }
 
+// ---- links and destinations ------------------------------------------------------------------------------------
+
+/// Named destinations chain at most this deep; name trees are followed this deep and this wide.
+const MAX_DEST_CHAIN: u32 = 4;
+const MAX_NAME_DEPTH: u32 = 32;
+const MAX_NAME_KIDS: usize = 4096;
+/// Name-tree entries looked at by one resolver (one outline, or one page's links). A limit v1.0 lacks: without it
+/// thousands of links each search a huge tree again.
+pub const MAX_NAME_STEPS: usize = 20_000_000;
+/// Longest /URI kept, in bytes; a longer link is dropped. A limit v1.0 lacks: many links may name one huge string.
+pub const MAX_URL_BYTES: usize = 8192;
+
 /// Resolves destinations to page indexes.
 pub struct Destinations<'a> {
     doc: &'a PdfDocument,
     /// Page object number → page index.
     pages: &'a HashMap<i64, u32>,
+    /// Name-tree entries that may still be looked at.
+    steps: Cell<usize>,
 }
 
 impl<'a> Destinations<'a> {
     #[must_use]
     pub fn new(doc: &'a PdfDocument, pages: &'a HashMap<i64, u32>) -> Self {
-        Self { doc, pages }
+        Self { doc, pages, steps: Cell::new(MAX_NAME_STEPS) }
     }
 
     /// The page of a destination given as an array, a name, a string, or a dictionary with /D.
@@ -434,18 +449,148 @@ impl<'a> Destinations<'a> {
     /// # Errors
     /// A typed error from loading a named destination.
     pub fn resolve(&self, o: &PdfObj) -> Result<Option<u32>, EngineError> {
-        todo!()
+        self.resolve_at(o, 0)
     }
+
+    /// The depth bound stops names that chain back to themselves.
+    fn resolve_at(&self, o: &PdfObj, depth: u32) -> Result<Option<u32>, EngineError> {
+        if depth > MAX_DEST_CHAIN {
+            return Ok(None);
+        }
+        let deeper = depth.saturating_add(1);
+        match self.doc.resolve(o)? {
+            // `[page /Fit …]`: only a reference to a page object of this document counts
+            PdfObj::Array(a) => Ok(match a.first() {
+                Some(PdfObj::Ref(r)) => self.pages.get(&r.num).copied(),
+                _ => None,
+            }),
+            PdfObj::Dict(d) => self.resolve_at(entry(&d, "D"), deeper),
+            PdfObj::Name(name) => self.named(&name, depth),
+            // One character per byte, as names are kept
+            PdfObj::String(bytes) => self.named(&latin1(&bytes), depth),
+            _ => Ok(None),
+        }
+    }
+
+    /// A named destination: the catalog's /Dests dictionary, then the /Names /Dests name tree.
+    fn named(&self, name: &str, depth: u32) -> Result<Option<u32>, EngineError> {
+        let trailer = self.doc.trailer();
+        let Some(catalog) = self.doc.dict(entry(&trailer, "Root"))? else { return Ok(None) };
+        let deeper = depth.saturating_add(1);
+        // The old-style dictionary maps names straight to destinations
+        if let Some(dests) = self.doc.dict(entry(&catalog, "Dests"))? {
+            let direct = entry(&dests, name);
+            if !direct.is_null() {
+                return self.resolve_at(direct, deeper);
+            }
+        }
+        let Some(names) = self.doc.dict(entry(&catalog, "Names"))? else { return Ok(None) };
+        let Some(tree) = self.doc.dict(entry(&names, "Dests"))? else { return Ok(None) };
+        // Names are one byte per character, so comparing bytes orders them as v1.0 does
+        let key: Vec<u8> = name.chars().map(|c| u8::try_from(c).unwrap_or(u8::MAX)).collect();
+        let found = self.search_tree(&tree, &key, 0, &mut Vec::new())?;
+        if found.is_null() { Ok(None) } else { self.resolve_at(&found, deeper) }
+    }
+
+    /// Takes one step of the budget; `false` when it is spent.
+    fn step(&self) -> bool {
+        let left = self.steps.get();
+        self.steps.set(left.saturating_sub(1));
+        left > 0
+    }
+
+    /// Searches a name tree: /Names pairs at the leaves, /Kids with /Limits inside. `Null` when absent.
+    fn search_tree(
+        &self,
+        node: &Arc<PdfDict>,
+        key: &[u8],
+        depth: u32,
+        seen: &mut Vec<Arc<PdfDict>>,
+    ) -> Result<PdfObj, EngineError> {
+        // Depth and a seen list bound the walk over a tree that points back at itself
+        if depth > MAX_NAME_DEPTH || !self.step() || seen.iter().any(|n| Arc::ptr_eq(n, node)) {
+            return Ok(PdfObj::Null);
+        }
+        seen.push(node.clone());
+        // A leaf holds (key, destination) pairs
+        if let Some(pairs) = self.doc.resolve(entry(node, "Names"))?.as_array() {
+            for [name, value] in pairs.as_chunks::<2>().0 {
+                if !self.step() {
+                    break;
+                }
+                if self.doc.resolve(name)?.as_string() == Some(key) {
+                    return Ok(value.clone());
+                }
+            }
+        }
+        // An inner node holds children, each limited to a key range
+        let kids = self.doc.resolve(entry(node, "Kids"))?;
+        for kid in kids.as_array().into_iter().flatten().take(MAX_NAME_KIDS) {
+            let Some(kid) = self.doc.dict(kid)? else { continue };
+            // /Limits [lo hi] prune subtrees that cannot hold the key
+            if let Some([low, high, ..]) = self.doc.resolve(entry(&kid, "Limits"))?.as_array() {
+                let (low, high) = (self.doc.resolve(low)?, self.doc.resolve(high)?);
+                if let (Some(low), Some(high)) = (low.as_string(), high.as_string())
+                    && (key < low || key > high)
+                {
+                    continue;
+                }
+            }
+            let found = self.search_tree(&kid, key, depth.saturating_add(1), seen)?;
+            if !found.is_null() {
+                return Ok(found);
+            }
+        }
+        Ok(PdfObj::Null)
+    }
+}
+
+/// One character per byte.
+fn latin1(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| char::from(b)).collect()
 }
 
 /// The link regions of a page: /Link annotations with a URI or a destination in this document.
 ///
 /// # Errors
 /// A typed error from loading an annotation.
-pub fn page_links(
+pub fn page_links(doc: &PdfDocument, page: &PdfPageInfo, dests: &Destinations) -> Result<Vec<LinkRegion>, EngineError> {
+    let mut out = Vec::new();
+    for annotation in annotations(doc, page)? {
+        if doc.name(&annotation, "Subtype")?.as_deref() != Some("Link") {
+            continue;
+        }
+        let Some([x0, y0, x1, y1]) = rect_of(doc, entry(&annotation, "Rect"))? else { continue };
+        // Links with no usable target (remote files, launches, scripts) are not offered at all
+        let Some(target) = link_target(doc, &annotation, dests)? else { continue };
+        // User space → the bounding box in page space
+        let (p0, p1) = (apply_matrix(&page.matrix, x0, y0), apply_matrix(&page.matrix, x1, y1));
+        let (x, y) = (p0.0.min(p1.0), p0.1.min(p1.1));
+        let rect = RectPt { x, y, w: (p1.0 - p0.0).abs(), h: (p1.1 - p0.1).abs() };
+        out.push(LinkRegion { rect, target });
+    }
+    Ok(out)
+}
+
+/// Only URI and GoTo actions (and /Dest) are honoured; every other action is dropped. The target is data only.
+fn link_target(
     doc: &PdfDocument,
-    page: &PdfPageInfo,
+    annotation: &PdfDict,
     dests: &Destinations,
-) -> Result<Vec<LinkRegion>, EngineError> {
-    todo!()
+) -> Result<Option<LinkTarget>, EngineError> {
+    let page = |found: Option<u32>| found.map(|page| LinkTarget::Page { page });
+    // An /A action wins over /Dest
+    if let Some(action) = doc.dict(entry(annotation, "A"))? {
+        return Ok(match doc.name(&action, "S")?.as_deref() {
+            Some("URI") => {
+                let uri = doc.resolve(entry(&action, "URI"))?;
+                let uri = uri.as_string().filter(|u| u.len() <= MAX_URL_BYTES);
+                uri.map(|u| LinkTarget::Url { url: text_of(u) })
+            }
+            Some("GoTo") => page(dests.resolve(entry(&action, "D"))?),
+            _ => None,
+        });
+    }
+    // Without an action, /Dest is a direct destination; an absent one resolves to nothing
+    Ok(page(dests.resolve(entry(annotation, "Dest"))?))
 }
