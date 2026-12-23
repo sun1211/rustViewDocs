@@ -10,6 +10,7 @@ use super::css::Css;
 use super::draw::{describe, note, paint_box, panel, render_text, row};
 use super::{Button, Look, TestId, render_button};
 use crate::icons::{IconName, paint};
+use crate::repaint::{Reason, repaint};
 use crate::style::app::PALETTE_WINDOW_MARGIN;
 use crate::style::{
     VD_BTN, VD_MODAL_ACTIONS, VD_MODAL_BADGE, VD_MODAL_BADGE_ICON, VD_MODAL_BADGE_IS_DANGER, VD_MODAL_BADGE_IS_WARNING,
@@ -43,7 +44,7 @@ pub fn give_focus_back(ctx: &Context) {
     let Some((shown, before)) = ctx.data(|data| data.get_temp::<(u64, Option<Id>)>(focus_to_return())) else { return };
     // Still open, or closed in this frame: `egui` takes the focus from all behind a dialog for one frame longer
     if shown + 1 >= now {
-        ctx.request_repaint();
+        repaint(ctx, Reason::Changed);
         return;
     }
     ctx.data_mut(|data| data.remove::<(u64, Option<Id>)>(focus_to_return()));

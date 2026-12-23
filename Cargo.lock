@@ -3563,6 +3563,7 @@ dependencies = [
 name = "vd-feature-documents"
 version = "2.0.0"
 dependencies = [
+ "eframe",
  "serde",
  "serde_json",
  "vd-contracts",
@@ -3578,6 +3579,7 @@ dependencies = [
  "vd-platform",
  "vd-redact",
  "vd-test-support",
+ "vd-ui-kit",
  "vd-viewer-model",
 ]
 
@@ -3706,6 +3708,7 @@ dependencies = [
 name = "vd-feature-render"
 version = "2.0.0"
 dependencies = [
+ "eframe",
  "serde",
  "serde_json",
  "vd-contracts",
@@ -3722,6 +3725,7 @@ dependencies = [
  "vd-paged-view",
  "vd-platform",
  "vd-test-support",
+ "vd-ui-kit",
 ]
 
 [[package]]
@@ -3833,6 +3837,7 @@ dependencies = [
 name = "vd-feature-view"
 version = "2.0.0"
 dependencies = [
+ "eframe",
  "serde",
  "serde_json",
  "vd-contracts",
@@ -3850,6 +3855,7 @@ dependencies = [
  "vd-paged-view",
  "vd-platform",
  "vd-test-support",
+ "vd-ui-kit",
  "vd-viewer-model",
 ]
 
@@ -3940,6 +3946,14 @@ dependencies = [
 [[package]]
 name = "vd-shell"
 version = "2.0.0"
+dependencies = [
+ "eframe",
+ "serde_json",
+ "vd-contracts",
+ "vd-kernel",
+ "vd-platform",
+ "vd-ui-kit",
+]
 
 [[package]]
 name = "vd-test-support"
@@ -4025,12 +4039,28 @@ dependencies = [
  "serde_json",
  "vd-contracts",
  "vd-engine",
+ "vd-feature-documents",
  "vd-feature-engine",
+ "vd-feature-find",
+ "vd-feature-interaction",
+ "vd-feature-links",
+ "vd-feature-notifications",
+ "vd-feature-outline",
+ "vd-feature-recents",
+ "vd-feature-render",
+ "vd-feature-search",
+ "vd-feature-selection",
+ "vd-feature-settings",
+ "vd-feature-sheet",
+ "vd-feature-slide-show",
+ "vd-feature-view",
  "vd-formats",
  "vd-ipc",
  "vd-kernel",
  "vd-platform",
+ "vd-shell",
  "vd-test-support",
+ "vd-ui-kit",
 ]
 
 [[package]]

@@ -18,6 +18,7 @@ use super::draw::{
 };
 use super::{Button, IconButton, Look, TestId, render_button, render_icon_button};
 use crate::icons::{IconName, paint};
+use crate::repaint::{Reason, repaint};
 use crate::style::app::VD_FILTERFIELD_FOCUS;
 use crate::style::{
     VD_CHECK, VD_CHECK_INPUT, VD_PAGEINPUT, VD_PAGEINPUT_IS_INVALID, VD_PAGER, VD_PAGER_TOTAL, VD_POPOVER,
@@ -171,7 +172,7 @@ fn shake_when(ui: &Ui, id: Id, wrong: bool) -> bool {
     if wrong {
         let now = ui.input(|input| input.time);
         ui.data_mut(|data| data.insert_temp(id.with("invalid-since"), now));
-        ui.ctx().request_repaint();
+        repaint(ui.ctx(), Reason::Changed);
     }
     wrong
 }
@@ -199,7 +200,7 @@ fn is_invalid(ui: &Ui, id: Id) -> bool {
 fn shake_offset(ui: &Ui, look: Look, id: Id) -> f32 {
     // With reduced motion the border alone tells it
     let Some(passed) = shaking_for(ui, id).filter(|_| !look.reduced_motion) else { return 0.0 };
-    ui.ctx().request_repaint();
+    repaint(ui.ctx(), Reason::Moving);
     let turn = (passed * MS_PER_S / f64::from(SHAKE_MS)) as f32;
     -SHAKE_PX * (turn * TAU).sin()
 }

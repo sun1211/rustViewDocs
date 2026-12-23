@@ -10,6 +10,8 @@ mod commands;
 mod look;
 mod pages;
 mod paper;
+#[cfg(feature = "ui")]
+pub mod ui;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

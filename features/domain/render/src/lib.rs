@@ -9,6 +9,8 @@ mod draw;
 mod memory;
 mod plan;
 pub mod queue;
+#[cfg(feature = "ui")]
+pub mod ui;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

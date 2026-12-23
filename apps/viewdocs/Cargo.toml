@@ -7,17 +7,33 @@ publish = false
 
 [dependencies]
 eframe = { workspace = true }
+vd-contracts = { path = "../../crates/contracts" }
 vd-engine = { path = "../../engine/engine" }
+vd-feature-documents = { path = "../../features/domain/documents", features = ["ui"] }
+vd-feature-engine = { path = "../../features/domain/engine" }
+vd-feature-find = { path = "../../features/domain/find" }
+vd-feature-interaction = { path = "../../features/core/interaction" }
+vd-feature-links = { path = "../../features/domain/links" }
+vd-feature-notifications = { path = "../../features/core/notifications" }
+vd-feature-outline = { path = "../../features/domain/outline" }
+vd-feature-recents = { path = "../../features/core/recents" }
+vd-feature-render = { path = "../../features/domain/render", features = ["ui"] }
+vd-feature-search = { path = "../../features/domain/search" }
+vd-feature-selection = { path = "../../features/domain/selection" }
+vd-feature-settings = { path = "../../features/core/settings" }
+vd-feature-sheet = { path = "../../features/domain/sheet" }
+vd-feature-slide-show = { path = "../../features/domain/slide-show" }
+vd-feature-view = { path = "../../features/domain/view", features = ["ui"] }
+vd-formats = { path = "../../libs/formats" }
 vd-ipc = { path = "../../libs/ipc" }
+vd-kernel = { path = "../../crates/kernel" }
 vd-platform = { path = "../../crates/platform" }
+vd-shell = { path = "../../crates/shell" }
+vd-ui-kit = { path = "../../crates/ui-kit" }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
-vd-contracts = { path = "../../crates/contracts" }
-vd-feature-engine = { path = "../../features/domain/engine" }
-vd-formats = { path = "../../libs/formats" }
-vd-kernel = { path = "../../crates/kernel" }
 vd-test-support = { path = "../../crates/test-support" }
 serde_json.workspace = true

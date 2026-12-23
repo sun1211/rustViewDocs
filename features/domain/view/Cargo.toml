@@ -5,10 +5,16 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+# The screens of this feature; only apps/viewdocs turns it on (ARCHITECTURE §5.2)
+ui = ["dep:eframe", "dep:vd-ui-kit"]
+
 [lints]
 workspace = true
 
 [dependencies]
+eframe = { workspace = true, optional = true }
+vd-ui-kit = { path = "../../../crates/ui-kit", optional = true }
 vd-contracts = { path = "../../../crates/contracts" }
 vd-doc-rules = { path = "../../../libs/doc-rules" }
 vd-kernel = { path = "../../../crates/kernel" }

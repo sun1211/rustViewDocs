@@ -8,6 +8,10 @@ pub struct Dep {
     pub name: String,
     /// A dev-dependency is test code and may depend on anything
     pub dev: bool,
+    /// Only there when a cargo feature asks for it
+    pub optional: bool,
+    /// The cargo features that are turned on in it
+    pub features: Vec<String>,
 }
 
 /// A workspace package: its name, its folder relative to the workspace root and its dependencies.
@@ -20,6 +24,9 @@ pub struct Package {
 
 /// UI and window crates that the headless core (L0–L3) never depends on (§5.2 row 1).
 const UI_CRATES: &[&str] = &["egui", "eframe", "winit", "wgpu", "muda", "rfd", "arboard"];
+
+/// What the `ui` module of a feature may use on top (§5.1 L4), as optional dependencies.
+const FEATURE_UI_CRATES: &[&str] = &["eframe", "vd-ui-kit"];
 
 /// The level of a package, decided by its folder (§5.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,7 +93,17 @@ const PURE_CRATES: &[&str] =
     &["miniz_oxide", "ruzstd", "sha1", "sha2", "md-5", "aes", "rc4", "encoding_rs", "indexmap", "libm", "thiserror"];
 
 /// Why `package` may not depend on `dep`, or `None` when the edge is allowed.
-fn broken_rule(package: &Package, level: Level, dep: &str, dep_level: Option<Level>) -> Option<&'static str> {
+fn broken_rule(package: &Package, level: Level, edge: &Dep, dep_level: Option<Level>) -> Option<&'static str> {
+    let dep = edge.name.as_str();
+    // The `ui` module of a feature draws with these two; without the cargo feature `ui` they are not there
+    if level == Level::Feature && edge.optional && FEATURE_UI_CRATES.contains(&dep) {
+        return None;
+    }
+    // A library that turns it on would bring the UI into the headless core
+    let turns_ui_on = dep_level == Some(Level::Feature) && edge.features.iter().any(|feature| feature == "ui");
+    if turns_ui_on && !package.dir.starts_with("apps/") {
+        return Some("only apps/ turns the feature `ui` on (§5.2)");
+    }
     let core = matches!(level, Level::Contracts | Level::Engine | Level::Library | Level::Platform | Level::Kernel)
         || level == Level::Feature;
     // The headless core never sees a UI or window crate
@@ -132,7 +149,7 @@ pub fn check(packages: &[Package]) -> Vec<String> {
         for dep in package.deps.iter().filter(|dep| !dep.dev) {
             let dep_level = packages.iter().find(|p| p.name == dep.name).and_then(|p| level_of(&p.dir));
             // Report the edge by name, so the message says exactly which line of which manifest to remove
-            if let Some(reason) = broken_rule(package, level, &dep.name, dep_level) {
+            if let Some(reason) = broken_rule(package, level, dep, dep_level) {
                 violations.push(format!("{} -> {}: {reason}", package.name, dep.name));
             }
         }
@@ -158,7 +175,13 @@ pub fn packages_from_metadata(json: &str) -> Result<Vec<Package>, String> {
             .ok_or_else(|| format!("{manifest} is outside the workspace"))?;
         let mut deps = Vec::new();
         for dep in package["dependencies"].as_array().ok_or("cargo metadata: no dependencies")? {
-            deps.push(Dep { name: text(&dep["name"])?, dev: dep["kind"].as_str() == Some("dev") });
+            let features = dep["features"].as_array().ok_or("cargo metadata: a dependency has no features")?;
+            deps.push(Dep {
+                name: text(&dep["name"])?,
+                dev: dep["kind"].as_str() == Some("dev"),
+                optional: dep["optional"].as_bool() == Some(true),
+                features: features.iter().map(text).collect::<Result<_, _>>()?,
+            });
         }
         packages.push(Package { name: text(&package["name"])?, dir, deps });
     }
