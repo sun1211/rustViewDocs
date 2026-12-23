@@ -183,6 +183,7 @@ pub fn text_color<S>(harness: &Harness<'_, S>, value: &str) -> Option<Color32> {
 pub fn line_colors<S>(harness: &Harness<'_, S>) -> Vec<Color32> {
     // An icon is made of paths and segments
     let found = shapes(harness).into_iter().filter_map(|shape| match shape {
+        // A gradient has no single colour
         Shape::Path(path) => match path.stroke.color {
             egui::epaint::ColorMode::Solid(color) => Some(color),
             egui::epaint::ColorMode::UV(_) => None,

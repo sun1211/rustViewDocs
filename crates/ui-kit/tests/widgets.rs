@@ -527,6 +527,12 @@ fn a_popover_opens_below_its_trigger_and_closes_by_trigger_outside_click_and_esc
     press(&mut h, Key::Escape);
     h.run_steps(3);
     assert!(find(&h, "inside-left").is_none());
+    // One open at a time: the other trigger closes the first panel and opens its own
+    click(&mut h, "left");
+    assert!(find(&h, "inside-left").is_some());
+    click(&mut h, "right");
+    assert!(find(&h, "inside-left").is_none());
+    assert!(find(&h, "inside-right").is_some());
 }
 
 #[test]
