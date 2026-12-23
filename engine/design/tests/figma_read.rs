@@ -129,6 +129,8 @@ fn f_fig_18_refuses_a_kiwi_length_past_the_buffer() {
     // `blobs` (field 3) claims one blob (2) of 100 bytes (1) and holds three
     let blob = [3, 1, 1, 100, 1, 2, 3];
     assert_eq!(open(&blob), corrupt("kiwi: array longer than the data"));
+    // One byte more than is left is already past
+    assert_eq!(open(&[3, 1, 1, 4, 1, 2, 3]), corrupt("kiwi: array longer than the data"));
     // As many bytes as are left is not past the end: the message then ends without its zero tag
     assert_eq!(open(&[3, 1, 1, 3, 1, 2, 3]), corrupt("kiwi: unexpected end of data"));
     // An array of node changes longer than the rest

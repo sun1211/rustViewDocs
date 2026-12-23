@@ -194,6 +194,7 @@ const BLOBS: number[][] = [
   pathBlob([[1, 5, 5]]), // 11 a move alone
   pathBlob([[1, 0, 0], [2, NaN, 0], [2, 40, 40]]), // 12 not a number
   pathBlob([[1, 0, 0], [2, 40, 0], [2, 0, 40], [0], [2, 40, 40]]), // 13 draws after a close
+  pathBlob([[1, 0, 0], [2, 40, 0], [2, 40, 40], [2, 0, 40], [0], [1, 5, 5], [2, 35, 5], [2, 35, 35], [2, 5, 35], [0]]), // 14 both squares one way
 ];
 const geom = (blob: number, rule?: string) => [{ commandsBlob: blob, ...(rule ? { windingRule: rule } : {}) }];
 const message = (nodes: any[], blobs = BLOBS) => ({ type: "NODE_CHANGES", nodeChanges: nodes, blobs: blobs.map((bytes) => ({ bytes })) });
@@ -303,6 +304,8 @@ on("fill-geometry", rect({ fillPaints: [red], fillGeometry: geom(5) }));
 on("fill-geometry-empty", rect({ fillPaints: [red], fillGeometry: [] }));
 on("fill-geometry-odd", rect({ fillPaints: [red], fillGeometry: geom(3, "ODD") }));
 on("fill-geometry-nonzero", rect({ fillPaints: [red], fillGeometry: geom(3, "NONZERO") }));
+on("fill-geometry-same-way-odd", rect({ fillPaints: [red], fillGeometry: geom(14, "ODD") }));
+on("fill-geometry-same-way-nonzero", rect({ fillPaints: [red], fillGeometry: geom(14, "NONZERO") }));
 on("fill-geometry-default-rule", rect({ fillPaints: [red], fillGeometry: geom(3) }));
 for (const blob of [6, 7, 8, 9, 10, 11, 12, 13, 99]) on(`fill-geometry-blob-${blob}`, rect({ fillPaints: [red], fillGeometry: geom(blob) }));
 on("fill-geometry-no-blob", rect({ fillPaints: [red], fillGeometry: [{ windingRule: "ODD" }] }));
@@ -401,6 +404,8 @@ add("page-no-document", message([node(1, undefined, "CANVAS", { name: "Alone" })
 add("page-document-not-parent", message([node(0, undefined, "DOCUMENT"), node(1, 99, "CANVAS", { name: "Stray" }), frame(10, 1, 0, 0, 40, 30)]));
 add("page-no-canvas", message([node(0, undefined, "DOCUMENT"), frame(10, 77, 0, 0, 40, 30), sq(11, 78, 0, 0, blue, {}, "\"")]));
 add("page-no-canvas-under-document", message([node(0, undefined, "DOCUMENT"), frame(10, 0, 0, 0, 40, 30)]));
+add("page-no-canvas-changed-twice", message([frame(10, 77, 0, 0, 40, 30), frame(11, 77, 0, 0, 30, 40), frame(10, 77, 0, 0, 50, 20)]));
+add("page-canvases-without-document", message([node(1, undefined, "CANVAS", { name: "A" }), frame(10, 1, 0, 0, 40, 30), node(2, undefined, "CANVAS", { name: "B" }), frame(11, 2, 0, 0, 30, 40), node(1, undefined, "CANVAS", { name: "A again" })]));
 add("page-nothing", message([]));
 add("page-internal-only-all", message([node(0, undefined, "DOCUMENT"), node(1, 0, "CANVAS", { internalOnly: true }), frame(10, 1, 0, 0, 40, 30)]));
 const background = (more: any) => message([node(0, undefined, "DOCUMENT"), node(1, 0, "CANVAS", { name: "Page 1", ...more }), boxed(10, 1, "FRAME", 0, 0, 100, 80), sq(20, 10, 10, 10, red)]);
@@ -502,6 +507,7 @@ add("nested-derived-same-size", nested({ symbolData: { symbolID: g(50), symbolOv
 add("nested-derived-size-removed", nested({}, { ...derivedInner, size: undefined }));
 add("nested-outer-derived-rows", nested({ derivedSymbolData: [{ guidPath: path(51, 41), fillPaints: [green] }] }, {}));
 add("nested-outer-level", nested({ symbolData: { symbolID: g(50), symbolOverrides: [{ guidPath: path(51, 41), fillPaints: [green] }] } }, rows({ guidPath: path(41), fillPaints: [blue], overrideLevel: 5 })));
+add("nested-level-tie", nested({ symbolData: { symbolID: g(50), symbolOverrides: [{ guidPath: path(51, 41), fillPaints: [green], overrideLevel: 1 }] } }, rows({ guidPath: path(41), fillPaints: [blue] })));
 add("prop-hidden", inst(assign(500, { boolValue: false }), [], ref(500, "VISIBLE")));
 add("prop-shown", inst(assign(500, { boolValue: true }), [], { ...ref(500, "VISIBLE"), visible: false }));
 add("prop-bool-no-value", inst(assign(500, { textValue: { characters: "x" } }), [], ref(500, "VISIBLE")));

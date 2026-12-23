@@ -171,6 +171,19 @@ fn f_fig_18_bounds_message_nesting_and_reads_the_wide_integers() {
 }
 
 #[test]
+fn f_fig_19_notes_what_a_screen_meets_before_any_is_drawn() {
+    // A screen that is an instance without a main: known as soon as the file is open, even past the page limit
+    // Notes of screens past the second count too, though only one is shown
+    let second = boxed_at(19, 1, "FRAME", [0.0, 0.0, 40.0, 40.0], "#", json!({}));
+    let nodes = [screen(), second, boxed_at(20, 1, "INSTANCE", [0.0, 0.0, 40.0, 40.0], "$", json!({}))];
+    let bytes = canvas_bytes(&one_canvas(&nodes, &blobs()));
+    assert_eq!(noted(design(&bytes).as_ref()), 1);
+    let one_page = OpenLimits { max_pages: 1, ..limits() };
+    let h = common::try_design(&bytes, one_page).unwrap();
+    assert_eq!((h.page_count(), noted(h.as_ref())), (1, 1));
+}
+
+#[test]
 fn f_fig_18_refuses_unknown_fields_and_roots_and_bounds_values() {
     let schema = decode_schema(&schema_bytes(DEFS)).unwrap();
     let cancel = CancelToken::default();
@@ -590,7 +603,8 @@ fn keyed(chain: u32) -> Vec<Value> {
     let mut nodes = vec![
         with(instance(20, 10, 40, 10.0, "!", json!({})), overrides),
         main_of(40, "\""),
-        square(41, 40, 0.0, "!", red(), json!({ "overrideKey": g(900) })),
+        // Last among the children, so it is walked before the chain
+        square(41, 40, 0.0, "z", red(), json!({ "overrideKey": g(900) })),
     ];
     // The chain is below the main, hidden
     for i in 0..chain {
