@@ -237,3 +237,19 @@ fn f_vec_16_lays_out_100_000_characters_and_no_more() {
     let h = open(&[text(0.0, 100.0, &long, 10.0)]);
     assert_eq!(h.text_runs(0)[0].text.len(), 100_000);
 }
+
+// Written for P3-05: a position past the last artboard, at either end, must not make the walk visit pages one by one
+#[test]
+fn f_vec_17_bounds_a_selection_that_starts_or_ends_past_the_last_artboard() {
+    let h = open(&[text(10.0, 50.0, "Hello", 20.0)]);
+    let (start, far) = (Pos { page: 0, run: 0, offset: 1 }, Pos { page: u32::MAX, run: 0, offset: 0 });
+    let started = std::time::Instant::now();
+    // The order of the two ends does not matter; everything up to the end of the document is selected
+    for (from, to) in [(start, far), (far, start)] {
+        assert_eq!(h.text(Some((from, to))), "ello");
+        assert_eq!(h.selection_rects(from, to).len(), 1);
+    }
+    // Both past the end select nothing
+    assert_eq!(h.text(Some((far, far))), "");
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+}
