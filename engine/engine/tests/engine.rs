@@ -15,7 +15,7 @@ use vd_contracts::{
 use vd_engine::RustEngine;
 use vd_formats::{LimitsProfile, limits_for};
 use vd_test_support::corpus::{CorpusFile, manifest};
-use vd_test_support::oracle::{Oracle, differences};
+use vd_test_support::oracle::{self, Oracle, differences};
 
 /// PDF files of the corpus, and the pictures the export holds for them.
 const PDF_FILES: usize = 615;
@@ -84,6 +84,7 @@ fn text_files() -> Vec<CorpusFile> {
 fn compare(engine: &RustEngine, file: &CorpusFile) -> Vec<String> {
     // What v1.0 answered for this file
     let oracle = Oracle::of(file);
+    oracle::compared(&file.path);
     let bytes = file.bytes().unwrap();
     let name = file.file_name();
     let mut wanted = request(name, &bytes, desktop());
@@ -159,8 +160,6 @@ fn compare(engine: &RustEngine, file: &CorpusFile) -> Vec<String> {
                 let request = PageRenderRequest { page: i, scale: f64::from(scale) };
                 let diff = oracle.image(&what, &handle.render(&request, &cancel).unwrap()).unwrap();
                 pictures += 1;
-                // For the step record: the worst pictures
-                println!("pixels {} {what}: {}%", file.path, diff.percent());
                 if !diff.within_d5() {
                     out.push(format!("{} {what}: {}% differ", file.path, diff.percent()));
                 }
@@ -175,7 +174,6 @@ fn compare(engine: &RustEngine, file: &CorpusFile) -> Vec<String> {
         let request = AreaRenderRequest { page: 0, scale: 4.0, area };
         let diff = oracle.image(what, &handle.render_area(&request, &cancel).unwrap()).unwrap();
         pictures += 1;
-        println!("pixels {} {what}: {}%", file.path, diff.percent());
         if !diff.within_d5() {
             out.push(format!("{} {what}: {}% differ", file.path, diff.percent()));
         }
@@ -206,6 +204,7 @@ fn oracle_word_every_word_file_matches_v1() {
     // Files v1.0 read as something else are not Word files here either
     for file in word_files() {
         let recorded = Oracle::of(&file).json("info.json").unwrap();
+        oracle::compared(&file.path);
         let bytes = file.bytes().unwrap();
         // v1.0 refused it: the same class of error, without a password as in the export
         if let Some(class) = recorded["error"].as_str() {
@@ -279,6 +278,7 @@ fn compare_pdf_text(file: &CorpusFile, oracle: &Oracle, handle: &dyn PdfHandle) 
 /// bookmarks, searches and pixels.
 fn compare_pdf(engine: &RustEngine, file: &CorpusFile) -> (usize, PdfParts, Vec<String>) {
     let oracle = Oracle::of(file);
+    oracle::compared(&file.path);
     let recorded = oracle.json("info.json").unwrap();
     let bytes = file.bytes().unwrap();
     let mut wanted = request(file.file_name(), &bytes, desktop());
@@ -447,7 +447,6 @@ fn compare_deck(file: &CorpusFile, oracle: &Oracle, mut deck: Box<dyn SlidesHand
             if oracle.has(&what) {
                 let request = SlideRenderRequest { slide: i, scale: f64::from(scale), step: None };
                 let diff = oracle.image(&what, &deck.render(&request, &cancel).unwrap()).unwrap();
-                println!("pixels {} {what}: {}%", file.path, diff.percent());
                 if !diff.within_d5() {
                     pictures.push(format!("{} {what}: {}% differ", file.path, diff.percent()));
                 }
@@ -490,6 +489,7 @@ fn oracle_slides_every_deck_matches_v1() {
     let (mut compared, mut refused) = (0, 0);
     for file in slide_files() {
         let oracle = Oracle::of(&file);
+        oracle::compared(&file.path);
         let recorded = oracle.json("info.json").unwrap();
         // Encrypted decks open with the manifest password
         let bytes = file.bytes().unwrap();
@@ -522,7 +522,8 @@ fn sheet_files() -> Vec<CorpusFile> {
     // Workbooks with other extensions live in other folders
     let is_sheet = |f: &CorpusFile| {
         let recorded = Oracle::of(f).json("info.json").unwrap();
-        recorded["kind"] == "sheet" || (f.path.starts_with("sheet/") && recorded["error"].is_string())
+        let named_so = f.path.starts_with("sheet/") || f.path.ends_with(".xlsb");
+        recorded["kind"] == "sheet" || (named_so && recorded["error"].is_string())
     };
     manifest().unwrap().into_iter().filter(|f| !f.path.starts_with("images/")).filter(is_sheet).collect()
 }
@@ -581,6 +582,7 @@ fn oracle_sheet_every_workbook_matches_v1() {
     // Each with the manifest password
     for file in sheet_files() {
         let oracle = Oracle::of(&file);
+        oracle::compared(&file.path);
         let recorded = oracle.json("info.json").unwrap();
         let bytes = file.bytes().unwrap();
         let mut wanted = request(file.file_name(), &bytes, desktop());
@@ -668,6 +670,7 @@ const VECTOR_FILES: (usize, usize) = (249, 17);
 /// compared.
 fn compare_paged(engine: &RustEngine, file: &CorpusFile) -> (usize, bool, Vec<String>) {
     let oracle = Oracle::of(file);
+    oracle::compared(&file.path);
     let recorded = oracle.json("info.json").unwrap();
     let bytes = file.bytes().unwrap();
     let name = file.file_name();
@@ -862,8 +865,8 @@ fn engine_refuses_formats_without_a_reader() {
         assert_eq!(engine.detect(&bytes, file.file_name()).map(|d| d.format), None, "{}", file.path);
         seen += 1;
     }
-    // What is left without a reader
-    assert_eq!(seen, 51);
+    // Only the pictures of the corpus are left without a reader
+    assert_eq!(seen, 46);
 }
 
 #[test]

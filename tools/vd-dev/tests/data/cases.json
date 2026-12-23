@@ -1,0 +1,270 @@
+[
+ {
+  "args": [
+   "info",
+   "word/a-ab5c44b9.docx"
+  ],
+  "code": 0,
+  "out": "{\n  \"kind\": \"word\",\n  \"sourceFormat\": \"docx\",\n  \"encrypted\": false,\n  \"title\": \"Q Report\",\n  \"author\": \"Ada\",\n  \"pages\": 3,\n  \"warnings\": [\n    {\n      \"code\": \"fonts-substituted\",\n      \"count\": 1\n    }\n  ],\n  \"missingFonts\": [\n    \"Calibri\"\n  ]\n}\n"
+ },
+ {
+  "args": [
+   "text",
+   "word/a-ab5c44b9.docx"
+  ],
+  "code": 0,
+  "out": "Quarterly Report\nBold red centered\nVisit our site or go to top\nFirst item\nSecond item\nCell A\nCell B\n\nParagraph 0 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 1 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 2 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 3 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 4 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 5 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 6 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 7 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 8 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 9 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 10 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 11 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 12 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 13 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 14 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 15 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 16 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 17 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 18 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 19 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 20 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 21 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 22 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 23 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 24 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 25 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 26 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 27 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 28 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nParagraph 29 lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.\nDeleted: Inserted text\n"
+ },
+ {
+  "args": [
+   "png",
+   "word/a-ab5c44b9.docx",
+   "0",
+   "word.png"
+  ],
+  "code": 0,
+  "out": ""
+ },
+ {
+  "args": [
+   "info",
+   "slides/a-af2757ae.pptx"
+  ],
+  "code": 0,
+  "out": "{\n  \"kind\": \"slides\",\n  \"sourceFormat\": \"pptx\",\n  \"encrypted\": false,\n  \"slides\": 3,\n  \"warnings\": [],\n  \"missingFonts\": []\n}\n"
+ },
+ {
+  "args": [
+   "text",
+   "slides/a-af2757ae.pptx"
+  ],
+  "code": 0,
+  "out": "Welcome to ViewDocs\nFirst bullet\nA link\nOval text\nHidden slide\nH1\nH2\nr1c1\nr1c2\n"
+ },
+ {
+  "args": [
+   "png",
+   "slides/a-af2757ae.pptx",
+   "0",
+   "slides.png"
+  ],
+  "code": 0,
+  "out": ""
+ },
+ {
+  "args": [
+   "info",
+   "sheet/a-2efae2b8.xlsx"
+  ],
+  "code": 0,
+  "out": "{\n  \"kind\": \"sheet\",\n  \"sourceFormat\": \"xlsx\",\n  \"encrypted\": false,\n  \"sheets\": [\n    \"Data\",\n    \"Hidden\"\n  ],\n  \"warnings\": [],\n  \"missingFonts\": []\n}\n"
+ },
+ {
+  "args": [
+   "text",
+   "sheet/a-2efae2b8.xlsx"
+  ],
+  "code": 0,
+  "out": "Name\tAmount\tDate\nAlpha\t$1,234.50\t3/15/2023\nBeta\t$10.00\t25.60%\nTotal\t$1,244.50\tTRUE\n#DIV/0!\t5\tinline\n\t\t\n\t\t\nsecret sheet\n"
+ },
+ {
+  "args": [
+   "info",
+   "pdf/a-ee2748ae.pdf"
+  ],
+  "code": 0,
+  "out": "{\n  \"kind\": \"pdf\",\n  \"sourceFormat\": \"pdf\",\n  \"encrypted\": false,\n  \"title\": \"Test Title\",\n  \"author\": \"Test Author\",\n  \"pages\": 1,\n  \"warnings\": [],\n  \"missingFonts\": []\n}\n"
+ },
+ {
+  "args": [
+   "text",
+   "pdf/a-ee2748ae.pdf"
+  ],
+  "code": 0,
+  "out": "Hello PDF world\n"
+ },
+ {
+  "args": [
+   "png",
+   "pdf/a-ee2748ae.pdf",
+   "0",
+   "pdf.png"
+  ],
+  "code": 0,
+  "out": ""
+ },
+ {
+  "args": [
+   "info",
+   "design/a-3b60b701.figcraft"
+  ],
+  "code": 0,
+  "out": "{\n  \"kind\": \"design\",\n  \"sourceFormat\": \"figcraft\",\n  \"encrypted\": false,\n  \"title\": \"Test design\",\n  \"pages\": 1,\n  \"warnings\": [],\n  \"missingFonts\": []\n}\n"
+ },
+ {
+  "args": [
+   "text",
+   "design/a-3b60b701.figcraft"
+  ],
+  "code": 0,
+  "out": "Hello design world\n"
+ },
+ {
+  "args": [
+   "png",
+   "design/a-3b60b701.figcraft",
+   "0",
+   "design.png"
+  ],
+  "code": 0,
+  "out": ""
+ },
+ {
+  "args": [
+   "png",
+   "slides/a-af2757ae.pptx",
+   "1",
+   "slide-1@0.5.png",
+   "0.5"
+  ],
+  "code": 0,
+  "out": ""
+ },
+ {
+  "args": [
+   "png",
+   "sheet/a-2efae2b8.xlsx"
+  ],
+  "code": 2,
+  "out": "png renders pages and slides\n"
+ },
+ {
+  "args": [
+   "sheet",
+   "sheet/a-2efae2b8.xlsx"
+  ],
+  "code": 0,
+  "out": "Name\tAmount\tDate\nAlpha\t$1,234.50\t3/15/2023\nBeta\t$10.00\t25.60%\nTotal\t$1,244.50\tTRUE\n#DIV/0!\t5\tinline\n\t\t\n\t\t\n"
+ },
+ {
+  "args": [
+   "sheet",
+   "sheet/a-2efae2b8.xlsx",
+   "1",
+   "2"
+  ],
+  "code": 0,
+  "out": "secret sheet\n"
+ },
+ {
+  "args": [
+   "sheet",
+   "word/a-ab5c44b9.docx"
+  ],
+  "code": 2,
+  "out": "sheet applies to spreadsheets\n"
+ },
+ {
+  "args": [
+   "sheet",
+   "sheet/a-2efae2b8.xlsx",
+   "9"
+  ],
+  "code": 1,
+  "out": "{\"key\":\"error.validation\",\"params\":{}}\n"
+ },
+ {
+  "args": [
+   "find",
+   "word/a-ab5c44b9.docx",
+   "report"
+  ],
+  "code": 0,
+  "out": "[\n {\n  \"kind\": \"paged\",\n  \"index\": 0,\n  \"rect\": {\n   \"x\": 156.453125,\n   \"y\": 84,\n   \"w\": 56.85546875,\n   \"h\": 28.076171874999996\n  },\n  \"text\": \"Report\"\n }\n]\n"
+ },
+ {
+  "args": [
+   "find",
+   "sheet/a-2efae2b8.xlsx",
+   "Alpha"
+  ],
+  "code": 0,
+  "out": "[\n {\n  \"kind\": \"cell\",\n  \"sheet\": 0,\n  \"row\": 1,\n  \"col\": 0,\n  \"text\": \"Alpha\"\n }\n]\n"
+ },
+ {
+  "args": [
+   "find",
+   "slides/a-af2757ae.pptx",
+   "no such words"
+  ],
+  "code": 0,
+  "out": "[]\n"
+ },
+ {
+  "args": [
+   "info"
+  ],
+  "code": 2,
+  "out": "usage: viewdocs-dev info|text|png|sheet|find <file> …\n"
+ },
+ {
+  "args": [
+   "nothing",
+   "word/a-ab5c44b9.docx"
+  ],
+  "code": 2,
+  "out": "unknown command nothing\n"
+ },
+ {
+  "args": [
+   "info",
+   "word/x-9722d87e.docx"
+  ],
+  "code": 1,
+  "out": "{\"key\":\"error.unsupported-format\",\"params\":{\"format\":\"docx\"}}\n"
+ },
+ {
+  "args": [
+   "info",
+   "word/there is no such file.docx"
+  ],
+  "code": 1,
+  "out": "{\"key\":\"error.not-found\",\"params\":{}}\n"
+ },
+ {
+  "args": [
+   "png",
+   "word/a-ab5c44b9.docx",
+   "99",
+   "none.png"
+  ],
+  "code": 1,
+  "out": "{\"key\":\"error.validation\",\"params\":{}}\n"
+ },
+ {
+  "args": [
+   "info",
+   "word/secret-311b3942.docx"
+  ],
+  "password": "pw",
+  "code": 0,
+  "out": "{\n  \"kind\": \"word\",\n  \"sourceFormat\": \"docx\",\n  \"encrypted\": true,\n  \"title\": \"Q Report\",\n  \"author\": \"Ada\",\n  \"pages\": 1,\n  \"warnings\": [\n    {\n      \"code\": \"fonts-substituted\",\n      \"count\": 1\n    }\n  ],\n  \"missingFonts\": [\n    \"Calibri\"\n  ]\n}\n"
+ },
+ {
+  "args": [
+   "info",
+   "word/secret-311b3942.docx"
+  ],
+  "password": "wrong",
+  "code": 1,
+  "out": "{\"key\":\"error.cancelled\",\"params\":{}}\n"
+ },
+ {
+  "args": [
+   "info",
+   "word/secret-311b3942.docx"
+  ],
+  "code": 1,
+  "out": "{\"key\":\"error.cancelled\",\"params\":{}}\n"
+ }
+]

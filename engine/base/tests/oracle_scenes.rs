@@ -18,6 +18,7 @@ use vd_engine_base::raster::canvas::{BlendFn, Canvas, ClipBox, Placement, parse_
 use vd_engine_base::raster::path::{Transform, flatten_path};
 use vd_engine_base::scene::{ImageCache, RenderOptions, ShapeState, rasterise_scene};
 use vd_test_support::images::{compare_images, read_png};
+use vd_test_support::oracle::compared_picture;
 
 fn short_hash(bytes: &[u8]) -> String {
     sha256(bytes).iter().take(12).map(|b| format!("{b:02x}")).collect()
@@ -55,6 +56,7 @@ fn scene_oracle_exported_scenes_are_within_the_bar() {
             let got = rasterise_scene(&scene, &options, &fonts, &ImageCache::default()).unwrap();
             let want = read_png(&oracle.join(format!("{name}@{scale}.png"))).unwrap();
             let diff = compare_images(&got, &want, 2);
+            compared_picture(&format!("scenes/{name}@{scale}"), diff.percent());
             if !diff.within_d5() {
                 report.push(format!("{name}@{scale}: {diff}"));
             }

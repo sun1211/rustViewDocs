@@ -56,7 +56,7 @@ pub fn open_with(file: &str, bytes: Vec<u8>, password: Option<&str>) -> Result<B
     let limits = limits_for(LimitsProfile::Desktop);
     // The day the oracle was recorded
     let now = CivilDateTime { year: 2026, month: 1, day: 15, hour: 12, minute: 0, second: 0 };
-    open_sheet(format, bytes, SheetOpen { limits, password, encrypted: false, now })
+    open_sheet(format, bytes, SheetOpen { limits, password, encrypted: false, now }).map(|(book, _)| book)
 }
 
 pub fn open(case: &Recorded) -> Result<Box<dyn SheetHandle>, EngineError> {

@@ -19,6 +19,7 @@ use vd_kernel::CommandRequest;
 use vd_platform::fake::FakePlatform;
 use vd_platform::native::{ENGINE_HOST_ARG, PackFontProvider, ProcessEngineHost};
 use vd_platform::{EngineChild, EngineExit, EngineHost, EngineProcess, ExitListener, FontProvider};
+use vd_test_support::contract::document_engine_contract;
 use vd_test_support::corpus::{CorpusFile, manifest};
 use vd_test_support::kernel::{Recorded, TestKernel, TestKernelBuilder};
 use vd_test_support::oracle::{Oracle, differences};
@@ -144,6 +145,14 @@ fn text_files_render_through_the_child_with_the_pixels_of_v1() {
     }
     // A test that compared nothing must not pass
     assert!(pictures >= 3, "{pictures} pictures compared");
+}
+
+#[test]
+fn the_engine_process_keeps_the_contract_of_the_engine() {
+    // The suite `engine/engine/tests/contract.rs` runs in this process, here in one child from the first case to the last
+    let app = app();
+    assert_eq!(document_engine_contract(&*app.engine), Vec::<String>::new());
+    assert_eq!((app.status(), app.host.0.lock().unwrap().len()), (EngineStatus::Ready, 1));
 }
 
 #[test]
