@@ -1,9 +1,21 @@
 [package]
 name = "vd-feature-engine"
-description = "L3: engine feature"
+description = "L3: the engine process: supervision, the remote engine, fonts, memory release"
 version.workspace = true
 edition.workspace = true
 publish = false
 
+[dependencies]
+vd-contracts = { path = "../../../crates/contracts" }
+vd-ipc = { path = "../../../libs/ipc" }
+vd-kernel = { path = "../../../crates/kernel" }
+vd-platform = { path = "../../../crates/platform" }
+vd-viewer-model = { path = "../../../libs/viewer-model" }
+serde.workspace = true
+
 [lints]
 workspace = true
+
+[dev-dependencies]
+vd-test-support = { path = "../../../crates/test-support" }
+serde_json.workspace = true

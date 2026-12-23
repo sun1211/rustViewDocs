@@ -1,9 +1,19 @@
 [package]
 name = "vd-ipc"
-description = "L1: ipc library"
+description = "L1: the channel to the engine process: frames, messages, host and client side"
 version.workspace = true
 edition.workspace = true
 publish = false
 
+[dependencies]
+vd-contracts = { path = "../../crates/contracts" }
+serde.workspace = true
+# float_roundtrip: a number read back is the number that was sent, to the last bit
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+
 [lints]
 workspace = true
+
+[dev-dependencies]
+vd-test-support = { path = "../../crates/test-support" }
+vd-engine = { path = "../../engine/engine" }

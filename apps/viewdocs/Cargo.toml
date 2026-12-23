@@ -7,6 +7,9 @@ publish = false
 
 [dependencies]
 eframe = { workspace = true }
+vd-engine = { path = "../../engine/engine" }
+vd-ipc = { path = "../../libs/ipc" }
+vd-platform = { path = "../../crates/platform" }
 
 [lints]
 workspace = true
