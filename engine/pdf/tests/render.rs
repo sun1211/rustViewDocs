@@ -18,6 +18,7 @@ mod render {
     use vd_engine_base::image::{JpegScale, PictureCache};
     use vd_engine_base::raster::canvas::{Canvas, ClipBox, Rgba, parse_color};
     use vd_engine_base::raster::path::Polyline;
+    use vd_engine_base::scene::RenderError;
     use vd_engine_pdf::ccitt::run_codes;
     use vd_engine_pdf::display::{
         BlendMode, BooleanOp, Clip, DisplayOp, GroupFilter, ImageData, ImageRef, ImageSource, OpKind, PageDisplay,
@@ -1467,5 +1468,133 @@ mod render {
             assert!(near(at(&b, 30.0, y), BLACK, 30), "{y}");
             assert!(near(at(&b, 45.0, y), WHITE, 30), "{y}");
         }
+    }
+
+    // ---- limits and cancel -----------------------------------------------------------------------------------
+
+    #[test]
+    fn f_pdf_20_at_most_4096_saved_states() {
+        // Red is saved last; one more save fits at 4095 and is ignored at 4096, so Q gives blue or red
+        for (before, colour) in [(4095, BLUE), (4096, RED)] {
+            let content = format!("1 0 0 rg {}0 0 1 rg q 0 1 0 rg Q 0 0 50 50 re f", "q ".repeat(before));
+            assert_eq!(at(&draw(&content, "", vec![]), 25.0, 25.0), colour, "{before}");
+        }
+    }
+
+    #[test]
+    fn f_pdf_20_the_display_list_stops_at_a_million_and_a_half_operations() {
+        // Each B outside the page records a fill and a stroke; the red square is the last operation or one too many
+        for (pairs, colour, warnings) in [(749_999, RED, 0), (750_000, WHITE, 1)] {
+            let content = format!("{}1 0 0 rg 0 0 50 50 re f", "-9 -9 1 1 re B ".repeat(pairs));
+            let h = open(page_with(content.as_bytes(), "", vec![], ""));
+            assert_eq!(at(&page(h.as_ref(), 0, 1.0), 25.0, 25.0), colour, "{pairs}");
+            assert_eq!(warned(h.as_ref(), WarningCode::ObjectNotDrawn), warnings, "{pairs}");
+        }
+    }
+
+    #[test]
+    fn f_pdf_20_a_mesh_keeps_300_000_triangles() {
+        // Points without area first, then one triangle over the lower left half of the page
+        let dict = "/ShadingType 4 /ColorSpace /DeviceGray /BitsPerCoordinate 8 /BitsPerComponent 8 /BitsPerFlag 8 /Decode [0 200 0 200 0 1]";
+        for (before, colour) in [(299_999, BLACK), (300_000, WHITE)] {
+            let mut data = vec![0; before * 12];
+            data.extend([0, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0]);
+            // Flag, x, y and gray per corner
+            let b = draw("/S sh", "/Shading << /S 6 0 R >>", vec![(6, stream(dict, &data))]);
+            assert_eq!(at(&b, 50.0, 50.0), colour, "{before}");
+        }
+    }
+
+    /// A stitching function of `parts` over equal subdomains.
+    fn stitched(parts: &[String]) -> String {
+        let bounds: String = (1..parts.len()).map(|i| format!("{} ", i as f64 / parts.len() as f64)).collect();
+        let encode = "0 1 ".repeat(parts.len());
+        format!(
+            "<< /FunctionType 3 /Domain [0 1] /Functions [{}] /Bounds [{bounds}] /Encode [{encode}] >>",
+            parts.concat()
+        )
+    }
+
+    #[test]
+    fn f_pdf_20_a_function_has_a_limited_number_of_parts() {
+        let red = |n: usize| vec!["<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [1 0 0] /N 1 >> ".to_owned(); n];
+        // 99 functions of 99 parts and one of `last`: with 98 they are 10 000 functions in all
+        let tree = |last: usize| {
+            let mut parts = vec![stitched(&red(99)); 99];
+            parts.push(stitched(&red(last)));
+            stitched(&parts)
+        };
+        // One function takes 256 parts, the whole tree 10 000 (the second limit is not in v1.0)
+        for (function, colour) in
+            [(stitched(&red(256)), RED), (stitched(&red(257)), WHITE), (tree(98), RED), (tree(99), WHITE)]
+        {
+            let shading = "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Function 7 0 R >>";
+            let b = draw("/S sh", "/Shading << /S 6 0 R >>", vec![(6, text(shading)), (7, text(&function))]);
+            assert_eq!(at(&b, 100.0, 100.0), colour, "{} bytes", function.len());
+        }
+    }
+
+    #[test]
+    fn f_pdf_20_a_page_decodes_a_limited_number_of_bytes() {
+        // Each of the two forms takes 23 bytes: 46 are enough, 45 lose the second one; the page content counts apart
+        let form = |content: &[u8]| {
+            let packed: Vec<u8> = content.iter().flat_map(|b| format!("{b:02x}").into_bytes()).collect();
+            stream("/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Filter /ASCIIHexDecode", &packed)
+        };
+        let extra = || vec![(6, form(b"1 0 0 rg 0 0 9 9 re f  ")), (7, form(b"0 0 1 rg 50 0 9 9 re f "))];
+        for (most, second, warnings) in [(46, BLUE, 0), (45, WHITE, 1)] {
+            let bytes = page_with(b"/A Do /B Do   ", "/XObject << /A 6 0 R /B 7 0 R >>", extra(), "");
+            let h = open_limited(bytes, |l| l.max_page_bytes = most);
+            let b = page(h.as_ref(), 0, 1.0);
+            // The first form is drawn either way
+            assert_eq!((at(&b, 5.0, 5.0), at(&b, 55.0, 5.0)), (RED, second), "{most}");
+            assert_eq!(warned(h.as_ref(), WarningCode::ObjectNotDrawn), warnings, "{most}");
+        }
+    }
+
+    #[test]
+    fn f_pdf_15_groups_nest_eight_deep_and_deeper_ones_do_not_fade() {
+        let square = || vec![filled(rect(0.0, 0.0, 200.0, 200.0), BLACK, BlendMode::Normal)];
+        let none = Source::new(PdfImage { width: 1, height: 1, stencil: false, rgba: vec![0; 4].into() }, false);
+        // Each group lets nine tenths through; from the ninth on the members are drawn as they are
+        let seen = [1, 7, 8, 9, 12].map(|depth| {
+            let nested = (0..depth).fold(square(), |ops, _| {
+                vec![op(OpKind::Group { ops, filters: Vec::new(), bounds: None }, 0.9, BlendMode::Normal)]
+            });
+            at(&render(nested, 0.1, None, &none), 10.0, 10.0)[0]
+        });
+        assert_eq!(seen, [25, 133, 145, 145, 145]);
+    }
+
+    #[test]
+    fn f_pdf_20_a_stroke_is_cut_into_at_most_200_000_dashes() {
+        // Gaps and dashes of 0.0005 points, a gap first: the cuts end 100 points into the line, in a gap
+        let b = draw("20 w [0.0005 0.0005] 0.0005 d 0 100 m 200 100 l S", "", vec![]);
+        assert_ne!(at(&b, 95.0, 100.0), WHITE);
+        assert_eq!(at(&b, 105.0, 100.0), WHITE);
+    }
+
+    /// Cancels its token when the first picture is asked for.
+    struct CancelsOnLoad(CancelToken, Cell<u32>);
+
+    impl ImageSource for CancelsOnLoad {
+        fn load(&self, _id: usize, _scale: JpegScale) -> Option<PdfImage> {
+            // Counted, so the test sees how far the render went on
+            self.0.cancel();
+            self.1.set(self.1.get() + 1);
+            Some(PdfImage { width: 1, height: 1, stencil: false, rgba: vec![9; 4].into() })
+        }
+    }
+
+    #[test]
+    fn f_pdf_19_a_render_stops_when_it_is_cancelled_half_way() {
+        // Many pictures; the first one cancels, and the token is looked at every 100 operations as in v1.0
+        let one = |id| image_op(ImageData::Deferred(id), (1, 1), [20.0, 0.0, 0.0, 20.0, 0.0, 0.0], BLACK, false);
+        let list = PageDisplay { width: 200.0, height: 200.0, ops: (0..5_000).map(one).collect() };
+        let images = CancelsOnLoad(CancelToken::default(), Cell::new(0));
+        let options = RasterOptions { scale: 1.0, area: None, paper: PaperTheme::Light, cancel: Some(&images.0) };
+        let got = render_display(&list, &options, &images);
+        assert_eq!(got.err(), Some(RenderError::Cancelled));
+        assert_eq!(images.1.get(), 99);
     }
 }
