@@ -118,6 +118,10 @@ fn selected_text_and_cells_are_copied() {
     // The engine says what lies between two characters
     assert_eq!(app.copied(), ["range 0-4"]);
     assert!(app.cards().is_empty());
+    // Backwards is the same text with the same highlight
+    let forwards = app.selected().rects;
+    app.select(Some(at(0, 0, 4)), at(0, 0, 0));
+    assert_eq!((forwards[0].rect.w, app.selected().rects), (24.0, forwards));
     // Nothing selected: the clipboard keeps what it has
     app.run(CommandRequest::of::<Clear>(app.doc)).unwrap();
     app.copy();

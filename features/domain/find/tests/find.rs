@@ -268,8 +268,7 @@ fn a_hit_is_scrolled_to_in_the_middle_of_its_page() {
     let view = app.view();
     let line = view.layout.pages[1].rect.y + 88.0 * view.zoom * 96.0 / 72.0;
     assert_eq!((view.current, view.scroll.number), (1, before.number + 1));
-    assert!(view.scroll.top_css < line && line < view.scroll.top_css + 600.0, "{:?} for {line}", view.scroll);
-    assert!(view.scroll.top_css > view.layout.pages[0].rect.y, "{:?}", view.scroll);
+    assert!((line - view.scroll.top_css - 200.0).abs() < 1.0, "{:?} for {line}", view.scroll);
 }
 
 #[test]
@@ -361,11 +360,18 @@ fn another_layout_is_searched_again() {
     assert_eq!((app.at(), app.find().is_searching), ((0, None), true));
     app.k.advance(TYPING_PAUSE).unwrap();
     assert_eq!((app.at(), *asked.lock().unwrap()), ((2, Some(0)), 2));
+    // The place it was started from is not used a second time either
+    app.start("word", ChunkLocation::Page { index: 2 });
+    app.k.advance(TYPING_PAUSE).unwrap();
+    assert_eq!(app.at(), (2, Some(1)));
+    app.run(CommandRequest::named("view.change", json!({ "doc": app.doc, "patch": { "markup": true } }))).unwrap();
+    app.k.advance(TYPING_PAUSE).unwrap();
+    assert_eq!((app.at(), *asked.lock().unwrap()), ((2, Some(0)), 4));
     // Without a query there is nothing to search again
     app.run(CommandRequest::of::<Close>(app.doc)).unwrap();
     app.run(CommandRequest::named("view.change", json!({ "doc": app.doc, "patch": { "markup": true } }))).unwrap();
     app.k.advance(TYPING_PAUSE).unwrap();
-    assert_eq!(*asked.lock().unwrap(), 2);
+    assert_eq!(*asked.lock().unwrap(), 4);
 }
 
 #[test]

@@ -207,6 +207,34 @@ fn the_empty_rest_of_a_sheet_and_a_closed_one_are_not_read() {
     assert_eq!((asked(&book).len(), app.tiles()), (1, 0));
 }
 
+#[test]
+fn a_little_more_than_the_screen_is_read_and_each_tile_once() {
+    let (begun, go_on) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    let (flag, gate) = (begun.clone(), go_on.clone());
+    // The engine waits for the test
+    let book = FakeSheet::sized(1000, 100).on_window(move |_, _| {
+        flag.store(true, Ordering::SeqCst);
+        while !gate.load(Ordering::SeqCst) {
+            std::thread::yield_now();
+        }
+        Ok(())
+    });
+    let mut app = App::new(&book);
+    // The next tiles are 40 rows and 8 columns away or nearer: above and on the left, not below and on the right
+    let look = |app: &mut App| {
+        let look = LookParams { doc: app.doc, sheet: 0, ranges: vec![range(230, 39, 240, 50)] };
+        app.k.kernel.inbox().post(CommandRequest::of::<Look>(look), Origin::Ui);
+    };
+    look(&mut app);
+    pump_until(&mut app, &begun);
+    // More frames while the engine is still at the first tile
+    (0..5).for_each(|_| look(&mut app));
+    app.k.kernel.pump();
+    go_on.store(true, Ordering::SeqCst);
+    app.k.settle().unwrap();
+    assert_eq!(asked(&book), [(128, 0), (128, 32), (192, 0), (192, 32), (256, 0), (256, 32)]);
+}
+
 /// Pumps until a job has begun.
 fn pump_until(app: &mut App, begun: &AtomicBool) {
     // Reached only when something hangs
@@ -230,7 +258,7 @@ fn scrolling_through_a_huge_sheet_keeps_no_more_than_the_cap() {
         most = most.max(app.tiles());
     }
     // The sheet has 6250 tiles
-    assert_eq!(most as u64, MAX_TILES);
+    assert_eq!((most, MAX_TILES), (256, 256));
     assert_eq!(app.text(199_936, 0).as_deref(), Some("r199936"));
     assert_eq!(app.text(0, 0), None);
     // Back at the top the first tile is read a second time
