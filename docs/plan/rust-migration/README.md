@@ -8,7 +8,7 @@ tests (the running app) prove each part. **Mobile and VS Code are not in this pl
 ## 1. How to use this folder
 
 One working session does one step at a time, by itself: **Implement → Test → Evaluate → Close**, with one fix round,
-then stop and ask the owner (D12, [`WORKFLOW.md`](WORKFLOW.md)). Sub-agents only as D12 says.
+then stop and ask the owner (D12, [`WORKFLOW.md`](WORKFLOW.md)). Sub-agents: D13.
 
 | File | What it holds | When |
 |---|---|---|
@@ -104,8 +104,8 @@ Work can start without the answers; the last column is what happens until then. 
 
 | Id | Difference | Approved by / date |
 |---|---|---|
-| L1 | A rotating log file (`viewdocs.log`, `.1`, `.2`, 1 MiB each) in the data folder. `$SRC` writes log lines to stderr only | owner, 2026-12-22 (P4-06) |
-| L2 | `/W2` of a vertical PDF font is read as `w1 vx vy` (ISO 32000-2 §9.7.4.3). `$SRC` swaps `vx` and `vy`, which moves glyphs with their own metrics to the wrong place | owner, 2026-12-23 (P3-02) |
+| L1 | A rotating log file (`viewdocs.log`, `.1`, `.2`, 1 MiB each) in the data folder; `$SRC` logs to stderr only | owner, 2026-12-22 (P4-06) |
+| L2 | `/W2` of vertical PDF fonts is read as `w1 vx vy` (ISO 32000-2); `$SRC` swaps `vx`, `vy` | owner, 2026-12-23 |
 
 Candidates waiting for the owner. Each blocks the step named: that step cannot close until the owner decides
 (WORKFLOW §1, "stop early").
@@ -131,10 +131,10 @@ A fix that changes engine output also re-exports the affected oracle files (P0-0
 
 ## 6. Later (not in this plan)
 
-Planned after v2.0.0, each in its own plan. Nothing here may block them: core crates stay headless and free of
-desktop-only dependencies; engine crates stay pure, so they build for iOS, Android and `wasm32`.
+After v2.0.0, each in its own plan. Nothing here may block them: core crates stay headless, engine crates stay pure, so
+they build for iOS, Android and `wasm32`.
 
 | Later work | What stays TypeScript until then | What a later plan must decide | `$SRC` tests it will port |
 |---|---|---|---|
-| **Mobile** (iOS, Android) | `apps/mobile`, `packages/ui-native` | egui on mobile, or keep React Native and call the Rust engine and core through a native module (for example UniFFI); engine runtime and memory limits on devices | `packages/ui-native/test`, `apps/mobile/{test,e2e}`, `[F-MOB-…]`, `[F-NATIVE-…]` ids |
+| **Mobile** (iOS, Android) | `apps/mobile`, `packages/ui-native` | egui on mobile, or React Native over a native module (for example UniFFI); engine runtime and memory limits on devices | `packages/ui-native/test`, `apps/mobile/{test,e2e}`, `[F-MOB-…]`, `[F-NATIVE-…]` ids |
 | **VS Code** (Doc View) | `apps/vscode`, ui-dom embedded shell | engine as `wasm32` in the extension worker, or `viewdocs --engine-host` as a sidecar; webview UI stays DOM or not | `apps/vscode/test`, `packages/ui-dom/test/embedded.test.tsx` (10) |
