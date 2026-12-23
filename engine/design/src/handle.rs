@@ -93,6 +93,7 @@ fn screens_of(doc: &DDocument, max: usize) -> (Vec<Screen>, bool) {
     // Pages in order, their children in order
     let mut out = Vec::new();
     let mut scanned = 0usize;
+    let mut cut = false;
     for &id in &doc.pages {
         let Some(page) = doc.nodes.get(id) else { continue };
         for &child in &page.children {
@@ -103,14 +104,16 @@ fn screens_of(doc: &DDocument, max: usize) -> (Vec<Screen>, bool) {
             }
             if doc.nodes.get(child).is_some_and(is_screen) {
                 // One screen more than allowed is enough to know that some are left out
+                // The rest is still asked for: a Figma file notes what it cannot draw as each screen is made
                 if out.len() >= max {
-                    return (out, true);
+                    cut = true;
+                    continue;
                 }
                 out.push(Screen { page: id, node: child });
             }
         }
     }
-    (out, false)
+    (out, cut)
 }
 
 /// Creates the handle over a document model. A document without screens has no page.
@@ -129,8 +132,10 @@ pub fn create_design_handle(doc: DDocument, limits: &OpenLimits, deps: DesignDep
         title,
         author: None,
     };
-    // The reader's notes are the first warnings
-    let cache = RefCell::new(Cache { pages: Vec::new(), notes: doc.notes.clone() });
+    // The reader's notes are the first warnings, and those met while the screens were made
+    let mut notes = doc.notes.clone();
+    doc.nodes.late_notes(&mut notes);
+    let cache = RefCell::new(Cache { pages: Vec::new(), notes });
     let view = PdfView { paper: PaperTheme::Light };
     let max_bitmap_side = limits.max_bitmap_side;
     let scope = RefCell::default();
@@ -221,6 +226,8 @@ impl Handle {
             return Ok(page);
         }
         let page = Arc::new(self.lower(index, &mut cache.notes, cancel)?);
+        // Notes met while this screen's nodes were made
+        self.doc.nodes.late_notes(&mut cache.notes);
         cache.pages.push(page.clone());
         // The oldest makes room
         if cache.pages.len() > PAGE_CACHE {

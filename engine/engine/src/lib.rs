@@ -53,8 +53,9 @@ fn finished_formats() -> EngineCapabilities {
     let pdf = KindCapabilities { formats: vec!["pdf".to_owned()], password: true, ..KindCapabilities::default() };
     let formats = ["vectorcraft", "drawcraft"].map(str::to_owned).to_vec();
     let vector = KindCapabilities { formats, ..KindCapabilities::default() };
-    // Figma files (`fig`) are not read yet
-    let design = KindCapabilities { formats: vec!["figcraft".to_owned()], ..KindCapabilities::default() };
+    // `FigCraft` and Figma files share one reader crate
+    let design =
+        KindCapabilities { formats: vec!["figcraft".to_owned(), "fig".to_owned()], ..KindCapabilities::default() };
     // Old .xls files can ask for a password
     let sheet = KindCapabilities {
         formats: ["xlsx", "xlsb", "xls", "ods", "csv", "tsv"].map(str::to_owned).to_vec(),

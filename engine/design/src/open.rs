@@ -19,10 +19,11 @@ pub struct DesignDeps {
     pub pictures: Arc<Mutex<PictureCache>>,
 }
 
-/// Opens `FigCraft` bytes: a zip with `document.json`, or the bare JSON.
+/// Opens `FigCraft` bytes (a zip with `document.json`, or the bare JSON) or Figma bytes (a zip with `canvas.fig`, or
+/// the bare canvas).
 ///
 /// # Errors
-/// A damaged document, a newer file version, a Figma file (not read yet) or a limit.
+/// A damaged document, a newer file version, a `FigJam` whiteboard, a limit or a cancel.
 pub fn open_design(
     bytes: Vec<u8>,
     limits: &OpenLimits,

@@ -3,4 +3,14 @@
 // Ported: $SRC packages/engine-ts/src/design/figma/
 // Engine: $FIGCRAFT format (fig)
 
+mod container;
+mod geometry;
 pub mod kiwi;
+mod paints;
+mod read;
+mod scene;
+mod text;
+mod values;
+
+pub(crate) use container::{FIG_MAGIC, Source};
+pub(crate) use read::read_fig_document;
