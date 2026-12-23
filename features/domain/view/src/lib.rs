@@ -100,7 +100,7 @@ struct Own {
     restore: Option<u32>,
     /// Pages whose text is on its way.
     reading: BTreeSet<u32>,
-    /// The view that the engine is being told, before the document shows it.
+    /// The view that the engine was told last; the document shows it a little later.
     asked: Option<WordView>,
 }
 

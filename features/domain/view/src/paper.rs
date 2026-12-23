@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use vd_contracts::{DocId, EngineDocument, EngineError, Origin, PaperTheme, PdfView, SharedHandle, WordMode, WordView};
+use vd_contracts::{
+    CancelToken, DocId, EngineDocument, EngineError, Origin, PaperTheme, PdfView, SharedHandle, WordMode, WordView,
+};
 use vd_kernel::{
     Command, CommandError, CommandMeta, CommandRequest, Ctx, InstallError, Installer, JobEnv, JobKey, JobSpec, Pool,
 };
@@ -59,8 +61,8 @@ impl Command for Change {
         own.asked = Some(view);
         let handle = document.handle.clone();
         // On a pool thread: Word lays the whole document out again
-        let run = move |_env: &JobEnv<'_>| {
-            let result = Some(set_view(&handle, view));
+        let run = move |env: &JobEnv<'_>| {
+            let result = Some(set_view(&handle, view, env.cancel));
             CommandRequest::of::<Changed>(ChangedParams { doc, view, result })
         };
         let key = Some(JobKey(format!("view.change/{}", doc.0)));
@@ -69,9 +71,14 @@ impl Command for Change {
     }
 }
 
-fn set_view(handle: &SharedHandle, view: WordView) -> Result<(), EngineError> {
+fn set_view(handle: &SharedHandle, view: WordView, cancel: &CancelToken) -> Result<(), EngineError> {
     let paper = PdfView { paper: view.paper };
-    match &mut *handle.lock() {
+    let mut document = handle.lock();
+    // A newer change may have been quicker to get the handle, and must stay the last one
+    if cancel.is_cancelled() {
+        return Err(EngineError::Cancelled);
+    }
+    match &mut *document {
         // The whole view
         EngineDocument::Word(handle) => return handle.set_view(view),
         // Fixed pages: the paper
@@ -106,15 +113,20 @@ impl Command for Changed {
     fn run(ctx: &mut Ctx<'_>, ChangedParams { doc, view, result }: ChangedParams) -> Result<(), CommandError> {
         // Closed meanwhile
         let Ok(state) = ctx.document_mut::<View>(doc) else { return Ok(()) };
-        state.own.asked = None;
         match result.unwrap_or(Err(EngineError::Cancelled)) {
             Ok(()) => {
+                // `asked` stays: the document says so only after the refresh, and a change can come before that.
                 // The revision grows, and with it everything read from the old layout goes
                 let refresh = json!({ "doc": doc, "view": view, "is_stale": true });
                 ctx.enqueue(CommandRequest::named("documents.refresh", refresh));
             }
-            Err(error) if error.is_gone() => {}
-            Err(error) => state.failure = Some(error.describe()),
+            Err(error) => {
+                // The document still shows what it showed before
+                state.own.asked = None;
+                if !error.is_gone() {
+                    state.failure = Some(error.describe());
+                }
+            }
         }
         Ok(())
     }
