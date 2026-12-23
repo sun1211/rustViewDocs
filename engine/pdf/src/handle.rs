@@ -1,16 +1,70 @@
-//! The `PdfHandle` over an open document: info, warnings and page sizes. Rendering joins with the interpreter; text,
-//! find, outline and links with the text step. Until then rendering answers with a typed error and the rest is empty.
+//! The `PdfHandle` over an open document: info, warnings, page sizes and rendering. Interpreted pages are kept (a few,
+//! least recently used first out) so zooming re-rasterises without re-interpreting. Text, find, outline and links join
+//! with the text step; until then they are empty.
 // Ported: $SRC packages/engine-ts/src/pdf/handle.ts
+
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashSet};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use vd_engine_base::fonts::db::FontDb;
+use vd_engine_base::image::{JpegScale, PictureCache, Scope};
+use vd_engine_base::scene::{DEFAULT_PICTURE_BYTES, RenderError};
 
 use vd_contracts::{
     AreaRenderRequest, Bitmap, CancelToken, DocumentInfo, DocumentKind, EngineError, FindHit, FindOptions, HandleBase,
     Hit, LinkRegion, OutlineItem, PageRect, PageRenderRequest, PagedHandle, PaperTheme, PdfHandle, PdfView, PointPt,
-    Pos, SizePt, TextRun, Warning, WarningCode,
+    Pos, RectPt, SizePt, TextRun, Warning, WarningCode,
 };
 
+use crate::display::{ImageSource, PageDisplay, PdfImage};
 use crate::document::PdfDocument;
-use crate::objects::{entry, text_of};
-use crate::page::{PdfPageInfo, collect_pages};
+use crate::image::decode_pdf_image;
+use crate::interp::{FontStore, ImageEntry, ImageOwners, InterpContext};
+use crate::objects::{PdfDict, PdfObj, entry, text_of};
+use crate::page::{PdfPageInfo, collect_pages, hidden_groups, interpret_page};
+use crate::raster::{RasterOptions, draw_display, shrink_image};
+
+/// Interpreted pages kept, and what the scan for missing fonts looks at.
+const PAGE_CACHE: usize = 10;
+const MISSING_SCAN_PAGES: usize = 200;
+const MISSING_SCAN_FONTS: usize = 2000;
+
+/// What a document shares with its engine.
+#[derive(Clone)]
+pub struct PdfDeps {
+    pub fonts: Arc<FontDb>,
+    /// The budget for decoded pictures and their reductions.
+    pub pictures: Arc<Mutex<PictureCache>>,
+    /// Whether JPEGs drawn small may be decoded at reduced size.
+    pub reduced_jpeg: bool,
+}
+
+impl Default for PdfDeps {
+    /// No fonts and a picture budget of its own.
+    fn default() -> Self {
+        let pictures = Arc::new(Mutex::new(PictureCache::new(DEFAULT_PICTURE_BYTES)));
+        Self { fonts: Arc::default(), pictures, reduced_jpeg: true }
+    }
+}
+
+/// One interpreted page and the images it draws.
+struct Page {
+    index: u32,
+    display: PageDisplay,
+    images: Vec<ImageEntry>,
+    /// Cache keys of the page's inline images, which go when the page does.
+    inline: RefCell<Scope>,
+}
+
+/// What rendering keeps between calls.
+#[derive(Default)]
+struct Cache {
+    fonts: FontStore,
+    owners: ImageOwners,
+    /// Least recently used first.
+    pages: Vec<Page>,
+}
 
 struct Handle {
     doc: PdfDocument,
@@ -19,6 +73,12 @@ struct Handle {
     /// The page walk stopped at the cap.
     truncated: bool,
     view: PdfView,
+    deps: PdfDeps,
+    hidden_ocgs: HashSet<i64>,
+    missing: Vec<String>,
+    cache: RefCell<Cache>,
+    /// Cache keys of the document's image objects and their reductions.
+    pictures: RefCell<Scope>,
 }
 
 /// White space as JavaScript's `trim` sees it.
@@ -36,7 +96,10 @@ fn info_text(doc: &PdfDocument, key: &str) -> Result<Option<String>, EngineError
 }
 
 /// Creates the handle; a document with no pages is damaged.
-pub(crate) fn create_pdf_handle(doc: PdfDocument) -> Result<Box<dyn PdfHandle>, EngineError> {
+///
+/// # Errors
+/// A damaged document, or a typed error from loading its pages.
+pub fn create_pdf_handle(doc: PdfDocument, deps: PdfDeps) -> Result<Box<dyn PdfHandle>, EngineError> {
     // The page tree is walked once, up to the page cap
     let (pages, truncated) = collect_pages(&doc, doc.limits().max_pages)?;
     if pages.is_empty() {
@@ -51,12 +114,127 @@ pub(crate) fn create_pdf_handle(doc: PdfDocument) -> Result<Box<dyn PdfHandle>, 
         author: info_text(&doc, "Author")?,
     };
     let view = PdfView { paper: PaperTheme::Light };
-    Ok(Box::new(Handle { doc, info, pages, truncated, view }))
+    let hidden_ocgs = hidden_groups(&doc)?;
+    // Both are fixed for the life of the document
+    let missing = scan_missing_fonts(&doc, &pages)?;
+    let (cache, pictures) = (RefCell::default(), RefCell::default());
+    Ok(Box::new(Handle { doc, info, pages, truncated, view, deps, hidden_ocgs, missing, cache, pictures }))
 }
 
-/// Rendering is not part of the reader yet.
-fn no_render() -> EngineError {
-    EngineError::UnsupportedOnPlatform { feature: "pdf-render".into() }
+/// Whether a base font name is one of the standard 14 (or their common other names).
+fn is_standard_font(name: &str) -> bool {
+    // Spaces, commas, dashes and underscores do not tell names apart
+    let plain: String = name.chars().filter(|&c| !(is_js_space(c) || ",_-".contains(c))).collect();
+    let plain = plain.to_ascii_lowercase();
+    ["helvetica", "arial", "times", "timesnewroman", "courier", "couriernew", "symbol", "zapfdingbats"]
+        .iter()
+        .any(|family| plain.starts_with(family))
+}
+
+/// The base font name when the font is neither embedded nor standard.
+fn missing_name(doc: &PdfDocument, font: &Arc<PdfDict>) -> Result<Option<String>, EngineError> {
+    let subtype = doc.name(font, "Subtype")?;
+    if subtype.as_deref() == Some("Type3") {
+        return Ok(None);
+    }
+    // Composite fonts keep their descriptor in the descendant font
+    let holder = if subtype.as_deref() == Some("Type0") {
+        let first = doc.array(font, "DescendantFonts")?.and_then(|a| a.first().cloned());
+        first.map(|d| doc.dict(&d)).transpose()?.flatten()
+    } else {
+        Some(font.clone())
+    };
+    let descriptor = holder.map(|h| doc.dict(entry(&h, "FontDescriptor"))).transpose()?.flatten();
+    // A program stream under any FontFile key means the font is embedded
+    if let Some(descriptor) = descriptor {
+        for key in ["FontFile", "FontFile2", "FontFile3"] {
+            if matches!(doc.resolve(entry(&descriptor, key))?, PdfObj::Stream(_)) {
+                return Ok(None);
+            }
+        }
+    }
+    let name = doc.name(font, "BaseFont")?.unwrap_or_default();
+    // A subset prefix is six capitals and a plus
+    let subset =
+        name.as_bytes().get(..7).is_some_and(|p| p.ends_with(b"+") && p.iter().take(6).all(u8::is_ascii_uppercase));
+    let base = if subset { name.get(7..).unwrap_or_default() } else { &name };
+    Ok(Some(base.to_owned()).filter(|b| !b.is_empty() && !is_standard_font(b)))
+}
+
+/// Names of fonts the first pages use that will be substituted, sorted.
+fn scan_missing_fonts(doc: &PdfDocument, pages: &[PdfPageInfo]) -> Result<Vec<String>, EngineError> {
+    let mut missing = BTreeSet::new();
+    // Each font dictionary is looked at once however many pages share it; the list keeps them alive
+    let mut seen: Vec<Arc<PdfDict>> = Vec::new();
+    let mut addresses = HashSet::new();
+    for page in pages.iter().take(MISSING_SCAN_PAGES) {
+        // Pages without font resources add nothing
+        let Some(resources) = &page.resources else { continue };
+        let Some(fonts) = doc.dict(entry(resources, "Font"))? else { continue };
+        // Past the cap no more fonts are looked at
+        for value in fonts.values() {
+            let Some(font) = doc.dict(value)? else { continue };
+            if seen.len() >= MISSING_SCAN_FONTS || !addresses.insert(Arc::as_ptr(&font) as usize) {
+                continue;
+            }
+            missing.extend(missing_name(doc, &font)?);
+            seen.push(font);
+        }
+    }
+    Ok(missing.into_iter().collect())
+}
+
+/// A poisoned cache is still a cache.
+fn locked(pictures: &Mutex<PictureCache>) -> MutexGuard<'_, PictureCache> {
+    pictures.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The images of one page as the rasteriser asks for them.
+struct PageImages<'a> {
+    handle: &'a Handle,
+    page: &'a Page,
+}
+
+impl PageImages<'_> {
+    /// The kept picture under `tag`, or the one `make` gives now.
+    fn keep(&self, entry: &ImageEntry, tag: &str, make: impl FnOnce() -> Option<PdfImage>) -> Option<PdfImage> {
+        // Inline pictures are noted with their page, objects with the document
+        let scope = if entry.inline { &self.page.inline } else { &self.handle.pictures };
+        let stencil = entry.stencil;
+        // A decode that fails is remembered by the cache and not tried again
+        let bitmap =
+            locked(&self.handle.deps.pictures).keep(&entry.owner, tag, Some(&mut scope.borrow_mut()), || {
+                make().map(|i| Bitmap { width: i.width, height: i.height, rgba: i.rgba })
+            })?;
+        Some(PdfImage { width: bitmap.width, height: bitmap.height, stencil, rgba: bitmap.rgba })
+    }
+}
+
+impl ImageSource for PageImages<'_> {
+    fn load(&self, id: usize, scale: JpegScale) -> Option<PdfImage> {
+        let image = self.page.images.get(id)?;
+        let doc = &self.handle.doc;
+        // A full-size decode that is already kept serves every draw
+        let full = locked(&self.handle.deps.pictures).peek(&image.owner, "pdf-image").is_some();
+        let scale = if full { JpegScale::Full } else { scale };
+        // Each size is kept under its own tag
+        let tag = match scale.denominator() {
+            1 => "pdf-image".to_owned(),
+            d => format!("pdf-image/{d}"),
+        };
+        self.keep(image, &tag, || {
+            decode_pdf_image(doc, &image.stream, image.resources.as_deref(), scale).unwrap_or_else(|_| {
+                doc.warn(WarningCode::ImageSkipped);
+                None
+            })
+        })
+    }
+
+    fn shrunk(&self, id: usize, img: &PdfImage, factor: u32) -> PdfImage {
+        let tag = format!("shrink:{factor}:{}x{}", img.width, img.height);
+        let kept = self.page.images.get(id).and_then(|e| self.keep(e, &tag, || Some(shrink_image(img, factor))));
+        kept.unwrap_or_else(|| shrink_image(img, factor))
+    }
 }
 
 impl Handle {
@@ -65,17 +243,80 @@ impl Handle {
         let page = usize::try_from(index).ok().and_then(|i| self.pages.get(i));
         page.ok_or_else(|| EngineError::Validation { field: "page".into() })
     }
-}
 
-impl Handle {
-    /// What both render calls answer until the interpreter exists.
-    fn refuse_render(&self, page: u32, cancel: &CancelToken) -> Result<Bitmap, EngineError> {
+    /// Interprets the page unless it is cached, and makes it the most recently used one.
+    fn interpret(&self, cache: &mut Cache, index: u32, cancel: &CancelToken) -> Result<(), EngineError> {
+        if let Some(at) = cache.pages.iter().position(|p| p.index == index) {
+            let page = cache.pages.remove(at);
+            cache.pages.push(page);
+            return Ok(());
+        }
+        // The index is checked before anything is made
+        let info = self.page(index)?;
+        let mut images = Vec::new();
+        let Cache { fonts, owners, .. } = cache;
+        // Fonts and cache keys are kept across pages; the image list is this page's
+        let mut context = InterpContext {
+            doc: &self.doc,
+            fonts: &self.deps.fonts,
+            font_store: fonts,
+            hidden_ocgs: &self.hidden_ocgs,
+            owners,
+            images: &mut images,
+            reduced_jpeg: self.deps.reduced_jpeg,
+            cancel: Some(cancel),
+        };
+        // A page that cannot be read is shown blank, with a warning; a cancelled one is not kept
+        let display = match interpret_page(&mut context, info) {
+            Ok(page) => page.display,
+            Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
+            Err(_) => {
+                self.doc.warn(WarningCode::ObjectNotDrawn);
+                PageDisplay { width: info.width, height: info.height, ops: Vec::new() }
+            }
+        };
+        // The least recently used page goes, its inline pictures with it
+        cache.pages.push(Page { index, display, images, inline: RefCell::default() });
+        if cache.pages.len() > PAGE_CACHE {
+            let mut old = cache.pages.remove(0);
+            locked(&self.deps.pictures).forget(old.inline.get_mut());
+        }
+        Ok(())
+    }
+
+    /// Rasterises a page or a rectangle of it.
+    fn raster(
+        &self,
+        index: u32,
+        scale: f64,
+        area: Option<RectPt>,
+        cancel: &CancelToken,
+    ) -> Result<Bitmap, EngineError> {
         // Cancellation and the page index are answered before anything else
         if cancel.is_cancelled() {
             return Err(EngineError::Cancelled);
         }
-        self.page(page)?;
-        Err(no_render())
+        self.page(index)?;
+        let mut cache = self.cache.borrow_mut();
+        // The page asked for is now the last of the cache
+        self.interpret(&mut cache, index, cancel)?;
+        let Some(page) = cache.pages.last() else { return Err(EngineError::Validation { field: "page".into() }) };
+        let options = RasterOptions { scale, area, paper: self.view.paper, cancel: Some(cancel) };
+        draw_display(&page.display, &options, &PageImages { handle: self, page }).map_err(|e| match e {
+            RenderError::Cancelled => EngineError::Cancelled,
+            RenderError::TooLarge => EngineError::OutOfMemory,
+        })
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        // The decoded pictures of this document go back to the shared budget at once
+        let mut pictures = locked(&self.deps.pictures);
+        pictures.forget(self.pictures.get_mut());
+        for page in &mut self.cache.get_mut().pages {
+            pictures.forget(page.inline.get_mut());
+        }
     }
 }
 
@@ -94,12 +335,16 @@ impl HandleBase for Handle {
         if self.truncated {
             warnings.push(Warning { code: WarningCode::PagesTruncated, count: 1 });
         }
+        // One count per substituted font name
+        let substituted = u32::try_from(self.missing.len()).unwrap_or(u32::MAX);
+        if substituted > 0 {
+            warnings.push(Warning { code: WarningCode::FontsSubstituted, count: substituted });
+        }
         warnings
     }
 
-    /// Fonts are looked at once the font reader exists.
     fn missing_fonts(&self) -> Vec<String> {
-        Vec::new()
+        self.missing.clone()
     }
 }
 
@@ -114,11 +359,11 @@ impl PagedHandle for Handle {
     }
 
     fn render(&self, request: &PageRenderRequest, cancel: &CancelToken) -> Result<Bitmap, EngineError> {
-        self.refuse_render(request.page, cancel)
+        self.raster(request.page, request.scale, None, cancel)
     }
 
     fn render_area(&self, request: &AreaRenderRequest, cancel: &CancelToken) -> Result<Bitmap, EngineError> {
-        self.refuse_render(request.page, cancel)
+        self.raster(request.page, request.scale, Some(request.area), cancel)
     }
 
     fn hit_test(&self, _page: u32, _point: PointPt) -> Option<Hit> {

@@ -124,6 +124,32 @@ impl PdfPath {
         Self { verbs: self.verbs.clone(), coords }
     }
 
+    /// Appends every subpath of `other`; verbs past the path limit are left out.
+    pub fn append(&mut self, other: &Self) {
+        let mut points = other.points();
+        // Verbs and points were pushed together, so the points never run out early
+        for verb in &other.verbs {
+            // The next point of the other path
+            let mut next = || points.next().unwrap_or_default();
+            match verb {
+                Verb::Move => {
+                    let (x, y) = next();
+                    self.move_to(x, y);
+                }
+                Verb::Line => {
+                    let (x, y) = next();
+                    self.line_to(x, y);
+                }
+                // A cubic takes three points
+                Verb::Curve => {
+                    let ((x1, y1), (x2, y2), (x, y)) = (next(), next(), next());
+                    self.curve_to(x1, y1, x2, y2, x, y);
+                }
+                Verb::Close => self.close(),
+            }
+        }
+    }
+
     /// Axis-aligned bounds of all points (control points included, which bound the curves): [x0, y0, x1, y1].
     #[must_use]
     pub fn bounds(&self) -> Option<[f64; 4]> {

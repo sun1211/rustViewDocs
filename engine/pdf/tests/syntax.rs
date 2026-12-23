@@ -605,14 +605,15 @@ mod syntax {
 
     #[test]
     fn f_pdf_01_rendering_is_a_typed_error_and_cancel_comes_first() {
-        // Rendering arrives with the interpreter
+        // A page of the file renders at its size; a page past the end is a typed error
         let h = open(&simple(0)).unwrap();
         let page = |page| PageRenderRequest { page, scale: 1.0 };
         let cancel = CancelToken::default();
-        let unsupported = EngineError::UnsupportedOnPlatform { feature: "pdf-render".into() };
-        assert_eq!(h.render(&page(0), &cancel), Err(unsupported));
+        let size = h.page_size(0).unwrap();
+        let bitmap = h.render(&page(0), &cancel).unwrap();
+        assert_eq!((f64::from(bitmap.width), f64::from(bitmap.height)), (size.w, size.h));
         assert_eq!(h.render(&page(1), &cancel), Err(EngineError::Validation { field: "page".into() }));
-        // A cancelled request is answered before the index or the feature
+        // A cancelled request is answered before the index
         cancel.cancel();
         assert_eq!(h.render(&page(0), &cancel), Err(EngineError::Cancelled));
     }
