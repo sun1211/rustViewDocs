@@ -981,28 +981,34 @@ pub fn shrink_image(img: &PdfImage, factor: u32) -> PdfImage {
     for (index, to) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         let (x, y) = position(index, w as usize);
         let (x, y) = (x.unsigned_abs(), y.unsigned_abs());
-        let (mut r, mut g, mut b, mut a) = (0u64, 0u64, 0u64, 0u64);
+        // Sums are doubles, as JavaScript's numbers are
+        let (mut r, mut g, mut b, mut a, mut n) = (0.0_f64, 0.0, 0.0, 0.0, 0.0);
         let f = u64::from(factor);
+        // A block wider than the picture repeats the last column or row: it is counted once, with that many repeats
+        let repeats = |step: u64, side: u64| {
+            let extra = if step.saturating_add(1) == side { f.saturating_sub(side) } else { 0 };
+            extra.saturating_add(1) as f64
+        };
         for j in 0..f.min(ih.max(1)) {
             let sy = y.saturating_mul(f).saturating_add(j).min(ih.saturating_sub(1));
             for i in 0..f.min(iw.max(1)) {
-                // Positions past the edge repeat the last pixel
+                // A block that fits lies inside the picture, so the clamp only matters for the repeated edge
                 let sx = x.saturating_mul(f).saturating_add(i).min(iw.saturating_sub(1));
                 let at = sy.saturating_mul(iw).saturating_add(sx).saturating_mul(4) as usize;
                 let [pr, pg, pb, pa] =
                     img.rgba.get(at..).and_then(|s| s.first_chunk::<4>()).copied().unwrap_or_default();
-                let weight = u64::from(pa);
-                r = r.saturating_add(u64::from(pr).saturating_mul(weight));
-                g = g.saturating_add(u64::from(pg).saturating_mul(weight));
-                b = b.saturating_add(u64::from(pb).saturating_mul(weight));
-                a = a.saturating_add(weight);
+                let count = repeats(i, iw) * repeats(j, ih);
+                let weight = f64::from(pa) * count;
+                r += f64::from(pr) * weight;
+                g += f64::from(pg) * weight;
+                b += f64::from(pb) * weight;
+                a += weight;
+                n += count;
             }
         }
-        // The block is never larger than the picture: a factor above a side only happens with a side of the output at 1
-        let n = f.min(ih.max(1)).saturating_mul(f.min(iw.max(1))).max(1);
-        let mean = |sum: u64, count: u64| js::round(sum as f64 / count as f64).clamp(0.0, 255.0) as u8;
+        let mean = |sum: f64, count: f64| js::round(sum / count).clamp(0.0, 255.0) as u8;
         // Colour is weighted by alpha, so clear pixels add none
-        if a > 0 {
+        if a > 0.0 {
             *to = [mean(r, a), mean(g, a), mean(b, a), 0];
         }
         to[3] = mean(a, n);
