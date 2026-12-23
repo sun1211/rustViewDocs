@@ -293,6 +293,15 @@ impl PdfDocument {
         Ok(if d.image.is_some() { Vec::new() } else { d.data })
     }
 
+    /// [`Self::bytes`] with a smaller cap: a caller may ask for less than the stream limit, never for more.
+    ///
+    /// # Errors
+    /// A typed error from the filter chain; a limit error past the cap.
+    pub fn bytes_up_to(&self, stream: &PdfStream, max: usize) -> Result<Vec<u8>, EngineError> {
+        let d = decode_stream(stream, &|o| self.resolve(o), max.min(self.limits.max_stream_bytes))?;
+        Ok(if d.image.is_some() { Vec::new() } else { d.data })
+    }
+
     /// Number of objects the cross-reference data lists.
     #[must_use]
     pub fn object_count(&self) -> usize {

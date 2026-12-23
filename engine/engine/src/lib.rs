@@ -35,7 +35,7 @@ use vd_engine_office::slides::handle::{SlidesDeps, open_slides};
 use vd_engine_office::word::docx::read_docx;
 use vd_engine_office::word::handle::WordDeps;
 use vd_engine_office::word::open_model;
-use vd_engine_pdf::open_pdf;
+use vd_engine_pdf::{PdfDeps, open_pdf_with};
 use vd_formats::{Container, Detection, detect_kind};
 
 /// The formats that have a reader. A format is listed, detected and opened only once it is here.
@@ -199,7 +199,13 @@ impl DocumentEngine for RustEngine {
         if let Some((DocumentKind::Pdf, _)) = self.supported(&detection) {
             // A PDF carries its own encryption: the password goes to the reader, which keeps nothing of it
             let password = request.password.as_ref().map(|p| p.expose());
-            return Ok(EngineDocument::Pdf(open_pdf(bytes.into(), password, &request.limits)?));
+            let deps = PdfDeps {
+                // The engine's fonts and picture budget, as the other paged readers get them
+                fonts: self.fonts.read().unwrap_or_else(PoisonError::into_inner).db.clone(),
+                pictures: self.pictures.clone(),
+                reduced_jpeg: true,
+            };
+            return Ok(EngineDocument::Pdf(open_pdf_with(bytes.into(), password, &request.limits, deps)?));
         }
         // Workbooks have their own readers and handle
         if let Some((DocumentKind::Sheet, format)) = self.supported(&detection) {

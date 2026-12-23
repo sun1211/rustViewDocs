@@ -7,13 +7,26 @@ use std::sync::Arc;
 use vd_contracts::{EngineError, OpenLimits, PdfHandle};
 
 use crate::document::{PdfDocument, pdf_limits};
-use crate::handle::create_pdf_handle;
+use crate::handle::{PdfDeps, create_pdf_handle};
 
-/// Opens PDF bytes. The password is used to read the structure and nowhere else.
+/// Opens PDF bytes with no shared fonts or picture budget. The password is used to read the structure and nowhere else.
 pub fn open_pdf(
     bytes: Arc<[u8]>,
     password: Option<&str>,
     limits: &OpenLimits,
 ) -> Result<Box<dyn PdfHandle>, EngineError> {
-    create_pdf_handle(PdfDocument::open(bytes, password, pdf_limits(limits))?)
+    open_pdf_with(bytes, password, limits, PdfDeps::default())
+}
+
+/// Opens PDF bytes for an engine that shares its fonts and picture budget.
+///
+/// # Errors
+/// A typed error from reading the file.
+pub fn open_pdf_with(
+    bytes: Arc<[u8]>,
+    password: Option<&str>,
+    limits: &OpenLimits,
+    deps: PdfDeps,
+) -> Result<Box<dyn PdfHandle>, EngineError> {
+    create_pdf_handle(PdfDocument::open(bytes, password, pdf_limits(limits))?, deps)
 }

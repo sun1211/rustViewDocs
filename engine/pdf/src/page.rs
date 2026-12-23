@@ -9,9 +9,12 @@ use std::sync::Arc;
 
 use vd_contracts::{EngineError, WarningCode};
 
+use crate::display::{BlendMode, DisplayOp, OpKind, PageDisplay, Paint};
 use crate::document::PdfDocument;
-use crate::geometry::Matrix;
-use crate::objects::{PdfDict, PdfObj, PdfRef, entry};
+use crate::geometry::{IDENTITY, Matrix, PdfPath, apply_matrix, multiply};
+use crate::interp::{Budget, InterpContext, Interpreter};
+use crate::objects::{PdfDict, PdfObj, PdfRef, PdfStream, entry};
+use crate::text::PlacedGlyph;
 
 /// A page with its inherited attributes resolved.
 #[derive(Clone, Debug)]
@@ -197,4 +200,218 @@ fn make_page(doc: &PdfDocument, dict: Arc<PdfDict>, num: i64, inh: &Inherited) -
     let (width, height) = if swap { (bh, bw) } else { (bw, bh) };
     let resources = doc.dict(&inh.resources)?;
     Ok(PdfPageInfo { dict, num, resources, crop_box, rotate, user_unit: u, width, height, matrix })
+}
+
+/// Most content streams of one page, annotations looked at and highlight quadrilaterals drawn.
+const MAX_CONTENT_STREAMS: usize = 4096;
+const MAX_ANNOTATIONS: usize = 20_000;
+const MAX_QUADS: usize = 2000;
+
+/// The object numbers of the optional-content groups that are off when the file opens.
+///
+/// # Errors
+/// A typed error from loading the properties.
+pub fn hidden_groups(doc: &PdfDocument) -> Result<HashSet<i64>, EngineError> {
+    let mut out = HashSet::new();
+    let trailer = doc.trailer();
+    // The default configuration /D of the optional-content properties decides
+    let Some(root) = doc.dict(entry(&trailer, "Root"))? else { return Ok(out) };
+    let Some(properties) = doc.dict(entry(&root, "OCProperties"))? else { return Ok(out) };
+    let Some(config) = doc.dict(entry(&properties, "D"))? else { return Ok(out) };
+    // Groups are named by reference: only the object numbers are kept
+    let refs = |key: &str, d: &PdfDict| -> Result<Vec<i64>, EngineError> {
+        let value = doc.resolve(entry(d, key))?;
+        let numbers = value.as_array().into_iter().flatten().filter_map(|x| match x {
+            PdfObj::Ref(r) => Some(r.num),
+            _ => None,
+        });
+        Ok(numbers.collect())
+    };
+    // BaseState OFF turns every group off except those in /ON; otherwise only /OFF groups are off
+    if doc.name(&config, "BaseState")?.as_deref() == Some("OFF") {
+        let on: HashSet<i64> = refs("ON", &config)?.into_iter().collect();
+        out.extend(refs("OCGs", &properties)?.into_iter().filter(|n| !on.contains(n)));
+    }
+    out.extend(refs("OFF", &config)?);
+    Ok(out)
+}
+
+/// The decoded content streams of a page, joined with line feeds; a damaged one is skipped.
+fn page_content(doc: &PdfDocument, page: &PdfPageInfo, max_bytes: usize) -> Result<Vec<u8>, EngineError> {
+    let contents = doc.resolve(entry(&page.dict, "Contents"))?;
+    let mut streams = Vec::new();
+    // One stream or an array of streams
+    match &contents {
+        PdfObj::Stream(s) => streams.push(s.clone()),
+        PdfObj::Array(items) => {
+            // A bounded number of parts is looked at
+            for item in items.iter().take(MAX_CONTENT_STREAMS) {
+                if let PdfObj::Stream(s) = doc.resolve(item)? {
+                    streams.push(s);
+                }
+            }
+        }
+        _ => {}
+    }
+    let mut out = Vec::new();
+    for stream in streams {
+        // The total is bounded: what is left of it caps the next stream
+        let Ok(bytes) = doc.bytes_up_to(&stream, max_bytes.saturating_sub(out.len())) else {
+            doc.warn(WarningCode::PartMissing);
+            continue;
+        };
+        if out.len().saturating_add(bytes.len()).saturating_add(1) > max_bytes {
+            break;
+        }
+        out.extend(bytes);
+        // A token may not span two streams
+        out.push(b'\n');
+    }
+    Ok(out)
+}
+
+/// A page after interpretation: what to paint and where its glyphs are.
+pub struct InterpretedPage {
+    pub display: PageDisplay,
+    pub glyphs: Vec<PlacedGlyph>,
+}
+
+/// Interprets a page: its content, then its annotation appearances.
+///
+/// # Errors
+/// Cancellation, or a typed error from a broken page.
+pub fn interpret_page(ctx: &mut InterpContext, page: &PdfPageInfo) -> Result<InterpretedPage, EngineError> {
+    let doc = ctx.doc;
+    let limits = doc.limits();
+    let mut budget = Budget::new(limits.max_operators, limits.max_page_bytes);
+    let content = page_content(doc, page, limits.max_page_bytes)?;
+    // The page content runs first; its ops and glyphs are the base of the result
+    let mut main = Interpreter::new(ctx, page.matrix, &mut budget, 0);
+    main.run(&content, page.resources.clone())?;
+    let (mut ops, mut glyphs) = (std::mem::take(&mut main.ops), std::mem::take(&mut main.glyphs));
+    // Annotations draw after the page content, each from its normal appearance stream
+    // Each annotation gets a fresh interpreter but the same budget
+    for annotation in annotations(doc, page)? {
+        if budget.stopped {
+            break;
+        }
+        let mut sub = Interpreter::new(ctx, page.matrix, &mut budget, 0);
+        let result = draw_annotation(doc, &mut sub, page, &annotation);
+        ops.append(&mut sub.ops);
+        glyphs.append(&mut sub.glyphs);
+        match result {
+            Ok(()) => {}
+            Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
+            Err(_) => doc.warn(WarningCode::ObjectNotDrawn),
+        }
+    }
+    Ok(InterpretedPage { display: PageDisplay { width: page.width, height: page.height, ops }, glyphs })
+}
+
+/// The annotations that are shown: not hidden, not popups.
+fn annotations(doc: &PdfDocument, page: &PdfPageInfo) -> Result<Vec<Arc<PdfDict>>, EngineError> {
+    let list = doc.resolve(entry(&page.dict, "Annots"))?;
+    let mut out = Vec::new();
+    // The list is bounded
+    for item in list.as_array().into_iter().flatten().take(MAX_ANNOTATIONS) {
+        let Some(d) = doc.dict(item)? else { continue };
+        let flags = vd_engine_base::js::to_i32(doc.num(&d, "F")?.unwrap_or(0.0));
+        // Hidden (bit 2) and NoView (bit 6) are not shown; popups have no appearance of their own
+        if flags & (2 | 32) != 0 || doc.name(&d, "Subtype")?.as_deref() == Some("Popup") {
+            continue;
+        }
+        out.push(d);
+    }
+    Ok(out)
+}
+
+/// The normal appearance stream: /AP /N, or the state of /N chosen by /AS.
+fn appearance_of(doc: &PdfDocument, annotation: &PdfDict) -> Result<Option<Arc<PdfStream>>, EngineError> {
+    let Some(ap) = doc.dict(entry(annotation, "AP"))? else { return Ok(None) };
+    Ok(match doc.resolve(entry(&ap, "N"))? {
+        // A stream is the appearance itself
+        PdfObj::Stream(s) => Some(s),
+        // Checkboxes and radio buttons keep one appearance per state
+        PdfObj::Dict(states) => match doc.name(annotation, "AS")? {
+            Some(state) => match doc.resolve(entry(&states, &state))? {
+                PdfObj::Stream(s) => Some(s),
+                _ => None,
+            },
+            None => None,
+        },
+        _ => None,
+    })
+}
+
+/// Draws one annotation: its appearance fitted into /Rect (ISO 32000-2 §12.5.5), or a Highlight from its quads.
+fn draw_annotation(
+    doc: &PdfDocument,
+    it: &mut Interpreter,
+    page: &PdfPageInfo,
+    annotation: &PdfDict,
+) -> Result<(), EngineError> {
+    let Some(rect) = rect_of(doc, entry(annotation, "Rect"))? else { return Ok(()) };
+    let [left, bottom, right, top] = rect;
+    let Some(appearance) = appearance_of(doc, annotation)? else {
+        if doc.name(annotation, "Subtype")?.as_deref() == Some("Highlight") {
+            draw_highlight(doc, it, page, annotation)?;
+        }
+        return Ok(());
+    };
+    // Algorithm 8.1: the appearance's /BBox through its /Matrix, then that box onto /Rect
+    let [x0, y0, x1, y1] =
+        rect_of(doc, entry(&appearance.dict, "BBox"))?.unwrap_or([0.0, 0.0, right - left, top - bottom]);
+    // The appearance matrix, identity unless six numbers
+    let matrix: Option<Vec<f64>> =
+        doc.array(&appearance.dict, "Matrix")?.map(|a| a.iter().take(7).map(|x| x.number().unwrap_or(0.0)).collect());
+    let matrix: Matrix = matrix.and_then(|m| <[f64; 6]>::try_from(m).ok()).unwrap_or(IDENTITY);
+    let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| apply_matrix(&matrix, x, y));
+    let (xs, ys) = (corners.map(|c| c.0), corners.map(|c| c.1));
+    let low = |v: [f64; 4]| v.into_iter().fold(f64::INFINITY, f64::min);
+    let high = |v: [f64; 4]| v.into_iter().fold(f64::NEG_INFINITY, f64::max);
+    let (tx0, tx1, ty0, ty1) = (low(xs), high(xs), low(ys), high(ys));
+    // Scale from the transformed box to the rectangle
+    let sx = if tx1 - tx0 > 1e-9 { (right - left) / (tx1 - tx0) } else { 1.0 };
+    let sy = if ty1 - ty0 > 1e-9 { (top - bottom) / (ty1 - ty0) } else { 1.0 };
+    // A box collapsed to a line shows nothing
+    if !(right - left > 0.0 && top - bottom > 0.0) {
+        return Ok(());
+    }
+    let fit: Matrix = [sx, 0.0, 0.0, sy, left - tx0 * sx, bottom - ty0 * sy];
+    it.draw_form(&appearance, multiply(&fit, &page.matrix), page.resources.clone())
+}
+
+/// A Highlight without an appearance: its quadrilaterals filled with the annotation colour, multiplied onto the page.
+fn draw_highlight(
+    doc: &PdfDocument,
+    it: &mut Interpreter,
+    page: &PdfPageInfo,
+    annotation: &PdfDict,
+) -> Result<(), EngineError> {
+    let numbers = |key: &str, most: usize| -> Result<Option<Vec<f64>>, EngineError> {
+        let array = doc.array(annotation, key)?;
+        Ok(array.map(|a| a.iter().take(most).map(|x| x.number().unwrap_or(0.0)).collect()))
+    };
+    let quads = numbers("QuadPoints", MAX_QUADS * 8)?.unwrap_or_default();
+    // The colour is /C, default yellow
+    let byte = |v: f64| vd_engine_base::js::round(v * 255.0).clamp(0.0, 255.0) as u8;
+    let rgb = match numbers("C", 3)?.as_deref() {
+        Some(&[r, g, b]) => [byte(r), byte(g), byte(b)],
+        _ => [255, 255, 0],
+    };
+    // Eight numbers per quadrilateral in a Z shape: points 1, 2, 4, 3 walk the outline
+    for &[x1, y1, x2, y2, x3, y3, x4, y4] in quads.as_chunks::<8>().0 {
+        let points = [(x1, y1), (x2, y2), (x4, y4), (x3, y3)].map(|(x, y)| apply_matrix(&page.matrix, x, y));
+        let [p0, p1, p2, p3] = points;
+        let mut path = PdfPath::default();
+        path.move_to(p0.0, p0.1);
+        // The outline walks the four points and closes
+        for p in [p1, p2, p3] {
+            path.line_to(p.0, p.1);
+        }
+        path.close();
+        let kind = OpKind::Fill { path: Arc::new(path), even_odd: false, paint: Paint::Rgb(rgb) };
+        it.ops.push(DisplayOp { clip: None, alpha: 1.0, blend: BlendMode::Multiply, mask: None, kind });
+    }
+    Ok(())
 }

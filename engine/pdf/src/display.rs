@@ -9,6 +9,7 @@ use std::sync::Arc;
 use vd_engine_base::image::JpegScale;
 
 use crate::geometry::{Matrix, PdfPath};
+use crate::raster::shrink_image;
 
 /// sRGB bytes.
 pub type Rgb = [u8; 3];
@@ -76,6 +77,11 @@ pub trait ImageSource {
     /// The pixels, or `None` when the image cannot be decoded (it is then skipped). With a reducible image and a
     /// reduction above full, the picture comes at that fraction of its size.
     fn load(&self, id: usize, scale: JpegScale) -> Option<PdfImage>;
+
+    /// The picture shrunk by an integer factor; a source that keeps pictures keeps these too.
+    fn shrunk(&self, _id: usize, img: &PdfImage, factor: u32) -> PdfImage {
+        shrink_image(img, factor)
+    }
 }
 
 /// An image as an op names it.

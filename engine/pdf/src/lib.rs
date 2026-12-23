@@ -13,17 +13,24 @@
 )]
 
 pub mod ccitt;
+pub mod colorspace;
 pub mod crypt;
 pub mod display;
 pub mod document;
 pub mod filters;
 pub mod font;
+pub mod functions;
 pub mod geometry;
 mod handle;
+pub mod image;
+pub mod interp;
 pub mod objects;
 mod open;
 pub mod page;
 pub mod parser;
+pub mod raster;
+pub mod shading;
 pub mod text;
 
-pub use open::open_pdf;
+pub use handle::{PdfDeps, create_pdf_handle};
+pub use open::{open_pdf, open_pdf_with};
