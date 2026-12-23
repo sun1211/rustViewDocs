@@ -3,9 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use xtask::{assets, comments, design, e2e, files, fuzz, i18n, layers, oracle, trace, ui_rule};
+use xtask::{assets, comments, design, e2e, files, fuzz, i18n, layers, oracle, resource, trace, ui_rule, visual};
 
-const USAGE: &str = "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | e2e | oracle | fuzz | design | clean";
+const USAGE: &str = "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | e2e | oracle | \
+                     fuzz | design | resource | visual | clean";
 
 /// The workspace root: the parent of this crate's folder.
 fn root() -> PathBuf {
@@ -173,6 +174,110 @@ fn run_e2e() -> Result<(), String> {
     run
 }
 
+/// Runs one suite of the end-to-end client that measures, with what it needs in the environment.
+fn measure(spec: &str, out: &Path, env: &[(&str, &str)], repeat: usize) -> Result<(), String> {
+    // The same program as `cargo xtask e2e` runs, but its report is left alone
+    let status = Command::new(env!("CARGO"))
+        .current_dir(root())
+        .args(["test", "--release", "--quiet", "-p", "viewdocs", "--features", "e2e", "--test", "e2e", "--"])
+        .args(["--spec", spec, "--repeat", &repeat.to_string(), "--out"])
+        .arg(out)
+        .envs(env.iter().copied())
+        .status();
+    // Its output has said why
+    let is_good = status.map_err(|e| e.to_string())?.success();
+    is_good.then_some(()).ok_or_else(|| format!("the suite {spec} failed"))
+}
+
+/// An empty folder below `target/`.
+fn new_folder(name: &str) -> Result<PathBuf, String> {
+    let folder = root().join("target").join(name);
+    // What an older run left would be taken for this one's
+    if folder.exists() {
+        std::fs::remove_dir_all(&folder).map_err(|e| e.to_string())?;
+    }
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    Ok(folder)
+}
+
+/// Where cargo puts a release build of the app.
+fn built(features: &[&str]) -> Result<PathBuf, String> {
+    cargo(&[&["build", "--release", "--quiet", "-p", "viewdocs"], features].concat())?;
+    // The folder may be another one than `target`
+    let json = cargo_output(&["metadata", "--no-deps", "--format-version", "1"])?;
+    let json: serde_json::Value = serde_json::from_str(&json).map_err(|e| e.to_string())?;
+    let folder = PathBuf::from(json["target_directory"].as_str().unwrap_or("target")).join("release");
+    Ok(folder.join(format!("viewdocs{}", std::env::consts::EXE_SUFFIX)))
+}
+
+/// Start, memory, CPU and size next to their budgets: `[scenario…] [--runs n] [--idle seconds] [--strict]`.
+fn run_resource() -> Result<(), String> {
+    let options = resource::Options::parse(&std::env::args().skip(2).collect::<Vec<_>>())?;
+    let folder = new_folder("resource")?;
+    let mut all = Vec::new();
+    let mut failed = None;
+    for scenario in &options.scenarios {
+        let measured = match scenario.as_str() {
+            // The app as it is shipped
+            "size" => vec![resource::size(&built(&[])?, &root().join("assets/fonts"))?],
+            // Documents are opened and closed over the control channel, so only the difference counts
+            "closed" => {
+                let file = folder.join("closed.txt");
+                // The number is of interest above all when the suite has failed
+                let env = [("VIEWDOCS_RESOURCE_OUT", &*file.to_string_lossy())];
+                failed = measure("closed", &folder, &env, options.runs).err();
+                vec![resource::closed(&std::fs::read_to_string(&file).map_err(|e| e.to_string())?)]
+            }
+            // The test build with the channel off: a build to ship would write into the settings of the user
+            name => {
+                let program = built(&["--features", "e2e"])?;
+                let document = root().join(resource::DOCUMENT);
+                let bench =
+                    resource::Bench { program: &program, work: &folder, document: &document, options: &options };
+                bench.measure(name)?
+            }
+        };
+        // At once, because the whole takes minutes
+        measured.iter().for_each(|measured| println!("{}", measured.line()));
+        all.extend(measured);
+    }
+    // Textures that stay are a fault on every system
+    if let Some(error) = failed {
+        return Err(error);
+    }
+    let over = resource::over(&all);
+    if options.strict && !over.is_empty() {
+        return Err(format!("over the hard limit: {}", over.join("; ")));
+    }
+    Ok(())
+}
+
+/// The states of `fixtures/visual` next to v1.0: `[--state id] [--strict]`.
+fn run_visual() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let options = visual::Options::parse(&args)?;
+    let folder = new_folder("visual")?;
+    let text = std::fs::read_to_string(root().join(visual::STATES)).map_err(|e| e.to_string())?;
+    let only = options.state.as_deref().unwrap_or_default();
+    // The app draws, then the pictures are compared
+    let env = [("VIEWDOCS_VISUAL_OUT", &*folder.to_string_lossy()), ("VIEWDOCS_VISUAL_STATE", only)];
+    measure("states", &folder, &env, 1)?;
+    let (mut lines, mut over) = (Vec::new(), Vec::new());
+    for state in visual::states(&text)?.iter().filter(|state| only.is_empty() || state.id == only) {
+        for theme in visual::THEMES {
+            let (line, masks) = visual::check(&root(), &folder, state, theme)?;
+            // Said at once, and kept for the sheet
+            println!("{line}");
+            lines.push(line);
+            over.extend(masks.iter().map(|mask| format!("{}.{theme} {mask}", state.id)));
+        }
+    }
+    std::fs::write(folder.join("sheet.html"), visual::sheet(&lines)).map_err(|e| e.to_string())?;
+    println!("visual: {} pictures, {} over a limit: {}", lines.len(), over.len(), folder.join("sheet.html").display());
+    // The limits apply from P8 on; until then the numbers are recorded
+    if options.strict && !over.is_empty() { Err(format!("over the limit: {}", over.join(", "))) } else { Ok(()) }
+}
+
 /// Removes build output (`target/`), which fills the small project disk.
 fn run_clean() -> Result<(), String> {
     cargo(&["clean"])
@@ -197,6 +302,7 @@ fn run_ci() -> Result<(), String> {
 fn main() -> ExitCode {
     // The first argument names the command; `cargo xtask` passes it through
     let command = std::env::args().nth(1).unwrap_or_default();
+    // Every command stands for one stage or tool
     // Each arm returns a message on failure
     let result = match command.as_str() {
         "ci" => run_ci(),
@@ -210,6 +316,8 @@ fn main() -> ExitCode {
         "e2e" => run_e2e(),
         "oracle" => run_oracle(),
         "fuzz" => run_fuzz(),
+        "resource" => run_resource(),
+        "visual" => run_visual(),
         "clean" => run_clean(),
         _ => Err(USAGE.to_owned()),
     };

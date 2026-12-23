@@ -112,6 +112,12 @@ impl App {
         self.running.is_some()
     }
 
+    /// The process of the running app.
+    #[must_use]
+    pub fn pid(&self) -> Option<u32> {
+        self.running.as_ref().map(|running| running.child.id())
+    }
+
     /// The data folder of the running app.
     #[must_use]
     pub fn data_dir(&self) -> &Path {

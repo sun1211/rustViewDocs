@@ -71,12 +71,15 @@ impl Control {
 
     /// Runs what was asked for. Called in every turn of the app's loop, after the kernel has run.
     pub fn run(&self, host: &mut dyn Host) {
-        for Asked { method, params, answer } in self.asked.try_iter() {
-            // Nobody waits any more when the test has ended
-            answer.send(app_call(&method, &params, host)).ok();
-        }
+        let run = |Asked { method, params, answer }| (answer, app_call(&method, &params, host));
+        let answers: Vec<_> = self.asked.try_iter().map(run).collect();
         let is_settled = host.kernel().is_settled();
         self.shared.lock().is_kernel_settled = is_settled;
+        // Only now: whoever is answered may ask at once whether the app is at rest
+        for (answer, reply) in answers {
+            // Nobody waits any more when the test has ended
+            answer.send(reply).ok();
+        }
         self.shared.changed.notify_all();
     }
 }
