@@ -69,6 +69,7 @@ impl Reading {
             time.set(time.get() + self.step);
             Duration::from_millis(time.get())
         };
+        // What the feature would pass on
         let rules = Rules {
             limits: self.limits,
             max_cell_window: self.max_cell_window,
@@ -104,6 +105,7 @@ impl Reading {
     /// The documents that have a hit, each once.
     fn docs(&self, request: &SearchRequest) -> Vec<String> {
         let mut docs: Vec<String> = self.ask(request).unwrap().hits.into_iter().map(|hit| hit.doc_id).collect();
+        // Sorted, because only the set matters here
         docs.sort();
         docs.dedup();
         docs
@@ -146,7 +148,9 @@ fn pages_become_passages() {
         truncated: false,
     };
     assert_eq!(reading.coverage(), [coverage]);
+    // Both words are on the first page
     let response = reading.search("written notice");
+    // The hit knows its document and its page
     let hit = &response.hits[0];
     assert_eq!((hit.doc_id.as_str(), hit.doc_name.as_str(), hit.doc_kind), ("1", "lease.docx", DocumentKind::Word));
     assert_eq!((hit.location, hit.part), (ChunkLocation::Page { index: 0 }, ChunkPart::Body));
@@ -169,6 +173,7 @@ fn slides_bring_their_notes_and_comments() {
         (roadmap, vec!["Roadmap".into(), "Launch in March".into()]),
         (plan, vec!["Secret budget".into()]),
     ]);
+    // Read as the feature does it, without breaks
     let mut reading = Reading::new(limits(), 0);
     reading.read(1, "roadmap.pptx", deck.open());
     // Body and notes; body and comment. The title that is also a line counts once
@@ -242,6 +247,7 @@ fn waiting_between_slices_changes_nothing_else() {
         FakePaged::scripted_word((0..30).map(lines).collect()).open()
     };
     let limits = SearchLimits { slice_millis: 8, ..limits() };
+    // One is never held up, the other in every break
     let (mut idle, mut busy) = (Reading::new(limits, 5), Reading::new(limits, 5));
     idle.read(1, "lease.docx", pages());
     let waits = Cell::new(0);
@@ -250,6 +256,7 @@ fn waiting_between_slices_changes_nothing_else() {
         std::thread::yield_now();
     };
     busy.read_with(1, "lease.docx", pages(), &CancelToken::default(), &wait);
+    // It really was held up
     assert!(waits.get() > 5, "{}", waits.get());
     // The same passages, and the same answer
     assert_eq!((busy.coverage(), busy.index.size()), (idle.coverage(), idle.index.size()));
@@ -267,6 +274,7 @@ fn a_slice_ends_when_its_time_is_over() {
         reading.read_with(1, "a.docx", document, &CancelToken::default(), &|_| count.set(count.get() + 1));
         count.get()
     };
+    // Slices of 12 ms, of 5 ms, and one that never ends
     assert_eq!((breaks(12), breaks(5), breaks(100_000)), (13, 40, 0));
 }
 
@@ -291,6 +299,7 @@ fn a_document_that_is_dropped_leaves_nothing() {
     assert_eq!(reading.read_with(1, "a.docx", pages.open(), &cancel, &close), None);
     // The page after the break may have been read, but not kept
     assert!(read.load(Ordering::SeqCst) <= 3, "{read:?}");
+    // Nothing remains
     assert_eq!((reading.index.size(), reading.coverage()), (0, Vec::new()));
 }
 
@@ -350,11 +359,13 @@ fn one_bad_slide_does_not_hide_the_others() {
         ("3", IndexState::Ready, 600),
         ("4", IndexState::Failed, 4),
     ];
+    // Failed units count as done, so that the progress ends
     assert_eq!(states, expected.map(|(doc, state, done)| (doc.to_owned(), state, done)));
 }
 
 /// A lease and a budget that both speak of invoices.
 fn two(limits: SearchLimits) -> Reading {
+    // Two passages in the lease; the name of the tab and two rows in the budget
     let mut reading = Reading::new(limits, 0);
     let pages: [&[&str]; 2] = [&["The invoice is due monthly"], &["Late invoice fee applies"]];
     reading.read(1, "Lease.docx", word(&pages).open());
@@ -431,6 +442,7 @@ fn a_cancelled_question_has_no_answer_and_spellings_come_from_one_document() {
     let reading = two(limits());
     let cancel = CancelToken::default();
     cancel.cancel();
+    // Set before it starts
     let answer = reading.index.search(&request("invoice"), &reading.known, &reading.limits, &cancel);
     assert_eq!(answer.unwrap_err(), EngineError::Cancelled);
     assert_eq!(reading.index.suggest(DocId(1), "invoise"), ["invoice"]);
@@ -445,6 +457,7 @@ fn a_document_that_search_no_longer_knows_is_not_found() {
     reading.known.remove(0);
     assert!(reading.index.size() > 3);
     assert_eq!(reading.docs(&request("invoice")), ["2"]);
+    // Now they are freed: its two pages
     let size = reading.index.size();
     reading.index.forget(DocId(1));
     assert_eq!(reading.index.size(), size - 2);
@@ -470,12 +483,14 @@ fn it_waits_as_long_as_somebody_does() {
         }
     };
     yield_to_host(|| pending.get(), wait);
+    // One turn first, then three short waits
     assert_eq!(waits, [0, YIELD_STEP_MS, YIELD_STEP_MS, YIELD_STEP_MS]);
 }
 
 // Ported: $SRC apps/desktop/test/yield-policy.test.ts "[F-PERF-17] a request that never ends holds indexing back for at most the cap per slice, so indexing still finishes"
 #[test]
 fn it_never_waits_longer_than_the_cap() {
+    // Somebody waits all the time
     let waited = || {
         let mut waits = Vec::new();
         yield_to_host(|| 3, |millis| waits.push(millis));
@@ -506,6 +521,7 @@ fn a_place_of_another_kind_holds_nothing_back() {
     let rect = RectPt { x: 0.0, y: 0.0, w: 1.0, h: 1.0 };
     let paged = FindHit::Paged { index: 1, rect, text: "t".into() };
     let cell = FindHit::Cell { sheet: 1, row: 0, col: 0, text: "t".into() };
+    // A page and a cell have no order between them
     assert!(is_at_or_after(&paged, &ChunkLocation::Cell { sheet: 0, row: 0, col: 0 }));
     assert!(is_at_or_after(&cell, &ChunkLocation::Page { index: 99 }));
     assert!(!is_at_or_after(&cell, &ChunkLocation::Cell { sheet: 2, row: 0, col: 0 }));

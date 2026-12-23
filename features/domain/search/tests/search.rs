@@ -60,6 +60,7 @@ impl App {
         let builder = builder.feature(SettingsFeature).feature(RecentsFeature).feature(ViewFeature);
         let builder = builder.feature(NotificationsFeature).feature(SelectionFeature);
         let builder = builder.feature(SheetFeature::new(limits())).feature(FindFeature::new(limits()));
+        // With the limits of the desktop
         let search = SearchFeature::new(search_limits_for(LimitsProfile::Desktop), &limits());
         Self { k: builder.feature(search).build().unwrap(), platform }
     }
@@ -102,6 +103,7 @@ impl App {
     fn names(&self) -> Vec<String> {
         let answer = self.state().answer.unwrap();
         let mut names: Vec<String> = answer.hits.iter().map(|hit| hit.doc_name.clone()).collect();
+        // Sorted, because only the set matters here
         names.sort();
         names.dedup();
         names
@@ -124,6 +126,7 @@ fn lease() -> FakePaged {
 fn office(read: Arc<AtomicUsize>) -> Make {
     Arc::new(move |name| {
         let read = read.clone();
+        // One row, so that the hit is in its first cell
         let rows: [&[&str]; 1] = [&["Invoice", "12,480"]];
         let slide = SlideInfo { title: Some("Plan".into()), ..SlideInfo::default() };
         match name {
@@ -142,9 +145,11 @@ fn office(read: Arc<AtomicUsize>) -> Make {
 
 /// Pages that wait until the gate opens.
 fn gated(pages: usize, gate: Arc<AtomicBool>) -> Make {
+    // A page for each number
     let lines: Vec<Vec<String>> = (0..pages).map(|page| vec![format!("invoice {page}")]).collect();
     Arc::new(move |_| {
         let gate = gate.clone();
+        // Reading stops at the first page until the test lets it go on
         let wait = move |_| {
             while !gate.load(Ordering::SeqCst) {
                 std::thread::yield_now();
@@ -186,6 +191,7 @@ fn documents_are_read_one_after_the_other() {
     app.send::<Prepare>(());
     // One at a time; breaks between slices are counted in `a_slice_ends_when_its_time_is_over`
     assert_eq!(app.states(), [IndexState::Indexing, IndexState::Pending]);
+    // Now both can be read
     gate.store(true, Ordering::SeqCst);
     app.k.settle().unwrap();
     assert_eq!(app.states(), [IndexState::Ready, IndexState::Ready]);
@@ -242,6 +248,7 @@ fn a_document_is_read_once_until_its_text_changes() {
     let make = move |_: &str| {
         let (count, wait) = (count.clone(), wait.clone());
         let page = FakePaged::scripted_word(vec![vec!["old wording".into()]]);
+        // Counts, then waits for the test
         let run = move |_| {
             count.fetch_add(1, Ordering::SeqCst);
             while !wait.load(Ordering::SeqCst) {
@@ -262,6 +269,7 @@ fn a_document_is_read_once_until_its_text_changes() {
     let patch = ViewPatch { mode: Some(WordMode::Web), ..ViewPatch::default() };
     app.run::<Change>(ChangeParams { doc, patch }).unwrap();
     assert_eq!((read.load(Ordering::SeqCst), app.state().passages()), (2, 1));
+    // Found once
     app.ask("old wording", None);
     assert_eq!(app.state().answer.unwrap().hits.len(), 1);
 }
@@ -274,6 +282,7 @@ fn a_document_that_closes_while_it_is_read_leaves_nothing() {
     app.open("budget.docx");
     app.send::<Prepare>(());
     app.send::<CloseDocument>(first);
+    // The close has reached search, while the engine still reads
     app.k.kernel.pump();
     gate.store(true, Ordering::SeqCst);
     app.k.settle().unwrap();
@@ -355,6 +364,7 @@ fn an_answer_grows_with_the_index_and_on_request() {
     app.ask("invoice", None);
     let shown = |app: &App| app.state().answer.unwrap().hits.len();
     assert_eq!((shown(&app), app.state().can_show_more()), (PAGE_SIZE as usize, true));
+    // Twenty more
     app.run::<More>(()).unwrap();
     app.k.advance(TYPING_PAUSE).unwrap();
     assert_eq!(shown(&app), 40);
@@ -398,6 +408,7 @@ fn the_find_of_one_document_is_as_before() {
     app.k.advance(vd_feature_find::TYPING_PAUSE).unwrap();
     let hits = |app: &App| app.find(doc).found.as_ref().map_or(0, |found| found.hits.len());
     assert_eq!((hits(&app), app.find(doc).position()), (1, Some(0)));
+    // The only hit follows itself
     app.run::<Step>(StepParams { doc, direction: Direction::Next }).unwrap();
     assert_eq!(app.find(doc).position(), Some(0));
     app.run::<CloseFind>(doc).unwrap();
@@ -410,6 +421,7 @@ fn the_find_of_one_document_is_as_before() {
 fn start(app: &mut App, doc: DocId, anchor: Option<ChunkLocation>) -> FindHit {
     // Always a new search
     app.run::<CloseFind>(doc).unwrap();
+    // With a place as from the palette, without one as typed
     match anchor {
         Some(anchor) => app.run::<Start>(StartParams { doc, query: "term".into(), anchor }).unwrap(),
         None => app.run::<Query>(QueryParams { doc, query: "term".into(), match_case: false }).unwrap(),
@@ -488,6 +500,7 @@ fn reading_gives_way_to_a_page_that_is_waited_for() {
     let mut app = App::new(Arc::new(make));
     let doc = app.open("lease.docx");
     let handle = app.k.kernel.read().slice::<OpenDocuments>().unwrap().get(doc).unwrap().handle.clone();
+    // The indexer takes the document and stops in the first page
     app.send::<Prepare>(());
     while order.lock().unwrap().is_empty() {
         std::thread::yield_now();
@@ -500,6 +513,7 @@ fn reading_gives_way_to_a_page_that_is_waited_for() {
         log.lock().unwrap().push("reader".into());
         drop(document);
     });
+    // Until the reader stands in line
     while handle.waiting() == 0 {
         std::thread::yield_now();
     }

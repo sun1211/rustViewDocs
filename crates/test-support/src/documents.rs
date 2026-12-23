@@ -376,6 +376,7 @@ impl FakeSlides {
     /// `hidden` slides are skipped by the show; `clicks` gives a slide its click steps.
     #[must_use]
     pub fn new(count: u32, hidden: &[u32], clicks: &[(u32, u32)]) -> Self {
+        // Numbered from 1, as a reader counts
         let slide = |i: u32| SlideInfo {
             title: Some(format!("Slide {}", i + 1)),
             hidden: hidden.contains(&i),
@@ -469,6 +470,7 @@ impl SlidesHandle for FakeSlides {
     }
 
     fn slide_info(&self, index: u32) -> Result<SlideInfo, EngineError> {
+        // As with a slide whose part of the file is damaged
         if self.broken.contains(&index) {
             return Err(EngineError::CorruptDocument { reason: "slide".into() });
         }
@@ -686,6 +688,7 @@ impl FakeSheet {
     /// Tabs with these names and cells.
     #[must_use]
     pub fn scripted(tabs: &[(&str, SheetVisibility, &[&[&str]])]) -> Self {
+        // The tabs as the engine lists them
         let summary = |(name, visibility, _): &(&str, SheetVisibility, &[&[&str]])| SheetSummary {
             name: (*name).into(),
             visibility: *visibility,
@@ -769,6 +772,7 @@ impl SheetHandle for FakeSheet {
         if self.is_damaged && sheet > 0 {
             *lock(&self.warnings) = vec![Warning { code: WarningCode::SheetSkipped, count: 1 + sheet }];
         }
+        // The size follows from the cells that the test wrote
         let scripted = self.tab(sheet).map(|rows| {
             let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
             (rows.len() as u32, cols as u32)
@@ -855,6 +859,7 @@ impl SheetHandle for FakeSheet {
         if let Some(tabs) = &self.cells {
             let mut hits = Vec::new();
             for (sheet, rows) in (0..).zip(tabs) {
+                // Row by row, as the engine does it
                 for (row, cells) in (0..).zip(rows) {
                     let named = (0..).zip(cells).filter(|(_, text)| text.contains(query));
                     hits.extend(named.map(|(col, text)| FindHit::Cell { sheet, row, col, text: text.clone() }));
