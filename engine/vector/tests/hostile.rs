@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use common::*;
 use serde_json::{Value, json};
 use vd_contracts::{CancelToken, EngineError, OpenLimits, PageRenderRequest, VectorHandle, WarningCode};
+use vd_engine_vector::budget::Budget;
 use vd_engine_vector::read::gunzip_bounded;
 
 /// Opens and renders every artboard.
@@ -281,4 +282,109 @@ fn f_vec_20_follows_no_links_runs_no_plugins_and_truncates_pages() {
         h.warnings().iter().map(|w| serde_json::to_value(w.code).unwrap().as_str().unwrap().to_owned()).collect();
     codes.sort();
     assert_eq!(codes, ["effect-not-drawn", "feature-not-supported", "image-skipped", "pages-truncated"]);
+}
+
+/// A pattern whose tile is 35 by 20 and whose art is `art`.
+fn pattern(name: &str, art: &[Value]) -> Value {
+    json!({ "name": name, "tile": { "x1": 35, "y1": 20 }, "art": art })
+}
+
+/// A fill with the pattern of that name.
+fn patterned(name: &str) -> Value {
+    fill(json!({ "type": "pattern", "pattern": name }))
+}
+
+/// True when drawing the one artboard leaves something out for a limit.
+fn capped(nodes: &[Value], patterns: &[Value]) -> bool {
+    let data = of(nodes, json!({ "patterns": patterns }));
+    let h = draw_all(&data, limits()).unwrap();
+    warned(h.as_ref(), WarningCode::ObjectNotDrawn)
+}
+
+/// `count` boxes filled with the patterns in turn, each on a layer of its own.
+fn isolated(count: usize, names: &[&str]) -> Vec<Value> {
+    (0..count)
+        .map(|i| {
+            let tile = boxed(0.0, 0.0, 4.0, 4.0, &[patterned(names[i % names.len()])]);
+            // An isolated group is drawn on its own layer
+            with(group(&[tile]), json!({ "isolate": true }))
+        })
+        .collect()
+}
+
+#[test]
+fn f_vec_20_bounds_a_pattern_that_holds_itself_through_a_blend() {
+    // Each level of the pattern paints two blend steps with it again, every step on a layer of its own
+    let line = |items: &[Value]| path(poly(&[(20.0, 202.0), (75.0, -8.0)], false), items);
+    let looped = stroke(json!({ "type": "pattern", "pattern": "p0" }), 1.0);
+    let grey = stroke(solid(json!({ "model": "gray", "k": 0.5 })), 1.0);
+    let faded = with(line(std::slice::from_ref(&grey)), json!({ "opacity": 0.5 }));
+    let keys = [line(&[looped, grey]), faded];
+    // Eight steps between the keys; the first four carry the pattern
+    let spec = json!({ "spacing": { "steps": 8 } });
+    let blend = node(json!({ "type": "blend", "children": keys, "spec": spec }), &[]);
+    let start = Instant::now();
+    let shape = boxed(10.0, 10.0, 100.0, 100.0, &[patterned("p0")]);
+    assert!(capped(&[shape], &[pattern("p0", &[blend])]));
+    // Without the bound this runs for many minutes
+    assert!(start.elapsed() < Duration::from_secs(15));
+}
+
+#[test]
+fn f_vec_20_draws_4000_pattern_cells_and_no_more() {
+    let art = [boxed(0.0, 0.0, 2.0, 2.0, &[red()])];
+    let patterns = [pattern("p", &art)];
+    // Every isolated use renders the cell again
+    assert!(!capped(&isolated(4000, &["p"]), &patterns));
+    assert!(capped(&isolated(4001, &["p"]), &patterns));
+}
+
+#[test]
+fn f_vec_20_draws_2_000_000_pattern_cell_objects_and_no_more() {
+    let art: Vec<Value> = (0..2000).map(|_| boxed(0.0, 0.0, 0.5, 0.5, &[red()])).collect();
+    let patterns = [pattern("p", &art)];
+    // 1000 renders of 2000 objects
+    assert!(!capped(&isolated(1000, &["p"]), &patterns));
+    assert!(capped(&isolated(1001, &["p"]), &patterns));
+}
+
+#[test]
+fn f_vec_20_counts_every_use_once_a_layer_holds_more_than_8_patterns() {
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+    let patterns: Vec<Value> = names.iter().map(|n| pattern(n, &[boxed(0.0, 0.0, 2.0, 2.0, &[red()])])).collect();
+    // All on one layer: 8 cells stay cached, 9 push each other out
+    // A layer is one list of ops, however many shapes are on it
+    let uses = |kinds: usize| -> Vec<Value> {
+        (0..4500).map(|i| boxed(0.0, 0.0, 4.0, 4.0, &[patterned(names[i % kinds])])).collect()
+    };
+    assert!(!capped(&uses(8), &patterns));
+    assert!(capped(&uses(9), &patterns));
+}
+
+#[test]
+fn f_vec_20_charges_long_names_each_time_they_are_read() {
+    // 27 000 visits of one envelope whose kind is named with 5 MB of text
+    let long = "x".repeat(5_000_000);
+    let envelope = node(
+        json!({ "type": "envelope", "content": [boxed(0.0, 0.0, 9.0, 9.0, &[red()])], "kind": { "type": long } }),
+        &[],
+    );
+    let instance = |i: usize| node(json!({ "type": "symbolinstance", "symbol": format!("s{i}") }), &[]);
+    let level = |i: usize, art: Value| json!({ "name": format!("s{i}"), "art": art });
+    // Three symbols of 30 instances each, then the envelope
+    let fan = |i: usize| level(i, group(&vec![instance(i + 1); 30]));
+    let symbols = [fan(0), fan(1), fan(2), level(3, envelope)];
+    let data = of(&[instance(0)], json!({ "symbols": symbols }));
+    let h = draw_all(&data, limits()).unwrap();
+    assert!(warned(h.as_ref(), WarningCode::ObjectNotDrawn));
+}
+
+#[test]
+fn f_vec_20_a_cancelled_budget_gives_nothing() {
+    let cancel = CancelToken::default();
+    let mut budget = Budget { cancel: Some(cancel.clone()), ..Budget::default() };
+    assert!(budget.geometry(1) && budget.visit(1) && budget.blend_work(1));
+    // Every loop that asks for more stops
+    cancel.cancel();
+    assert!(!budget.geometry(1) && !budget.visit(1) && !budget.blend_work(1));
 }
