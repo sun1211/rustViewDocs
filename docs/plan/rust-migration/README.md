@@ -122,7 +122,7 @@ Candidates waiting for the owner. Each blocks the step named: that step cannot c
 | File types shown by the OS get real names for PDF, vector and design files. `$SRC` registers them as `undefined (pdf)` (`KIND_NAMES` in `scripts/package.mjs` has only 3 kinds) | P8-03 |
 | Not ported: the V8 code cache, asar, Electron fuses, the DevTools menu item, `embedded.test.tsx` (VS Code), and 2 cases of `photo-fixtures.test.ts` that test the TypeScript fixture builder itself | P3 phase gate, P10-07 |
 
-## 5. `$SRC` fixes on `main` after `7ee47e8` that must be ported
+## 5. `$SRC` fixes on `main` after `7ee47e8` to port
 
 A fix that changes engine output also re-exports the affected oracle files (P0-07 script) in the same commit series.
 
