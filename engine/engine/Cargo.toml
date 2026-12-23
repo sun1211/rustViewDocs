@@ -11,6 +11,7 @@ workspace = true
 [dependencies]
 vd-contracts = { path = "../../crates/contracts" }
 vd-engine-base = { path = "../base" }
+vd-engine-design = { path = "../design" }
 vd-engine-office = { path = "../office" }
 vd-engine-pdf = { path = "../pdf" }
 vd-engine-vector = { path = "../vector" }

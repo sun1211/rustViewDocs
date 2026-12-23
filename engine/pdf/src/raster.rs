@@ -41,8 +41,11 @@ const MAX_CACHED_CELLS: usize = 8;
 const MAX_CELL: f64 = 2048.0;
 /// Groups and boolean operands nest at most this deep as layers of their own.
 const MAX_GROUP_DEPTH: u32 = 8;
-/// Dashes cut from one stroke.
+/// Dashes cut from one subpath of a stroke.
 const MAX_DASHES: u32 = 200_000;
+/// Dashes cut from all the subpaths of one stroke.
+// Why: each subpath may use its own limit, and a path may hold millions of them
+const MAX_STROKE_DASHES: u32 = 2_000_000;
 
 /// A clip resolved to device pixels: a box, and a coverage mask when it is not a rectangle.
 #[derive(Clone)]
@@ -1062,10 +1065,13 @@ fn dashed(polys: &[Polyline], pattern: &[f64], phase: f64) -> Vec<Polyline> {
     }
     let length = |i: usize| pattern.get(i.checked_rem(pattern.len()).unwrap_or(0)).copied().unwrap_or(0.0);
     let mut out = Vec::new();
-    // The dash budget is shared by all the subpaths of one stroke
-    let mut guard = 0u32;
+    // What the subpaths of one stroke have used together
+    let mut used = 0u32;
     // Each subpath starts the pattern again at the phase
     for p in polys {
+        // One long subpath does not take the dashes of the others
+        let most = MAX_DASHES.min(MAX_STROKE_DASHES.saturating_sub(used));
+        let mut guard = 0u32;
         let mut pts = p.pts.clone();
         // A closed path returns to its first point
         if p.closed {
@@ -1093,12 +1099,12 @@ fn dashed(polys: &[Polyline], pattern: &[f64], phase: f64) -> Vec<Polyline> {
         };
         for pair in points.windows(2) {
             let &[[mut x0, mut y0], [x1, y1]] = pair else { continue };
-            if guard >= MAX_DASHES {
+            if guard >= most {
                 break;
             }
             let mut segment = js::hypot(x1 - x0, y1 - y0);
             // Cut the segment where the pattern switches
-            while segment > left && guard < MAX_DASHES {
+            while segment > left && guard < most {
                 guard = guard.saturating_add(1);
                 let f = left / segment;
                 x0 += (x1 - x0) * f;
@@ -1126,6 +1132,7 @@ fn dashed(polys: &[Polyline], pattern: &[f64], phase: f64) -> Vec<Polyline> {
                 current.extend([x1, y1]);
             }
         }
+        used = used.saturating_add(guard);
         // The last piece, if it has a segment
         if on && current.len() >= 4 {
             out.push(Polyline { pts: current, closed: false });
