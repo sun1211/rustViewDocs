@@ -41,6 +41,14 @@ pub enum EngineError {
     Cancelled,
 }
 
+impl EngineError {
+    /// The document or the request ended while the call was on its way: nothing to show and nothing to log.
+    #[must_use]
+    pub fn is_gone(&self) -> bool {
+        matches!(self, Self::Cancelled | Self::NotFound { .. })
+    }
+}
+
 /// A parameter of a translatable message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ErrorParam {
