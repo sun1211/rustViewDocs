@@ -337,6 +337,26 @@ fn word_hit_tests_selects_copies_and_finds() {
     assert!(h.find("LOREM", &exact, &cancel).unwrap().is_empty());
 }
 
+// A position past the last page, at either end, must not make the walk visit pages one by one
+#[test]
+fn word_bounds_a_selection_that_starts_or_ends_past_the_last_page() {
+    let h = open(report(120));
+    let pages = h.page_count();
+    assert!(pages > 1, "{pages}");
+    let (start, far) = (Pos { page: 0, run: 0, offset: 0 }, Pos { page: u32::MAX, run: 0, offset: 0 });
+    let all: Vec<String> = (0..pages).flat_map(|i| h.text_runs(i)).map(|r| r.text).collect();
+    let shown = all.iter().filter(|t| !t.is_empty()).count();
+    let started = std::time::Instant::now();
+    // Everything up to the end of the document is selected, whichever end comes first
+    for (from, to) in [(start, far), (far, start)] {
+        assert_eq!(h.text(Some((from, to))), all.join("\n"));
+        assert_eq!(h.selection_rects(from, to).len(), shown);
+    }
+    // Both past the end select nothing
+    assert_eq!(h.text(Some((Pos { page: pages, ..start }, far))), "");
+    assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
+}
+
 #[test]
 fn word_shows_tracked_changes_and_comments_with_markup() {
     // With markup the deleted text shows
