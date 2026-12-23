@@ -176,10 +176,6 @@ fn zstd_inflate(data: &[u8], max: u64, cancel: &CancelToken) -> Result<Vec<u8>, 
     decoder.set_max_window_size(max.max(DEFAULT_MAX_WINDOW_SIZE));
     let (mut source, mut out) = (data, Vec::new());
     while !source.is_empty() {
-        // Four bytes or fewer cannot hold a frame and a block
-        if source.len() < 5 {
-            return Err(damaged_zstd());
-        }
         // A frame header: blocks follow, or a frame to pass over
         match decoder.reset(&mut source) {
             Ok(()) => zstd_blocks(&mut decoder, &mut source, &mut out, max, cancel)?,
