@@ -100,6 +100,11 @@ fn a_feature_may_have_the_ui_crates_only_as_optional_dependencies() {
     // Being optional excuses nothing else
     let engine = Dep { name: "vd-engine".to_owned(), dev: false, optional: true, features: Vec::new() };
     assert_eq!(view_with(engine).len(), 1);
+    // No other core crate may have them, optional or not
+    let mut packages = fixture("vd-kernel", "vd-contracts");
+    let kernel = packages.iter_mut().find(|package| package.name == "vd-kernel").unwrap();
+    kernel.deps.push(Dep { name: "eframe".to_owned(), dev: false, optional: true, features: Vec::new() });
+    assert_eq!(check(&packages), vec!["vd-kernel -> eframe: L0-L3 are headless (§5.2)"]);
 }
 
 #[test]
