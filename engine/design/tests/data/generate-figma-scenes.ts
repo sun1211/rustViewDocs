@@ -542,6 +542,16 @@ add("instance-in-section-screen", message([...root, boxed(11, 1, "SECTION", 500,
   boxed(40, 1, "SYMBOL", 300, 0, 40, 40, {}, "\""), sq(41, 40, 0, 0, red)]));
 add("instance-unknown-layer-inside", inst({}, [node(43, 40, "STICKY", {}, "\"")]));
 
+// Two curves in a row: the second starts where the first ended
+const curves = pathBlob([[1, 0, 60], [3, 20, 0, 40, 60], [3, 70, 130, 100, 20], [0]]);
+add("fill-geometry-curves-in-a-row", message([...root, boxed(10, 1, "FRAME", 0, 0, 200, 200, { fillPaints: [blue], fillGeometry: geom(0) }), ...rect({ fillPaints: [red], fillGeometry: geom(BLOBS.length) })], [...BLOBS, curves]));
+// Turned sections turn the box of the screens inside them, one section after the other
+const turned = (angle: number, x: number, y: number) => ({ transform: { m00: Math.cos(angle), m01: -Math.sin(angle), m02: x, m10: Math.sin(angle), m11: Math.cos(angle), m12: y } });
+add("page-sections-turned", message([...root, boxed(11, 1, "SECTION", 0, 0, 400, 400, turned(0.3, 500, 300)), frame(12, 11, 10, 20, 90, 40),
+  boxed(13, 11, "SECTION", 0, 0, 200, 200, turned(0.5, 100, 20), "\""), frame(14, 13, 5, 5, 80, 30)]));
+// The layers a file stores under a nested instance belong to another main: their keys do not count here
+add("instance-key-under-nested-instance", inst(rows({ guidPath: path(900), fillPaints: [green] }), [boxed(43, 40, "INSTANCE", 0, 0, 10, 10, {}, "\""), sq(44, 43, 0, 0, blue, { overrideKey: g(900) })], { overrideKey: g(900) }));
+
 // ---- run ----------------------------------------------------------------------------------------------------------
 const engine = createTsEngine();
 await engine.registerFonts(readFontPack(v1 + "/packages/fonts"));
