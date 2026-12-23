@@ -367,6 +367,9 @@ pub struct FakeSlides {
     pub links: Vec<LinkRegion>,
 }
 
+type OnNext = Box<dyn Fn() + Send + Sync>;
+type OnFrame = Box<dyn Fn(f64) -> Result<(), EngineError> + Send + Sync>;
+
 impl FakeSlides {
     /// `hidden` slides are skipped by the show; `clicks` gives a slide its click steps.
     #[must_use]
@@ -380,9 +383,38 @@ impl FakeSlides {
             ..SlideInfo::default()
         };
         // Not started: `current` is empty until `start`
-        let show = FakeShow { infos: (0..count).map(slide).collect(), order: Vec::new(), at: 0, click: 0, on: false };
+        let show = FakeShow {
+            infos: (0..count).map(slide).collect(),
+            order: Vec::new(),
+            at: 0,
+            click: 0,
+            on: false,
+            ..FakeShow::default()
+        };
+        // Nothing to warn of, no media and no text, until the test puts some in
         let info = info(DocumentKind::Slides, "pptx");
         Self { info, show, warnings: LiveWarnings::default(), media: Vec::new(), text: Vec::new(), links: Vec::new() }
+    }
+
+    /// The animation of a slide, and the time after which the file moves on from it.
+    #[must_use]
+    pub fn timed(mut self, slide: u32, duration_ms: f64, auto_advance_ms: Option<f64>) -> Self {
+        self.show.timings.push((slide, duration_ms, auto_advance_ms));
+        self
+    }
+
+    /// Runs in every `next`, to count or block.
+    #[must_use]
+    pub fn on_next(mut self, run: impl Fn() + Send + Sync + 'static) -> Self {
+        self.show.on_next = Some(Box::new(run));
+        self
+    }
+
+    /// Runs in every `frame` with the time it was asked for: to record or fail.
+    #[must_use]
+    pub fn on_frame(mut self, run: impl Fn(f64) -> Result<(), EngineError> + Send + Sync + 'static) -> Self {
+        self.show.on_frame = Some(Box::new(run));
+        self
     }
 
     #[must_use]
@@ -472,6 +504,7 @@ impl SlidesHandle for FakeSlides {
 }
 
 /// `fakeShow`: hidden slides skipped, clicks counted.
+#[derive(Default)]
 struct FakeShow {
     infos: Vec<SlideInfo>,
     /// The slides that play, in order.
@@ -479,13 +512,19 @@ struct FakeShow {
     at: usize,
     click: u32,
     on: bool,
+    timings: Vec<(u32, f64, Option<f64>)>,
+    on_next: Option<OnNext>,
+    on_frame: Option<OnFrame>,
 }
 
 impl FakeShow {
     fn step(&self) -> ShowStep {
         let slide = self.order.get(self.at).copied().unwrap_or(0);
         let clicks = self.infos.get(slide as usize).map_or(0, |info| info.click_steps);
-        ShowStep { slide, click: self.click, clicks, transition: None, duration_ms: 0.0, auto_advance_ms: None }
+        // Still and without timings, unless the test said otherwise
+        let timing = self.timings.iter().find(|(at, ..)| *at == slide);
+        let (duration_ms, auto_advance_ms) = timing.map_or((0.0, None), |(_, duration, auto)| (*duration, *auto));
+        ShowStep { slide, click: self.click, clicks, transition: None, duration_ms, auto_advance_ms }
     }
 }
 
@@ -507,6 +546,9 @@ impl SlideShow for FakeShow {
     }
 
     fn next(&mut self) -> Option<ShowStep> {
+        if let Some(run) = &self.on_next {
+            run();
+        }
         // Clicks of this slide first, then the next slide, then the end
         if self.click < self.step().clicks {
             self.click += 1;
@@ -538,7 +580,8 @@ impl SlideShow for FakeShow {
         Ok(self.step())
     }
 
-    fn frame(&self, _time_ms: f64, scale: f64, _cancel: &CancelToken) -> Result<Bitmap, EngineError> {
+    fn frame(&self, time_ms: f64, scale: f64, _cancel: &CancelToken) -> Result<Bitmap, EngineError> {
+        self.on_frame.as_ref().map_or(Ok(()), |run| run(time_ms))?;
         Ok(blank_bitmap(720.0, 540.0, scale))
     }
 
