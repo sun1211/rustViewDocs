@@ -41,7 +41,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P3-04 | PDF text, find, outline, links, hostile files | any | M | P3-03 | A5.4 A12 A17.3 R:engine | CLOSED 41a3c9f |
 | P3-05 | Vector (VectorCraft) | any | M | P3-03 | A5.4 A17.3 R:engine | CLOSED acb1247 |
 | P3-06 | Design (FigCraft) | any | M | P3-05 | A5.4 A17.3 R:engine | CLOSED 30ebd1e |
-| P3-07 | Figma `.fig`: container, kiwi, scene | any | M | P3-06 | A5.4 A12 A17.3 R:engine | IN-PROGRESS |
+| P3-07 | Figma `.fig`: container, kiwi, scene | any | M | P3-06 | A5.4 A12 A17.3 R:engine | CLOSED 613fb95 |
 | P3-08 | Whole engine: every kind, contract suite (in process and engine process), full oracle, `vd-dev` | any | M | P1-07, P2-04, P2-05, P2-06, P2-08, P3-04, P3-07, P4-08 | A5.4 A7.1 A17.3 | TODO |
 | P3-09 | Engine performance vs `$SRC` | mac | M | P3-08, P0-06 | A16 | TODO |
 | P4-01 | `doc-rules`, `formats`, `redact` | any | S | P1-01 | A5.3 A13 | CLOSED f5c0c09 |
