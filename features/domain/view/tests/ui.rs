@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use eframe::egui::vec2;
 use egui_kittest::Harness;
@@ -130,12 +131,17 @@ fn another_size_of_the_window_is_reported() {
     assert!(rest(&mut window) > 0);
     // Fit to the width: other sizes, other places
     assert_ne!(vm(&window).layout.pages, before.pages);
+    // Pictures follow a zoom once it has stood still
+    window.state_mut().k.advance(Duration::from_secs(1)).unwrap();
+    rest(&mut window);
     // A screen with twice the pixels gets pictures with twice the pixels
     let scale = |window: &Window| state(window).pictures.first().unwrap().scale;
     let (zoom, before) = (state(&window).zoom, scale(&window));
     window.set_pixels_per_point(2.0);
     window.set_size(vec2(500.0, 300.0));
     assert!(rest(&mut window) > 0);
+    window.state_mut().k.advance(Duration::from_secs(1)).unwrap();
+    rest(&mut window);
     let grown = scale(&window) / before;
     assert!((grown - 2.0 * state(&window).zoom / zoom).abs() < 0.01, "{grown}");
 }
