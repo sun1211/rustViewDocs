@@ -16,6 +16,8 @@ use vd_test_support::corpus::manifest;
 const IDLE: Duration = Duration::from_secs(10);
 /// No frame for so long means that the app has come to rest after its start.
 const REST: Duration = Duration::from_secs(1);
+/// The frames that an input causes come within this time; an app that never stops drawing goes on after it.
+const ANSWER: Duration = Duration::from_millis(500);
 const DEADLINE: Duration = Duration::from_secs(90);
 
 /// What the window did.
@@ -25,6 +27,8 @@ struct Seen {
     all: Vec<Instant>,
     /// Frames without input: whoever moves the mouse over the window causes frames too, and rightly so.
     unasked: Vec<Instant>,
+    /// The time of the last frame with input.
+    asked: Option<Instant>,
     is_ready: bool,
     pictures: usize,
 }
@@ -45,7 +49,11 @@ impl eframe::App for Watched {
         let mut seen = self.seen.lock().unwrap();
         // Noted after the frame, so the state is the one that was drawn
         seen.all.push(Instant::now());
-        if ui.input(|input| input.events.is_empty()) {
+        if ui.input(|input| !input.events.is_empty()) {
+            seen.asked = Some(Instant::now());
+        }
+        // `egui` answers an input with a few frames, such as the focus it gets when the window of the other test closes
+        if seen.asked.is_none_or(|asked| asked.elapsed() > ANSWER) {
             seen.unasked.push(Instant::now());
         }
         seen.is_ready = view.slice::<EngineStatus>() == Some(&EngineStatus::Ready);

@@ -1,0 +1,18 @@
+# The states that `cargo xtask visual` compares with v1.0 (README D8). Each has a light and a dark picture in `src/darwin`.
+# id: name of the pictures · size: of the window's content · steps: `open <fixture>` or `home` · document: left, top, width
+# and height of the pages in pixels, which must be the same; everything else is chrome. A value stands on one line.
+
+[[state]]
+id = "home-empty"
+size = [1280, 800]
+steps = []
+
+[[state]]
+id = "home-recents"
+size = [1280, 800]
+steps = ["open report", "open text", "open budget", "open deck", "home"]
+
+[[state]]
+id = "error-corrupt"
+size = [1280, 800]
+steps = ["open broken"]

@@ -9,5 +9,7 @@ pub mod fuzz;
 pub mod i18n;
 pub mod layers;
 pub mod oracle;
+pub mod resource;
 pub mod trace;
 pub mod ui_rule;
+pub mod visual;
