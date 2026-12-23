@@ -5,6 +5,10 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+# The stand-in engine of the child-process tests, never a release
+stub = []
+
 [dependencies]
 vd-contracts = { path = "../../../crates/contracts" }
 vd-ipc = { path = "../../../libs/ipc" }
@@ -17,5 +21,14 @@ serde.workspace = true
 workspace = true
 
 [dev-dependencies]
+vd-feature-engine = { path = ".", features = ["stub"] }
+vd-formats = { path = "../../../libs/formats" }
 vd-test-support = { path = "../../../crates/test-support" }
 serde_json.workspace = true
+
+# An engine host that hangs, obeys or dies at the start, as its test asks
+[[bin]]
+name = "vd-feature-engine-stub"
+path = "tests/support/engine_stub.rs"
+test = false
+required-features = ["stub"]

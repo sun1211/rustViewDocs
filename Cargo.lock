@@ -3508,6 +3508,8 @@ dependencies = [
  "serde",
  "serde_json",
  "vd-contracts",
+ "vd-feature-engine",
+ "vd-formats",
  "vd-ipc",
  "vd-kernel",
  "vd-platform",
@@ -3626,7 +3628,7 @@ dependencies = [
  "serde",
  "serde_json",
  "vd-contracts",
- "vd-engine",
+ "vd-formats",
  "vd-test-support",
 ]
 
@@ -3698,6 +3700,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "vd-contracts",
+ "vd-doc-rules",
  "vd-engine",
  "vd-formats",
  "vd-kernel",
@@ -3764,9 +3767,15 @@ name = "viewdocs"
 version = "2.0.0"
 dependencies = [
  "eframe",
+ "serde_json",
+ "vd-contracts",
  "vd-engine",
+ "vd-feature-engine",
+ "vd-formats",
  "vd-ipc",
+ "vd-kernel",
  "vd-platform",
+ "vd-test-support",
 ]
 
 [[package]]

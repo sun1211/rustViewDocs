@@ -16,4 +16,4 @@ workspace = true
 
 [dev-dependencies]
 vd-test-support = { path = "../../crates/test-support" }
-vd-engine = { path = "../../engine/engine" }
+vd-formats = { path = "../formats" }
