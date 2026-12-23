@@ -289,6 +289,7 @@ impl PagedHandle for Paged {
     }
 
     fn text_runs(&self, page: u32) -> Vec<TextRun> {
+        // The script first: it may block
         if let Some(run) = &self.0.on_text {
             run(page);
         }
@@ -719,6 +720,7 @@ impl SheetHandle for FakeSheet {
             cf: None,
             error: None,
         };
+        // A large sheet: enough to see which windows are held
         if self.used.is_some() {
             return Ok(vec![cell(range.first_row, range.first_col, format!("r{}", range.first_row), false)]);
         }
