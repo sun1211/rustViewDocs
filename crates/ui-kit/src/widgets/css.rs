@@ -13,7 +13,7 @@ const BODY: Font =
 
 /// Rules in the order they apply.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Css(Vec<&'static Rule>);
+pub(crate) struct Css(Vec<&'static Rule>);
 
 impl Css {
     pub fn new(rules: &[&'static Rule]) -> Self {
@@ -91,6 +91,11 @@ impl Css {
         Some(Line { paint: self.find(Rule::border_color).unwrap_or(line.paint), ..line })
     }
 
+    /// The line around the box, and how far it is from it.
+    pub fn outline(&self) -> Option<(Line, f32)> {
+        Some((self.find(Rule::outline)?, self.find(Rule::outline_offset).unwrap_or_default()))
+    }
+
     pub fn shadow(&self) -> &'static [ShadowLayer] {
         self.find(Rule::shadow).unwrap_or_default()
     }
@@ -129,7 +134,7 @@ impl Css {
 }
 
 /// CSS px of a length; `auto` and percentages are the layout's business and count as none.
-pub(super) fn px(length: Option<Len>) -> f32 {
+pub(crate) fn px(length: Option<Len>) -> f32 {
     // `calc(100% + 6px)` places something 6 px after its parent, and `min(380px, …)` is capped by the caller
     match length {
         Some(Len::Px(px) | Len::Offset { px, .. } | Len::Min { px, .. }) => px,
@@ -138,12 +143,12 @@ pub(super) fn px(length: Option<Len>) -> f32 {
 }
 
 /// The colour of a paint; a gradient or a toast tone has none and is drawn by its widget.
-pub(super) fn color(paint: Option<Paint>, look: Look) -> Color32 {
+pub(crate) fn color(paint: Option<Paint>, look: Look) -> Color32 {
     paint.and_then(|paint| paint.rgba(look.theme)).map_or(Color32::TRANSPARENT, |rgba| rgba.color32())
 }
 
 /// The `egui` font of a CSS font. The two weights of the design are two families.
-pub(super) fn font_id(font: Font) -> FontId {
+pub(crate) fn font_id(font: Font) -> FontId {
     // Mono text has one weight
     let family = match (font.mono, font.weight >= UI_LABEL.weight) {
         (true, _) => FontFamily::Monospace,

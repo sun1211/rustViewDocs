@@ -6,8 +6,8 @@
 mod badge;
 mod button;
 mod confirm;
-mod css;
-mod draw;
+pub(crate) mod css;
+pub(crate) mod draw;
 mod field;
 mod menu;
 mod notification;
