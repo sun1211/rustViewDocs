@@ -5,10 +5,11 @@
 
 // The module name puts every test under `test(font)`, the step's test command
 mod font {
+    use std::collections::HashSet;
     use std::path::Path;
     use std::sync::Arc;
 
-    use vd_contracts::{FontFile, Warning, WarningCode};
+    use vd_contracts::{Bitmap, CancelToken, FontFile, PageRenderRequest, PdfHandle, Warning, WarningCode};
     use vd_engine_base::fonts::db::FontDb;
     use vd_engine_base::fonts::truetype::Font;
     use vd_engine_pdf::document::{PdfDocument, pdf_limits};
@@ -21,6 +22,9 @@ mod font {
     use vd_engine_pdf::font::type1::{Type1FormatError, parse_type1};
     use vd_engine_pdf::font::{PdfFont, PdfGlyph, VerticalMetrics, load_font};
     use vd_engine_pdf::geometry::{PdfPath, Verb};
+    use vd_engine_pdf::interp::{FontStore, ImageOwners, InterpContext};
+    use vd_engine_pdf::page::{collect_pages, interpret_page};
+    use vd_engine_pdf::{PdfDeps, open_pdf_with};
     use vd_formats::{LimitsProfile, limits_for};
 
     // ---- fixtures ------------------------------------------------------------------------------------------
@@ -1218,5 +1222,366 @@ mod font {
         // A first CID so large that adding one changes nothing: v1.0 never returns
         let endless = type0("/Identity-H", "<< /W [1000000000000000000000 1000000000000000000001 7] >>", Vec::new());
         assert_eq!(widths_of(&endless.decode(&[0, 1])), [1000.0]);
+    }
+
+    // ---- rendered text (F-PDF-09…12) -----------------------------------------------------------------------
+
+    /// One page of 300 × 150 points with `content`, the fonts named in `resources` and `objects`; object 5 is
+    /// Helvetica unless `objects` replaces it.
+    fn page_pdf(content: &str, resources: &str, objects: Vec<(u32, Vec<u8>)>) -> Vec<u8> {
+        let page = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 150] /Contents 4 0 R /Resources << /Font << {resources} >> >> >>"
+        );
+        let mut all = vec![
+            (1, text("<< /Type /Catalog /Pages 2 0 R >>")),
+            (2, text("<< /Type /Pages /Kids [3 0 R] /Count 1 >>")),
+            (3, text(&page)),
+            (4, stream("", content.as_bytes())),
+            (5, text("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")),
+        ];
+        // A caller's object takes the place of the default with its number
+        for (num, body) in objects {
+            all.retain(|o| o.0 != num);
+            all.push((num, body));
+        }
+        all.sort_by_key(|o| o.0);
+        // A classic table with exact offsets; numbers not listed are free
+        // Numbers 1 to 4 are the page; fonts start at 5
+        let size = all.iter().map(|o| o.0).max().unwrap() + 1;
+        let mut out = b"%PDF-1.7\n".to_vec();
+        let mut offsets = vec![None; size as usize];
+        // Each object in number order, its offset noted
+        for (num, body) in &all {
+            offsets[*num as usize] = Some(out.len());
+            out.extend_from_slice(format!("{num} 0 obj\n").as_bytes());
+            out.extend_from_slice(body);
+            out.extend_from_slice(b"\nendobj\n");
+        }
+        // The table follows the last object
+        let at = out.len();
+        let mut table = format!("xref\n0 {size}\n0000000000 65535 f \n");
+        for offset in offsets.iter().skip(1) {
+            match offset {
+                Some(o) => table.push_str(&format!("{o:010} 00000 n \n")),
+                None => table.push_str("0000000000 00000 f \n"),
+            }
+        }
+        table.push_str(&format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{at}\n%%EOF\n"));
+        out.extend_from_slice(table.as_bytes());
+        out
+    }
+
+    /// The handle over a page, with the font pack.
+    fn opened(content: &str, resources: &str, objects: Vec<(u32, Vec<u8>)>) -> Box<dyn PdfHandle> {
+        let deps = PdfDeps { fonts: pack(), ..PdfDeps::default() };
+        let limits = limits_for(LimitsProfile::Desktop);
+        open_pdf_with(page_pdf(content, resources, objects).into(), None, &limits, deps).unwrap()
+    }
+
+    fn bitmap(h: &dyn PdfHandle, scale: f64) -> Bitmap {
+        h.render(&PageRenderRequest { page: 0, scale }, &CancelToken::default()).unwrap()
+    }
+
+    fn drawn(content: &str, resources: &str, objects: Vec<(u32, Vec<u8>)>) -> Bitmap {
+        bitmap(opened(content, resources, objects).as_ref(), 1.0)
+    }
+
+    /// Where each glyph of a page's content was placed: text, x, y (top left origin) and advance, to 4 places.
+    fn placed(content: &str) -> Vec<(String, f64, f64, f64)> {
+        // The interpreter's own placements, which the text step builds its runs from
+        let bytes = page_pdf(content, "/F1 5 0 R", vec![]);
+        let doc = PdfDocument::open(bytes.into(), None, pdf_limits(&limits_for(LimitsProfile::Desktop))).unwrap();
+        let (pages, _) = collect_pages(&doc, 10).unwrap();
+        // Fresh stores, as for the first page a handle reads
+        let fonts = pack();
+        let (mut store, mut owners, mut images) = (FontStore::default(), ImageOwners::default(), Vec::new());
+        let mut context = InterpContext {
+            doc: &doc,
+            fonts: &fonts,
+            font_store: &mut store,
+            hidden_ocgs: &HashSet::new(),
+            owners: &mut owners,
+            images: &mut images,
+            reduced_jpeg: true,
+            cancel: None,
+        };
+        // Four places, as the values were recorded
+        let round = |v: f64| (v * 10_000.0).round() / 10_000.0;
+        let page = interpret_page(&mut context, &pages[0]).unwrap();
+        page.glyphs.iter().map(|g| (g.unicode.to_string(), round(g.x), round(g.y), round(g.dx))).collect()
+    }
+
+    /// Placements from v1.0: one row for each glyph.
+    fn rows(list: &[(&str, f64, f64, f64)]) -> Vec<(String, f64, f64, f64)> {
+        list.iter().map(|&(t, x, y, dx)| (t.to_owned(), x, y, dx)).collect()
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-09] positions text with Td, TD, T*, ' and \" and the leading"
+    #[test]
+    fn f_pdf_09_positions_text_with_the_line_operators_and_leading() {
+        // Lines 20 points apart: Td, TD (which sets the leading), T*, ' and "
+        let got = placed("BT /F1 12 Tf 10 100 Td (one) Tj 0 -20 TD (two) Tj T* (three) Tj (four) ' 2 1 (five) \" ET");
+        // One row for each glyph: text, x, baseline from the top, advance
+        let want = rows(&[
+            ("o", 10.0, 50.0, 6.6738),
+            ("n", 16.6738, 50.0, 6.6738),
+            ("e", 23.3477, 50.0, 6.6738),
+            ("t", 10.0, 70.0, 3.334),
+            ("w", 13.334, 70.0, 8.666),
+            ("o", 22.0, 70.0, 6.6738),
+            ("t", 10.0, 90.0, 3.334),
+            ("h", 13.334, 90.0, 6.6738),
+            ("r", 20.0078, 90.0, 3.9961),
+            ("e", 24.0039, 90.0, 6.6738),
+            ("e", 30.6777, 90.0, 6.6738),
+            ("f", 10.0, 110.0, 3.334),
+            ("o", 13.334, 110.0, 6.6738),
+            ("u", 20.0078, 110.0, 6.6738),
+            ("r", 26.6816, 110.0, 3.9961),
+            ("f", 10.0, 130.0, 3.334),
+            ("i", 14.334, 130.0, 2.666),
+            ("v", 18.0, 130.0, 6.0),
+            ("e", 25.0, 130.0, 6.6738),
+        ]);
+        assert_eq!(got, want);
+        // Character spacing 1 of `"` puts one point between the glyphs of the same word shown plainly
+        // The same word without spacing for comparison
+        let plain = placed("BT /F1 12 Tf 10 100 Td (five) Tj ET");
+        let want = rows(&[
+            ("f", 10.0, 50.0, 3.334),
+            ("i", 13.334, 50.0, 2.666),
+            ("v", 16.0, 50.0, 6.0),
+            ("e", 22.0, 50.0, 6.6738),
+        ]);
+        assert_eq!(plain, want);
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-09] applies character spacing, word spacing, horizontal scaling and rise"
+    #[test]
+    fn f_pdf_09_applies_spacing_scaling_and_rise() {
+        // "a b" at size 20, then with Tc, Tw, Tz and Ts in turn
+        let line = |state: &str| placed(&format!("BT /F1 20 Tf {state} 0 0 Td (a b) Tj ET"));
+        let want = |x: [f64; 3], y: f64, dx: [f64; 3]| {
+            rows(&[("a", x[0], y, dx[0]), (" ", x[1], y, dx[1]), ("b", x[2], y, dx[2])])
+        };
+        // Advances of a, space and b at size 20
+        let full = [11.123, 5.5566, 11.123];
+        assert_eq!(line(""), want([0.0, 11.123, 16.6797], 150.0, full));
+        assert_eq!(line("5 Tc"), want([0.0, 16.123, 26.6797], 150.0, full));
+        assert_eq!(line("30 Tw"), want([0.0, 11.123, 46.6797], 150.0, full));
+        assert_eq!(line("50 Tz"), want([0.0, 5.5615, 8.3398], 150.0, [5.5615, 2.7783, 5.5615]));
+        assert_eq!(line("10 Ts"), want([0.0, 11.123, 16.6797], 140.0, full));
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-09] moves with TJ adjustments and Tm"
+    #[test]
+    fn f_pdf_09_moves_with_tj_adjustments_and_tm() {
+        // -1000 thousandths moves right by one em; Tm sets the position and scales the text
+        let got = placed("BT /F1 20 Tf 0 0 Td [(A) -1000 (B)] TJ ET");
+        assert_eq!(got, rows(&[("A", 0.0, 150.0, 13.3398), ("B", 33.3398, 150.0, 13.3398)]));
+        let got = placed("BT /F1 20 Tf 0 0 Td (AB) Tj ET");
+        assert_eq!(got, rows(&[("A", 0.0, 150.0, 13.3398), ("B", 13.3398, 150.0, 13.3398)]));
+        let got = placed("BT /F1 10 Tf 2 0 0 2 50 70 Tm (AB) Tj ET");
+        assert_eq!(got, rows(&[("A", 50.0, 80.0, 13.3398), ("B", 63.3398, 80.0, 13.3398)]));
+    }
+
+    /// One line of text in font /F1.
+    fn show(size: u32, x: u32, y: u32, line: &str) -> String {
+        format!("BT /F1 {size} Tf {x} {y} Td ({line}) Tj ET")
+    }
+
+    /// Whether the device pixel of user point (x, y) is dark.
+    fn dark(b: &Bitmap, x: usize, y: usize) -> bool {
+        let i = ((b.height as usize - y) * b.width as usize + x) * 4;
+        b.rgba[i..i + 3].iter().all(|&v| v < 100)
+    }
+
+    /// Pixels with a channel below 200.
+    fn inked(b: &Bitmap) -> usize {
+        b.rgba.as_chunks::<4>().0.iter().filter(|p| p[..3].iter().any(|&v| v < 200)).count()
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-09] applies /Differences over a base encoding"
+    #[test]
+    fn f_pdf_09_applies_differences_over_a_base_encoding() {
+        // Code 65 redefined as /B: drawing "A" gives the pixels of "B"
+        let font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [65 /B] >> >>";
+        let a = drawn(&show(60, 20, 40, "A").replace("/F1", "/F2"), "/F1 6 0 R /F2 6 0 R", vec![(6, text(font))]);
+        let b = drawn(&show(60, 20, 40, "B"), "/F1 5 0 R", vec![]);
+        assert!(inked(&b) > 100);
+        assert!(a.rgba == b.rgba);
+    }
+
+    /// Glyph id and width in thousandths of a character of Liberation Sans.
+    fn glyph(ch: char) -> (u16, u32) {
+        // Read from the face itself, so the fixture matches the pack
+        let face = Font::parse(liberation().into(), false).unwrap();
+        let id = face.glyph_id(u32::from(ch));
+        let width = (f64::from(face.advance(id)) * 1000.0 / f64::from(face.units_per_em)).round();
+        (id, width as u32)
+    }
+
+    const DESCRIPTOR_END: &str = "/ItalicAngle 0 /Ascent 905 /Descent -212 /CapHeight 700 /StemV 80";
+
+    /// Font (6), descriptor (7) and FontFile2 (8) of an embedded TrueType simple font, numbers moved by `by`.
+    fn embedded_tt(by: u32) -> Vec<(u32, Vec<u8>)> {
+        // Widths for the printable ASCII range
+        let widths: Vec<String> = (32..127u8).map(|c| glyph(char::from(c)).1.to_string()).collect();
+        let font = format!(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /ABCDEF+LiberationSans /FirstChar 32 /LastChar 126 /Widths [{}] /Encoding /WinAnsiEncoding /FontDescriptor {} 0 R >>",
+            widths.join(" "),
+            7 + by
+        );
+        let descriptor = format!(
+            "<< /Type /FontDescriptor /FontName /ABCDEF+LiberationSans /Flags 32 /FontBBox [-200 -200 1200 1000] {DESCRIPTOR_END} /FontFile2 {} 0 R >>",
+            8 + by
+        );
+        // The whole face is embedded as the program
+        let program = liberation();
+        let file = stream(&format!("/Length1 {}", program.len()), &program);
+        vec![(6 + by, text(&font)), (7 + by, text(&descriptor)), (8 + by, file)]
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-10] draws an embedded TrueType exactly like the same face substituted"
+    #[test]
+    fn f_pdf_10_draws_an_embedded_truetype_like_the_substitute() {
+        // Embedded Liberation Sans equals the substitute for Helvetica, but for the rounding of /Widths
+        let line = show(36, 10, 60, "Hello, World! 0123");
+        let embedded = bitmap(opened(&line, "/F1 6 0 R", embedded_tt(0)).as_ref(), 1.5);
+        let substitute = bitmap(opened(&line, "/F1 5 0 R", vec![]).as_ref(), 1.5);
+        assert!(inked(&embedded) > 1000);
+        // Under 2 % of the inked pixels may differ noticeably
+        let pairs = embedded.rgba.as_chunks::<4>().0.iter().zip(substitute.rgba.as_chunks::<4>().0);
+        let differing = pairs.filter(|(a, b)| a[0].abs_diff(b[0]) > 48).count();
+        assert!(differing * 50 < inked(&substitute), "{differing}");
+    }
+
+    /// Font (6), descriptor (7) and program (8) of a one-glyph font, "A" at code 65, 600 wide.
+    fn square(encoding: &str, key: &str, dict: &str, program: &[u8]) -> Vec<(u32, Vec<u8>)> {
+        // The descriptor names the stream the program is under
+        let font = format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Test /FirstChar 65 /LastChar 65 /Widths [600] {encoding} /FontDescriptor 7 0 R >>"
+        );
+        let descriptor = format!(
+            "<< /Type /FontDescriptor /FontName /ABCDEF+Test /Flags 4 /FontBBox [0 0 700 700] /ItalicAngle 0 /Ascent 700 /Descent 0 /CapHeight 700 /StemV 80 /{key} 8 0 R >>"
+        );
+        // The three objects in the order they refer to each other
+        vec![(6, text(&font)), (7, text(&descriptor)), (8, stream(dict, program))]
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-10] draws an embedded CFF (Type1C) font through the charset and /Differences"
+    #[test]
+    fn f_pdf_10_draws_an_embedded_cff_font() {
+        // The only glyph is a 500 × 700 square from x = 100 units: at size 100, 50 × 70 points, 10 right of the origin
+        let program = include_bytes!("data/square.cff");
+        let font = square("/Encoding << /Differences [65 /A] >>", "FontFile3", "/Subtype /Type1C", program);
+        let b = drawn(&show(100, 50, 30, "A"), "/F1 6 0 R", font);
+        assert!(dark(&b, 85, 60));
+        assert!(!dark(&b, 55, 60));
+        assert!(!dark(&b, 85, 105));
+        // The parser alone: two glyphs, the name from the charset and the lookup by name
+        let parsed = parse_cff(program).unwrap();
+        assert_eq!(parsed.num_glyphs(), 2);
+        assert_eq!(parsed.glyph_name(1).as_deref(), Some("A"));
+        assert_eq!(parsed.gid_by_name("A"), Some(1));
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-10] draws an embedded Type 1 font (eexec and charstring encryption)"
+    #[test]
+    fn f_pdf_10_draws_an_embedded_type_1_font() {
+        // The same square as an encrypted Type 1 charstring
+        let program = include_bytes!("data/square.pfb");
+        let font = square("", "FontFile", "/Length1 100 /Length2 100 /Length3 0", program);
+        let b = drawn(&show(100, 50, 30, "A"), "/F1 6 0 R", font);
+        assert!(dark(&b, 85, 60));
+        assert!(!dark(&b, 55, 60));
+        // The parser alone: the glyph, the built-in encoding's name for it and the width from hsbw
+        let parsed = parse_type1(program).unwrap();
+        assert!(parsed.has("A"));
+        assert_eq!(parsed.encoding()[65].as_deref(), Some("A"));
+        assert_eq!(parsed.width("A"), Some(600.0));
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-10] ignores a damaged font program and draws the substitute instead"
+    #[test]
+    fn f_pdf_10_draws_the_substitute_for_a_damaged_program() {
+        // Noise as FontFile2: the text is still drawn
+        let noise: Vec<u8> = (0..300u32).map(|i| ((i * 37) & 255) as u8).collect();
+        let font = "<< /Type /Font /Subtype /TrueType /BaseFont /Arial /FirstChar 32 /LastChar 126 /Encoding /WinAnsiEncoding /FontDescriptor 7 0 R >>";
+        let descriptor = "<< /Type /FontDescriptor /FontName /Arial /Flags 32 /FontFile2 8 0 R >>";
+        let objects = vec![(6, text(font)), (7, text(descriptor)), (8, stream("", &noise))];
+        let h = opened(&show(40, 10, 60, "Hi"), "/F1 6 0 R", objects);
+        assert!(inked(&bitmap(h.as_ref(), 1.0)) > 300);
+        // As v1.0: a program that does not parse is dropped without a warning
+        assert_eq!(h.warnings(), Vec::new());
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-11] writes vertically with Identity-V (glyphs stack downwards)"
+    #[test]
+    fn f_pdf_11_writes_vertically_with_identity_v() {
+        // A Type 0 font over the embedded face, glyph ids as character ids
+        let used: Vec<(u16, u32)> = "HI".chars().map(glyph).collect();
+        let widths: Vec<String> = used.iter().map(|(id, w)| format!("{id} [{w}]")).collect();
+        let font = "<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+LiberationSans /Encoding /Identity-V /DescendantFonts [9 0 R] >>";
+        let descendant = format!(
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /ABCDEF+LiberationSans /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /CIDToGIDMap /Identity /DW 600 /W [{}] >>",
+            widths.join(" ")
+        );
+        let mut objects = embedded_tt(0);
+        objects.retain(|o| o.0 != 6);
+        objects.extend([(6, text(font)), (9, text(&descendant))]);
+        // Two glyphs at 50 points advance 50 points down each
+        let hex: String = used.iter().map(|(id, _)| format!("{id:04x}")).collect();
+        let b = drawn(&format!("BT /F1 50 Tf 150 120 Td <{hex}> Tj ET"), "/F1 6 0 R", objects);
+        // The box of the dark pixels
+        let black: Vec<(usize, usize)> = (0..b.rgba.len() / 4)
+            .filter(|&i| b.rgba[i * 4] < 128)
+            .map(|i| (i % b.width as usize, i / b.width as usize))
+            .collect();
+        let span = |v: Vec<usize>| v.iter().max().unwrap() - v.iter().min().unwrap();
+        assert!(span(black.iter().map(|p| p.1).collect()) > 60);
+        assert!(span(black.iter().map(|p| p.0).collect()) < 45);
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-12] reports fonts that are neither embedded nor standard, and only those"
+    #[test]
+    fn f_pdf_12_reports_only_fonts_neither_embedded_nor_standard() {
+        // Garamond is substituted and reported; Helvetica is standard; the embedded subset is not reported
+        let mut objects = embedded_tt(10);
+        let garamond = "<< /Type /Font /Subtype /Type1 /BaseFont /Garamond-Bold /Encoding /WinAnsiEncoding >>";
+        objects.push((6, text(garamond)));
+        let content = "BT /F1 12 Tf 10 100 Td (a) Tj /F2 12 Tf (b) Tj /F3 12 Tf (c) Tj ET";
+        let h = opened(content, "/F1 5 0 R /F2 6 0 R /F3 16 0 R", objects);
+        // One name, counted once
+        assert_eq!(h.missing_fonts(), vec!["Garamond-Bold".to_owned()]);
+        assert_eq!(h.warnings(), vec![Warning { code: WarningCode::FontsSubstituted, count: 1 }]);
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-12] stretches a substituted glyph to the PDF's /Widths so layout matches the document"
+    #[test]
+    fn f_pdf_12_stretches_a_substitute_to_the_widths() {
+        // A width of twice the usual advance draws a wider glyph
+        let extent = |width: u32| {
+            let font = format!(
+                "<< /Type /Font /Subtype /TrueType /BaseFont /MadeUpSans /FirstChar 72 /LastChar 72 /Widths [{width}] /Encoding /WinAnsiEncoding >>"
+            );
+            let b = drawn(&show(60, 10, 40, "H"), "/F1 6 0 R", vec![(6, text(&font))]);
+            let columns: Vec<usize> =
+                (0..b.rgba.len() / 4).filter(|&i| b.rgba[i * 4] < 128).map(|i| i % b.width as usize).collect();
+            columns.iter().max().unwrap() - columns.iter().min().unwrap()
+        };
+        // More than one and a half times as wide
+        assert!(extent(1400) * 2 > extent(700) * 3);
+    }
+
+    #[test]
+    fn f_pdf_10_a_font_that_cannot_be_read_warns_once_and_the_page_goes_on() {
+        // The widths are an object nested past the parser's limit, so loading the font fails (opening does not read them)
+        let nested = format!("{}{}", "[".repeat(5_000), "]".repeat(5_000));
+        let font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 97 /Widths 7 0 R >>";
+        let content = "BT /F1 12 Tf (a) Tj /F1 12 Tf (b) Tj ET 1 0 0 rg 0 0 50 50 re f";
+        let h = opened(content, "/F1 6 0 R", vec![(6, text(font)), (7, text(&nested))]);
+        assert!(inked(&bitmap(h.as_ref(), 1.0)) > 2000);
+        assert_eq!(h.warnings(), vec![Warning { code: WarningCode::FontNotLoaded, count: 1 }]);
     }
 }

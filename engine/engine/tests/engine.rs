@@ -3,7 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 use vd_contracts::{
@@ -15,6 +16,10 @@ use vd_engine::RustEngine;
 use vd_formats::{LimitsProfile, limits_for};
 use vd_test_support::corpus::{CorpusFile, manifest};
 use vd_test_support::oracle::{Oracle, differences};
+
+/// PDF files of the corpus, and the pictures the export holds for them.
+const PDF_FILES: usize = 615;
+const PDF_PICTURES: usize = 1370;
 
 #[path = "../../office/tests/common/objects.rs"]
 mod objects;
@@ -209,6 +214,103 @@ fn oracle_word_every_word_file_matches_v1() {
     // The files covered, for the step record
     println!("compared {} and refused {refused}:\n{}", compared.len(), compared.join("\n"));
     assert!(compared.len() > 20 && refused > 5, "{} compared, {refused} refused", compared.len());
+    assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
+}
+
+/// What differs between one PDF here and in the export: page sizes, info, warnings, missing fonts and pixels.
+fn compare_pdf(engine: &RustEngine, file: &CorpusFile) -> (usize, Vec<String>) {
+    let oracle = Oracle::of(file);
+    let recorded = oracle.json("info.json").unwrap();
+    let bytes = file.bytes().unwrap();
+    let mut wanted = request(file.file_name(), &bytes, desktop());
+    wanted.password = file.password.as_deref().map(Secret::new);
+    // Opened as the export opened it, with the password of the corpus list
+    let cancel = CancelToken::default();
+    let opened = engine.open(wanted, &cancel);
+    // v1.0 refused it: the same class of error
+    if let Some(class) = recorded["error"].as_str() {
+        let got = opened.err().map(|e| e.class_name().to_owned());
+        let same = got.as_deref() == Some(class);
+        let found = (!same).then(|| format!("{}: v1.0 {class}, here {got:?}", file.path));
+        return (0, found.into_iter().collect());
+    }
+    let handle = match opened {
+        Ok(EngineDocument::Pdf(handle)) => handle,
+        other => return (0, vec![format!("{}: not opened as a PDF: {:?}", file.path, other.err())]),
+    };
+    // Everything the export records but the text, which joins with the next step
+    let count = handle.page_count();
+    // The export records at most this many sizes, right after opening
+    let sizes: Vec<Value> = (0..count.min(1000)).map(|i| json!(handle.page_size(i).unwrap())).collect();
+    let info = json!({
+        "kind": "pdf",
+        "count": count,
+        "sizes": sizes,
+        "info": handle.info(),
+        "warnings": handle.warnings(),
+        "missingFonts": handle.missing_fonts(),
+    });
+    // Detection is compared by its own test
+    let mut expected = recorded;
+    expected.as_object_mut().unwrap().remove("detected");
+    let mut found: Vec<String> =
+        differences(&expected, &info).iter().map(|d| format!("{} info.json: {d}", file.path)).collect();
+    // Each picture counts, whether it matches or not
+    let mut pictures = 0;
+    let mut check = |what: &str, got: Result<vd_contracts::Bitmap, EngineError>| {
+        pictures += 1;
+        match got.map(|b| oracle.image(what, &b)) {
+            Ok(Ok(diff)) if diff.within_d5() => {}
+            Ok(Ok(diff)) => found.push(format!("{} {what}: {}% differ", file.path, diff.percent())),
+            Ok(Err(e)) => found.push(format!("{} {what}: {e}", file.path)),
+            Err(e) => found.push(format!("{} {what}: {e}", file.path)),
+        }
+    };
+    // The first three pages at both scales, and one tile of the first page
+    for page in 0..count.min(3) {
+        for scale in [1u32, 2] {
+            let what = format!("pixels/{page}@{scale}.png");
+            if oracle.has(&what) {
+                let request = PageRenderRequest { page, scale: f64::from(scale) };
+                check(&what, handle.render(&request, &cancel));
+            }
+        }
+    }
+    // The tile is the top left sixteenth of the page
+    if oracle.has("pixels/0@4-tile.png") {
+        let size = handle.page_size(0).unwrap();
+        let area = RectPt { x: 0.0, y: 0.0, w: size.w / 4.0, h: size.h / 4.0 };
+        check("pixels/0@4-tile.png", handle.render_area(&AreaRenderRequest { page: 0, scale: 4.0, area }, &cancel));
+    }
+    (pictures, found)
+}
+
+#[test]
+fn oracle_pdf_every_pdf_matches_v1() {
+    // Every PDF of the corpus, shared between a few threads: a handle stays on the thread that opened it
+    let engine = engine();
+    let files: Vec<CorpusFile> = manifest().unwrap().into_iter().filter(|f| f.path.ends_with(".pdf")).collect();
+    let next = AtomicUsize::new(0);
+    let results = Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get).min(4);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                // Each worker takes the next file until there are none
+                while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let result = compare_pdf(&engine, file);
+                    results.lock().unwrap().push(result);
+                }
+            });
+        }
+    });
+    let results = results.into_inner().unwrap();
+    let pictures: usize = results.iter().map(|r| r.0).sum();
+    let mut found: Vec<String> = results.into_iter().flat_map(|r| r.1).collect();
+    found.sort();
+    // The files and pictures covered, for the step record
+    println!("{} PDF files, {pictures} pictures compared", files.len());
+    assert_eq!((files.len(), pictures), (PDF_FILES, PDF_PICTURES));
     assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
 }
 
