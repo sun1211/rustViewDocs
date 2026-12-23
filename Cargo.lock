@@ -3456,6 +3456,7 @@ dependencies = [
  "vd-engine",
  "vd-engine-base",
  "vd-formats",
+ "vd-test-support",
 ]
 
 [[package]]

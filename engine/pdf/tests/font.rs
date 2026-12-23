@@ -1574,6 +1574,111 @@ mod font {
         assert!(extent(1400) * 2 > extent(700) * 3);
     }
 
+    // ---- what needs the text layer -----------------------------------------------------------------------
+
+    /// Font (6) and objects of a Type 0 font over the embedded face, glyph ids as character ids, for `used`.
+    fn cid_font(to_unicode: bool, used: &str) -> Vec<(u32, Vec<u8>)> {
+        let glyphs: Vec<(char, u16, u32)> = used.chars().map(|c| (c, glyph(c).0, glyph(c).1)).collect();
+        let map = if to_unicode { "/ToUnicode 10 0 R" } else { "" };
+        // Identity-H: two bytes per glyph
+        let font = format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+LiberationSans /Encoding /Identity-H /DescendantFonts [9 0 R] {map} >>"
+        );
+        let widths: Vec<String> = glyphs.iter().map(|(_, id, w)| format!("{id} [{w}]")).collect();
+        let descendant = format!(
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /ABCDEF+LiberationSans /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 7 0 R /CIDToGIDMap /Identity /DW 600 /W [{}] >>",
+            widths.join(" ")
+        );
+        // The map back from glyph id to character
+        let pairs: Vec<String> =
+            glyphs.iter().map(|(c, id, _)| format!("<{id:04x}> <{:04x}>", u32::from(*c))).collect();
+        let cmap = format!(
+            "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Adobe-Identity-UCS def /CMapType 2 def 1 begincodespacerange <0000> <FFFF> endcodespacerange {} beginbfchar {} endbfchar endcmap",
+            glyphs.len(),
+            pairs.join(" ")
+        );
+        // The descriptor and program are the simple font's
+        let mut objects = embedded_tt(0);
+        objects.retain(|o| o.0 != 6);
+        objects.extend([(6, text(&font)), (9, text(&descendant)), (10, stream("", cmap.as_bytes()))]);
+        objects
+    }
+
+    /// `line` shown with two-byte glyph ids.
+    fn show_ids(line: &str) -> String {
+        let hex: String = line.chars().map(|c| format!("{:04x}", glyph(c).0)).collect();
+        format!("BT /F1 36 Tf 10 60 Td <{hex}> Tj ET")
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-09] honours the text rendering modes: invisible, stroke, and clip"
+    #[test]
+    fn f_pdf_09_honours_the_text_rendering_modes() {
+        // Mode 3 draws nothing but the text stays; mode 1 outlines; mode 7 clips a later fill to the glyphs
+        let draw = |content: &str| drawn(content, "/F1 5 0 R", vec![]);
+        let fill = inked(&draw("BT /F1 80 Tf 20 50 Td (HI) Tj ET"));
+        assert_eq!(inked(&draw("BT /F1 80 Tf 3 Tr 20 50 Td (HI) Tj ET")), 0);
+        let stroke = inked(&draw("BT /F1 80 Tf 1 Tr 1 w 20 50 Td (HI) Tj ET"));
+        assert!(stroke > 200 && stroke < fill, "{stroke} {fill}");
+        // A red fill over the clip shows the glyph shapes
+        let clipped = draw("BT /F1 80 Tf 7 Tr 20 50 Td (HI) Tj ET 1 0 0 rg 0 0 300 150 re f");
+        let red = clipped.rgba.as_chunks::<4>().0.iter().filter(|p| p[..3].iter().any(|&v| v < 250)).count();
+        assert!(red > fill / 2 && red < 300 * 150 / 3, "{red} {fill}");
+        let hidden = opened("BT /F1 80 Tf 3 Tr 20 50 Td (HI) Tj ET", "/F1 5 0 R", vec![]);
+        assert_eq!(hidden.text(None), "HI");
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-11] draws Identity-H text like the simple font and maps it back with /ToUnicode"
+    #[test]
+    fn f_pdf_11_draws_identity_h_like_the_simple_font_and_maps_it_back() {
+        // Glyph ids draw what the character codes draw
+        let h = opened(&show_ids("Hello, World!"), "/F1 6 0 R", cid_font(true, "Helo, Wrd!"));
+        let simple = drawn(&show(36, 10, 60, "Hello, World!"), "/F1 6 0 R", embedded_tt(0));
+        assert!(bitmap(h.as_ref(), 1.0).rgba == simple.rgba);
+        assert_eq!(h.text(None), "Hello, World!");
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-11] recovers text from an embedded TrueType's own cmap when there is no ToUnicode"
+    #[test]
+    fn f_pdf_11_recovers_text_from_the_fonts_own_cmap() {
+        // Glyph ids are mapped back through the face's Unicode table
+        let h = opened(&show_ids("Hello World"), "/F1 6 0 R", cid_font(false, "Helo Wrd"));
+        assert_eq!(h.text(None), "Hello World");
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-11] runs Type 3 glyph procedures, coloured by the current fill colour for d1 glyphs"
+    #[test]
+    fn f_pdf_11_runs_type_3_glyph_procedures_in_the_fill_colour() {
+        // A 500-unit square: at size 100 it is 50 points
+        let font = "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 500 500] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /sq 7 0 R >> /Encoding << /Type /Encoding /Differences [97 /sq] >> /FirstChar 97 /LastChar 97 /Widths [600] /Resources << >> >>";
+        let procedure = stream("", b"600 0 0 0 500 500 d1 0 0 500 500 re f");
+        let h =
+            opened("1 0 0 rg BT /F1 100 Tf 50 40 Td (aa) Tj ET", "/F1 6 0 R", vec![(6, text(font)), (7, procedure)]);
+        let b = bitmap(h.as_ref(), 1.0);
+        let at = |x: usize, y: usize| {
+            let i = ((b.height as usize - y) * b.width as usize + x) * 4;
+            [b.rgba[i], b.rgba[i + 1], b.rgba[i + 2]]
+        };
+        // The second glyph starts one width (60 points) further right
+        assert_eq!((at(75, 65), at(135, 65), at(105, 65)), ([255, 0, 0], [255, 0, 0], [255, 255, 255]));
+        assert_eq!(h.text(None), "");
+    }
+
+    // Ported: $SRC packages/engine-ts/test/pdf-fonts.test.ts "[F-PDF-12] draws the standard 14 families and Symbol / ZapfDingbats through the font pack"
+    #[test]
+    fn f_pdf_12_draws_the_standard_families_through_the_font_pack() {
+        let page = |base: &str, line: &str| {
+            let font = format!("<< /Type /Font /Subtype /Type1 /BaseFont /{base} >>");
+            opened(&show(40, 10, 50, line), "/F1 6 0 R", vec![(6, text(&font))])
+        };
+        // Every family leaves ink
+        let families = ["Helvetica", "Helvetica-Bold", "Times-Roman", "Times-Italic", "Courier"];
+        for base in families.into_iter().chain(["Courier-BoldOblique", "Symbol", "ZapfDingbats"]) {
+            assert!(inked(&bitmap(page(base, "aKq").as_ref(), 1.0)) > 100, "{base}");
+        }
+        // Symbol's own encoding reads a and b as the Greek letters
+        assert_eq!(page("Symbol", "ab").text(None), "\u{3b1}\u{3b2}");
+    }
+
     #[test]
     fn f_pdf_10_a_font_that_cannot_be_read_warns_once_and_the_page_goes_on() {
         // The widths are an object nested past the parser's limit, so loading the font fails (opening does not read them)

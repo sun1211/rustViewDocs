@@ -19,3 +19,4 @@ vd-engine-base = { path = "../base" }
 serde_json.workspace = true
 vd-engine = { path = "../engine" }
 vd-formats = { path = "../../libs/formats" }
+vd-test-support = { path = "../../crates/test-support" }
