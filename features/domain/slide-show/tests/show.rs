@@ -305,7 +305,15 @@ fn quick_clicks_all_count_and_in_order() {
     hold.store(false, Ordering::SeqCst);
     app.k.settle().unwrap();
     assert_eq!((app.at(), begun.load(Ordering::SeqCst)), (Some((3, 0)), 4));
-    // Esc with a click still on its way: the show stays closed
+    // Esc with two clicks still on their way: the show stays closed
+    hold.store(true, Ordering::SeqCst);
+    click(&mut app, CommandRequest::of::<Next>(doc));
+    click(&mut app, CommandRequest::of::<Next>(doc));
+    click(&mut app, CommandRequest::of::<Stop>(doc));
+    hold.store(false, Ordering::SeqCst);
+    app.k.settle().unwrap();
+    assert_eq!(app.at(), None);
+    app.start(ShowStartOptions::default(), true);
     hold.store(true, Ordering::SeqCst);
     click(&mut app, CommandRequest::of::<Next>(doc));
     click(&mut app, CommandRequest::of::<Next>(doc));
@@ -319,6 +327,77 @@ fn quick_clicks_all_count_and_in_order() {
     hold.store(false, Ordering::SeqCst);
     app.k.settle().unwrap();
     assert_eq!(app.at(), Some((0, 0)));
+}
+
+#[test]
+fn many_quick_moves_end_where_they_would_one_by_one() {
+    let mut app = App::with(plain(9));
+    app.start(ShowStartOptions::default(), true);
+    // Two at a time with the engine would swap places sooner or later
+    for _ in 0..40 {
+        let moves = [
+            CommandRequest::of::<GoTo>(GoToParams { doc: app.doc, slide: 6 }),
+            CommandRequest::of::<Next>(app.doc),
+            CommandRequest::of::<GoTo>(GoToParams { doc: app.doc, slide: 2 }),
+            CommandRequest::of::<Next>(app.doc),
+        ];
+        for request in moves {
+            app.k.kernel.inbox().post(request, Origin::Ui);
+        }
+        app.k.settle().unwrap();
+        assert_eq!(app.at(), Some((3, 0)));
+    }
+}
+
+#[test]
+fn the_show_remembers_when_it_and_its_step_began() {
+    let mut app = App::with(plain(3));
+    app.start(ShowStartOptions::default(), true);
+    let begin = app.running().unwrap();
+    app.advance(5000);
+    app.next();
+    let now = app.running().unwrap();
+    // For the presenter's clock, and for the frames
+    assert_eq!((now.started_at, now.step_at), (begin.started_at, begin.step_at + Duration::from_secs(5)));
+}
+
+#[test]
+fn a_slow_engine_gets_no_pause_and_a_click_no_old_frame() {
+    let clock: Arc<Mutex<Option<Arc<vd_platform::fake::FakeClock>>>> = Arc::default();
+    let (slow, times) = (clock.clone(), Arc::new(Mutex::new(Vec::new())));
+    let (seen, hold) = (times.clone(), Arc::new(AtomicBool::new(false)));
+    let gate = hold.clone();
+    let mut app = App::with(move || {
+        let (slow, seen, gate) = (slow.clone(), seen.clone(), gate.clone());
+        let frame = move |time| {
+            seen.lock().unwrap().push(time);
+            // Each frame takes 30 ms
+            if let Some(clock) = &*slow.lock().unwrap() {
+                clock.advance(Duration::from_millis(30));
+            }
+            while gate.load(Ordering::SeqCst) {
+                std::thread::yield_now();
+            }
+            Ok(())
+        };
+        FakeSlides::new(3, &[], &[]).timed(0, 100.0, None).timed(1, 100.0, None).on_frame(frame).open()
+    });
+    app.start(ShowStartOptions::default(), true);
+    *clock.lock().unwrap() = Some(app.k.platform.clock.clone());
+    // One follows the other without the clock being moved by anybody else
+    app.stage(1.0).unwrap();
+    assert_eq!(*times.lock().unwrap(), [0.0, 30.0, 60.0, 90.0, 120.0]);
+    // A click while a frame is drawn: that frame is given up, and those of the next slide come
+    hold.store(true, Ordering::SeqCst);
+    app.k.kernel.dispatch(CommandRequest::of::<Stage>(StageParams { doc: app.doc, scale: 2.0 }), Origin::Ui).unwrap();
+    while times.lock().unwrap().len() < 6 {
+        std::thread::yield_now();
+    }
+    app.k.kernel.dispatch(CommandRequest::of::<Next>(app.doc), Origin::Ui).unwrap();
+    hold.store(false, Ordering::SeqCst);
+    app.k.settle().unwrap();
+    assert_eq!((app.at(), app.frame()), (Some((1, 0)), Some(1440)));
+    assert_eq!(times.lock().unwrap()[6..], [0.0, 30.0, 60.0, 90.0, 120.0]);
 }
 
 #[test]
