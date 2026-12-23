@@ -107,6 +107,22 @@ fn painter_a_checkerboard_reads_back_pixel_by_pixel_at_every_display_scale() {
 }
 
 #[test]
+fn painter_a_corner_between_two_pixels_goes_to_the_nearest_one() {
+    let texel = bitmap(3, 2, checker);
+    let mut h = harness(vec2(100.0, 100.0), 1.5, None, move |ui, rect: &mut Option<Rect>| {
+        let texture = upload(ui.ctx(), "test", &texel).unwrap();
+        // 15.45 and 11.4 pixels; the size is that of the bitmap
+        *rect = Some(exact_rect(&texture, pos2(10.3, 7.6), 1.5));
+    });
+    h.step();
+    let rect = h.state().unwrap();
+    // Back in device pixels
+    assert!(
+        (rect.min * 1.5 - pos2(15.0, 11.0)).length() < 0.001 && (rect.size() * 1.5 - vec2(3.0, 2.0)).length() < 0.001
+    );
+}
+
+#[test]
 fn painter_a_bitmap_that_egui_would_stop_the_program_for_is_refused() {
     let mut h = harness(vec2(100.0, 100.0), 1.0, Vec::new(), |ui, taken: &mut Vec<bool>| {
         let side = u32::try_from(ui.input(|input| input.max_texture_side)).unwrap();
@@ -124,7 +140,7 @@ fn painter_a_bitmap_that_egui_would_stop_the_program_for_is_refused() {
 
 #[test]
 fn painter_a_half_transparent_bitmap_is_mixed_with_what_is_below() {
-    let half = bitmap(40, 40, |_, _| [255, 0, 0, 128]);
+    let half = bitmap(40, 40, |_, _| [100, 0, 0, 128]);
     let mut h = harness(vec2(100.0, 100.0), 1.0, None, move |ui, slot| {
         // A white page below the bitmap
         ui.painter().rect_filled(ui.ctx().content_rect(), CornerRadius::ZERO, Color32::WHITE);
@@ -132,9 +148,9 @@ fn painter_a_half_transparent_bitmap_is_mixed_with_what_is_below() {
         let rect = exact_rect(texture, pos2(10.0, 10.0), 1.0);
         paint_picture(ui.painter(), Picture { texture, rect }, CornerRadius::ZERO);
     });
-    // Straight alpha: half red over white is full red with half of the other two
+    // Straight alpha: half of a dark red and half of the white below it
     let [r, g, b, _] = h.render().unwrap().get_pixel(30, 30).0;
-    assert!(r >= 254 && g.abs_diff(127) <= 1 && b.abs_diff(127) <= 1, "{r} {g} {b}");
+    assert!(r.abs_diff(177) <= 1 && g.abs_diff(127) <= 1 && b.abs_diff(127) <= 1, "{r} {g} {b}");
 }
 
 #[test]
@@ -177,9 +193,14 @@ fn layout(count: usize, zoom: f64) -> PagedLayout {
 }
 
 fn list(count: usize, look: Look) -> Harness<'static, Pages> {
+    list_at(count, look, 1.0)
+}
+
+/// The same on a display of another scale.
+fn list_at(count: usize, look: Look, scale: f32) -> Harness<'static, Pages> {
     // Nothing is asked for at first
     let pages = Pages { layout: layout(count, 1.0), request: None, shown: None, drawn: Vec::new() };
-    harness(vec2(900.0, 700.0), 1.0, pages, move |ui, pages| {
+    harness(vec2(900.0, 700.0), scale, pages, move |ui, pages| {
         pages.drawn.clear();
         let list = PagedList { document: "doc", layout: &pages.layout, request: pages.request };
         pages.shown = Some(render_paged_list(ui, look, &list, &mut |_, page| pages.drawn.push(*page)));
@@ -237,6 +258,19 @@ fn paged_every_page_lies_on_whole_pixels_also_far_down_a_long_document() {
         assert!((pair[1].rect.min.y - pair[0].rect.min.y - 1139.0).abs() < 0.01, "{drawn:?}");
     }
     assert!(drawn.iter().all(|page| page.rect.min.y.fract().abs() < 0.001 && page.rect.min.x.fract().abs() < 0.001));
+}
+
+#[test]
+fn paged_every_page_lies_on_whole_pixels_at_one_and_a_half() {
+    let mut h = list_at(10, LIGHT, 1.5);
+    go(&mut h, 3, 1, None, false);
+    // A page and a gap are 1708.5 pixels here, so every second page would start between two of them
+    assert!(h.state().drawn.len() > 1);
+    for page in &h.state().drawn {
+        // Corner in device pixels
+        let pixels = page.rect.min * 1.5;
+        assert!((pixels - pixels.round()).length() < 0.01, "{page:?}");
+    }
 }
 
 #[test]
