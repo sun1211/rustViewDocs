@@ -307,6 +307,25 @@ fn the_exit_of_an_older_engine_changes_nothing() {
 }
 
 #[test]
+fn an_engine_that_ended_before_its_start_was_reported_is_not_ready() {
+    let mut s = Setup::over(plain());
+    s.start();
+    // Two exits at the same moment: the second restart waits for 500 ms
+    for generation in [1, 2] {
+        let ended = json!({ "generation": generation, "at_ms": 0 });
+        s.kernel.kernel.inbox().post(CommandRequest::named("engine.exited", ended), Origin::EngineExit);
+        s.kernel.settle().unwrap();
+    }
+    assert_eq!(s.status(), EngineStatus::Restarting { attempt: 2 });
+    // The report of the second start comes only now
+    let started = json!({ "generation": 2, "ended": null });
+    s.kernel.kernel.inbox().post(CommandRequest::named("engine.started", started), Origin::Job);
+    s.kernel.settle().unwrap();
+    assert_eq!(s.status(), EngineStatus::Restarting { attempt: 2 });
+    assert_eq!(s.restarted.all().len(), 1);
+}
+
+#[test]
 fn only_the_supervisor_starts_and_reports_the_engine() {
     let host = plain();
     let mut s = Setup::over(host.clone());
