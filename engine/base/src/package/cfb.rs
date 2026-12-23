@@ -208,6 +208,12 @@ impl CompoundFile {
         Ok(out)
     }
 
+    /// Bytes of the whole file. A stream may claim more: what is missing reads as zero.
+    #[must_use]
+    pub fn file_size(&self) -> usize {
+        self.bytes.len()
+    }
+
     /// Stream names (entries that are streams), in directory order.
     pub fn names(&self) -> impl Iterator<Item = &str> {
         // Storages and the root are not listed

@@ -449,8 +449,8 @@ struct Unit {
     at: u32,
 }
 
-/// Walks the piece table: compressed pieces are cp1252 at half the offset, others UTF-16.
-fn characters(word: &[u8], table: &[u8]) -> Result<Vec<Unit>, EngineError> {
+/// Walks the piece table: compressed pieces are cp1252 at half the offset, others UTF-16. Gives at most `max` characters.
+fn characters(word: &[u8], table: &[u8], max: usize) -> Result<Vec<Unit>, EngineError> {
     // Character count of the body text
     let total = u32_at(word, 0x4c);
     let (start, length) = (offset(u32_at(word, 0x1a2)), offset(u32_at(word, 0x1a6)));
@@ -468,7 +468,7 @@ fn characters(word: &[u8], table: &[u8]) -> Result<Vec<Unit>, EngineError> {
     let plc = at.saturating_add(5);
     let pieces = size.saturating_sub(4) / 12;
     let mut out = Vec::new();
-    let most = total.min(MAX_CHARS) as usize;
+    let most = (total.min(MAX_CHARS) as usize).min(max);
     let position = |i: usize| plc.saturating_add(i.saturating_mul(4));
     for i in 0..pieces {
         // Each piece maps a character range to file offsets
@@ -733,7 +733,9 @@ pub fn read_doc(cf: &CompoundFile, password: Option<&str>) -> Result<WordModel, 
     // Decrypted streams and the text of the piece table
     let files = streams(cf, password)?;
     let (word, table) = (files.word.as_slice(), files.table.as_slice());
-    let text = characters(word, table)?;
+    // A character takes a byte at least. Pieces that name the same bytes again and again, or bytes that a stream only
+    // claims to have, would make millions of characters out of a few kilobytes
+    let text = characters(word, table, cf.file_size())?;
     // Positions in the header of the document: the bin tables, the style sheet and the font table
     let mut builder = Builder {
         characters: fkp_runs(word, table, u32_at(word, 0xfa), u32_at(word, 0xfe), false),
