@@ -105,6 +105,7 @@ Work can start without the answers; the last column is what happens until then. 
 | Id | Difference | Approved by / date |
 |---|---|---|
 | L1 | A rotating log file (`viewdocs.log`, `.1`, `.2`, 1 MiB each) in the data folder. `$SRC` writes log lines to stderr only | owner, 2026-12-22 (P4-06) |
+| L2 | `/W2` of a vertical PDF font is read as `w1 vx vy` (ISO 32000-2 §9.7.4.3). `$SRC` swaps `vx` and `vy`, which moves glyphs with their own metrics to the wrong place | owner, 2026-12-23 (P3-02) |
 
 Candidates waiting for the owner. Each blocks the step named: that step cannot close until the owner decides
 (WORKFLOW §1, "stop early").
