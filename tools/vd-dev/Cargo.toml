@@ -5,5 +5,19 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[dependencies]
+vd-contracts = { path = "../../crates/contracts" }
+vd-engine = { path = "../../engine/engine" }
+vd-engine-base = { path = "../../engine/base" }
+vd-formats = { path = "../../libs/formats" }
+vd-grid-view = { path = "../../libs/grid-view" }
+vd-platform = { path = "../../crates/platform" }
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+vd-test-support = { path = "../../crates/test-support" }
+
 [lints]
 workspace = true

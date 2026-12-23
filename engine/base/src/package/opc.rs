@@ -2,7 +2,7 @@
 //! Read-only.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use vd_contracts::{EngineError, OpenLimits};
 use vd_doc_rules::lru::LruCache;
@@ -125,10 +125,32 @@ fn decode_utf8(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes)).into_owned()
 }
 
-/// The cache of inflated media parts, within the total limit.
-fn media_cache(limits: OpenLimits) -> LruCache<Arc<[u8]>> {
-    let size_of: fn(&Arc<[u8]>) -> u64 = |bytes| bytes.len() as u64;
-    LruCache::new(MEDIA_BUDGET_BYTES.min(limits.max_total_bytes), size_of)
+/// The inflated media parts of one package. The engine holds on to it while the document is open, to give them back when
+/// the app goes idle.
+pub struct Media(Mutex<LruCache<Arc<[u8]>>>);
+
+impl Media {
+    /// An empty cache within the total limit.
+    fn new(limits: OpenLimits) -> Arc<Self> {
+        let size_of: fn(&Arc<[u8]>) -> u64 = |bytes| bytes.len() as u64;
+        Arc::new(Self(Mutex::new(LruCache::new(MEDIA_BUDGET_BYTES.min(limits.max_total_bytes), size_of))))
+    }
+
+    fn cache(&self) -> std::sync::MutexGuard<'_, LruCache<Arc<[u8]>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Drops the kept parts (the window is hidden or idle). What a document still refers to stays alive.
+    pub fn release(&self) {
+        // Nothing is pinned in this cache, so this gives every byte back
+        self.cache().trim_to(0.0);
+    }
+
+    /// Bytes kept now.
+    #[must_use]
+    pub fn bytes(&self) -> u64 {
+        self.cache().bytes()
+    }
 }
 
 /// An open package. Nothing is inflated until a part is asked for.
@@ -141,11 +163,11 @@ pub struct OpcPackage {
     lower: HashMap<String, usize>,
     xml_cache: HashMap<usize, Arc<XNode>>,
     /// A picture shown by many slides is read from the ZIP once, so it is always the same allocation.
-    media: LruCache<Arc<[u8]>>,
+    media: Arc<Media>,
 }
 
 impl OpcPackage {
-    /// A second handle on the same bytes and limits, with its own caches.
+    /// A second handle on the same bytes, limits and media, with its own cache of parsed parts.
     #[must_use]
     pub fn fork(&self) -> Self {
         // The directory is copied; parts are inflated again only when this handle asks for them
@@ -156,7 +178,7 @@ impl OpcPackage {
             entries: self.entries.clone(),
             lower: self.lower.clone(),
             xml_cache: HashMap::new(),
-            media: media_cache(self.limits),
+            media: self.media.clone(),
         }
     }
 
@@ -168,7 +190,7 @@ impl OpcPackage {
     pub fn open(zip: Vec<u8>, limits: OpenLimits) -> Result<Self, EngineError> {
         // Every limit is checked here, before anything is inflated
         // The media budget never exceeds what the package may hold in total
-        let media = media_cache(limits);
+        let media = Media::new(limits);
         let mut package = Self {
             zip: Arc::new(zip),
             limits,
@@ -289,7 +311,7 @@ impl OpcPackage {
         let Some(entry) = self.entries.get(index) else { return Ok(None) };
         // A media part read before is answered from memory
         let media = is_media_part(&entry.name);
-        if media && let Some(kept) = self.media.get(&entry.name) {
+        if media && let Some(kept) = self.media.cache().get(&entry.name) {
             return Ok(Some(Arc::clone(kept)));
         }
         // `fflate` reads a name without the UTF-8 flag as Latin-1, so `$SRC` never finds such a non-ASCII part
@@ -303,7 +325,7 @@ impl OpcPackage {
             return Err(limit("maxPartBytes", Some(len), Some(max)));
         }
         if media {
-            self.media.set(&entry.name, Arc::clone(&out));
+            self.media.cache().set(&entry.name, Arc::clone(&out));
         }
         Ok(Some(out))
     }
@@ -425,16 +447,10 @@ impl OpcPackage {
         Ok(self.rels(part)?.into_iter().filter(|r| r.kind == kind).collect())
     }
 
-    /// Drops the kept media parts (the window is hidden or idle). What a document still refers to stays alive.
-    pub fn release_media(&mut self) {
-        // Nothing is pinned in this cache, so this gives every byte back
-        self.media.trim_to(0.0);
-    }
-
-    /// Bytes of inflated media kept now.
+    /// The kept media parts, for as long as this package or a fork of it lives.
     #[must_use]
-    pub fn media_bytes(&self) -> u64 {
-        self.media.bytes()
+    pub fn media(&self) -> &Arc<Media> {
+        &self.media
     }
 }
 

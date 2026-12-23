@@ -22,7 +22,7 @@ use vd_engine_base::crypto::ooxml::decrypt_ooxml;
 use vd_engine_base::fonts::db::FontDb;
 use vd_engine_base::image::PictureCache;
 use vd_engine_base::package::cfb::CompoundFile;
-use vd_engine_base::package::opc::OpcPackage;
+use vd_engine_base::package::opc::{Media, OpcPackage};
 use vd_engine_base::scene::{DEFAULT_PICTURE_BYTES, ImageCache};
 use vd_engine_design::{DesignDeps, open_design};
 use vd_engine_office::formats::doc::read_doc;
@@ -79,8 +79,8 @@ pub struct RustEngine {
     capabilities: EngineCapabilities,
     fonts: RwLock<Fonts>,
     pictures: Arc<Mutex<PictureCache>>,
-    /// The packages of open decks, which keep inflated media until released.
-    packages: Mutex<Vec<Weak<Mutex<OpcPackage>>>>,
+    /// The inflated pictures the packages of open documents keep until released.
+    media: Mutex<Vec<Weak<Media>>>,
 }
 
 impl Default for RustEngine {
@@ -98,17 +98,24 @@ impl RustEngine {
             capabilities: finished_formats(),
             fonts: RwLock::default(),
             pictures: Arc::new(Mutex::new(PictureCache::new(DEFAULT_PICTURE_BYTES))),
-            packages: Mutex::default(),
+            media: Mutex::default(),
         }
     }
 
-    /// Bytes of inflated media the open decks hold now: a probe for tests and the soak run.
+    /// Bytes of inflated media the open documents hold now: a probe for tests and the soak run.
     #[must_use]
     pub fn media_bytes(&self) -> u64 {
         // The sum over the packages of the documents still open
-        let packages = self.packages.lock().unwrap_or_else(PoisonError::into_inner);
-        let open = packages.iter().filter_map(Weak::upgrade);
-        open.map(|p| p.lock().unwrap_or_else(PoisonError::into_inner).media_bytes()).fold(0, u64::saturating_add)
+        let media = self.media.lock().unwrap_or_else(PoisonError::into_inner);
+        media.iter().filter_map(Weak::upgrade).map(|media| media.bytes()).fold(0, u64::saturating_add)
+    }
+
+    /// Remembers the kept pictures of a document that is open now.
+    fn track(&self, opened: Weak<Media>) {
+        let mut media = self.media.lock().unwrap_or_else(PoisonError::into_inner);
+        // Closed documents are forgotten as new ones arrive
+        media.retain(|media| media.strong_count() > 0);
+        media.push(opened);
     }
 
     /// Bytes of decoded pictures the engine holds now: a probe for tests and the soak run.
@@ -196,11 +203,8 @@ impl DocumentEngine for RustEngine {
                 max_search_results: request.limits.max_search_results,
                 encrypted,
             };
-            let (handle, package) = open_slides(OpcPackage::open(bytes, request.limits)?, deps)?;
-            let mut packages = self.packages.lock().unwrap_or_else(PoisonError::into_inner);
-            // Closed documents are forgotten as new ones arrive
-            packages.retain(|p| p.strong_count() > 0);
-            packages.push(package);
+            let (handle, media) = open_slides(OpcPackage::open(bytes, request.limits)?, deps)?;
+            self.track(media);
             return Ok(EngineDocument::Slides(handle));
         }
         if let Some((DocumentKind::Pdf, _)) = self.supported(&detection) {
@@ -232,10 +236,20 @@ impl DocumentEngine for RustEngine {
         if let Some((DocumentKind::Sheet, format)) = self.supported(&detection) {
             let password = request.password.as_ref().map(|p| p.expose());
             let open = SheetOpen { limits: request.limits, password, encrypted, now: request.today };
-            return Ok(EngineDocument::Sheet(open_sheet(format, bytes, open)?));
+            let (handle, media) = open_sheet(format, bytes, open)?;
+            media.into_iter().for_each(|media| self.track(media));
+            return Ok(EngineDocument::Sheet(handle));
         }
+        // Everything that is left is read as Word text, or refused
         let model = match self.supported(&detection) {
-            Some((DocumentKind::Word, "docx")) => read_docx(OpcPackage::open(bytes, request.limits)?, &request.limits)?,
+            Some((DocumentKind::Word, "docx")) => {
+                let package = OpcPackage::open(bytes, request.limits)?;
+                let media = Arc::downgrade(package.media());
+                let model = read_docx(package, &request.limits)?;
+                // Drawings of an open document read their pictures later
+                self.track(media);
+                model
+            }
             Some((DocumentKind::Word, "odt")) => read_odt(&mut OpcPackage::open(bytes, request.limits)?)?,
             Some((DocumentKind::Word, "doc")) => {
                 let cf = CompoundFile::parse(bytes, request.limits.max_part_bytes)?;
@@ -265,22 +279,25 @@ impl DocumentEngine for RustEngine {
     /// Documents opened from now on see the added faces; ones already open keep the set they were laid out with.
     fn register_fonts(&self, fonts: &[FontFile]) -> Result<(), EngineError> {
         let mut held = self.fonts.write().unwrap_or_else(PoisonError::into_inner);
-        held.files.extend_from_slice(fonts);
         // One database over everything, not a layer on the old one: a layer answers only for its own family names, so
         // substitutes (Calibri by Carlito) would be lost
         let mut db = FontDb::new();
         db.add(&held.files);
+        for font in fonts {
+            // Kept once for each id, and only when it can be read: every later call reads the kept ones again
+            if db.add(std::slice::from_ref(font)) == 1 {
+                held.files.push(font.clone());
+            }
+        }
         held.db = Arc::new(db);
         Ok(())
     }
 
     fn release_memory(&self) {
         self.pictures.lock().unwrap_or_else(PoisonError::into_inner).clear();
-        // The media bytes open decks kept go too; they are read again when needed
-        let mut packages = self.packages.lock().unwrap_or_else(PoisonError::into_inner);
-        packages.retain(|p| p.strong_count() > 0);
-        for package in packages.iter().filter_map(Weak::upgrade) {
-            package.lock().unwrap_or_else(PoisonError::into_inner).release_media();
-        }
+        // The media bytes open documents kept go too; they are read again when needed
+        let mut media = self.media.lock().unwrap_or_else(PoisonError::into_inner);
+        media.retain(|media| media.strong_count() > 0);
+        media.iter().filter_map(Weak::upgrade).for_each(|media| media.release());
     }
 }
