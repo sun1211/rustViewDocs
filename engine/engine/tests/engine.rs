@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 use vd_contracts::{
     AreaRenderRequest, CancelToken, CellRange, CellView, CivilDateTime, DocumentEngine, EngineDocument, EngineError,
-    EngineOpenRequest, FindOptions, FontFile, OpenLimits, PageRenderRequest, PdfHandle, RectPt, Secret, SheetHandle,
-    ShowStartOptions, SlideRenderRequest, SlidesHandle, WordHandle,
+    EngineOpenRequest, FindOptions, FontFile, OpenLimits, PageRenderRequest, PagedHandle, PdfHandle, RectPt, Secret,
+    SheetHandle, ShowStartOptions, SlideRenderRequest, SlidesHandle, WordHandle,
 };
 use vd_engine::RustEngine;
 use vd_formats::{LimitsProfile, limits_for};
@@ -664,8 +664,9 @@ fn oracle_sheet_recalculated_cells_match_v1() {
 /// Vector files of the corpus: those the export opened and those it refused.
 const VECTOR_FILES: (usize, usize) = (249, 17);
 
-/// What differs between one vector file here and in the export, with whether it opened and the pictures compared.
-fn compare_vector(engine: &RustEngine, file: &CorpusFile) -> (usize, bool, Vec<String>) {
+/// What differs between one vector or design file here and in the export, with whether it opened and the pictures
+/// compared.
+fn compare_paged(engine: &RustEngine, file: &CorpusFile) -> (usize, bool, Vec<String>) {
     let oracle = Oracle::of(file);
     let recorded = oracle.json("info.json").unwrap();
     let bytes = file.bytes().unwrap();
@@ -686,9 +687,10 @@ fn compare_vector(engine: &RustEngine, file: &CorpusFile) -> (usize, bool, Vec<S
         return (0, false, out);
     }
     // Opened in v1.0, so it must open here
-    let handle = match opened {
-        Ok(EngineDocument::Vector(handle)) => handle,
-        other => return (0, false, vec![format!("{}: not opened as vector art: {:?}", file.path, other.err())]),
+    let (kind, handle): (&str, Box<dyn PagedHandle>) = match opened {
+        Ok(EngineDocument::Vector(handle)) => ("vector", handle),
+        Ok(EngineDocument::Design(handle)) => ("design", handle),
+        other => return (0, false, vec![format!("{}: not opened as art: {:?}", file.path, other.err())]),
     };
     let mut check = |what: &str, got: Value| {
         for d in differences(&oracle.json(what).unwrap(), &got) {
@@ -700,7 +702,7 @@ fn compare_vector(engine: &RustEngine, file: &CorpusFile) -> (usize, bool, Vec<S
     // One size per artboard, as the export lists them
     let sizes: Vec<Value> = (0..count.min(1000)).map(|i| json!(handle.page_size(i).unwrap())).collect();
     let mut info = json!({
-        "kind": "vector",
+        "kind": kind,
         "count": count,
         "sizes": sizes,
         "info": handle.info(),
@@ -769,12 +771,11 @@ fn compare_vector(engine: &RustEngine, file: &CorpusFile) -> (usize, bool, Vec<S
     (pictures, true, out)
 }
 
-#[test]
-fn oracle_vector_every_vector_file_matches_v1() {
-    // Every vector file of the corpus, shared between a few threads: a handle stays on the thread that opened it
+/// Compares each file with the export, shared between a few threads: a handle stays on the thread that opened it.
+/// Returns the pictures compared, the files opened and what differs.
+fn compare_all(files: &[CorpusFile]) -> (usize, usize, Vec<String>) {
+    // One engine for all
     let engine = engine();
-    let ends = |p: &str| p.ends_with(".vectorcraft") || p.ends_with(".drawcraft");
-    let files: Vec<CorpusFile> = manifest().unwrap().into_iter().filter(|f| ends(&f.path)).collect();
     let next = AtomicUsize::new(0);
     let results = Mutex::new(Vec::new());
     let workers = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get).min(4);
@@ -783,21 +784,48 @@ fn oracle_vector_every_vector_file_matches_v1() {
             scope.spawn(|| {
                 // Each worker takes the next file until there are none
                 while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let result = compare_vector(&engine, file);
+                    let result = compare_paged(&engine, file);
                     results.lock().unwrap().push(result);
                 }
             });
         }
     });
+    // Totals over the files, differences in file order
     let results = results.into_inner().unwrap();
     let pictures: usize = results.iter().map(|r| r.0).sum();
     let opened = results.iter().filter(|r| r.1).count();
     let mut found: Vec<String> = results.into_iter().flat_map(|r| r.2).collect();
     found.sort();
+    (pictures, opened, found)
+}
+
+#[test]
+fn oracle_vector_every_vector_file_matches_v1() {
+    // Every vector file of the corpus
+    let ends = |p: &str| p.ends_with(".vectorcraft") || p.ends_with(".drawcraft");
+    let files: Vec<CorpusFile> = manifest().unwrap().into_iter().filter(|f| ends(&f.path)).collect();
+    let (pictures, opened, found) = compare_all(&files);
     // The files and pictures covered, for the step record
     println!("{} vector files, {opened} opened, {pictures} pictures compared", files.len());
     assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
     assert_eq!((opened, files.len() - opened), VECTOR_FILES);
+}
+
+/// `FigCraft` files of the corpus (those the export opened and those it refused), and the Figma files not read yet.
+const DESIGN_FILES: (usize, usize) = (191, 15);
+const FIGMA_FILES: usize = 28;
+
+#[test]
+fn oracle_design_every_figcraft_file_matches_v1() {
+    // Every FigCraft file; the Figma files are only counted
+    let all = manifest().unwrap();
+    let files: Vec<CorpusFile> = all.iter().filter(|f| f.path.ends_with(".figcraft")).cloned().collect();
+    let figma = all.iter().filter(|f| f.path.ends_with(".fig")).count();
+    let (pictures, opened, found) = compare_all(&files);
+    // The files and pictures covered, for the step record
+    println!("{} FigCraft files, {opened} opened, {pictures} pictures compared, {figma} .fig left out", files.len());
+    assert!(found.is_empty(), "{} differences\n{}", found.len(), found.join("\n"));
+    assert_eq!(((opened, files.len() - opened), figma), (DESIGN_FILES, FIGMA_FILES));
 }
 
 #[test]
@@ -810,8 +838,8 @@ fn engine_refuses_formats_without_a_reader() {
         if word_files().iter().chain(&slide_files()).chain(&sheet_files()).any(|w| w.path == file.path) {
             continue;
         }
-        // PDF and vector art have readers now; their own tests cover them
-        if [".pdf", ".vectorcraft", ".drawcraft"].iter().any(|e| file.path.ends_with(e)) {
+        // PDF, vector art and FigCraft have readers now; their own tests cover them
+        if [".pdf", ".vectorcraft", ".drawcraft", ".figcraft"].iter().any(|e| file.path.ends_with(e)) {
             continue;
         }
         let bytes = file.bytes().unwrap();
@@ -825,10 +853,14 @@ fn engine_refuses_formats_without_a_reader() {
             _ => false,
         };
         assert!(refused, "{}", file.path);
-        assert_eq!(engine.detect(&bytes, file.file_name()), None, "{}", file.path);
+        // A damaged archive named for a design goes to the FigCraft reader, which names the damage
+        let found = engine.detect(&bytes, file.file_name()).map(|d| d.format);
+        let expected = (file.path == "design/a-0d02d842.fig").then(|| "figcraft".to_owned());
+        assert_eq!(found, expected, "{}", file.path);
         seen += 1;
     }
-    assert!(seen > 100, "{seen}");
+    // What is left without a reader, the 28 Figma files among it
+    assert_eq!(seen, 79);
 }
 
 #[test]
@@ -840,7 +872,7 @@ fn engine_names_the_format_it_cannot_read() {
         other => panic!("{other:?}", other = other.map(|_| ())),
     };
     // Recognised, unrecognised and empty-container files
-    assert_eq!(error("a.figcraft", b"{\"format\":\"figcraft\"}"), ("figcraft".to_owned(), false));
+    assert_eq!(error("a.fig", b"fig-kiwi\x0f\0\0\0"), ("fig".to_owned(), false));
     assert_eq!(error("a.bin", &[0, 1, 2, 3]), ("unknown".to_owned(), false));
     assert_eq!(error("a.zip", b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0"), ("zip".to_owned(), false));
     // An old binary container says that converting the file would help

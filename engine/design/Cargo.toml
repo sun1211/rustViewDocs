@@ -17,6 +17,7 @@ vd-engine-pdf = { path = "../pdf" }
 vd-engine-vector = { path = "../vector" }
 
 [dev-dependencies]
+miniz_oxide.workspace = true
 serde_json.workspace = true
 vd-engine = { path = "../engine" }
 vd-formats = { path = "../../libs/formats" }
