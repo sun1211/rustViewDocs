@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use vd_contracts::{
-    DocId, DocumentClosed, DocumentKind, DocumentOpened, EngineCapabilities, EngineDocument, EngineError,
-    EngineOpenRequest, EngineRestarted, ErrorParam, KindCapabilities, OpenDocument, OpenDocuments, OpenLimits, Origin,
-    PaperTheme, PdfView, RecentFiles, Warning, WarningCode, WordMode, WordView,
+    DocId, DocumentClosed, DocumentKind, DocumentOpened, DocumentRevised, EngineCapabilities, EngineDocument,
+    EngineError, EngineOpenRequest, EngineRestarted, ErrorParam, KindCapabilities, OpenDocument, OpenDocuments,
+    OpenLimits, Origin, PaperTheme, PdfView, RecentFiles, Warning, WarningCode, WordMode, WordView,
 };
 use vd_engine::RustEngine;
 use vd_feature_documents::{
@@ -95,6 +95,7 @@ struct Setup {
     engine: Arc<FakeEngine>,
     opened: Recorded<DocumentOpened>,
     closed: Recorded<DocumentClosed>,
+    revised: Recorded<DocumentRevised>,
 }
 
 /// Stands for the features that send events and refreshes to this one.
@@ -153,12 +154,12 @@ impl Setup {
         let documents = DocumentsFeature::new(limits);
         let changes = documents.changes();
         let mut builder = TestKernelBuilder::default().platform(platform).engine(engine.clone());
-        let (opened, closed) = (builder.record(), builder.record());
+        let (opened, closed, revised) = (builder.record(), builder.record(), builder.record());
         let builder = builder.feature(documents).feature(InteractionFeature).feature(SettingsFeature);
         let k = builder.feature(RecentsFeature).feature(Other).build().unwrap();
         // As the composition root does
         changes.report_to(k.kernel.inbox());
-        Self { k, engine, opened, closed }
+        Self { k, engine, opened, closed, revised }
     }
 
     fn new() -> Self {
@@ -785,6 +786,8 @@ fn a_warning_found_by_layout_is_a_late_one() {
     // Asking again changes nothing: it is the same object
     refresh(&mut s, None, false);
     assert!(Arc::ptr_eq(&second, &s.only()));
+    // More warnings do not make a layout old
+    assert!(s.revised.all().is_empty());
 }
 
 // Ported: $SRC packages/core/test/services/memory.test.ts "[F-VIEWER-16] a warning the open dialog already listed is not late, and a document with none stays quiet"
@@ -855,6 +858,9 @@ fn a_refresh_shows_the_view_and_counts_the_revision() {
     assert_eq!((s.only().view, s.only().revision), (Some(view), 1));
     refresh(&mut s, None, true);
     assert_eq!((s.only().view, s.only().revision), (Some(view), 2));
+    // Counts alone make nothing stale; each revision is told once
+    refresh(&mut s, None, false);
+    assert_eq!((s.only().revision, s.revised.all()), (2, vec![DocumentRevised(s.id(0)); 2]));
     // One that is gone cannot be asked
     let doc = DocId(999);
     let asked = s.k.run(CommandRequest::of::<AskRefresh>(RefreshParams { doc, view: None, is_stale: true })).unwrap();
@@ -951,6 +957,16 @@ fn nothing_that_can_be_read_holds_a_path() {
     let token = read.slice::<RecentFiles>().unwrap().0[0].source_id.clone();
     s.run(CommandRequest::named("recents.open", json!(token))).unwrap();
     assert_eq!(s.reads().last().map(String::as_str), Some(WORD));
+}
+
+#[test]
+fn a_file_is_shown_by_its_name_before_it_was_looked_at() {
+    let mut s = Setup::new();
+    // The command alone: the job that looks at the file has not been heard of yet
+    let open = CommandRequest::of::<Open>(OpenParams { paths: vec![WORD.into()] });
+    s.k.kernel.dispatch(open, Origin::Ui).unwrap();
+    let names: Vec<String> = s.state().opening.into_iter().map(|opening| opening.file_name).collect();
+    assert_eq!(names, ["a.docx"]);
 }
 
 #[test]
