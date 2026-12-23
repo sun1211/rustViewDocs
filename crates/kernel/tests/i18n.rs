@@ -66,6 +66,10 @@ mod i18n {
                 let text = std::fs::read_to_string(&path).unwrap();
                 // A plain text search is enough: keys are written as literals
                 for (at, _) in text.match_indices("t(\"") {
+                    // The function itself, not another one whose name ends in `t`
+                    if text[..at].ends_with(|before: char| before.is_alphanumeric() || before == '_') {
+                        continue;
+                    }
                     let key = text[at + 3..].split('"').next().unwrap();
                     if ["ui.", "viewer.", "error.", "warning."].iter().any(|p| key.starts_with(p)) {
                         found.push(key.to_owned());
