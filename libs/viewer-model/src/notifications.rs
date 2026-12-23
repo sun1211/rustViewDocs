@@ -1,10 +1,14 @@
 //! Notification rules (`$SRC` `notifications/notifications.ts`): levels, durations, repeat folding and the cap.
 //! The UI owns timers and drawing.
 
+use serde::{Deserialize, Serialize};
+
 /// How serious a notification is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum NotificationLevel {
     Success,
+    #[default]
     Info,
     Warning,
     Error,

@@ -1,5 +1,6 @@
 //! Defaults and pure updates of the view preferences (`$SRC` `view-settings/view-settings.ts`).
 
+use serde::{Deserialize, Serialize};
 use vd_contracts::{AppTheme, PageLayoutMode, PaperTheme, ViewSettings, WordMode, WordView};
 use vd_paged_view::zoom::clamp_zoom;
 
@@ -18,7 +19,8 @@ pub const DEFAULT_VIEW_SETTINGS: ViewSettings = ViewSettings {
 };
 
 /// The preferences to change; `None` keeps the current value.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct ViewSettingsPatch {
     pub zoom: Option<f64>,
     pub layout: Option<PageLayoutMode>,
