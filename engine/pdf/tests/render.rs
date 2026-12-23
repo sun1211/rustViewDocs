@@ -20,7 +20,8 @@ mod render {
     use vd_engine_base::raster::path::Polyline;
     use vd_engine_pdf::ccitt::run_codes;
     use vd_engine_pdf::display::{
-        BlendMode, Clip, DisplayOp, ImageData, ImageRef, ImageSource, OpKind, PageDisplay, PdfImage, Rgb,
+        BlendMode, BooleanOp, Clip, DisplayOp, GroupFilter, ImageData, ImageRef, ImageSource, OpKind, PageDisplay,
+        Paint, PdfImage, Rgb,
     };
     use vd_engine_pdf::document::{PdfDocument, PdfLimits, pdf_limits};
     use vd_engine_pdf::geometry::{Matrix, PdfPath, apply_matrix, invert_matrix, multiply};
@@ -1284,6 +1285,138 @@ mod render {
             let drawn = inked(&page(h.as_ref(), 0, 1.0), 200);
             assert_eq!(drawn == 0, skipped == 1, "{width}: {drawn}");
             assert_eq!(warned(h.as_ref(), WarningCode::ImageSkipped), skipped, "{width}");
+        }
+    }
+
+    // ---- display operations the vector and design formats use --------------------------------------------------
+
+    /// A filled rectangle of a display list.
+    fn rect(x: f64, y: f64, w: f64, h: f64) -> PdfPath {
+        let mut path = PdfPath::default();
+        path.move_to(x, y);
+        path.line_to(x + w, y);
+        path.line_to(x + w, y + h);
+        path.line_to(x, y + h);
+        path.close();
+        path
+    }
+
+    fn op(kind: OpKind, alpha: f64, blend: BlendMode) -> DisplayOp {
+        // No clip and no mask
+        DisplayOp { clip: None, alpha, blend, mask: None, kind }
+    }
+
+    fn filled(path: PdfPath, color: Rgb, blend: BlendMode) -> DisplayOp {
+        let kind = OpKind::Fill { path: Arc::new(path), even_odd: false, paint: Paint::Rgb(color) };
+        op(kind, 1.0, blend)
+    }
+
+    /// Two overlapping rectangles, red and blue.
+    fn content() -> [DisplayOp; 2] {
+        let red = filled(rect(40.3, 50.6, 90.0, 70.0), [200, 30, 30], BlendMode::Normal);
+        [red, filled(rect(90.0, 90.0, 70.0, 60.0), [30, 30, 200], BlendMode::Normal)]
+    }
+
+    /// The FNV-1a hash of the bitmap of `top` over a green and yellow page at scale 1.3.
+    fn hashed(top: DisplayOp) -> u32 {
+        // The same backdrop for every case, so blends and background blurs have something under them
+        let back = [
+            filled(rect(10.0, 10.0, 100.0, 180.0), [0, 160, 0], BlendMode::Normal),
+            filled(rect(110.0, 10.0, 80.0, 180.0), [230, 230, 40], BlendMode::Normal),
+        ];
+        let none = Source::new(PdfImage { width: 1, height: 1, stencil: false, rgba: vec![0; 4].into() }, false);
+        let b = render(back.into_iter().chain([top]).collect(), 1.3, None, &none);
+        // One number for the whole bitmap
+        b.rgba.iter().fold(0x811c_9dc5_u32, |h, &v| (h ^ u32::from(v)).wrapping_mul(0x0100_0193))
+    }
+
+    #[test]
+    fn f_pdf_15_group_filters_paint_the_bytes_of_v1() {
+        // Hashes from v1.0's renderDisplay on the same display lists
+        // Both shadow signs, a sigma of zero and a knockout are among them
+        let colour: Rgb = [10, 0, 80];
+        let shadow = |dx, sigma, opacity, blend, spread, knockout| GroupFilter::Shadow {
+            dx,
+            dy: 6.0,
+            sigma,
+            color: colour,
+            opacity,
+            blend,
+            spread,
+            knockout,
+        };
+        // Glows from the edge and from the centre
+        let glow = |blend, center| GroupFilter::InnerGlow { sigma: 4.0, color: WHITE, opacity: 0.9, blend, center };
+        // The inner shadow moves and grows the outside
+        let inner = GroupFilter::InnerShadow {
+            dx: 6.0,
+            dy: 4.0,
+            sigma: 3.0,
+            spread: 2.0,
+            color: colour,
+            opacity: 0.8,
+            blend: BlendMode::Normal,
+        };
+        let behind = Arc::new(rect(60.0, 30.0, 100.0, 90.0));
+        // Each filter alone on a group of two rectangles, with the empty list first
+        let cases = [
+            (vec![], 0xc022_44cc),
+            (vec![GroupFilter::Blur { sigma: 4.0 }], 0xe51c_f0ca),
+            (vec![shadow(8.0, 3.0, 0.7, BlendMode::Normal, 4.0, false)], 0x6593_3ddb),
+            (vec![shadow(-8.0, 0.0, 1.0, BlendMode::Multiply, -3.0, true)], 0xc0ae_a0b0),
+            (vec![inner], 0xd4de_8354),
+            (vec![GroupFilter::BackdropBlur { sigma: 5.0, shape: behind, even_odd: false }], 0x003e_ac2b),
+            (vec![glow(BlendMode::Screen, false)], 0xc2f3_9a38),
+            (vec![glow(BlendMode::Normal, true)], 0x6620_53dd),
+            (vec![GroupFilter::Feather { sigma: 5.0 }], 0xc681_fed1),
+        ];
+        // The group is composited at 0.8
+        for (filters, want) in cases {
+            let what = format!("{filters:?}");
+            let group = OpKind::Group { ops: content().into(), filters, bounds: None };
+            assert_eq!(hashed(op(group, 0.8, BlendMode::Normal)), want, "{what}");
+        }
+    }
+
+    #[test]
+    fn f_pdf_15_boolean_operations_paint_the_bytes_of_v1() {
+        // Purple content shown through the combined coverage of the two rectangles
+        let cases = [
+            (BooleanOp::Union, 0x5398_7243),
+            (BooleanOp::Subtract, 0xaff3_2f13),
+            (BooleanOp::Intersect, 0xb690_683a),
+            (BooleanOp::Exclude, 0xd0a4_3f3e),
+        ];
+        for (how, want) in cases {
+            // Each rectangle is one operand
+            let operands = content().into_iter().map(|o| vec![o]).collect();
+            let purple = filled(rect(0.0, 0.0, 200.0, 200.0), [120, 0, 120], BlendMode::Normal);
+            let kind = OpKind::Boolean { op: how, operands, content: vec![purple], bounds: None };
+            assert_eq!(hashed(op(kind, 1.0, BlendMode::Normal)), want, "{how:?}");
+        }
+    }
+
+    #[test]
+    fn f_pdf_15_every_blend_mode_paints_the_bytes_of_v1() {
+        // One blue-gray square across both halves of the backdrop
+        use BlendMode as B;
+        // The eleven modes that are not source over
+        let cases = [
+            (B::Multiply, 0x9e0d_ba45),
+            (B::Screen, 0xea36_94a5),
+            (B::Overlay, 0x122b_3615),
+            (B::Darken, 0xed3e_a1b5),
+            (B::Lighten, 0x59c2_6e45),
+            (B::ColorDodge, 0xb859_19a5),
+            (B::ColorBurn, 0xad90_6245),
+            (B::HardLight, 0x6184_c9b5),
+            (B::SoftLight, 0x6e3b_4485),
+            (B::Difference, 0x9dd8_ad55),
+            (B::Exclusion, 0xc588_a745),
+        ];
+        // Each mode gives its own bytes
+        for (mode, want) in cases {
+            assert_eq!(hashed(filled(rect(50.0, 40.0, 120.0, 120.0), [90, 170, 210], mode)), want, "{mode:?}");
         }
     }
 
