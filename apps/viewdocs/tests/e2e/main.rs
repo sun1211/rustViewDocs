@@ -6,6 +6,7 @@ mod harness;
 mod launches;
 mod pages;
 mod pdf;
+mod search;
 mod sheet;
 mod slides;
 mod states;
@@ -25,7 +26,8 @@ fn main() -> ExitCode {
     let first = [harness::suites(), walking_skeleton::suites(), launches::suites()];
     let documents =
         [word::suites(), sheet::suites(), slides::suites(), pdf::suites(), vector::suites(), design::suites()];
-    let mut suites = first.into_iter().chain(documents).chain([tabs::suites()]).flatten().collect::<Vec<_>>();
+    let mut suites =
+        first.into_iter().chain(documents).chain([tabs::suites(), search::suites()]).flatten().collect::<Vec<_>>();
     // The measurements of `cargo xtask resource` and `visual` run only by their names
     for measuring in [closed::suites(), states::suites()].into_iter().flatten() {
         suites.extend(args.iter().any(|arg| arg == measuring.spec).then_some(measuring));

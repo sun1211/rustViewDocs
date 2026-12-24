@@ -184,3 +184,14 @@ steps = ["open deck"]
 id = "phone-slides"
 size = [480, 800]
 steps = ["open deck"]
+
+# The three documents of v1.0's picture, with the deck in front
+[[state]]
+id = "palette-default"
+size = [1280, 800]
+steps = ["open report", "open budget", "open deck", "press ControlOrMeta+k"]
+
+[[state]]
+id = "palette-hits"
+size = [1280, 800]
+steps = ["open report", "open budget", "open deck", "press ControlOrMeta+k", "type customer"]

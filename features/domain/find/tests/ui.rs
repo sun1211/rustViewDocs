@@ -100,7 +100,7 @@ fn draw(ui: &mut eframe::egui::Ui, screen: &mut Screen) {
     let mut out = Intents::new();
     // Nothing while it is closed
     if let Some(vm) = screen.vm() {
-        render_find_bar(ui, LOOK, &vm, false, &mut out);
+        render_find_bar(ui, LOOK, &vm, false, &[], &mut out);
     }
     // After the frame, as the shell does it
     for request in out {

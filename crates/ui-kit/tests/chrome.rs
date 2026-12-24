@@ -104,6 +104,7 @@ fn f_ui_08_dragging_over_the_zone_changes_the_hint_and_five_recents_are_listed()
     assert_eq!(get(&home(Vec::new(), false), "drop-zone").accesskit_node().is_selected(), Some(false));
 }
 
+// Ported: $SRC packages/ui-dom/test/search-app.test.tsx "[F-SEARCH-24] has no filter when every remembered file is already listed"
 #[test]
 fn the_filter_of_the_home_screen_reaches_files_the_list_does_not_show() {
     let mut h = home(recents(7), false);
@@ -117,6 +118,41 @@ fn the_filter_of_the_home_screen_reaches_files_the_list_does_not_show() {
     assert_eq!(h.state(), &[EmptyStateEvent::OpenRecent("id6".into()), EmptyStateEvent::ClearRecents]);
     // Five files are all in the list, so there is nothing to look for
     assert!(!has(&home(recents(5), false), "recent-filter"));
+}
+
+// Ported: $SRC packages/ui-dom/test/search-app.test.tsx "[F-SEARCH-24] shows a filter when more files are remembered than listed, and finds the hidden ones by name, typos included"
+#[test]
+fn the_filter_of_the_home_screen_forgives_a_typo_and_ranks_what_it_finds() {
+    let names = [
+        "Budget 2026.xlsx",
+        "Lease.docx",
+        "Roadmap.pptx",
+        "Handbook.pdf",
+        "Logo.vectorcraft",
+        "Screens.figcraft",
+        "Notes.docx",
+        "Archive.xlsx",
+    ];
+    let mut files = recents(8);
+    files.iter_mut().zip(names).for_each(|(file, name)| file.name = name.to_owned());
+    // The last three are not in the list
+    let mut h = home(files, false);
+    let listed = |h: &Harness<'static, Vec<EmptyStateEvent>>| -> Vec<String> {
+        all(h, "recent-item").iter().map(|row| row.accesskit_node().label().unwrap()).collect()
+    };
+    assert_eq!(listed(&h), names[..5]);
+    // One letter is missing
+    type_over(&mut h, "recent-filter", "archve");
+    assert_eq!(listed(&h), ["Archive.xlsx"]);
+    // Several, among them one that the list hides
+    type_over(&mut h, "recent-filter", "docx");
+    let mut found = listed(&h);
+    found.sort();
+    assert_eq!(found, ["Lease.docx", "Notes.docx"]);
+    // Cleared: the newest five
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    press(&mut h, Key::Backspace);
+    assert_eq!(listed(&h), names[..5]);
 }
 
 /// The error screen; the state is the last answer.

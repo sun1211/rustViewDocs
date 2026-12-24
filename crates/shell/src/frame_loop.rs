@@ -30,6 +30,11 @@ pub trait Root {
     /// A key or a menu entry with a command that is not one of the window itself.
     fn run(&mut self, _command: Command, _view: &ReadView, _out: &mut Intents) {}
 
+    /// Commands that were chosen on the screen: each is run as if its key had been pressed.
+    fn take_commands(&mut self) -> Vec<Command> {
+        Vec::new()
+    }
+
     /// Called after the frame is drawn, for what may keep the user waiting (the file picker).
     fn after_frame(&mut self, _out: &mut Intents) {}
 }
@@ -246,6 +251,9 @@ impl<R: Root> eframe::App for Shell<R> {
         give_focus_back(&ctx);
         // The widgets had the keys first
         self.answer_keys(&ctx, field, &view, &mut asked.by_key);
+        for command in self.parts.root.take_commands() {
+            self.answer_command(&ctx, command, &view, &mut asked.by_screen);
+        }
         for entry in clicked {
             self.answer_menu(&ctx, entry, &view, &mut asked.by_menu);
         }

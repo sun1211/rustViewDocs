@@ -134,6 +134,20 @@ fn the_filter_finds_headings_below_a_closed_one_and_says_when_there_are_none() {
     assert_eq!(labels(&window, "outline-filter").len(), 1);
 }
 
+// Ported: $SRC packages/ui-dom/test/search-app.test.tsx "[F-SEARCH-23] filters the outline to the matching headings and their parents, forgiving typos, and says when none match"
+#[test]
+fn the_filter_forgives_a_typo_and_gives_the_outline_back() {
+    let mut window = window(design);
+    // Two letters changed places
+    filter(&mut window, "detial");
+    assert_eq!(labels(&window, "outline-row"), ["Page 1", "Detail"]);
+    // Empty again: everything
+    window.key_press_modifiers(eframe::egui::Modifiers::COMMAND, eframe::egui::Key::A);
+    window.key_press(eframe::egui::Key::Backspace);
+    window.run_steps(3);
+    assert_eq!(labels(&window, "outline-row"), ["Page 1", "Home", "Detail"]);
+}
+
 #[test]
 fn a_document_without_headings_says_so_and_has_no_filter() {
     let mut window = window(|| FakeSlides::new(0, &[], &[]).open());

@@ -25,8 +25,8 @@ pub fn render_dialogs(ctx: &Context, look: Look, view: &ReadView, out: &mut Inte
         }
         (Some((id, Dialog::ExternalLink { url })), _) => render_link(ctx, look, id, url, out),
         (Some((id, Dialog::Password { retry, .. })), _) => render_password(ctx, look, id, *retry, out),
-        // No panel either: it would hide that a question waits
-        (Some(_), _) | (None, None) => {}
+        // No panel either: it would hide that a question waits. The palette belongs to `search`
+        (Some(_), _) | (None, None | Some(Panel::Palette | Panel::PaletteContent)) => {}
         (None, Some(Panel::Properties)) => render_properties(ctx, look, view, out),
         (None, Some(Panel::Shortcuts)) => render_shortcuts(ctx, look, out),
     }

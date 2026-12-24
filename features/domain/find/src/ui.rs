@@ -115,8 +115,22 @@ pub fn cell_hits(view: &ReadView, doc: DocId) -> CellHits {
     CellHits { found: find.found.clone(), current }
 }
 
-/// The bar under the top bar.
-pub fn render_find_bar(ui: &mut Ui, look: Look, vm: &FindVm, is_phone: bool, out: &mut Intents) {
+/// The word to offer other spellings for: one that this document was searched for and does not have.
+#[must_use]
+pub fn missing_word(view: &ReadView, doc: DocId) -> Option<&str> {
+    let find = view.document::<Find>(doc)?;
+    (find.is_without_hits() && !find.query.trim().is_empty()).then_some(find.query.as_str())
+}
+
+/// The bar under the top bar. `suggestions` are other spellings, shown while nothing was found.
+pub fn render_find_bar(
+    ui: &mut Ui,
+    look: Look,
+    vm: &FindVm,
+    is_phone: bool,
+    suggestions: &[String],
+    out: &mut Intents,
+) {
     let bar = SearchBar {
         query: &vm.query,
         match_case: vm.match_case,
@@ -125,10 +139,10 @@ pub fn render_find_bar(ui: &mut Ui, look: Look, vm: &FindVm, is_phone: bool, out
         searching: vm.is_searching,
         // Only a workbook has places with a name
         place: vm.place.as_deref(),
-        // Other spellings come with the index (P6-08)
-        suggestions: &[],
+        suggestions,
         phone: is_phone,
     };
+    // Drawn first, answered after
     let mut events = Vec::new();
     render_search_bar(ui, look, &bar, &mut events);
     out.extend(events.into_iter().map(|event| request_of_bar(event, vm)));
