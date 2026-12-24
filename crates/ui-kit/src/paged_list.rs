@@ -223,8 +223,8 @@ pub fn render_paged_list(
     let view = RectCss { w: f64::from(room.x), h: f64::from(room.y), ..view };
     let answered = list.request.map(|request| request.nonce).or(memory.answered);
     let top_css = f64::from(shown.state.clamped_offset().y);
-    // Over with a jump, and once it is there
-    let running = memory.glide.filter(|(to, _)| jump.is_none() && (to - top_css).abs() > GLIDE_END);
+    // Over with a jump, or when it was there in the frame before: `egui` goes on for one more frame
+    let running = memory.glide.filter(|(to, _)| jump.is_none() && (to - memory.top_css).abs() > GLIDE_END);
     let glide = smooth.map(|to| (to, shown.id)).or(running);
     let memory = Memory { height_css: list.layout.height_css, top_css, answered, glide };
     ui.data_mut(|data| data.insert_temp(id, memory));
