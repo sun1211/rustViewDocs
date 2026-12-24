@@ -209,7 +209,10 @@ fn a_key_after_a_click_on_a_button_makes_one_step() {
     let mut h = showing(0);
     click(&mut h, "show-next");
     assert_eq!(h.state().at(), Some((0, 1)));
-    // The button has the focus, and would take Space and Enter as a click
+    // With the focus the button would take Space and Enter as a click
+    h.get(by().predicate(|node| node.author_id() == Some("show-next"))).focus();
+    h.run_steps(2);
+    assert!(h.get(by().predicate(|node| node.author_id() == Some("show-next"))).is_focused());
     h.key_press(Key::Space);
     h.run_steps(2);
     assert_eq!(h.state().at(), Some((0, 2)));
