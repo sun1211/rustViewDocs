@@ -263,6 +263,10 @@ fn the_app_sleeps_until_its_timer_is_due_and_no_frame_comes_too_early() {
 #[test]
 fn what_the_screen_asks_for_runs_after_the_frame_and_is_drawn_in_the_next_one() {
     let mut app = App::new(Vec::new());
+    // What is chosen before that waits
+    app.post(CommandRequest::of::<Ready>(()));
+    app.window.step();
+    app.rest();
     {
         let mut script = app.script.lock().unwrap();
         script.ask = vec![note("click"), CommandRequest::named("no.such", Value::Null), note("second")];
@@ -299,6 +303,21 @@ fn files_of_the_command_line_wait_until_the_engine_is_ready_and_open_once() {
     app.window.step();
     app.rest();
     assert_eq!(app.ran().len(), 3);
+}
+
+#[test]
+fn a_file_chosen_before_the_engine_is_ready_waits_for_it() {
+    let mut app = App::new(Vec::new());
+    app.script.lock().unwrap().ask_after.push(note("picked.docx"));
+    app.window.step();
+    app.rest();
+    // An engine that has not started could only refuse it
+    assert_eq!(app.ran(), []);
+    // Now it can be read
+    app.post(CommandRequest::of::<Ready>(()));
+    app.window.step();
+    app.rest();
+    assert_eq!(app.ran(), [("picked.docx".to_owned(), Origin::Ui)]);
 }
 
 #[test]

@@ -110,12 +110,29 @@ impl<R: Root> Shell<R> {
         let report = self.parts.kernel.pump();
         // The slide show takes the whole screen and gives it back
         report.full_screen.into_iter().for_each(|is_on| ctx.send_viewport_cmd(ViewportCommand::Fullscreen(is_on)));
-        let is_ready = self.read().slice::<EngineStatus>() == Some(&EngineStatus::Ready);
+        let is_ready = self.is_engine_ready();
         self.waiting.extend(self.parts.when_ready.try_iter());
         // Files that were asked for before the engine could open them, one by one
         while is_ready && let Some((request, origin)) = self.waiting.pop_front() {
             self.dispatch(request, origin);
             repaint(ctx, Reason::Changed);
+        }
+    }
+
+    fn is_engine_ready(&self) -> bool {
+        self.read().slice::<EngineStatus>() == Some(&EngineStatus::Ready)
+    }
+
+    /// What was chosen on the home screen. A file that is chosen before the engine is ready waits like one of the launch.
+    fn take_chosen(&mut self, out: &mut Intents) {
+        let mut chosen = Intents::default();
+        // The file picker is shown here, so the frame is already drawn
+        self.parts.root.after_frame(&mut chosen);
+        // An engine that has not started could only refuse the file
+        if self.is_engine_ready() {
+            out.append(&mut chosen);
+        } else {
+            self.waiting.extend(chosen.into_iter().map(|request| (request, Origin::Ui)));
         }
     }
 
@@ -257,7 +274,7 @@ impl<R: Root> eframe::App for Shell<R> {
         for entry in clicked {
             self.answer_menu(&ctx, entry, &view, &mut asked.by_menu);
         }
-        self.parts.root.after_frame(&mut asked.by_screen);
+        self.take_chosen(&mut asked.by_screen);
         self.run_asked(&ctx, asked);
     }
 }
