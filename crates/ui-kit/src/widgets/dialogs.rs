@@ -306,11 +306,10 @@ fn render_detail_rows(ui: &mut Ui, look: Look, rows: &[(String, String)]) {
     let names: f32 = rows.iter().map(|(name, _)| layout_line(ui, &muted, look, name).size().x).fold(0.0, f32::max);
     // The values start in one column
     let left = names + MODAL_DL_COLUMN_GAP;
-    for (index, (name, value)) in rows.iter().enumerate() {
-        // Between two rows
-        if index > 0 {
-            ui.add_space(list.gap());
-        }
+    // Only between two rows
+    let gaps = std::iter::once(0.0).chain(std::iter::repeat(list.gap()));
+    for (index, ((name, value), above)) in rows.iter().zip(gaps).enumerate() {
+        ui.add_space(above);
         let galley = layout_text(ui, &plain, look, value, (ui.available_width() - left).max(0.0), None);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
         // Both start at the same line
