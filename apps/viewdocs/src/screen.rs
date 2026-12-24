@@ -2,7 +2,9 @@
 
 use eframe::egui::{Context, Ui, ViewportCommand};
 use vd_contracts::{DocumentKind, PictureList};
-use vd_feature_documents::ui::{HomeEvent, Times, answer, home_vm, render_home};
+use vd_feature_documents::ui::{
+    HomeEvent, Times, answer, home_vm, is_changed, render_changed_banner, render_home, render_tabs, tabs_vm,
+};
 use vd_feature_find::ui::{FindVm, cell_hits, find_vm, hits_on, render_find_bar, request_of};
 use vd_feature_interaction::ui::render_dialogs;
 use vd_feature_links::ui::{follow, page_links};
@@ -84,10 +86,12 @@ impl Screen {
             current: vms.chrome.current,
             hidden: &hidden,
         };
-        // The find bar, when it is open
+        // The banner of a changed file, and the find bar when it is open
         let is_phone = vms.chrome.size == Breakpoint::Phone;
         let mut found = Intents::new();
+        let is_changed = is_changed(view, vms.paged.doc);
         let search = |ui: &mut Ui| {
+            is_changed.then(|| render_changed_banner(ui, look, vms.paged.doc, is_phone, &mut found));
             vms.find.iter().for_each(|find| render_find_bar(ui, look, find, is_phone, &mut found));
         };
         // Each part is drawn by the feature that has its pixels
@@ -109,10 +113,12 @@ impl Screen {
     /// A workbook: the cells from `sheet`, the tab and the zoom from `view`, the marks from `find`.
     fn render_workbook(&mut self, ui: &mut Ui, look: Look, view: &ReadView, vm: &SheetScreenVm, out: &mut Intents) {
         let (find, hits) = (find_vm(view, vm.doc), cell_hits(view, vm.doc));
-        // The find bar, when it is open
+        // The banner of a changed file, and the find bar when it is open
         let is_phone = vm.size == Breakpoint::Phone;
         let mut found = Intents::new();
+        let is_changed = is_changed(view, vm.doc);
         let search = |ui: &mut Ui| {
+            is_changed.then(|| render_changed_banner(ui, look, vm.doc, is_phone, &mut found));
             find.iter().for_each(|find| render_find_bar(ui, look, find, is_phone, &mut found));
         };
         let marks = |sheet: u32| Marks { hits: hits.cells_on(sheet), current: hits.current_on(sheet) };
@@ -135,6 +141,10 @@ impl Screen {
         let size = self.size;
         // The next show starts afresh
         end_show(&mut self.show);
+        // Above every document, whatever its kind
+        let tabs = tabs_vm(view);
+        let is_add = tabs.is_some_and(|tabs| render_tabs(ui, look, &tabs, size == Breakpoint::Phone, out));
+        self.clicked.extend(is_add.then_some(HomeEvent::Home(EmptyStateEvent::Open)));
         let sheet = sheet_vm(view, &mut self.sheet, size);
         let chrome = chrome_of(view, &mut self.paged, size);
         let vms = chrome.zip(paged_screen_vm(view)).map(|((chrome, find), paged)| DocumentVms { chrome, paged, find });

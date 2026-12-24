@@ -51,6 +51,7 @@ pub(crate) fn nodes(state: &State) -> Value {
             "level": node.level(),
             // How it is
             "disabled": node.is_disabled(), "selected": node.is_selected(), "expanded": node.is_expanded(),
+            "busy": node.is_busy(),
             "toggled": node.toggled().map(|toggled| toggled == accesskit::Toggled::True),
             // How far it is scrolled, and how far it can go
             "scroll": node.scroll_y().zip(node.scroll_y_max()).map(|(at, last)| [at, last]),

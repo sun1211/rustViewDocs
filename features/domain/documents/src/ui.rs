@@ -12,7 +12,11 @@ use vd_ui_kit::widgets::{
     EmptyState, EmptyStateEvent, ErrorStateEvent, Look, render_empty_state, render_error_state, render_skeleton,
 };
 
+pub use tabs::{TabsVm, is_changed, render_changed_banner, render_tabs, tabs_vm};
+
 use crate::{DismissFailure, Open, OpenParams, OpenState, Retry};
+
+mod tabs;
 
 /// What fills the window while no document is open.
 #[derive(Clone, Debug, PartialEq)]

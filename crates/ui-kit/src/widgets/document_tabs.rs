@@ -125,9 +125,9 @@ fn focus_next(ui: &Ui) -> Id {
     id_of(ui, &TestId::from("tab-strip")).with("focus-next")
 }
 
-fn keep_focus_target(ui: &Ui, target: Option<&str>) {
+fn keep_focus_target(ui: &Ui, next: Id, target: Option<&str>) {
     let Some(target) = target else { return };
-    ui.data_mut(|data| data.insert_temp(focus_next(ui), target.to_owned()));
+    ui.data_mut(|data| data.insert_temp(next, target.to_owned()));
 }
 
 /// "+" stands right after the last pill, or where the first one would be.
@@ -146,6 +146,8 @@ fn reveal_tab(ui: &Ui, rect: Rect, wanted: bool) {
 pub fn render_document_tabs(ui: &mut Ui, look: Look, strip: &DocumentTabs<'_>, out: &mut Vec<DocumentTabsEvent>) {
     let css = Css::new(&[&VD_TABSTRIP]);
     let (outer, _) = ui.allocate_exact_size(vec2(ui.available_width(), css.height()), Sense::hover());
+    // The bar below keeps its own distance
+    ui.add_space(-ui.spacing().item_spacing.y);
     // The strip as a whole, for a screen reader
     note(ui, outer, &TestId::from("tab-strip"), Role::Group, "");
     let row = outer - css.inset();
@@ -161,7 +163,7 @@ pub fn render_document_tabs(ui: &mut Ui, look: Look, strip: &DocumentTabs<'_>, o
     let active = strip.tabs.iter().find(|tab| tab.active);
     // The focus follows once the document is the active one
     let target = key_target(ui, strip.tabs, active);
-    keep_focus_target(ui, target.as_deref());
+    keep_focus_target(ui, focus_next(ui), target.as_deref());
     out.extend(target.map(DocumentTabsEvent::Activate));
     let size = vec2(width, row.height());
     render_list(ui, look, strip, &List { rect: list, size, gap, css: &tab }, out);
@@ -276,12 +278,19 @@ fn render_document_tab(ui: &Ui, look: Look, tab: &DocumentTab, pill: &Pill<'_>, 
     let middle = hovered && ui.input(|input| input.pointer.button_clicked(eframe::egui::PointerButton::Middle));
     if closed || middle {
         out.push(DocumentTabsEvent::Close(tab.id.clone()));
-    } else if select.clicked() {
+    } else if is_chosen(ui, &select, tab, pill) {
         out.push(DocumentTabsEvent::Activate(tab.id.clone()));
     }
     if tooltip_is_due(ui, &select) {
         render_tooltip(look, &select, &tab_title(tab), None);
     }
+}
+
+/// Whether the tab was clicked. As in a browser it has the focus then, and the arrows go on from it.
+fn is_chosen(ui: &Ui, select: &Response, tab: &DocumentTab, pill: &Pill<'_>) -> bool {
+    let is_clicked = select.clicked();
+    keep_focus_target(ui, pill.next, is_clicked.then_some(tab.id.as_str()));
+    is_clicked
 }
 
 fn render_brand(painter: &Painter, look: Look, rect: Rect) {
