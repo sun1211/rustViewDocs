@@ -21,6 +21,8 @@ const SUBCLASS: usize = 1;
 
 /// What a click needs.
 struct Installed {
+    /// Without its title bar, as in full screen, it could not be found again.
+    window: HWND,
     /// The command of the entry with the number `index + 1`; Windows keeps 0 for "nothing was chosen".
     commands: Vec<String>,
     listener: MenuListener,
@@ -37,11 +39,12 @@ pub struct WindowsMenu;
 impl NativeMenu for WindowsMenu {
     /// Called on the thread of the window, once the window is there.
     fn install(&self, menu: &MenuModel, on_click: MenuListener) -> Result<()> {
-        let window = main_window().ok_or_else(|| failed("menu"))?;
+        let known = INSTALLED.with_borrow(|installed| installed.as_ref().map(|installed| installed.window));
+        let window = known.or_else(main_window).ok_or_else(|| failed("menu"))?;
         let mut commands = Vec::new();
         let bar = Bar::of(menu, &mut commands).map_err(|_| failed("menu"))?;
         // The clicks of the new menu only come after this call, on this same thread
-        INSTALLED.set(Some(Rc::new(Installed { commands, listener: on_click })));
+        INSTALLED.set(Some(Rc::new(Installed { window, commands, listener: on_click })));
         // SAFETY: the window belongs to this thread; asking again for the same procedure changes nothing
         let is_watched = unsafe { SetWindowSubclass(window, Some(window_proc), SUBCLASS, 0) }.as_bool();
         if !is_watched {
@@ -49,10 +52,14 @@ impl NativeMenu for WindowsMenu {
         }
         // SAFETY: reads the menu of a window that is open
         let before = unsafe { GetMenu(window) };
+        // An empty bar would still take a line of the window
+        let shown = (!menu.menus.is_empty()).then_some(bar.0);
         // SAFETY: the menu is complete and no other window has it
-        unsafe { SetMenu(window, Some(bar.0)) }.map_err(|_| failed("menu"))?;
+        unsafe { SetMenu(window, shown) }.map_err(|_| failed("menu"))?;
         // It belongs to the window now, which frees it; the one before belongs to nobody
-        std::mem::forget(bar);
+        if shown.is_some() {
+            std::mem::forget(bar);
+        }
         if !before.is_invalid() {
             // SAFETY: no window shows it any more
             unsafe { DestroyMenu(before).ok() };

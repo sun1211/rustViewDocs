@@ -8,7 +8,9 @@ use vd_kernel::ReadView;
 use vd_platform::{LogLevel, Platform};
 use vd_shell::Root;
 use vd_ui_kit::Intents;
-use vd_ui_kit::widgets::Look;
+use vd_ui_kit::theme::Breakpoint;
+use vd_ui_kit::widgets::{EmptyStateEvent, Look};
+use vd_viewer_model::keys::Command;
 
 /// Joins the screens of the features.
 pub struct Screen {
@@ -44,7 +46,7 @@ impl Screen {
 }
 
 impl Root for Screen {
-    fn render_root(&mut self, ui: &mut Ui, look: Look, view: &ReadView, out: &mut Intents) {
+    fn render_root(&mut self, ui: &mut Ui, look: Look, _size: Breakpoint, view: &ReadView, out: &mut Intents) {
         match paged_screen_vm(view) {
             Some(vm) => self.render_document(ui, look, view, &vm, out),
             None => self.render_home_screen(ui, look, view),
@@ -54,6 +56,13 @@ impl Root for Screen {
         // Asked for inside a frame, so a frame has really been built
         let close = self.smoke_exit.then_some(ViewportCommand::Close);
         close.into_iter().for_each(|command| ui.ctx().send_viewport_cmd(command));
+    }
+
+    fn run(&mut self, command: Command, _view: &ReadView, _out: &mut Intents) {
+        // The file picker keeps the frame waiting, so it is answered after it. The other commands come with their screens
+        if command == Command::Open {
+            self.clicked.push(HomeEvent::Home(EmptyStateEvent::Open));
+        }
     }
 
     fn after_frame(&mut self, out: &mut Intents) {

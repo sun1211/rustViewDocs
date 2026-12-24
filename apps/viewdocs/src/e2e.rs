@@ -16,7 +16,7 @@ use vd_feature_render::Pictures;
 use vd_feature_view::View;
 use vd_formats::{LimitOverrides, resolve_limits};
 use vd_kernel::{Kernel, ReadView};
-use vd_platform::fake::{FakeClipboard, FakeDialogs, FakeLinkLauncher, FakePower, FakeSystemTheme};
+use vd_platform::fake::{FakeClipboard, FakeDialogs, FakeLinkLauncher, FakeNativeMenu, FakePower, FakeSystemTheme};
 use vd_platform::native::resident_bytes;
 use vd_platform::{
     Clipboard, EngineChild, EngineHost, EngineProcess, ExitListener, LogLevel, LogSink, Platform, PowerEvent,
@@ -114,6 +114,8 @@ pub fn build(ctx: &Context, mut platform: Platform, setup: Setup) -> Result<Driv
     platform.clipboard = clipboard.clone();
     platform.links = links.clone();
     platform.power = power.clone();
+    // The commands of the menu are run directly, and the window keeps the size that a test gives it
+    platform.menu = Arc::new(FakeNativeMenu::default());
     // Not the theme of this computer: the pictures of a test must not depend on it
     let is_dark = hook("VIEWDOCS_E2E_SCHEME").as_deref() == Some("dark");
     let theme = FakeSystemTheme::default();

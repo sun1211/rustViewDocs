@@ -7,9 +7,12 @@ publish = false
 
 [dependencies]
 vd-contracts = { path = "../contracts" }
+vd-feature-interaction = { path = "../../features/core/interaction" }
+vd-feature-notifications = { path = "../../features/core/notifications" }
 vd-kernel = { path = "../kernel" }
 vd-platform = { path = "../platform" }
 vd-ui-kit = { path = "../ui-kit" }
+vd-viewer-model = { path = "../../libs/viewer-model" }
 eframe = { workspace = true }
 serde_json = { workspace = true }
 
@@ -17,7 +20,6 @@ serde_json = { workspace = true }
 egui_kittest = { workspace = true, features = ["eframe"] }
 vd-platform = { path = "../platform", features = ["fake"] }
 vd-test-support = { path = "../test-support" }
-vd-viewer-model = { path = "../../libs/viewer-model" }
 
 [lints]
 workspace = true
