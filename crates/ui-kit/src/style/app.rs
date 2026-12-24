@@ -60,6 +60,15 @@ pub const VD_MODAL_HINT: Rule = Rule {
     ],
 };
 
+/// `.vd-modal__file`: the name of the file in the detail box.
+pub const VD_MODAL_FILE: Rule = Rule { selector: ".vd-modal__file", decls: &[Decl::FontWeight(500)] };
+
+/// `.vd-modal__detail small`: the size of the file, at the right end of the box.
+pub const VD_MODAL_DETAIL_SMALL: Rule = Rule {
+    selector: ".vd-modal__detail small",
+    decls: &[Decl::Color(Paint::Token(ColorToken::TextMuted)), Decl::Font(sans(400, 12.0, 16.0))],
+};
+
 /// `.vd-toastzone`: bottom right, above the status bar.
 pub const VD_TOASTZONE: Rule = Rule {
     selector: ".vd-toastzone",

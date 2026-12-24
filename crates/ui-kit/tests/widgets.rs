@@ -340,6 +340,9 @@ fn f_ui_16_confirmations_show_their_subject_and_focus_the_safe_button() {
     assert_eq!(label(&large, "modal-badge"), "warning");
     assert_eq!(label(&large, "large-file-name"), "Big.xlsx");
     assert!(label(&large, "large-file-size").contains("80"));
+    // The size stands at the right end of the box, 14 points of padding and a hairline from its edge
+    let (row, size) = (get(&large, "confirm-detail").rect(), get(&large, "large-file-size").rect());
+    assert!((row.right() - size.right() - 15.0).abs() < 1.0, "{row} {size}");
     assert_eq!(
         (label(&large, "large-open").as_str(), label(&large, "large-cancel").as_str()),
         ("Open anyway", "Cancel")
