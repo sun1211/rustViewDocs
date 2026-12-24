@@ -139,6 +139,7 @@ fn connect(name: &str) -> std::io::Result<File> {
         match OpenOptions::new().write(true).open(name) {
             // Between two launches there can be no free end for a moment
             Err(error) if is_between(&error) && Instant::now() < deadline => std::thread::sleep(PAUSE),
+            // Connected, too late, or an error that waiting does not mend
             result => return result,
         }
     }

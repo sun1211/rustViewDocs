@@ -90,6 +90,7 @@ fn open_window() -> WinResult<HWND> {
 
 /// What a message means for the app.
 fn event_of(message: u32, detail: usize) -> Option<PowerEvent> {
+    // Waking up and unlocking release nothing, so they are not told
     match (message, u32::try_from(detail)) {
         (WM_POWERBROADCAST, Ok(PBT_APMSUSPEND)) => Some(PowerEvent::Suspend),
         (WM_WTSSESSION_CHANGE, Ok(WTS_SESSION_LOCK)) => Some(PowerEvent::LockScreen),

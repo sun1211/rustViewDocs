@@ -80,6 +80,7 @@ impl Platform {
 fn with_os_services(platform: Platform, data_dir: &std::path::Path) -> Platform {
     // One app for each data folder, as `$SRC`
     let single_instance = Arc::new(PipeSingleInstance::new(data_dir));
+    // The files, the settings and the log stay those of every OS
     Platform {
         dialogs: Arc::new(WindowsDialogs),
         links: Arc::new(WindowsLinkLauncher),

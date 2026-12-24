@@ -75,7 +75,9 @@ struct Owner(HWND);
 
 impl Owner {
     fn new() -> WinResult<Self> {
+        // A class that is always there needs no registration
         let (class, no_style) = (w!("STATIC"), WINDOW_EX_STYLE::default());
+        // Message-only: it is on no screen and in no task bar
         // SAFETY: a class of the system, and no pointer to anything of ours
         let window = unsafe {
             CreateWindowExW(
@@ -115,6 +117,7 @@ impl Opened {
             // SAFETY: `owner` is a window of this thread
             match unsafe { OpenClipboard(Some(owner)) } {
                 Ok(()) => return Ok(Self),
+                // Held for longer than a moment: the caller tells the user
                 Err(error) if tries >= TRIES => return Err(error),
                 Err(_) => std::thread::sleep(PAUSE),
             }

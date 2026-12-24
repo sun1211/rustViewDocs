@@ -112,6 +112,7 @@ fn literal(label: &str) -> String {
 /// What stands after the tab is shown at the right edge. The shell listens to the keys, not this menu.
 fn text_of(label: &str, accelerator: Option<&str>) -> String {
     let label = literal(label);
+    // The model names keys as Electron does
     match accelerator {
         Some(keys) => format!("{label}\t{}", keys.replace("CmdOrCtrl", "Ctrl")),
         None => label,

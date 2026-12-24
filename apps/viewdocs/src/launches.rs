@@ -32,6 +32,7 @@ impl Launches {
         if !is_single() {
             return Some(launches);
         }
+        // What later launches send is kept until the window can show it
         let later = launches.clone();
         let listener: ArgsListener = Box::new(move |files| later.arrive(files));
         match platform.single_instance.acquire(files, listener) {
@@ -48,6 +49,7 @@ impl Launches {
     /// From now on files go to `open`, and the window of `ctx` comes to the front.
     pub(crate) fn report_to(&self, ctx: &Context, open: Sender<CommandRequest>) {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        // First what came before the window was there, in its order
         for files in std::mem::take(&mut state.waiting) {
             show(ctx, &open, files);
         }
@@ -56,6 +58,7 @@ impl Launches {
 
     fn arrive(&self, files: Vec<String>) {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        // Without a window yet, `report_to` shows it later
         match &state.window {
             Some((ctx, open)) => show(ctx, open, files),
             None => state.waiting.push(files),
