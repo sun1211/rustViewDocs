@@ -8,8 +8,8 @@ use eframe::egui::epaint::Shadow;
 use eframe::egui::epaint::tessellator::path::rounded_rectangle;
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use eframe::egui::{
-    Align, Color32, Context, CornerRadius, Event, Frame, Galley, Id, InnerResponse, Layout, Painter, Pos2, Rect, Response, Sense,
-    Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align, Color32, Context, CornerRadius, Event, Frame, Galley, Id, InnerResponse, Layout, Painter, Pos2, Rect,
+    Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use super::css::{Css, font_id};
@@ -90,7 +90,7 @@ pub(crate) fn paint_box(painter: &Painter, rect: Rect, css: &Css, look: Look) {
 }
 
 fn by_keyboard_id() -> Id {
-    Id::new("focus-by-keyboard")
+    Id::unique("focus-by-keyboard")
 }
 
 /// Remembers whether the keyboard or the pointer was used last: `:focus-visible` shows the ring only to somebody who works

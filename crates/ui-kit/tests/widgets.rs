@@ -14,9 +14,9 @@ use vd_ui_kit::icons::IconName;
 use vd_ui_kit::theme::{ColorToken, FOCUS_RING_COLOR};
 use vd_ui_kit::widgets::{
     Button, Confirm, FieldEvent, FileChip, GoTo, GoToEvent, GoToNoun, IconButton, Look, NotificationEvent, Pager,
-    PagerEvent, PagerNoun, SearchField, TestId, Zoom, ZoomEvent, follow_input, give_focus_back, render_button, render_checkbox,
-    render_confirm, render_file_chip, render_fit_dropdown, render_go_to, render_icon_button, render_loading_bar,
-    render_more_menu, render_notifications, render_page_input, render_popover, render_search_field,
+    PagerEvent, PagerNoun, SearchField, TestId, Zoom, ZoomEvent, follow_input, give_focus_back, render_button,
+    render_checkbox, render_confirm, render_file_chip, render_fit_dropdown, render_go_to, render_icon_button,
+    render_loading_bar, render_more_menu, render_notifications, render_page_input, render_popover, render_search_field,
     render_view_only_badge, render_zoom,
 };
 use vd_viewer_model::fit::FitMode;
