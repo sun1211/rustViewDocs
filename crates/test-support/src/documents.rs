@@ -8,9 +8,9 @@ use vd_contracts::{
     AreaRenderRequest, Bitmap, Borders, CancelToken, CellAlign, CellFont, CellInfo, CellRange, CellView, DesignHandle,
     DocumentInfo, DocumentKind, EngineDocument, EngineError, FindHit, FindOptions, Freeze, HandleBase, Hit, LinkRegion,
     LinkTarget, MediaItem, OutlineItem, OutlineKind, OutlineTarget, PageRect, PageRenderRequest, PagedHandle,
-    PdfHandle, PdfView, PointPt, Pos, RectPt, SheetGeometry, SheetHandle, SheetObjects, SheetSummary, SheetVisibility,
-    ShowStartOptions, ShowStep, SizePt, SlideInfo, SlideRenderRequest, SlideShow, SlidesHandle, StyleRecord, TextRun,
-    VectorHandle, Warning, WarningCode, WordHandle, WordView,
+    PdfHandle, PdfView, PointPt, Pos, RectPt, SheetGeometry, SheetHandle, SheetObjects, SheetPicture, SheetSummary,
+    SheetVisibility, ShowStartOptions, ShowStep, SizePt, SlideInfo, SlideRenderRequest, SlideShow, SlidesHandle,
+    StyleRecord, TextRun, VectorHandle, Warning, WarningCode, WordHandle, WordView,
 };
 use vd_doc_rules::find::find_in_text;
 
@@ -647,6 +647,8 @@ pub struct FakeSheet {
     /// The windows that were read, in order, and the sheets whose sizes were.
     pub windows: Arc<Mutex<Vec<(u32, CellRange)>>>,
     pub sized: Arc<Mutex<Vec<u32>>>,
+    /// The charts and pictures that were drawn, and their scales.
+    pub pictures: Arc<Mutex<Vec<(SheetPicture, f64)>>>,
     on_window: Option<OnWindow>,
     on_recalc: Option<OnRecalc>,
 }
@@ -672,6 +674,7 @@ impl Default for FakeSheet {
             is_wild: false,
             windows: Arc::default(),
             sized: Arc::default(),
+            pictures: Arc::default(),
             // No script until a test sets one
             on_window: None,
             on_recalc: None,
@@ -864,6 +867,26 @@ impl SheetHandle for FakeSheet {
         let text = cell_text(row, col);
         let formula = (row > 0 && col > 0).then(|| format!("={row}*10+{col}"));
         Ok(CellInfo { formula, raw: text.clone(), text, note: None })
+    }
+
+    /// Red all over, in the size of the object.
+    fn picture(
+        &self,
+        _sheet: u32,
+        picture: SheetPicture,
+        scale: f64,
+        _cancel: &CancelToken,
+    ) -> Result<Bitmap, EngineError> {
+        lock(&self.pictures).push((picture, scale));
+        let rect = match picture {
+            SheetPicture::Chart(at) => self.objects.charts.get(at as usize).map(|chart| chart.rect),
+            SheetPicture::Image(at) => self.objects.images.get(at as usize).map(|image| image.rect),
+        };
+        let rect = rect.ok_or_else(|| EngineError::Validation { field: "picture".into() })?;
+        // Rounded up, as the engine does it
+        let (width, height) = ((rect.w * scale).ceil() as u32, (rect.h * scale).ceil() as u32);
+        let rgba = [255, 0, 0, 255].repeat((width * height) as usize).into();
+        Ok(Bitmap { width, height, rgba })
     }
 
     fn find(&self, query: &str, _options: &FindOptions, _cancel: &CancelToken) -> Result<Vec<FindHit>, EngineError> {

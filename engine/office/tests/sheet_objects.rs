@@ -20,7 +20,8 @@ use docx::{PNG, X, rels, zip};
 use objects::exported;
 use serde_json::{Value, json};
 use vd_contracts::{
-    CancelToken, CellRange, CellView, CfIcon, CfLook, DrawItem, EngineError, SheetHandle, SheetObjects, SheetTable,
+    Bitmap, CancelToken, CellRange, CellView, CfIcon, CfLook, DrawItem, EngineError, SheetHandle, SheetObjects,
+    SheetPicture, SheetTable,
 };
 use vd_test_support::corpus::manifest;
 use vd_test_support::oracle::differences;
@@ -317,6 +318,53 @@ fn sheet_shapes_quarter_turned_arrow_keeps_its_box() {
 fn points(d: &str) -> (Vec<f64>, Vec<f64>) {
     let numbers: Vec<f64> = d.split([' ', 'M', 'L', 'Z']).filter_map(|t| t.parse().ok()).collect();
     numbers.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).unzip()
+}
+
+/// The pixels of an object of a workbook with these anchors.
+fn pixels_of(anchors: &str, picture: SheetPicture, scale: f64) -> Result<Bitmap, EngineError> {
+    let book = open_with("s.xlsx", with_drawing(anchors), None).unwrap();
+    book.picture(0, picture, scale, &CancelToken::default())
+}
+
+/// The four bytes of the pixel at these parts of the width and the height.
+fn pixel(bitmap: &Bitmap, x: f64, y: f64) -> [u8; 4] {
+    let at = |part: f64, size: u32| (part * f64::from(size)) as usize;
+    let start = (at(y, bitmap.height) * bitmap.width as usize + at(x, bitmap.width)) * 4;
+    bitmap.rgba[start..start + 4].try_into().unwrap()
+}
+
+#[test]
+fn sheet_picture_of_a_turned_shape_is_turned_and_clear_around_it() {
+    const GREEN: [u8; 4] = [0, 255, 0, 255];
+    // Clockwise by 90 degrees, an arrow that points down points to the left
+    let arrow = |xfrm| anchor((1, 1), (4, 5), &sp(&preset("downArrow"), &solid("00FF00"), "", ["", xfrm]));
+    let turned = pixels_of(&arrow(" rot=\"5400000\""), SheetPicture::Chart(0), 2.0).unwrap();
+    // 192 x 80 px and a margin of 4 on each side, twice as large
+    assert_eq!((turned.width, turned.height), (400, 176));
+    let edges = |b: &Bitmap| [(0.03, 0.5), (0.95, 0.5), (0.03, 0.1), (0.95, 0.1)].map(|(x, y)| pixel(b, x, y) == GREEN);
+    // The point is on the left and the shaft on the right, both in the middle of the height
+    assert_eq!(edges(&turned), [true, true, false, false]);
+    assert_eq!(pixel(&turned, 0.03, 0.1)[3], 0, "the cells show through");
+    // With a flip along its own length it points to the right: the tip is as thin as the shaft is not
+    let flipped = pixels_of(&arrow(" rot=\"5400000\" flipV=\"1\""), SheetPicture::Chart(0), 2.0).unwrap();
+    let is_green_above = |b: &Bitmap| [0.1, 0.9].map(|x| pixel(b, x, 0.35) == GREEN);
+    assert_eq!((is_green_above(&turned), is_green_above(&flipped)), ([false, true], [true, false]));
+}
+
+#[test]
+fn sheet_picture_has_the_size_of_its_place_and_an_unknown_one_is_refused() {
+    let picture = picture("", "", "<a:ext cx=\"952500\" cy=\"476250\"/>");
+    // Over three columns and four rows
+    let anchors = anchor((1, 1), (4, 5), &picture);
+    let drawn = pixels_of(&anchors, SheetPicture::Image(0), 0.5).unwrap();
+    assert_eq!((drawn.width, drawn.height), (96, 40));
+    assert_ne!(pixel(&drawn, 0.5, 0.5)[3], 0, "something is drawn");
+    // Neither a second one nor a chart
+    for other in [SheetPicture::Image(1), SheetPicture::Chart(0)] {
+        assert_eq!(pixels_of(&anchors, other, 1.0), Err(EngineError::Validation { field: "picture".into() }));
+    }
+    // More pixels than a bitmap may have
+    assert_eq!(pixels_of(&anchors, SheetPicture::Image(0), 640.0), Err(EngineError::OutOfMemory));
 }
 
 fn connector(name: &str, line: &str) -> String {

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use vd_contracts::{
     AreaRenderRequest, CancelToken, CivilDateTime, DrawItem, Drawing, ENGINE_API_VERSION, EngineDocument, EngineError,
     FindHit, FindOptions, FontFile, FontStyle, MediaItem, MediaKind, PageRenderRequest, PointPt, Pos, RectCss, RectPt,
-    Secret, SheetChart, SheetGeometry, SheetImage, SheetObjects, ShowStartOptions, SlideRenderRequest,
+    Secret, SheetChart, SheetGeometry, SheetImage, SheetObjects, SheetPicture, ShowStartOptions, SlideRenderRequest,
 };
 use vd_formats::{LimitsProfile, limits_for};
 use vd_ipc::{
@@ -922,6 +922,7 @@ fn each_argument_out_of_range_is_refused_alone() {
     let at = |page| Pos { page, run: 0, offset: 0 };
     let rects = |from, to| Call::SelectionRects { from: at(from), to: at(to) };
     let text = |from, to| Call::Text { range: Some((at(from), at(to))) };
+    let chart = |sheet, at, scale| Call::SheetPicture { sheet, picture: SheetPicture::Chart(at), scale };
     let is_valid = |call: Call| validate(&Request::Call { doc: 1, call }).is_ok();
     // Everything in range, at its largest
     let good = [
@@ -931,6 +932,7 @@ fn each_argument_out_of_range_is_refused_alone() {
         point(MAX_INDEX, -1.0, 1.0),
         rects(MAX_INDEX, MAX_INDEX),
         text(MAX_INDEX, MAX_INDEX),
+        chart(MAX_INDEX, MAX_INDEX, 64.0),
     ];
     assert!(good.into_iter().all(is_valid));
     // One argument out of range, the others in it
@@ -950,6 +952,9 @@ fn each_argument_out_of_range_is_refused_alone() {
         rects(0, far),
         text(far, 0),
         text(0, far),
+        chart(far, 0, 1.0),
+        chart(0, far, 1.0),
+        chart(0, 0, 65.0),
     ];
     for (index, call) in bad.into_iter().enumerate() {
         assert!(!is_valid(call), "case {index}");
