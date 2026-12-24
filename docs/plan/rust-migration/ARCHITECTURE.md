@@ -314,7 +314,7 @@ pushes an intent.
 | `KeyValueStore` | one JSON file of string values (§13), atomic (temp + rename), unknown keys kept | `node/key-value-store.ts` |
 | `SingleInstance` | lock; forward argv to the running app → inbox. Files opened from Finder come through an application delegate (P4-07), also before start-up has finished | `main/main.ts` `requestSingleInstanceLock`, `open-file` |
 | `Power` | suspend, lock-screen, system idle seconds → `MemoryRelease` (5 min idle, polled every 60 s) | `main/main.ts` `watchPower` |
-| `SystemTheme` | dark or light, read once at first launch | `nativeTheme` |
+| `SystemTheme` | dark or light, read once at first launch; animations on or off, asked in every frame | `nativeTheme`, `prefers-reduced-motion` |
 | `NativeMenu` | menu bar from the menu model (`muda`; macOS app menu; window menu bar on Windows/Linux); clicks → inbox | `main/menu.ts` |
 | `LogSink` | rotating file, redacted: `viewdocs.log`, `.1`, `.2` in the data folder, 1 MiB each | `node/log-sink.ts` |
 | `Clock`, `Paths` | now, monotonic; data folder, temp, executable path | Node, `app.getPath` |
@@ -637,7 +637,7 @@ Same protocol shape as ShareX §7.13: localhost TCP, one JSON object per line, e
 | `ui.clickId`, `ui.dblClickId`, `ui.drag`, `ui.key`, `ui.text`, `ui.wheel`, `ui.hover` | inject input |
 | `ui.dropFiles`, `ui.dragOver`, `ui.dragLeave` | file drag and drop (replaces the Chrome DevTools drops of `$SRC`) |
 | `ui.screenshot`, `ui.pixelAt`, `ui.resize`, `ui.setScale` | pixels (replaces `pixelAt` / `canvasColour`), window size, device pixel ratio for 1×/2×/1.5× runs |
-| `platform.fake.*` | answer the file picker (`VIEWDOCS_E2E_PICK`), read the clipboard and launched URLs, the full-screen wishes of the show (`platform.fake.fullScreen`; recorded, not carried out), read the menu and choose an entry of it (`platform.fake.menu`, `platform.fake.menuClick`), trigger power events, set the system theme |
+| `platform.fake.*` | answer the file picker (`VIEWDOCS_E2E_PICK`), read the clipboard and launched URLs, the full-screen wishes of the show (`platform.fake.fullScreen`; recorded, not carried out), read the menu and choose an entry of it (`platform.fake.menu`, `platform.fake.menuClick`), trigger power events, set the system theme, switch animations off (`platform.fake.motion`) |
 | `engine.kill` | crash the engine process |
 | `app.metrics`, `app.quit` | frames, textures, engine stats (`stats-result` of `$SRC`), count of render requests, restart count, RSS; quit |
 

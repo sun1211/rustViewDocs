@@ -40,6 +40,7 @@ pub use dialogs::{
     render_shortcuts_dialog, render_warnings_dialog, warning_lines,
 };
 pub use document_tabs::{DocumentTab, DocumentTabs, DocumentTabsEvent, render_document_tabs};
+pub use draw::follow_input;
 pub use field::{
     FieldEvent, GoTo, GoToEvent, GoToNoun, Pager, PagerEvent, PagerNoun, SearchField, render_checkbox, render_go_to,
     render_page_input, render_search_field,

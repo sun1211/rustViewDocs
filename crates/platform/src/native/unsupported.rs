@@ -69,6 +69,10 @@ impl SystemTheme for UnsupportedSystemTheme {
     fn theme(&self) -> Result<AppTheme> {
         unsupported("system-theme")
     }
+
+    fn is_motion_reduced(&self) -> Result<bool> {
+        unsupported("system-theme")
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]

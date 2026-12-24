@@ -101,6 +101,7 @@ struct Services {
     clipboard: Arc<FakeClipboard>,
     links: Arc<FakeLinkLauncher>,
     power: Arc<FakePower>,
+    theme: Arc<FakeSystemTheme>,
     menu: Arc<FakeNativeMenu>,
     engines: Arc<WatchedEngines>,
     log: Arc<WatchedLog>,
@@ -127,7 +128,8 @@ pub fn build(ctx: &Context, mut platform: Platform, setup: Setup) -> Result<Driv
     let is_dark = hook("VIEWDOCS_E2E_SCHEME").as_deref() == Some("dark");
     let theme = FakeSystemTheme::default();
     theme.set(if is_dark { AppTheme::Dark } else { AppTheme::Light });
-    platform.theme = Arc::new(theme);
+    let theme = Arc::new(theme);
+    platform.theme = theme.clone();
     // The real ones, watched
     let engines = Arc::new(WatchedEngines { host: platform.engine_host.clone(), started: Mutex::default() });
     let log = Arc::new(WatchedLog { sink: platform.log.clone(), errors: Mutex::default() });
@@ -142,7 +144,7 @@ pub fn build(ctx: &Context, mut platform: Platform, setup: Setup) -> Result<Driv
         // Known before the first frame: a new install saves the theme it starts with
         control.recorded().set_system_theme(if is_dark { Theme::Dark } else { Theme::Light });
     }
-    let services = Services { dialogs, clipboard, links, power, menu, engines, log, engine };
+    let services = Services { dialogs, clipboard, links, power, theme, menu, engines, log, engine };
     Ok(Driven { app, control, services })
 }
 
@@ -199,6 +201,10 @@ impl Host for Turn<'_> {
             "platform.fake.theme" => {
                 let is_dark = params["theme"].as_str() == Some("dark");
                 self.recorded.set_system_theme(if is_dark { Theme::Dark } else { Theme::Light });
+                Value::Null
+            }
+            "platform.fake.motion" => {
+                services.theme.reduce_motion(params["reduced"] == json!(true));
                 Value::Null
             }
             // These two can fail

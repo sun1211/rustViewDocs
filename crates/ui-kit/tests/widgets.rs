@@ -14,7 +14,7 @@ use vd_ui_kit::icons::IconName;
 use vd_ui_kit::theme::{ColorToken, FOCUS_RING_COLOR};
 use vd_ui_kit::widgets::{
     Button, Confirm, FieldEvent, FileChip, GoTo, GoToEvent, GoToNoun, IconButton, Look, NotificationEvent, Pager,
-    PagerEvent, PagerNoun, SearchField, TestId, Zoom, ZoomEvent, give_focus_back, render_button, render_checkbox,
+    PagerEvent, PagerNoun, SearchField, TestId, Zoom, ZoomEvent, follow_input, give_focus_back, render_button, render_checkbox,
     render_confirm, render_file_chip, render_fit_dropdown, render_go_to, render_icon_button, render_loading_bar,
     render_more_menu, render_notifications, render_page_input, render_popover, render_search_field,
     render_view_only_badge, render_zoom,
@@ -784,4 +784,31 @@ fn a_bar_of_the_grid_takes_room_only_where_something_does_not_fit() {
     assert_eq!((room(200.0, 201.0), room(301.0, 100.0)), (vec2(285.0, 200.0), vec2(300.0, 185.0)));
     // It fits without the other bar, and no longer with it
     assert_eq!((room(290.0, 201.0), room(301.0, 190.0)), (vec2(285.0, 185.0), vec2(285.0, 185.0)));
+}
+
+// From `$SRC` viewdocs.css: `:focus-visible{outline:2px solid var(--accent)}`
+#[test]
+fn the_ring_shows_for_the_keyboard_and_not_for_the_pointer() {
+    let button = Button { test_id: "one".into(), label: "One".into(), primary: false, enabled: true };
+    let mut h = harness((), move |ui, ()| {
+        follow_input(ui.ctx());
+        render_button(ui, LIGHT, &button);
+    });
+    // Without any input yet, as in a dialog that opened by itself
+    get(&h, "one").focus();
+    h.run_steps(2);
+    assert!(get(&h, "one").is_focused() && !has_ring(&h, LIGHT, "one"));
+    // A command says nothing about how somebody moves
+    h.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    h.run_steps(2);
+    assert!(!has_ring(&h, LIGHT, "one"));
+    // A key does
+    h.key_press(Key::ArrowDown);
+    h.run_steps(2);
+    assert!(has_ring(&h, LIGHT, "one"));
+    // Until the mouse is used
+    click(&mut h, "one");
+    get(&h, "one").focus();
+    h.run_steps(2);
+    assert!(get(&h, "one").is_focused() && !has_ring(&h, LIGHT, "one"));
 }

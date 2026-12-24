@@ -15,7 +15,9 @@ use vd_platform::Platform;
 use vd_ui_kit::Intents;
 use vd_ui_kit::repaint::{Reason, repaint};
 use vd_ui_kit::theme::{AppTheme, Breakpoint, ColorToken, resolve_theme};
-use vd_ui_kit::widgets::{Look, NotificationEvent, give_focus_back, prepare_context, render_notifications};
+use vd_ui_kit::widgets::{
+    Look, NotificationEvent, follow_input, give_focus_back, prepare_context, render_notifications,
+};
 use vd_viewer_model::keys::Command;
 use vd_viewer_model::tabs::step_tab;
 
@@ -207,11 +209,13 @@ impl<R: Root> Shell<R> {
         repaint(ctx, Reason::Changed);
     }
 
-    /// The theme the user chose, else that of the system.
+    /// The theme the user chose, else that of the system; animations as the system has them now.
     fn look(&self, ctx: &Context) -> Look {
         let preference = self.read().slice::<ViewSettings>().and_then(|settings| settings.app_theme);
         let theme = resolve_theme(preference, ctx.system_theme() == Some(Theme::Dark));
-        Look { theme, reduced_motion: false }
+        // A system that cannot tell has them on
+        let reduced_motion = self.parts.platform.theme.is_motion_reduced().unwrap_or(false);
+        Look { theme, reduced_motion }
     }
 }
 
@@ -247,6 +251,7 @@ impl<R: Root> eframe::App for Shell<R> {
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        follow_input(&ctx);
         self.bar.follow(&ctx, &self.parts.platform);
         let clicked = self.bar.clicked();
         // A click of the Edit menu is for the field that is about to be drawn
