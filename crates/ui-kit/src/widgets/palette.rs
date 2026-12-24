@@ -24,6 +24,7 @@ use super::modal::{ModalFrame, render_modal};
 use super::pill::render_text_button;
 use super::{Look, TestId};
 use crate::icons::{IconName, paint};
+use crate::paged_list::show_bars_in_gutter;
 use crate::style::VD_ICON;
 use crate::style::app::{
     PALETTE_HEIGHT, PALETTE_SNIPPET_ROWS, PALETTE_TOP, VD_PALETTE, VD_PALETTE_BADGE, VD_PALETTE_DETAIL,
@@ -194,22 +195,29 @@ fn render_list(ui: &mut Ui, look: Look, palette: &Palette<'_>, height: f32, out:
     // Half of the space above, half below
     let around = Css::new(&[&VD_PALETTE_LIST]).inset().sum().y / 2.0;
     let area = ScrollArea::vertical().id_salt("palette-list").auto_shrink([false, true]).content_margin(Margin::ZERO);
-    let list = area.max_height(height).show(ui, |ui| {
-        ui.spacing_mut().item_spacing = Vec2::ZERO;
-        ui.add_space(around);
-        let mut first = 0;
-        for section in palette.sections {
-            // Rows are counted through all groups, so the arrows walk them as one list
-            ui.push_id(group_id(section.group), |ui| render_section(ui, look, palette, section, first, out));
-            first += section.rows.len();
-        }
-        // Words instead of an empty box
-        if let Some((test_id, text)) = empty_text(palette) {
-            render_empty(ui, look, test_id, &text);
-        }
-        ui.add_space(around);
+    // The padding of the rows leaves room for the bar
+    let list = ui.scope(|ui| {
+        show_bars_in_gutter(ui);
+        area.max_height(height).show(ui, |ui| render_groups(ui, look, palette, around, out))
     });
-    note(ui, list.inner_rect, &TestId::from("palette-list"), Role::ListBox, &t("ui.palette.label", &[]));
+    note(ui, list.inner.inner_rect, &TestId::from("palette-list"), Role::ListBox, &t("ui.palette.label", &[]));
+}
+
+/// The groups with `around` above and below, or the words of an empty list.
+fn render_groups(ui: &mut Ui, look: Look, palette: &Palette<'_>, around: f32, out: &mut Vec<PaletteEvent>) {
+    ui.spacing_mut().item_spacing = Vec2::ZERO;
+    ui.add_space(around);
+    let mut first = 0;
+    for section in palette.sections {
+        // Rows are counted through all groups, so the arrows walk them as one list
+        ui.push_id(group_id(section.group), |ui| render_section(ui, look, palette, section, first, out));
+        first += section.rows.len();
+    }
+    // Words instead of an empty box
+    if let Some((test_id, text)) = empty_text(palette) {
+        render_empty(ui, look, test_id, &text);
+    }
+    ui.add_space(around);
 }
 
 /// The group's name in test ids.
@@ -470,14 +478,26 @@ fn render_foot(ui: &mut Ui, look: Look, palette: &Palette<'_>) {
     // One row inside the padding
     let mut child = ui.new_child(row_in(rect - css.inset()));
     child.spacing_mut().item_spacing = vec2(css.gap(), 0.0);
+    // Alone the hint stands at the left
+    if palette.status.is_empty() {
+        render_hint(&mut child, look, &css);
+    } else {
+        render_status(&mut child, look, &css, &palette.status.join(" · "));
+    }
+}
+
+fn render_hint(ui: &mut Ui, look: Look, css: &Css) {
+    render_foot_text(ui, look, css, "palette-hint", &t("ui.palette.hint", &[]));
+}
+
+/// The status, which gives way to the hint.
+fn render_status(ui: &mut Ui, look: Look, css: &Css, text: &str) {
     let status = Css::new(&[&VD_PALETTE_FOOT, &VD_PALETTE_STATUS]);
-    let text = palette.status.join(" · ");
-    // The status gives way to the hint
     split(
-        &mut child,
+        ui,
         "hint",
-        |ui| render_foot_text(ui, look, &status, "palette-status", &text),
-        |ui| render_foot_text(ui, look, &css, "palette-hint", &t("ui.palette.hint", &[])),
+        |ui| render_foot_text(ui, look, &status, "palette-status", text),
+        |ui| render_hint(ui, look, css),
     );
 }
 
