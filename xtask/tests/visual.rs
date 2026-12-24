@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use xtask::visual::{
-    BASELINES, Options, Picture, STATES, State, THEMES, check, compare, over, read_png, sheet, states, write_png,
+    BASELINES, Options, Picture, STATES, State, check, compare, over, read_png, sheet, states, write_png,
 };
 
 /// A white picture with a block of another colour.
