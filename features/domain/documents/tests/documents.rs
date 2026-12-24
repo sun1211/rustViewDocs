@@ -893,6 +893,12 @@ fn a_late_warning_is_told_once() {
     // Named after its document, with no dialog over the page
     let shown = s.k.kernel.read().slice::<Notifications>().unwrap().items[0].clone();
     assert_eq!((shown.level, shown.count), (NotificationLevel::Warning, 1));
+    // Another kind later: only that one is told, the first is not counted again
+    warnings.lock().unwrap().push(Warning { code: WarningCode::ImageSkipped, count: 1 });
+    refresh(&mut s, None, false);
+    let counts: Vec<_> =
+        s.k.kernel.read().slice::<Notifications>().unwrap().items.iter().map(|card| card.count).collect();
+    assert_eq!(counts, [1, 1]);
 }
 
 // Ported: $SRC packages/ui-dom/test/app.test.tsx "[F-VIEWER-16] a sheet that cannot be read when it is first shown is a notice, and a second such sheet is a new one"
