@@ -36,10 +36,14 @@ fn draw(session: &mut Session<'_>) -> Result {
             let chosen: Vec<State> = states(&text)?.into_iter().filter(|s| only.is_empty() || s.id == only).collect();
             check(!chosen.is_empty(), format!("no state {only}"))?;
             for state in &chosen {
+                // v1.0 took the question about a large file with a small limit, not with a large file
+                let limit =
+                    state.ask_above.map(|bytes| ("VIEWDOCS_E2E_LIMITS", json!({ "softFileBytes": bytes }).to_string()));
+                let env: Vec<_> = limit.into_iter().collect();
                 // Light first, as v1.0
                 for theme in state.themes(&root) {
                     // A new install takes the theme of the system
-                    app.launch(&Launch { is_dark: theme == "dark", ..Launch::default() })?;
+                    app.launch(&Launch { is_dark: theme == "dark", env: env.clone(), ..Launch::default() })?;
                     reach(app, fixtures, state).map_err(|error| format!("{}.{theme}: {error}", state.id))?;
                     // The names are those of v1.0's pictures
                     take(app, state, &folder.join(format!("{}.{theme}.png", state.id)))?;
