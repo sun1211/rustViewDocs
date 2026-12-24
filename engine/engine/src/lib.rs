@@ -235,7 +235,15 @@ impl DocumentEngine for RustEngine {
         // Workbooks have their own readers and handle
         if let Some((DocumentKind::Sheet, format)) = self.supported(&detection) {
             let password = request.password.as_ref().map(|p| p.expose());
-            let open = SheetOpen { limits: request.limits, password, encrypted, now: request.today };
+            let open = SheetOpen {
+                limits: request.limits,
+                password,
+                encrypted,
+                now: request.today,
+                // Charts and pictures are drawn here, the cells by the app
+                fonts: self.fonts.read().unwrap_or_else(PoisonError::into_inner).db.clone(),
+                pictures: self.pictures.clone(),
+            };
             let (handle, media) = open_sheet(format, bytes, open)?;
             media.into_iter().for_each(|media| self.track(media));
             return Ok(EngineDocument::Sheet(handle));

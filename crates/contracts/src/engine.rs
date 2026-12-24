@@ -7,7 +7,9 @@ use crate::models::{
     Bitmap, DocumentInfo, DocumentKind, EngineDetection, FindHit, FindOptions, FontFile, Hit, LinkRegion, OpenLimits,
     OutlineItem, Pos, TextRun, Warning,
 };
-use crate::sheet::{CellInfo, CellRange, CellView, SheetGeometry, SheetObjects, SheetSummary, StyleRecord};
+use crate::sheet::{
+    CellInfo, CellRange, CellView, SheetGeometry, SheetObjects, SheetPicture, SheetSummary, StyleRecord,
+};
 use crate::slides::{MediaItem, ShowStartOptions, ShowStep, SlideInfo, SlideRenderRequest};
 use crate::units::{PointPt, RectPt, SizePt};
 use crate::view::{AreaRenderRequest, PageRenderRequest, PdfView, WordView};
@@ -169,6 +171,16 @@ pub trait SheetHandle: HandleBase {
     fn window(&self, sheet: u32, range: CellRange) -> Result<Vec<CellView>, EngineError>;
     fn objects(&self, sheet: u32) -> Result<SheetObjects, EngineError>;
     fn cell_info(&self, sheet: u32, row: u32, col: u32) -> Result<CellInfo, EngineError>;
+    /// The pixels of a chart or picture, `scale` device pixels per CSS px. What it does not cover is transparent.
+    fn picture(
+        &self,
+        _sheet: u32,
+        _picture: SheetPicture,
+        _scale: f64,
+        _cancel: &CancelToken,
+    ) -> Result<Bitmap, EngineError> {
+        Err(EngineError::UnsupportedOnPlatform { feature: "sheet.picture".into() })
+    }
     fn find(&self, query: &str, options: &FindOptions, cancel: &CancelToken) -> Result<Vec<FindHit>, EngineError>;
     fn outline(&self) -> Vec<OutlineItem>;
     /// Only where `capabilities().sheet.recalc` is true; off by default.

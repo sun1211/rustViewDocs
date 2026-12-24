@@ -165,6 +165,14 @@ pub struct CellView {
     pub error: Option<String>,
 }
 
+/// A drawn object of a sheet, by its place in [`SheetObjects`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SheetPicture {
+    Chart(u32),
+    Image(u32),
+}
+
 /// Read-only details of one cell.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CellInfo {

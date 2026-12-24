@@ -446,6 +446,7 @@ fn call_sheet(handle: &mut dyn SheetHandle, call: Call, cancel: &CancelToken) ->
         Call::Window { sheet, range } => Answer::Cells(handle.window(sheet, range)?),
         Call::Objects { sheet } => Answer::Objects(Box::new(handle.objects(sheet)?)),
         Call::CellInfo { sheet, row, col } => Answer::CellInfo(handle.cell_info(sheet, row, col)?),
+        Call::SheetPicture { sheet, picture, scale } => bitmap(handle.picture(sheet, picture, scale, cancel)?),
         Call::Find { query, options } => Answer::Hits(handle.find(&query, &options, cancel)?),
         Call::Outline => Answer::Outline(handle.outline()),
         Call::Recalc { sheet } => {

@@ -1,7 +1,7 @@
 //! What a request may ask for. Checked by the host before the engine sees it.
 // Ported: $SRC packages/protocol/src/methods.ts (the zod schemas); a wrong type already fails to decode
 
-use vd_contracts::{EngineError, FindOptions, Pos};
+use vd_contracts::{EngineError, FindOptions, Pos, SheetPicture};
 
 use crate::message::{Call, Request};
 
@@ -58,6 +58,9 @@ fn is_valid(call: &Call) -> bool {
         | Call::Objects { sheet: i } => index(&[*i]),
         Call::Window { sheet, range: r } => index(&[*sheet, r.first_row, r.first_col, r.last_row, r.last_col]),
         Call::CellInfo { sheet, row, col } => index(&[*sheet, *row, *col]),
+        Call::SheetPicture { sheet, picture: SheetPicture::Chart(at) | SheetPicture::Image(at), scale: s } => {
+            index(&[*sheet, *at]) && scale(*s)
+        }
         Call::Recalc { sheet } => sheet.is_none_or(|sheet| index(&[sheet])),
         Call::ShowStart(options) => {
             options.from_slide.is_none_or(|slide| index(&[slide]))
