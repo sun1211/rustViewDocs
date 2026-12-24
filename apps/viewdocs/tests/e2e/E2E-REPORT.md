@@ -5,8 +5,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 110 (110 pass, 0 fail)
-- v1.0 cases: 185 (93 ported, 92 not ported)
+- Cases in this app: 116 (116 pass, 0 fail)
+- v1.0 cases: 185 (99 ported, 86 not ported)
 
 ## Test cases
 
@@ -859,6 +859,62 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Expected output:** Two pages: red, blue instead of green, a hidden square, black letters; the component is green. One match.
 - **Latest result:** pass, 2026-12-24 (windows).
 
+### `13-tabs`
+
+#### [F-DESK-170] each open file is a tab in a 48 px strip above the top bar: format icon, name, the active one marked, the full name as tooltip
+
+- **Spec:** `13-tabs`
+- **Input:** The report, the budget and the deck.
+- **Flow:** 1) Look at the home screen. 2) Open three files. 3) Measure the strip. 4) Look at the tabs. 5) Close all.
+- **Purpose:** What is open is seen at a glance.
+- **Expected output:** No strip at home; three tabs in their order, the last one active and with the gradient; 48 px high, right above the bar.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-171] a click, the arrow keys in the strip and Ctrl/⌘ Tab switch documents; stepping wraps around both ends
+
+- **Spec:** `13-tabs`
+- **Input:** The report, the budget and the deck.
+- **Flow:** 1) Click the first tab. 2) Ctrl+Tab three times. 3) Ctrl+Shift+Tab. 4) In the strip: Left, Home, End.
+- **Purpose:** Changing between files needs no menu.
+- **Expected output:** Report; budget, deck, report; deck; budget, report, deck.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-172] the + after the last tab and Ctrl/⌘ T show the file picker, and each chosen file becomes a new tab
+
+- **Spec:** `13-tabs`
+- **Input:** The report; the picker answers with the budget, the deck, and nothing.
+- **Flow:** 1) Look at the +. 2) Click it. 3) Ctrl+T. 4) Click it and cancel.
+- **Purpose:** A new tab is always a new file.
+- **Expected output:** The + follows the tab within 24 px and has a name; two tabs, three tabs, still three and no message.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-173] closing: the tab that slides into its place takes over, the last tab falls back to its left neighbour; ×, middle click and Ctrl/⌘ W close; the last close shows the home screen
+
+- **Spec:** `13-tabs`
+- **Input:** The report, the budget and the deck.
+- **Flow:** 1) Ctrl+W on the first. 2) Ctrl+W on the last. 3) Open the report, middle click on the budget. 4) The cross. 5) The keys at home.
+- **Purpose:** Closing one file never loses the place among the others.
+- **Expected output:** Budget; budget; the report stays active; home; still home.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-174] a spinner tab while a file is still opening, and a dot on a tab whose file changed on disk (with a tooltip that says so)
+
+- **Spec:** `13-tabs`
+- **Input:** The report and a sheet of 200,000 rows; then a copy of the report that is written over.
+- **Flow:** 1) Open the large sheet with the +. 2) Open the copy and the budget, write over the copy. 3) Go to it and choose Reload.
+- **Purpose:** The strip says what is still coming and what is out of date.
+- **Expected output:** A busy tab with the name that is no control, gone once the sheet is there; one dot; the banner; no dot.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-175] at phone width the strip scrolls inside itself: the page never scrolls sideways, the + stays reachable and its tooltip stays inside the window
+
+- **Spec:** `13-tabs`
+- **Input:** Five documents, 480 by 800 points.
+- **Flow:** 1) Open them. 2) Make the window narrow. 3) Look at the strip. 4) Rest on the +.
+- **Purpose:** Many files stay usable in a small window.
+- **Expected output:** Bar, strip, + and tooltip are inside the window; the active tab is seen whole.
+- **Latest result:** pass, 2026-12-24 (windows).
+
 ### `harness`
 
 #### answers the file picker and opens the file with a click
@@ -1183,12 +1239,12 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 159 | 12-design | [F-FIG-16] damaged and too-new documents show one clear message, and a FigCraft file under a .docx name opens by its content | pass, 2026-12-24 (windows) |
 | 160 | 12-design | [F-FIG-17] the home screen lists Figma among the formats, and a recent document reopens from it | pass, 2026-12-24 (windows) |
 | 161 | 12-design | [F-FIG-18] [F-FIG-19] [F-FIG-20] [F-FIG-21] opens a Figma .fig: screens, stored outlines, a component override and property, stored text and search | pass, 2026-12-24 (windows) |
-| 162 | 13-tabs | [F-DESK-170] each open file is a tab in a 48 px strip above the top bar: format icon, name, the active one marked, the full name as tooltip | not ported (P6-07) |
-| 163 | 13-tabs | [F-DESK-171] a click, the arrow keys in the strip and Ctrl/⌘ Tab switch documents; stepping wraps around both ends | not ported (P6-07) |
-| 164 | 13-tabs | [F-DESK-172] the + after the last tab and Ctrl/⌘ T show the file picker, and each chosen file becomes a new tab | not ported (P6-07) |
-| 165 | 13-tabs | [F-DESK-173] closing: the tab that slides into its place takes over, the last tab falls back to its left neighbour; ×, middle click and Ctrl/⌘ W close; the last close shows the home screen | not ported (P6-07) |
-| 166 | 13-tabs | [F-DESK-174] a spinner tab while a file is still opening, and a dot on a tab whose file changed on disk (with a tooltip that says so) | not ported (P6-07) |
-| 167 | 13-tabs | [F-DESK-175] at phone width the strip scrolls inside itself: the page never scrolls sideways, the + stays reachable and its tooltip stays inside the window | not ported (P6-07) |
+| 162 | 13-tabs | [F-DESK-170] each open file is a tab in a 48 px strip above the top bar: format icon, name, the active one marked, the full name as tooltip | pass, 2026-12-24 (windows) |
+| 163 | 13-tabs | [F-DESK-171] a click, the arrow keys in the strip and Ctrl/⌘ Tab switch documents; stepping wraps around both ends | pass, 2026-12-24 (windows) |
+| 164 | 13-tabs | [F-DESK-172] the + after the last tab and Ctrl/⌘ T show the file picker, and each chosen file becomes a new tab | pass, 2026-12-24 (windows) |
+| 165 | 13-tabs | [F-DESK-173] closing: the tab that slides into its place takes over, the last tab falls back to its left neighbour; ×, middle click and Ctrl/⌘ W close; the last close shows the home screen | pass, 2026-12-24 (windows) |
+| 166 | 13-tabs | [F-DESK-174] a spinner tab while a file is still opening, and a dot on a tab whose file changed on disk (with a tooltip that says so) | pass, 2026-12-24 (windows) |
+| 167 | 13-tabs | [F-DESK-175] at phone width the strip scrolls inside itself: the page never scrolls sideways, the + stays reachable and its tooltip stays inside the window | pass, 2026-12-24 (windows) |
 | 168 | 14-sharpness | [F-DESK-180] pages are shown pixel for pixel at [1, 2]x, at every zoom and for every kind of document | not ported (P7-06) |
 | 169 | 14-sharpness | [F-DESK-181] thumbnails and the slide grid are shown pixel for pixel at [1, 2]x | not ported (P7-06) |
 | 170 | 14-sharpness | [F-DESK-182] the sheet grid and the slide show are shown pixel for pixel at [1, 2]x | not ported (P7-06) |
