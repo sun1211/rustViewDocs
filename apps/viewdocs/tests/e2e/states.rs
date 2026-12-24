@@ -80,8 +80,9 @@ fn reach(app: &mut App, fixtures: &Fixtures, state: &State) -> Result {
                 }
             }
             Some(("press", key)) => app.press(key)?,
-            // The search begins a moment later, but long before the picture counts as still
-            Some(("type", text)) => app.type_text(text)?,
+            // What the step before opened gets the focus a frame later. The search begins a moment after the text, but long
+            // before the picture counts as still
+            Some(("type", text)) => app.settle().and_then(|()| app.type_text(text))?,
             None if step == "home" => close_all(app)?,
             _ => return Err(format!("no step {step}")),
         }
