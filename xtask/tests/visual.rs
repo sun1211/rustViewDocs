@@ -81,13 +81,14 @@ fn visual_another_size_is_an_error_and_not_a_change() {
 
 #[test]
 fn visual_the_states_are_read_and_have_their_pictures() {
-    let text = "# note\n[[state]]\nid = \"a\"\nsize = [1280, 800]\nsteps = [\"open report\", \"home\"]\ndocument = [1, 2, 3, 4]\nelement = \"b\"\n";
+    let text = "# note\n[[state]]\nid = \"a\"\nsize = [1280, 800]\nsteps = [\"open report\", \"home\"]\ndocument = [1, 2, 3, 4]\nelement = \"b\"\nask_above = 5\n";
     let expected = State {
         id: "a".to_owned(),
         size: [1280, 800],
         steps: vec!["open report".to_owned(), "home".to_owned()],
         document: Some([1, 2, 3, 4]),
         element: Some("b".to_owned()),
+        ask_above: Some(5),
     };
     assert_eq!(states(text).unwrap(), [expected]);
     // A slip is found, not left out

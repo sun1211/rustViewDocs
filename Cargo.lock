@@ -3684,6 +3684,7 @@ version = "2.0.0"
 dependencies = [
  "serde",
  "serde_json",
+ "vd-contracts",
  "vd-kernel",
  "vd-test-support",
  "vd-viewer-model",

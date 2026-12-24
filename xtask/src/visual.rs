@@ -55,6 +55,8 @@ pub struct State {
     pub document: Option<[u32; 4]>,
     /// The test id of a dialog, when the picture shows only that.
     pub element: Option<String>,
+    /// A file with more bytes than this is asked about before it opens; without it the limits of the app hold.
+    pub ask_above: Option<u64>,
 }
 
 impl State {
@@ -84,6 +86,7 @@ pub fn states(text: &str) -> Result<Vec<State>, String> {
             "id" => value.as_str().map(|id| state.id = id.to_owned()),
             "size" => numbers(&value).map(|size| state.size = size),
             "document" => numbers(&value).map(|document| state.document = Some(document)),
+            "ask_above" => value.as_u64().map(|bytes| state.ask_above = Some(bytes)),
             "element" => value.as_str().map(|id| state.element = Some(id.to_owned())),
             "steps" => words(&value).map(|steps| state.steps = steps),
             _ => None,

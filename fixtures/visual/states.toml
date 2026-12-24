@@ -2,7 +2,7 @@
 # id: name of the pictures · size: of the window's content · steps: `open <fixture>`, `drag <fixture>` (last), `home`, `press <key>`,
 # `type <text>` or `click <test id>`, with a number for one of several or two for a place in it · document: left, top,
 # width and height of the pages in pixels, which must be the same; everything else is chrome · element: the test id of
-# the dialog that the picture shows alone. A value stands on one line.
+# the dialog that the picture shows alone · ask_above: a file with more bytes is asked about. A value stands on one line.
 
 [[state]]
 id = "home-empty"
@@ -104,6 +104,14 @@ element = "link-modal"
 id = "word-search"
 size = [1280, 800]
 steps = ["open guide", "press ControlOrMeta+f", "type Purpose"]
+
+# v1.0 asked about a report of 5 KB
+[[state]]
+id = "dialog-large"
+size = [1280, 800]
+ask_above = 1000
+steps = ["open report"]
+element = "large-file-modal"
 
 # The question for a password: over the window, alone, and after a wrong one
 [[state]]

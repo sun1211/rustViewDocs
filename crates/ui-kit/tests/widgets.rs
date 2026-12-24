@@ -322,6 +322,18 @@ fn dialog(confirm: Confirm) -> Harness<'static, (bool, Vec<bool>)> {
     h
 }
 
+// From `$SRC` viewdocs.css: the name shrinks and is cut, the size never is, and 8 points lie between them
+#[test]
+fn a_long_file_name_is_cut_before_the_size() {
+    let h = dialog(Confirm::large_file(80 * 1024 * 1024, &"Quarterly report ".repeat(20)));
+    let (icon_and_padding, name) = (get(&h, "confirm-detail").rect().left() + 41.0, get(&h, "large-file-name").rect());
+    let free = get(&h, "large-file-size").rect().left() - name.right();
+    // The cut falls between two letters, so up to one letter more is free
+    assert!((7.5..24.0).contains(&free), "{free} points before the size");
+    // 1 of edge, 14 of padding, 18 of icon and the same 8 again
+    assert!((name.left() - icon_and_padding).abs() < 1.0, "{name}");
+}
+
 // Ported: $SRC packages/ui-dom/test/components.test.tsx "[F-UI-16] confirmations show a badge, the subject in a detail box and a hint; the safe button has the focus"
 #[test]
 fn f_ui_16_confirmations_show_their_subject_and_focus_the_safe_button() {
@@ -340,6 +352,9 @@ fn f_ui_16_confirmations_show_their_subject_and_focus_the_safe_button() {
     assert_eq!(label(&large, "modal-badge"), "warning");
     assert_eq!(label(&large, "large-file-name"), "Big.xlsx");
     assert!(label(&large, "large-file-size").contains("80"));
+    // The size stands at the right end of the box, 14 points of padding and a hairline from its edge
+    let (row, size) = (get(&large, "confirm-detail").rect(), get(&large, "large-file-size").rect());
+    assert!((row.right() - size.right() - 15.0).abs() < 1.0, "{row} {size}");
     assert_eq!(
         (label(&large, "large-open").as_str(), label(&large, "large-cancel").as_str()),
         ("Open anyway", "Cancel")

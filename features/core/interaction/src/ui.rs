@@ -16,26 +16,30 @@ use crate::{Answer, AnswerParams, Dialog, DialogAnswer, Dialogs, Panel, ShowPane
 /// What lies over the document now: a question comes before the panel that was open when it was asked.
 pub fn render_dialogs(ctx: &Context, look: Look, view: &ReadView, out: &mut Intents) {
     let Some(dialogs) = view.slice::<Dialogs>() else { return };
-    // One at a time. The questions without a window here come with the steps that ask them
+    // One at a time
     match (dialogs.current(), dialogs.panel) {
         (Some((id, Dialog::Warnings { warnings, missing_fonts, .. })), _) => {
             if render_warnings_dialog(ctx, look, warnings, missing_fonts.len()) {
                 out.push(CommandRequest::of::<Answer>(AnswerParams { id: id.to_owned(), answer: None }));
             }
         }
-        (Some((id, Dialog::ExternalLink { url })), _) => render_link(ctx, look, id, url, out),
+        // The whole address, as it will be opened
+        (Some((id, Dialog::ExternalLink { url })), _) => render_yes_no(ctx, look, id, &Confirm::link(url.clone()), out),
+        (Some((id, Dialog::LargeFile { file_name, bytes, .. })), _) => {
+            render_yes_no(ctx, look, id, &Confirm::large_file(*bytes, file_name), out);
+        }
         (Some((id, Dialog::Password { retry, .. })), _) => render_password(ctx, look, id, *retry, out),
-        // No panel either: it would hide that a question waits. The palette belongs to `search`
-        (Some(_), _) | (None, None | Some(Panel::Palette | Panel::PaletteContent)) => {}
+        // The palette belongs to `search`
+        (None, None | Some(Panel::Palette | Panel::PaletteContent)) => {}
         (None, Some(Panel::Properties)) => render_properties(ctx, look, view, out),
         (None, Some(Panel::Shortcuts)) => render_shortcuts(ctx, look, out),
     }
 }
 
-/// "Open this link?", with the whole address.
-fn render_link(ctx: &Context, look: Look, id: &str, url: &str, out: &mut Intents) {
+/// A question with two answers.
+fn render_yes_no(ctx: &Context, look: Look, id: &str, question: &Confirm, out: &mut Intents) {
     // Cancel, Escape and a click beside it all say no
-    if let Some(is_wanted) = render_confirm(ctx, look, &Confirm::link(url.to_owned())) {
+    if let Some(is_wanted) = render_confirm(ctx, look, question) {
         out.push(CommandRequest::of::<Answer>(AnswerParams {
             id: id.to_owned(),
             answer: Some(DialogAnswer::Yes(is_wanted)),

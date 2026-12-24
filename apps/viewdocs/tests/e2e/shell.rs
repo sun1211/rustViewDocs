@@ -15,7 +15,14 @@ pub fn suites() -> Vec<Suite> {
     vec![
         Suite { spec: "01-shell", name: "App shell", launch: |_| Ok(Launch::default()), body: shell },
         Suite { spec: "01-shell", name: "Launch and restart", launch: |_| Ok(Launch::default()), body: restart },
+        Suite { spec: "01-shell", name: "Size limits", launch: |_| Ok(limited()), body: limits },
     ]
+}
+
+/// Limits that small files exceed.
+fn limited() -> Launch {
+    let limits = json!({ "softFileBytes": 1000, "maxFileBytes": 6000 }).to_string();
+    Launch { env: vec![("VIEWDOCS_E2E_LIMITS", limits)], ..Launch::default() }
 }
 
 const REPORT: &str = "Quarterly report.docx";
@@ -34,6 +41,11 @@ fn shell(session: &mut Session<'_>) -> Result {
     // Each case leaves the home screen behind
     documents(session);
     recents(session);
+    // What goes wrong, and what the window does by itself
+    problems(session);
+    crash(session);
+    changed(session);
+    full_screen(session);
     menu(session);
     Ok(())
 }
@@ -431,4 +443,182 @@ fn arguments(session: &mut Session<'_>) {
             check_eq(&names(app, "doc-tab-select")?, &vec![REPORT.to_owned(), NOTES.to_owned()], "documents")
         },
     );
+}
+
+fn problems(session: &mut Session<'_>) {
+    session.test(
+        Case {
+            name: "[F-DESK-11] a file the viewer cannot read shows one clear message per kind of problem",
+            input: "`Broken.docx`, `Empty.docx`, `Old deck.ppt` and `Notes.txt`.",
+            flow: "1) Open the first three in turn. 2) Try the last one again. 3) Open the notes.",
+            purpose: "The reader learns what is wrong and what helps.",
+            expected: "The same headline each time; for the first two that this is no file of its type, for the third the old \
+                       format and what to do, also when tried again. The notes take the message away.",
+        },
+        |app, fixtures| {
+            let old = "old binary";
+            // Neither holds a document, so the ending is all there is to name
+            let foreign = "This file type can't be opened (docx).";
+            // The message of the file before looks the same, so its number is compared
+            let number = |app: &mut App| Ok::<_, String>(app.state("documents")?["failure"].as_u64());
+            let mut last = None;
+            for (key, says) in [("broken", foreign), ("empty", foreign), ("legacy", old)] {
+                app.open_file(&fixtures.path(key)?)?;
+                app.wait_until(&format!("the failure of {key}"), LIMIT, |app| {
+                    Ok(number(app)?.is_some_and(|number| Some(number) != last))
+                })?;
+                last = number(app)?;
+                // Drawn a frame later
+                app.wait_text("error-detail", says)?;
+                check_eq(&app.text_of("state-title")?, &"This file can't be opened.".to_owned(), key)?;
+            }
+            check(app.text_of("error-detail")?.contains("Save it in the current format"), "no way out is named")?;
+            // It fails in the same way
+            app.click("error-retry")?;
+            app.wait_until("another failure", LIMIT, |app| {
+                Ok(number(app)?.is_some_and(|number| Some(number) != last))
+            })?;
+            app.wait_text("error-detail", old)?;
+            // A good file takes the message away
+            app.open_and_wait(&fixtures.path("text")?, NOTES, PAGE)?;
+            check_eq(&app.count("error-state")?, &0, "error-state")?;
+            app.go_home()
+        },
+    );
+}
+
+fn crash(session: &mut Session<'_>) {
+    session.test(
+        Case {
+            name: "[F-DESK-12] the engine process can crash and the app recovers",
+            input: "`Quarterly report.docx`, open.",
+            flow: "1) Kill the engine. 2) Wait for the home screen. 3) Open the report again.",
+            purpose: "A document can crash the engine, never the app.",
+            expected: "No page is left on screen; the report opens and is drawn again.",
+        },
+        |app, fixtures| {
+            app.open_and_wait(&fixtures.path("report")?, REPORT, PAGE)?;
+            // As a document would make it crash
+            app.kill_engine()?;
+            app.wait_until("the home screen", LIMIT * 4, |app| {
+                Ok(app.count("empty-state")? == 1 && app.state("engine")? == json!("Ready"))
+            })?;
+            // Nothing of the old document
+            check_eq(&(app.count("file-chip")?, app.count(PAGE)?), &(0, 0), "documents and pages")?;
+            // The new engine reads the same file
+            app.open_and_wait(&fixtures.path("report")?, REPORT, PAGE)?;
+            app.go_home()
+        },
+    );
+}
+
+fn changed(session: &mut Session<'_>) {
+    session.test(
+        Case {
+            name: "[F-DESK-13] a file that changes on disk shows a banner; Reload shows the new content",
+            input: "`Live.docx`: the report (8 pages), later `Review draft.docx`.",
+            flow: "1) Open it. 2) Write the draft over it. 3) Click Reload.",
+            purpose: "Nothing on screen is replaced without asking.",
+            expected: "The banner says that the file changed, and the document still has 8 pages. After Reload it has another \
+                       number, and the banner is gone.",
+        },
+        |app, fixtures| {
+            let write = |from: &str, to: &Path| {
+                let bytes = fs::read(fixtures.path(from)?).map_err(|error| error.to_string())?;
+                fs::write(to, bytes).map_err(|error| error.to_string())
+            };
+            let live = fixtures.path("report")?.with_file_name("Live.docx");
+            write("report", &live)?;
+            // Eight pages
+            app.open_and_wait(&live, "Live.docx", PAGE)?;
+            let count = |app: &mut App| Ok::<_, String>(app.state("documents")?["list"][0]["count"].clone());
+            let before = count(app)?;
+            // Another program saves the file
+            write("features", &live)?;
+            app.wait_until("the banner", LIMIT * 3, |app| Ok(app.count("banner")? == 1))?;
+            // The old pages stay until the reader asks
+            app.wait_text("banner", "This file changed on disk.")?;
+            check_eq(&count(app)?, &before, "pages before Reload")?;
+            // Asked for
+            app.click("banner-action")?;
+            app.wait_until("the new pages", LIMIT * 3, |app| Ok(count(app)? != before))?;
+            app.wait_gone("banner")?;
+            app.dismiss_warnings()?;
+            app.go_home()
+        },
+    );
+}
+
+fn full_screen(session: &mut Session<'_>) {
+    session.test(
+        Case {
+            name: "[F-DESK-14] full screen toggles from F11 and from the top-bar button",
+            input: "`Quarterly report.docx`; what the app asks of the window is recorded, not carried out.",
+            flow: "1) Press F11 twice. 2) Click the button in the bar twice.",
+            purpose: "Reading without anything around the page.",
+            expected: "On, off, on, off.",
+        },
+        |app, fixtures| {
+            app.open_and_wait(&fixtures.path("report")?, REPORT, PAGE)?;
+            let before = app.full_screen_wishes()?.len();
+            for _ in 0..2 {
+                // On and off with the key
+                app.press("F11")?;
+            }
+            for _ in 0..2 {
+                // And with the button
+                app.click("fullscreen-button")?;
+            }
+            // Only what this case asked for
+            app.settle()?;
+            check_eq(&app.full_screen_wishes()?[before..].to_vec(), &vec![true, false, true, false], "full screen")?;
+            app.go_home()
+        },
+    );
+}
+
+fn limits(session: &mut Session<'_>) -> Result {
+    session.test(
+        Case {
+            name: "[F-DESK-18] a file above the soft limit asks first: Cancel opens nothing, Open anyway opens it",
+            input: "The report (4,818 bytes) with a soft limit of 1,000 bytes.",
+            flow: "1) Open it and cancel. 2) Open it and click \"Open anyway\".",
+            purpose: "A large file is slow; the reader decides.",
+            expected: "The question names the size. Cancelling is no error and opens nothing; the button opens the report.",
+        },
+        |app, fixtures| {
+            // The question comes before anything is read
+            app.open_file(&fixtures.path("report")?)?;
+            app.wait_for("large-file-modal")?;
+            check(app.text_of("large-file-size")?.contains("4.7 KB"), app.text_of("large-file-size")?)?;
+            // No is an answer, not an error
+            app.click("large-cancel")?;
+            app.wait_gone("large-file-modal")?;
+            app.settle()?;
+            check_eq(&(app.count("file-chip")?, app.count("error-state")?), &(0, 0), "documents and errors")?;
+            // The second time it opens
+            app.open_file(&fixtures.path("report")?)?;
+            app.wait_for("large-file-modal")?;
+            // Yes
+            app.click("large-open")?;
+            app.expect_document(REPORT)?;
+            app.go_home()
+        },
+    );
+    session.test(
+        Case {
+            name: "[F-DESK-19] a file above the hard limit is refused with the limit in the message",
+            input: "The budget (7.5 KB) with a hard limit of 6,000 bytes.",
+            flow: "Open it.",
+            purpose: "What cannot be opened is said at once.",
+            expected: "The error names the limit, 5.9 KB. Nobody is asked.",
+        },
+        |app, fixtures| {
+            // Above both limits
+            app.open_file(&fixtures.path("budget")?)?;
+            app.wait_text("error-detail", "larger than this device can open (limit 5.9 KB)")?;
+            check_eq(&app.count("large-file-modal")?, &0, "large-file-modal")
+        },
+    );
+    Ok(())
 }

@@ -5,8 +5,9 @@
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use vd_contracts::EngineRestarted;
 use vd_feature_notifications::{Act, Dismiss, Hold, HoldParams, Notifications, NotificationsFeature};
-use vd_kernel::CommandRequest;
+use vd_kernel::{Command, CommandError, CommandRequest, Ctx, Feature, InstallError, Installer};
 use vd_test_support::kernel::{TestKernel, TestKernelBuilder};
 use vd_viewer_model::notifications::NotificationLevel;
 
@@ -60,6 +61,43 @@ fn a_card_leaves_when_its_time_is_up() {
     k.advance(MS).unwrap();
     // Nothing is left that would wake the app
     assert_eq!((cards(&k).len(), k.kernel.next_timer()), (0, None));
+}
+
+/// Stands for the `engine` feature: a new engine is ready after the old one has died.
+struct Restarted;
+
+impl Command for Restarted {
+    const ID: &'static str = "engine.restarted";
+    type Params = ();
+    type Output = ();
+
+    fn run(ctx: &mut Ctx<'_>, (): ()) -> Result<(), CommandError> {
+        ctx.emit(EngineRestarted);
+        Ok(())
+    }
+}
+
+struct EngineStandIn;
+
+impl Feature for EngineStandIn {
+    fn id(&self) -> &'static str {
+        "engine"
+    }
+
+    fn install(&self, installer: &mut Installer) -> Result<(), InstallError> {
+        installer.command::<Restarted>()
+    }
+}
+
+#[test]
+fn a_new_engine_is_told_every_time() {
+    let mut k = TestKernelBuilder::default().feature(NotificationsFeature).feature(EngineStandIn).build().unwrap();
+    // Nothing before
+    assert_eq!(cards(&k), []);
+    k.run(CommandRequest::of::<Restarted>(())).unwrap();
+    assert_eq!(cards(&k), [card("n1", "The viewer restarted.", 1)]);
+    k.run(CommandRequest::of::<Restarted>(())).unwrap();
+    assert_eq!(cards(&k), [card("n1", "The viewer restarted.", 2)]);
 }
 
 #[test]

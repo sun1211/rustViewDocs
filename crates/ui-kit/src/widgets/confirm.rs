@@ -11,7 +11,7 @@ use super::draw::{in_row, layout_line, layout_text, note, paint_text, panel, ren
 use super::modal::{ModalFrame, render_actions, render_head, render_modal};
 use super::{Button, Look, TestId};
 use crate::icons::{IconName, paint};
-use crate::style::app::VD_MODAL_HINT;
+use crate::style::app::{VD_MODAL_DETAIL_SMALL, VD_MODAL_FILE, VD_MODAL_HINT};
 use crate::style::{VD_MODAL, VD_MODAL_DETAIL, VD_MODAL_DETAIL_ICON, VD_MODAL_DETAIL_MODAL_URL, VD_MODAL_P};
 
 /// What a dialog is about; it colours the badge.
@@ -152,14 +152,15 @@ fn render_url(ui: &mut Ui, look: Look, url: &str) {
     render_text(ui, &Css::new(&[&VD_MODAL_DETAIL_MODAL_URL]), look, url, &TestId::from("link-url"));
 }
 
-/// Icon, name and size; a long name is cut, the size never is.
+/// Icon, name, and the size at the right end; a long name is cut, the size never is.
 fn render_file(ui: &mut Ui, look: Look, name: &str, size: &str) {
     let css = Css::new(&[&VD_MODAL_DETAIL]);
     let icon = Css::new(&[&VD_MODAL_DETAIL_ICON]);
-    let size_galley = layout_line(ui, &css, look, size);
+    let size_galley = layout_line(ui, &Css::new(&[&VD_MODAL_DETAIL, &VD_MODAL_DETAIL_SMALL]), look, size);
     // The name gets what icon and size leave
     let taken = icon.width() + size_galley.size().x + css.gap() * 2.0;
-    let galley = layout_text(ui, &css, look, name, (ui.available_width() - taken).max(0.0), Some(1));
+    let name_css = Css::new(&[&VD_MODAL_DETAIL, &VD_MODAL_FILE]);
+    let galley = layout_text(ui, &name_css, look, name, (ui.available_width() - taken).max(0.0), Some(1));
     let height = galley.size().y.max(icon.height());
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     // From the left: icon, name, size
@@ -167,7 +168,8 @@ fn render_file(ui: &mut Ui, look: Look, name: &str, size: &str) {
     let name_rect = in_row(rect, rect.left() + icon.width() + css.gap(), galley.size());
     paint_text(ui.painter(), name_rect.min, galley);
     note(ui, name_rect, &TestId::from("large-file-name"), Role::Label, name);
-    let size_rect = in_row(rect, name_rect.right() + css.gap(), size_galley.size());
+    // The name takes all the room between, so the size stands at the edge
+    let size_rect = in_row(rect, rect.right() - size_galley.size().x, size_galley.size());
     paint_text(ui.painter(), size_rect.min, size_galley);
     note(ui, size_rect, &TestId::from("large-file-size"), Role::Label, size);
 }
