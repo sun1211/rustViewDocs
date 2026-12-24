@@ -74,6 +74,8 @@ fn reach(app: &mut App, fixtures: &Fixtures, state: &State) -> Result {
                 None => app.click(id)?,
             },
             Some(("press", key)) => app.press(key)?,
+            // The search begins a moment later, but long before the picture counts as still
+            Some(("type", text)) => app.type_text(text)?,
             None if step == "home" => close_all(app)?,
             _ => return Err(format!("no step {step}")),
         }
@@ -84,7 +86,7 @@ fn reach(app: &mut App, fixtures: &Fixtures, state: &State) -> Result {
 }
 
 /// Waits until the last picture is there: sharp pages and thumbnails begin a moment after a change, when nothing runs.
-fn wait_drawn(app: &mut App) -> Result {
+pub fn wait_drawn(app: &mut App) -> Result {
     let mut last = (Value::Null, Instant::now());
     // Asking for numbers draws nothing, so looking does not disturb it
     app.wait_until("the last picture", Duration::from_secs(20), |app| {

@@ -170,7 +170,10 @@ fn harness(session: &mut Session<'_>) -> vd_e2e_client::Result {
             // Both in one drop, in their order
             let both: Vec<String> = dropped(received(app)?);
             let expected: Vec<String> = files.iter().map(|path| format!("Dropped {}", path.display())).collect();
-            check_eq(&both, &expected, "dropped")
+            check_eq(&both, &expected, "dropped")?;
+            // They open; the next case starts at the home screen
+            app.dismiss_warnings()?;
+            app.go_home()
         },
     );
     session.test(
@@ -191,8 +194,9 @@ fn harness(session: &mut Session<'_>) -> vd_e2e_client::Result {
             check_eq(&app.count("empty-state")?, &1, "empty-state")?;
             // The button of the home screen, as a user does it
             app.open_file(&fixtures.path("text")?)?;
-            // At rest the document is open and drawn; reading, opening and drawing are three jobs
-            app.settle()?;
+            // At rest the document is open and drawn; reading, opening and drawing are three jobs. The notice about a
+            // replaced font lies over it
+            app.dismiss_warnings()?;
             check_eq(&app.count("page-canvas")?, &1, "page-canvas")?;
             let documents = app.state("documents")?;
             check_eq(&documents["list"][0]["name"], &json!("Notes.txt"), "name")?;

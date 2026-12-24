@@ -49,6 +49,8 @@ pub struct ChromeVm {
     /// `None` when the status bar is hidden.
     pub status: Option<[String; 2]>,
     pub is_goto_open: bool,
+    /// Set by the caller: another feature has the search.
+    pub is_search_open: bool,
 }
 
 /// What the user did on the screen.
@@ -119,6 +121,7 @@ pub fn chrome_vm(view: &ReadView, ui: &mut PagedUi, size: Breakpoint) -> Option<
         more: build_more_items(&more, &translate),
         status: settings.show_status_bar.then(|| [t("viewer.page-of", &page), mode_text(shown.mode)]),
         is_goto_open: ui.is_goto_open && count > 0,
+        is_search_open: false,
     })
 }
 
@@ -147,6 +150,8 @@ impl ChromeVm {
             TopBarEvent::Zoom(ZoomEvent::Out) => PagedAction::ZoomOut,
             TopBarEvent::Zoom(ZoomEvent::Zoom(zoom)) => PagedAction::SetZoom(zoom),
             TopBarEvent::Zoom(ZoomEvent::Fit(fit)) => PagedAction::SetFit(fit),
+            // The button closes the bar as well, unlike the key
+            TopBarEvent::Search if self.is_search_open => PagedAction::CloseSearch,
             TopBarEvent::Search => PagedAction::OpenSearch,
             // Only slides have "Present", and a screen of their own
             TopBarEvent::Fullscreen | TopBarEvent::Present => PagedAction::Fullscreen,
@@ -156,16 +161,19 @@ impl ChromeVm {
     }
 }
 
-/// The whole screen. `side` draws the content of the sidebar and answers the page that was chosen in it, `pages` the list.
+/// The whole screen. `search` draws the find bar, `side` the content of the sidebar (it answers the page that was
+/// chosen there), `pages` the list.
 pub fn render_document_screen(
     ui: &mut Ui,
     look: Look,
     vm: &ChromeVm,
+    search: impl FnOnce(&mut Ui),
     side: impl FnOnce(&mut Ui, widgets::SidebarTab) -> Option<u32>,
     pages: impl FnOnce(&mut Ui),
     out: &mut Vec<ScreenEvent>,
 ) {
     render_bar(ui, look, vm, out);
+    search(ui);
     let status = vm.status.as_ref().map(|[left, mode]| StatusBar { left, mode: Some(mode), zoom: Some(vm.zoom.zoom) });
     // The bar at the bottom takes its room first
     let body = render_viewer_shell(ui, look, status.as_ref(), |ui| {
@@ -192,8 +200,8 @@ fn render_bar(ui: &mut Ui, look: Look, vm: &ChromeVm, out: &mut Vec<ScreenEvent>
         name: &vm.name,
         phone: vm.is_phone(),
         sidebar_open: vm.sidebar.is_some(),
-        // The search bar comes with P6-03
-        search_open: false,
+        // Its button looks pressed while the bar is open
+        search_open: vm.is_search_open,
         pager: Some(pager),
         // A phone zooms with two fingers; a tablet has the fit in the zoom menu
         zoom: (!vm.is_phone()).then_some(&vm.zoom),
@@ -242,7 +250,7 @@ pub fn event_of_key(command: Key, vm: &ChromeVm) -> Option<ScreenEvent> {
         // Where the reader is, for "next" and "previous"
         count: vm.count,
         current: vm.current,
-        search_open: false,
+        search_open: vm.is_search_open,
         goto_open: vm.is_goto_open,
         can_fullscreen: true,
     };

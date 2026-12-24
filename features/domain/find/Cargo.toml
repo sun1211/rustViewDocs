@@ -8,7 +8,13 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+ui = ["dep:eframe", "dep:vd-ui-kit", "dep:vd-viewer-model"]
+
 [dependencies]
+eframe = { workspace = true, optional = true }
+vd-ui-kit = { path = "../../../crates/ui-kit", optional = true }
+vd-viewer-model = { path = "../../../libs/viewer-model", optional = true }
 vd-contracts = { path = "../../../crates/contracts" }
 vd-doc-rules = { path = "../../../libs/doc-rules" }
 vd-grid-view = { path = "../../../libs/grid-view" }
@@ -18,6 +24,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+egui_kittest = { workspace = true, features = ["wgpu"] }
 vd-engine = { path = "../../../engine/engine" }
 vd-feature-documents = { path = "../documents" }
 vd-feature-interaction = { path = "../../core/interaction" }
@@ -30,3 +37,8 @@ vd-feature-view = { path = "../view" }
 vd-formats = { path = "../../../libs/formats" }
 vd-platform = { path = "../../../crates/platform", features = ["fake"] }
 vd-test-support = { path = "../../../crates/test-support" }
+
+# The bar, without a window
+[[test]]
+name = "ui"
+required-features = ["ui"]

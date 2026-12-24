@@ -3615,6 +3615,8 @@ dependencies = [
 name = "vd-feature-find"
 version = "2.0.0"
 dependencies = [
+ "eframe",
+ "egui_kittest",
  "serde",
  "serde_json",
  "vd-contracts",
@@ -3634,6 +3636,8 @@ dependencies = [
  "vd-platform",
  "vd-search",
  "vd-test-support",
+ "vd-ui-kit",
+ "vd-viewer-model",
 ]
 
 [[package]]
