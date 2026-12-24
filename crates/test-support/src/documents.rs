@@ -75,6 +75,8 @@ impl Recorded {
 pub struct FakePaged {
     pub info: DocumentInfo,
     pub size: SizePt,
+    /// Of the first pages, when they differ from `size`.
+    pub sizes: Vec<SizePt>,
     pub warnings: LiveWarnings,
     pub missing_fonts: Vec<String>,
     /// The lines of each page; its length is the page count.
@@ -103,8 +105,10 @@ fn entry(title: &str, level: u32, kind: OutlineKind, index: u32, children: Vec<O
 impl FakePaged {
     fn new(info: DocumentInfo, size: SizePt, pages: Vec<Vec<String>>, outline: Vec<OutlineItem>) -> Self {
         Self {
+            // What the kind says about itself
             info,
             size,
+            sizes: Vec::new(),
             pages,
             outline,
             // Nothing to report and nothing to follow
@@ -165,6 +169,13 @@ impl FakePaged {
         let children = names.map(|(name, i)| entry(name, 2, OutlineKind::Page, i, Vec::new())).collect();
         let outline = vec![entry("Page 1", 1, OutlineKind::Page, 0, children)];
         Self::new(info(DocumentKind::Design, "figcraft"), SizePt { w: 390.0, h: 844.0 }, lines, outline)
+    }
+
+    /// Pages of several sizes.
+    #[must_use]
+    pub fn with_sizes(mut self, sizes: Vec<SizePt>) -> Self {
+        self.sizes = sizes;
+        self
     }
 
     /// Runs in every `render` before the bitmap is made: to block, fail or panic.
@@ -256,7 +267,8 @@ impl PagedHandle for Paged {
     }
 
     fn page_size(&self, index: u32) -> Result<SizePt, EngineError> {
-        self.page(index).map(|_| self.0.size)
+        // The usual size unless this page has its own
+        self.page(index).map(|_| self.0.sizes.get(index as usize).copied().unwrap_or(self.0.size))
     }
 
     fn render(&self, request: &PageRenderRequest, cancel: &CancelToken) -> Result<Bitmap, EngineError> {

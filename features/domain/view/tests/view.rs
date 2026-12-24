@@ -83,7 +83,9 @@ impl App {
     }
 
     fn viewport(&self, top: f64) -> ViewportParams {
-        ViewportParams { doc: self.doc, width: 800.0, height: 600.0, left: 0.0, top, pixel_ratio: 1.0 }
+        // A list that has answered every scroll so far
+        let scroll = self.k.kernel.read().document::<View>(self.doc).map_or(0, |view| view.scroll.number);
+        ViewportParams { doc: self.doc, width: 800.0, height: 600.0, left: 0.0, top, pixel_ratio: 1.0, scroll }
     }
 
     /// The UI draws a frame at this scroll position.
@@ -472,6 +474,84 @@ fn going_to_a_page_or_a_point_in_it_scrolls_there() {
     // The same place again is another scroll
     app.run(CommandRequest::of::<GoTo>(params)).unwrap();
     assert_eq!(app.view().scroll.number, scroll.number + 1);
+}
+
+/// Three pages of three sizes, "Fit page", and a glide from the first to the last.
+fn gliding() -> App {
+    // Low and wide, then high, then between
+    let sizes = [(800.0, 300.0), (390.0, 844.0), (390.0, 600.0)].map(|(w, h)| SizePt { w, h });
+    let mut app = App::seen(&FakePaged::design(3).with_sizes(sizes.to_vec()));
+    assert_eq!((app.view().fit, app.view().current), (FitMode::Page, 0));
+    let params = GoToParams { doc: app.doc, page: 2, offset_pt: None, is_smooth: true };
+    app.run(CommandRequest::of::<GoTo>(params)).unwrap();
+    app
+}
+
+#[test]
+fn a_glide_is_aimed_at_the_layout_that_fits_its_page_and_passes_the_others() {
+    let mut app = gliding();
+    let aimed = app.view();
+    // Fitted to page 3, not to page 1, and still a glide
+    assert!((aimed.zoom - 568.0 / 800.0).abs() < 1e-9, "{}", aimed.zoom);
+    assert_eq!((aimed.current, aimed.scroll.is_smooth), (2, true));
+    assert_eq!(aimed.scroll.top_css, aimed.layout.pages[2].rect.y - 16.0);
+    // Page 2 has another shape. Fitting it on the way would end the glide
+    for top in [aimed.layout.pages[1].rect.y, aimed.layout.pages[1].rect.y + 200.0, aimed.scroll.top_css] {
+        app.look(top);
+        let view = app.view();
+        assert_eq!((view.current, view.zoom, view.scroll.number), (2, aimed.zoom, aimed.scroll.number), "{top}");
+    }
+    // It is there, so scrolling counts again
+    app.look(aimed.layout.pages[1].rect.y);
+    assert_eq!(app.view().current, 1);
+}
+
+#[test]
+fn a_glide_goes_on_to_the_new_place_of_its_page_when_the_window_changes() {
+    let mut app = gliding();
+    let aimed = app.view();
+    app.look(aimed.layout.pages[1].rect.y);
+    // A scroll bar has come: the pages are fitted to less room
+    let top = aimed.layout.pages[1].rect.y + 50.0;
+    let lower = ViewportParams { height: 580.0, ..app.viewport(top) };
+    app.run(CommandRequest::of::<Viewport>(lower)).unwrap();
+    let view = app.view();
+    // Aimed again, at the new layout
+    assert!(view.zoom < aimed.zoom);
+    assert_eq!((view.current, view.scroll.is_smooth), (2, true));
+    assert_eq!(view.scroll.top_css, view.layout.pages[2].rect.y - 16.0);
+}
+
+#[test]
+fn scrolling_away_stops_a_glide_but_a_frame_from_before_it_does_not() {
+    let mut app = gliding();
+    let aimed = app.view();
+    // Drawn before the list knew of the glide
+    let late = ViewportParams { scroll: aimed.scroll.number - 1, ..app.viewport(0.0) };
+    app.run(CommandRequest::of::<Viewport>(late)).unwrap();
+    assert_eq!(app.view().current, 2);
+    let second = aimed.layout.pages[1].rect.y;
+    app.look(second + 100.0);
+    assert_eq!(app.view().current, 2);
+    // The user turns the wheel back: the page in view counts
+    app.look(second);
+    assert_eq!(app.view().current, 1);
+}
+
+#[test]
+fn a_frame_from_before_a_jump_does_not_undo_it() {
+    // Three shapes, so the wrong page would also bring another zoom
+    let sizes = [(800.0, 300.0), (390.0, 844.0), (390.0, 600.0)].map(|(w, h)| SizePt { w, h });
+    let mut app = App::seen(&FakePaged::design(3).with_sizes(sizes.to_vec()));
+    app.go_to(1);
+    // The list was still moving in the frame in which the user asked for page 3
+    let second = app.view().layout.pages[1].rect.y;
+    let late = app.viewport(second + 10.0);
+    app.go_to(2);
+    let aimed = app.view();
+    app.run(CommandRequest::of::<Viewport>(late)).unwrap();
+    let view = app.view();
+    assert_eq!((view.current, view.zoom, view.scroll), (2, aimed.zoom, aimed.scroll));
 }
 
 #[test]

@@ -113,6 +113,33 @@ fn the_question_about_a_link_shows_its_address_and_tells_the_answer() {
     assert_eq!(answers_about_a_link("link-cancel"), [json!({ "answer": false })]);
 }
 
+/// Asks for a password, types `text`, clicks a button, and tells what the asker is told.
+fn answers_about_a_password(retry: bool, text: &str, button: &'static str) -> Vec<Value> {
+    let mut h = window();
+    // The answer goes to a command that a test can see
+    let reply = json!({ "command": "asker.answered" });
+    let dialog = json!({ "kind": "password", "fileName": "a.pdf", "retry": retry, "attempt": 1 });
+    let request = CommandRequest::named("interaction.ask", json!({ "dialog": dialog, "reply": reply }));
+    h.state_mut().run(request).unwrap();
+    h.run_steps(3);
+    // Words after a wrong one only
+    assert_eq!(has(&h, "password-wrong"), retry);
+    h.event(eframe::egui::Event::Text(text.to_owned()));
+    h.run_steps(2);
+    h.get(by().predicate(move |node| node.author_id() == Some(button))).click();
+    h.run_steps(3);
+    assert!(!has(&h, "password-modal"));
+    h.state().kernel.read().slice::<Answers>().unwrap().0.clone()
+}
+
+#[test]
+fn the_question_for_a_password_tells_what_was_typed_and_a_cancel_tells_nothing() {
+    assert_eq!(answers_about_a_password(false, "pw", "password-open"), [json!({ "answer": "pw" })]);
+    assert_eq!(answers_about_a_password(true, "pw", "password-open"), [json!({ "answer": "pw" })]);
+    // Whoever asked is told, or the open would wait for ever
+    assert_eq!(answers_about_a_password(false, "pw", "password-cancel"), [json!({ "answer": null })]);
+}
+
 #[test]
 fn properties_without_a_document_close_at_once() {
     let mut h = window();

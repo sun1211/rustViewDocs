@@ -319,6 +319,22 @@ fn paged_a_smooth_request_moves_there_and_jumps_with_reduced_motion() {
 }
 
 #[test]
+fn paged_a_new_scroll_ends_a_glide_that_is_on_its_way() {
+    // The new one jumps, or glides as well
+    for is_smooth in [false, true] {
+        let mut h = list(100, LIGHT);
+        go(&mut h, 20, 1, None, true);
+        h.run_steps(3);
+        let middle = shown(&h).view.y;
+        assert!(middle > 0.0 && middle < h.state().layout.pages[20].rect.y - 17.0, "{middle}");
+        go(&mut h, 2, 2, None, is_smooth);
+        h.run_steps(40);
+        // Not where the first one led
+        assert_eq!(shown(&h).view.y, h.state().layout.pages[2].rect.y - 16.0, "smooth: {is_smooth}");
+    }
+}
+
+#[test]
 fn paged_the_same_place_stays_in_view_when_the_zoom_changes() {
     let mut h = list(50, LIGHT);
     go(&mut h, 20, 1, Some(400.0), false);
