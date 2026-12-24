@@ -18,9 +18,10 @@ use windows::Win32::System::StationsAndDesktops::{
     CreateDesktopW, CreateWindowStationW, DESKTOP_CONTROL_FLAGS, HDESK, SetProcessWindowStation, SetThreadDesktop,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, FindWindowExW, GetMenu, GetMenuItemCount, GetMenuItemID, GetMenuStringW,
+    CreateWindowExW, DestroyWindow, FindWindowExW, GWL_STYLE, GetMenu, GetMenuItemCount, GetMenuItemID, GetMenuStringW,
     GetSubMenu, GetWindowTextLengthW, HMENU, IDCANCEL, IDOK, IsWindowVisible, MF_BYPOSITION, PostMessageW,
-    SendMessageW, SetWindowTextW, WINDOW_EX_STYLE, WM_COMMAND, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
+    SendMessageW, SetWindowLongW, SetWindowTextW, WINDOW_EX_STYLE, WM_COMMAND, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
+    WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
@@ -125,6 +126,23 @@ fn a_new_menu_takes_the_place_of_the_one_before() {
     // SAFETY: not used after this
     unsafe { DestroyWindow(window).unwrap() };
     assert_eq!(clicks.recv_timeout(WAIT), Err(RecvTimeoutError::Disconnected));
+}
+
+#[test]
+fn a_menu_without_entries_takes_the_bar_away_also_from_a_window_without_a_title() {
+    let window = window(WINDOW_EX_STYLE::default());
+    let (send, clicks) = channel();
+    WindowsMenu.install(&model(), Box::new(|_| {})).unwrap();
+    // Full screen takes the title bar away, by which the window was found
+    // SAFETY: a window of this thread
+    unsafe { SetWindowLongW(window, GWL_STYLE, WS_POPUP.0.cast_signed()) };
+    WindowsMenu.install(&MenuModel { menus: Vec::new() }, Box::new(|_| {})).unwrap();
+    // SAFETY: as above
+    assert!(unsafe { GetMenu(window) }.is_invalid());
+    // And back again
+    WindowsMenu.install(&model(), Box::new(move |id| send.send(id).unwrap())).unwrap();
+    click(window, 0, 0);
+    assert_eq!(clicks.try_recv().as_deref(), Ok("documents.open"));
 }
 
 /// The open clipboard of the test; closed again when the test ends, also by a panic.

@@ -18,6 +18,10 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 egui_kittest = { workspace = true, features = ["eframe"] }
+vd-feature-documents = { path = "../../features/domain/documents" }
+vd-feature-recents = { path = "../../features/core/recents" }
+vd-feature-settings = { path = "../../features/core/settings" }
+vd-formats = { path = "../../libs/formats" }
 vd-platform = { path = "../platform", features = ["fake"] }
 vd-test-support = { path = "../test-support" }
 
