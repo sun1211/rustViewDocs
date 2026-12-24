@@ -74,7 +74,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P6-05 | Sheet screen + grid painter | win | M | P6-03, P2-08 | A7.3 A9.4 B:sheet R:ui | CLOSED 93d0016 |
 | P6-06 | Slides screen, slide grid, notes, slide show, media | win | M | P6-03, P4-13 | A7.3 A9.5 B:slide-show R:ui | CLOSED 7a82ed1 |
 | P6-07 | Document tabs | win | M | P6-04, P6-05, P6-06 | A7.3 B:documents R:ui | CLOSED 9524d60 |
-| P6-08 | Search palette, outline filter, home filter | win | M | P6-07, P4-14 | A7.3 B:search R:ui | TODO |
+| P6-08 | Search palette, outline filter, home filter | win | M | P6-07, P4-14 | A7.3 B:search R:ui | IN-PROGRESS |
 | P7-01 | Home, open, drops, routing, title, recents, menu, launch arguments, single instance | win | M | P6-08, P2-05 | A9.1 A9.2 B:documents,recents R:ui | TODO |
 | P7-02 | Errors, limits, file changed, full screen, engine crash recovery | win | L | P7-01 | A9.5 A10 A11 B:engine,documents R:ui | TODO |
 | P7-03 | Dialogs and notifications | win | M | P7-01 | A7.3 B:interaction,notifications R:ui | TODO |
