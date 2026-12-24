@@ -729,3 +729,40 @@ fn a_request_for_a_place_scrolls_to_exactly_that_place() {
     // Nothing is placed yet
     assert_eq!(ScrollRequest::to_top(&layout_pages(&[], &options), 10.0, 700.0, 1, false), None);
 }
+
+#[test]
+fn paged_the_pages_stand_still_after_a_jump_in_a_document_that_has_grown() {
+    // At the end of a short document, then the layout is four times as high
+    let mut h = list(4, LIGHT);
+    go(&mut h, 3, 1, None, false);
+    h.state_mut().layout = layout(16, 1.0);
+    go(&mut h, 12, 2, None, false);
+    let there = shown(&h).view.y;
+    assert_eq!(there, h.state().layout.pages[12].rect.y - 16.0);
+    // A spring back would go on for seconds
+    h.run_steps(20);
+    assert_eq!(shown(&h).view.y, there);
+}
+
+#[test]
+fn paged_the_arrow_keys_scroll_only_after_a_click_on_the_list() {
+    let mut h = list(20, LIGHT);
+    // Nothing has the focus yet
+    h.key_press(Key::ArrowDown);
+    h.run_steps(3);
+    assert_eq!(shown(&h).view.y, 0.0);
+    // A click gives the list the focus, and the keys stay with it
+    h.hover_at(pos2(400.0, 300.0));
+    h.drag_at(pos2(400.0, 300.0));
+    h.drop_at(pos2(400.0, 300.0));
+    h.run_steps(2);
+    // 40 points for each press
+    for _ in 0..3 {
+        h.key_press(Key::ArrowDown);
+        h.run_steps(2);
+    }
+    assert_eq!(shown(&h).view.y, 120.0);
+    h.key_press(Key::ArrowUp);
+    h.run_steps(3);
+    assert_eq!(shown(&h).view.y, 80.0);
+}

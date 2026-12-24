@@ -20,4 +20,10 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+egui_kittest = { workspace = true, features = ["wgpu"] }
 vd-test-support = { path = "../../../crates/test-support" }
+
+# The dialogs, without a window
+[[test]]
+name = "ui"
+required-features = ["ui"]

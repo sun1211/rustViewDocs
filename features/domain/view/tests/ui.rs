@@ -6,13 +6,16 @@ use std::time::Duration;
 
 use eframe::egui::vec2;
 use egui_kittest::Harness;
-use vd_contracts::{EngineCapabilities, EngineDocument, KindCapabilities};
+use vd_contracts::{EngineCapabilities, EngineDocument, KindCapabilities, PageLayoutMode, PaperTheme, ViewSettings};
 use vd_feature_documents::{CloseAll, DocumentsFeature, Open, OpenParams};
-use vd_feature_interaction::InteractionFeature;
+use vd_feature_interaction::{Dialogs, InteractionFeature, Panel};
 use vd_feature_recents::RecentsFeature;
 use vd_feature_render::RenderFeature;
 use vd_feature_settings::SettingsFeature;
-use vd_feature_view::ui::{PagedScreenVm, paged_screen_vm, render_paged_screen};
+use vd_feature_view::ui::{
+    ChromeVm, PagedScreenVm, PagedUi, ScreenEvent, answer, chrome_vm, event_of_key, paged_screen_vm,
+    render_paged_screen,
+};
 use vd_feature_view::{GoTo, GoToParams, View, ViewFeature, Zoom, ZoomChange, ZoomParams};
 use vd_formats::{LimitsProfile, limits_for};
 use vd_kernel::CommandRequest;
@@ -20,8 +23,12 @@ use vd_platform::fake::FakePlatform;
 use vd_test_support::documents::{FakePaged, FakeSlides};
 use vd_test_support::kernel::{FakeEngine, TestKernel, TestKernelBuilder};
 use vd_ui_kit::paged_list::PageNoun;
-use vd_ui_kit::theme::AppTheme;
+use vd_ui_kit::theme::{AppTheme, Breakpoint};
 use vd_ui_kit::widgets::Look;
+use vd_viewer_model::fit::FitMode;
+use vd_viewer_model::keys::Command;
+use vd_viewer_model::more_items::MoreAction;
+use vd_viewer_model::screen_commands::PagedAction;
 
 const LOOK: Look = Look { theme: AppTheme::Light, reduced_motion: false };
 
@@ -200,4 +207,135 @@ fn slides_are_called_slides_and_without_a_document_there_is_no_screen() {
     assert_eq!(vm(&self::window(kernel(|| FakePaged::word(1).open()))).noun, PageNoun::Page);
     window.state_mut().k.run(CommandRequest::of::<CloseAll>(())).unwrap();
     assert!(paged_screen_vm(&window.state().k.kernel.read()).is_none());
+}
+
+// The bars, the sidebar and the keys
+
+/// The screen without its pages: what is around them, and what the window remembers.
+struct Bars {
+    k: TestKernel,
+    ui: PagedUi,
+    size: Breakpoint,
+}
+
+impl Bars {
+    fn new(size: Breakpoint) -> Self {
+        // Nine pages, the first one is read
+        Self { k: kernel(|| FakePaged::word(9).open()), ui: PagedUi::default(), size }
+    }
+
+    fn vm(&mut self) -> ChromeVm {
+        chrome_vm(&self.k.kernel.read(), &mut self.ui, self.size).unwrap()
+    }
+
+    /// Does what the user asked for; what the screen cannot do itself is the answer.
+    fn act(&mut self, event: ScreenEvent) -> Option<PagedAction> {
+        let (vm, mut out) = (self.vm(), Vec::new());
+        let left = answer(event, &vm, &mut self.ui, &mut out);
+        // Every command is known, and none fails
+        for request in out {
+            assert!(self.k.run(request).unwrap().iter().all(|outcome| outcome.result.is_ok()));
+        }
+        left
+    }
+
+    fn key(&mut self, key: Command) -> Option<PagedAction> {
+        let event = event_of_key(key, &self.vm()).unwrap();
+        self.act(event)
+    }
+
+    fn settings(&self) -> ViewSettings {
+        self.k.kernel.read().slice::<ViewSettings>().unwrap().clone()
+    }
+}
+
+#[test]
+fn keys_move_through_the_pages_and_stop_at_both_ends() {
+    // The list is on screen, because the page being read follows what it shows
+    let mut window = window(kernel(|| FakePaged::word(9).open()));
+    rest(&mut window);
+    let steps = [
+        (Command::LastPage, 8),
+        (Command::NextPage, 8),
+        (Command::PreviousPage, 7),
+        (Command::FirstPage, 0),
+        (Command::PreviousPage, 0),
+    ];
+    // Each key goes on from the page of the key before
+    for (key, page) in steps {
+        let (mut ui, mut out) = (PagedUi::default(), Vec::new());
+        let vm = chrome_vm(&window.state().k.kernel.read(), &mut ui, Breakpoint::Desktop).unwrap();
+        answer(event_of_key(key, &vm).unwrap(), &vm, &mut ui, &mut out);
+        // As the shell does it after the frame, and then the list scrolls
+        window.state_mut().k.run(out.remove(0)).unwrap();
+        rest(&mut window);
+        assert_eq!(state(&window).current, page, "{key:?}");
+    }
+}
+
+#[test]
+fn go_to_opens_by_key_and_closes_with_its_document() {
+    let mut bars = Bars::new(Breakpoint::Desktop);
+    bars.key(Command::Goto);
+    assert!(bars.vm().is_goto_open);
+    // As Enter and Escape do in the popover
+    bars.act(ScreenEvent::Do(PagedAction::CloseGoto));
+    assert!(!bars.vm().is_goto_open);
+    // Left open, and another document comes to the front
+    bars.key(Command::Goto);
+    let file = std::fs::read(vd_test_support::fixtures().join("corpus/word/a-ab5c44b9.docx")).unwrap();
+    bars.k.platform.files.add("/b.docx", "b.docx", &file);
+    bars.k.run(CommandRequest::of::<Open>(OpenParams { paths: vec!["/b.docx".into()] })).unwrap();
+    let vm = bars.vm();
+    assert_eq!((vm.name.as_str(), vm.is_goto_open), ("b.docx", false));
+}
+
+#[test]
+fn the_sidebar_is_a_saved_preference_on_a_wide_window_and_a_drawer_on_others() {
+    let mut wide = Bars::new(Breakpoint::Desktop);
+    assert!(wide.vm().sidebar.is_some_and(|sidebar| !sidebar.drawer));
+    // Kept for the next start as well
+    wide.act(ScreenEvent::Do(PagedAction::ToggleSidebar));
+    assert!(wide.vm().sidebar.is_none() && !wide.settings().show_sidebar);
+    // A tablet starts with the page alone, and does not change the preference
+    let mut tablet = Bars::new(Breakpoint::Tablet);
+    assert!(tablet.vm().sidebar.is_none());
+    tablet.act(ScreenEvent::Do(PagedAction::ToggleSidebar));
+    assert!(tablet.vm().sidebar.is_some_and(|sidebar| sidebar.drawer));
+    tablet.act(ScreenEvent::CloseDrawer);
+    assert!(tablet.vm().sidebar.is_none() && tablet.settings().show_sidebar);
+}
+
+#[test]
+fn the_more_menu_changes_the_preferences_and_the_document() {
+    let mut bars = Bars::new(Breakpoint::Desktop);
+    let doc = bars.vm().doc;
+    // The layout reaches the document through the preferences
+    bars.act(ScreenEvent::More(MoreAction::Layout(PageLayoutMode::Single)));
+    bars.act(ScreenEvent::More(MoreAction::Paper(PaperTheme::Sepia)));
+    let settings = bars.settings();
+    assert_eq!((settings.layout, settings.paper), (PageLayoutMode::Single, PaperTheme::Sepia));
+    let mode = bars.k.kernel.read().document::<View>(doc).unwrap().mode;
+    assert_eq!(mode, PageLayoutMode::Single);
+    // The status bar names it, until it is hidden
+    assert_eq!(bars.vm().status, Some(["Page 1 of 9".to_owned(), "Single page".to_owned()]));
+    bars.act(ScreenEvent::More(MoreAction::Status(false)));
+    assert_eq!(bars.vm().status, None);
+    // The dialogs belong to another feature
+    bars.act(ScreenEvent::More(MoreAction::Properties));
+    assert_eq!(bars.k.kernel.read().slice::<Dialogs>().unwrap().panel, Some(Panel::Properties));
+}
+
+#[test]
+fn zoom_keys_change_the_zoom_and_full_screen_goes_back_to_the_window() {
+    let mut bars = Bars::new(Breakpoint::Desktop);
+    bars.act(ScreenEvent::Do(PagedAction::SetZoom(1.0)));
+    assert_eq!((bars.vm().zoom.zoom, bars.vm().fit), (1.0, FitMode::None));
+    // A step from a fixed zoom, then a fit again
+    bars.key(Command::ZoomIn);
+    assert!(bars.vm().zoom.zoom > 1.0);
+    bars.act(ScreenEvent::Do(PagedAction::SetFit(FitMode::Page)));
+    assert_eq!(bars.vm().fit, FitMode::Page);
+    // Only the window can do this
+    assert_eq!(bars.act(ScreenEvent::Do(PagedAction::Fullscreen)), Some(PagedAction::Fullscreen));
 }

@@ -3641,6 +3641,7 @@ name = "vd-feature-interaction"
 version = "2.0.0"
 dependencies = [
  "eframe",
+ "egui_kittest",
  "serde",
  "serde_json",
  "vd-contracts",
