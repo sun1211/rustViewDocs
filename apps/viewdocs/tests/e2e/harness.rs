@@ -104,7 +104,7 @@ fn harness(session: &mut Session<'_>) -> vd_e2e_client::Result {
             app.press("Tab")?;
             let focused = app.nodes()?.iter().filter(|node| node.is("focused") && node.role() == "Button").count();
             check_eq(&focused, &1, "buttons with the focus")?;
-            // No shortcut has this key yet, so what arrived is looked at
+            // It opens the palette, whose field takes the text; what arrived is looked at
             app.press("ControlOrMeta+Shift+f")?;
             check_received(app, &["Key { key: F", "pressed: true", "shift: true", "command: true"])?;
             // On Windows and Linux the command key is the control key, and widgets may ask for either
@@ -115,7 +115,10 @@ fn harness(session: &mut Session<'_>) -> vd_e2e_client::Result {
             check_received(app, &["Text(\"a\")"])?;
             // Text is no key press: it comes whole, also with letters no key has
             app.type_text("Hallo ß")?;
-            check_received(app, &["Text(\"Hallo ß\")"])
+            check_received(app, &["Text(\"Hallo ß\")"])?;
+            // The next case starts at the home screen
+            app.press("Escape")?;
+            app.wait_gone("palette")
         },
     );
     session.test(

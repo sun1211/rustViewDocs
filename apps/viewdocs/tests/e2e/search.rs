@@ -395,6 +395,9 @@ fn look(session: &mut Session<'_>) {
                 for group in ["palette-group-commands", "palette-group-documents", "palette-group-recent"] {
                     check_eq(&app.count(group)?, &1, group)?;
                 }
+                // Without a status beside it, the hint begins at the left
+                let hint = bounds(&app.by_id("palette-hint")?)?[0] - left;
+                check(hint < 32.0, format!("the hint is {hint} from the left"))?;
                 // The corner of the field, left of the icon
                 let panel = app.pixel_at("palette", 6.0, 12.0)?;
                 check((panel[0] < 0x80) == is_dark, format!("{theme}: {panel:?}"))?;
