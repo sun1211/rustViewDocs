@@ -5,8 +5,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 137 (137 pass, 0 fail)
-- v1.0 cases: 185 (119 ported, 66 not ported)
+- Cases in this app: 145 (145 pass, 0 fail)
+- v1.0 cases: 185 (126 ported, 59 not ported)
 
 ## Test cases
 
@@ -102,6 +102,42 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Expected output:** The error says that the file can't be found. The cancelled picker leaves a clean home screen.
 - **Latest result:** pass, 2026-12-24 (windows).
 
+#### [F-DESK-11] a file the viewer cannot read shows one clear message per kind of problem
+
+- **Spec:** `01-shell`
+- **Input:** `Broken.docx`, `Empty.docx`, `Old deck.ppt` and `Notes.txt`.
+- **Flow:** 1) Open the first three in turn. 2) Try the last one again. 3) Open the notes.
+- **Purpose:** The reader learns what is wrong and what helps.
+- **Expected output:** The same headline each time; for the first two that this is no file of its type, for the third the old format and what to do, also when tried again. The notes take the message away.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-12] the engine process can crash and the app recovers
+
+- **Spec:** `01-shell`
+- **Input:** `Quarterly report.docx`, open.
+- **Flow:** 1) Kill the engine. 2) Wait for the home screen. 3) Open the report again.
+- **Purpose:** A document can crash the engine, never the app.
+- **Expected output:** No page is left on screen; the report opens and is drawn again.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-13] a file that changes on disk shows a banner; Reload shows the new content
+
+- **Spec:** `01-shell`
+- **Input:** `Live.docx`: the report (8 pages), later `Review draft.docx`.
+- **Flow:** 1) Open it. 2) Write the draft over it. 3) Click Reload.
+- **Purpose:** Nothing on screen is replaced without asking.
+- **Expected output:** The banner says that the file changed, and the document still has 8 pages. After Reload it has another number, and the banner is gone.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-14] full screen toggles from F11 and from the top-bar button
+
+- **Spec:** `01-shell`
+- **Input:** `Quarterly report.docx`; what the app asks of the window is recorded, not carried out.
+- **Flow:** 1) Press F11 twice. 2) Click the button in the bar twice.
+- **Purpose:** Reading without anything around the page.
+- **Expected output:** On, off, on, off.
+- **Latest result:** pass, 2026-12-24 (windows).
+
 #### [F-DESK-15] the application menu offers Open, and choosing it opens the scripted file
 
 - **Spec:** `01-shell`
@@ -127,6 +163,24 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Start with the budget. 2) Start with the four others.
 - **Purpose:** "Open with" and a double click start the app like this.
 - **Expected output:** The budget shows its cells. Then the notes are in front, the last good argument, and the report is the only other document.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-18] a file above the soft limit asks first: Cancel opens nothing, Open anyway opens it
+
+- **Spec:** `01-shell`
+- **Input:** The report (4,818 bytes) with a soft limit of 1,000 bytes.
+- **Flow:** 1) Open it and cancel. 2) Open it and click "Open anyway".
+- **Purpose:** A large file is slow; the reader decides.
+- **Expected output:** The question names the size. Cancelling is no error and opens nothing; the button opens the report.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-19] a file above the hard limit is refused with the limit in the message
+
+- **Spec:** `01-shell`
+- **Input:** The budget (7.5 KB) with a hard limit of 6,000 bytes.
+- **Flow:** Open it.
+- **Purpose:** What cannot be opened is said at once.
+- **Expected output:** The error names the limit, 5.9 KB. Nobody is asked.
 - **Latest result:** pass, 2026-12-24 (windows).
 
 ### `02-word`
@@ -1108,6 +1162,26 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Expected output:** Nothing of the panel is outside; rows are listed inside it.
 - **Latest result:** pass, 2026-12-24 (windows).
 
+### `16-memory`
+
+#### [F-DESK-194] an engine that dies at every start is tried three times and then given up on: the window says so and does not spin
+
+- **Spec:** `16-memory`
+- **Input:** An engine that ends at once.
+- **Flow:** 1) Start the app and wait. 2) Wait 3.5 seconds more. 3) Click Restart.
+- **Purpose:** No endless loop, and a way on.
+- **Expected output:** "The viewer stopped. Restart ViewDocs to continue." and a button after 4 starts; none follows. The button ends the app, and a new run of it takes its place.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-194] when the engine process dies the window goes home and says the viewer restarted, and documents open again
+
+- **Spec:** `16-memory`
+- **Input:** `Quarterly report.docx`, open.
+- **Flow:** 1) Kill the engine. 2) Look at every state of the window until the home screen shows. 3) Open the report.
+- **Purpose:** The reader knows why the document is gone. A page without an engine must not look alive.
+- **Expected output:** The home screen and the notice "The viewer restarted.", one new engine. The page never stands there once the new engine is ready.
+- **Latest result:** pass, 2026-12-24 (windows).
+
 ### `harness`
 
 #### answers the file picker and opens the file with a click
@@ -1281,15 +1355,15 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 8 | 01-shell | [F-DESK-08] opening a file that was already open again does not break the view | pass, 2026-12-24 (windows) |
 | 9 | 01-shell | [F-DESK-09] the home screen lists recent files newest first (five at most), reopens one, and clears the list | pass, 2026-12-24 (windows) |
 | 10 | 01-shell | [F-DESK-10] a recent file whose file was deleted reports that it cannot be found | pass, 2026-12-24 (windows) |
-| 11 | 01-shell | [F-DESK-11] a file the viewer cannot read shows one clear message per kind of problem | not ported (P7-02) |
-| 12 | 01-shell | [F-DESK-12] the engine process can crash and the app recovers | not ported (P7-02) |
-| 13 | 01-shell | [F-DESK-13] a file that changes on disk shows a banner; Reload shows the new content | not ported (P7-02) |
-| 14 | 01-shell | [F-DESK-14] full screen toggles from F11 and from the top-bar button | not ported (P7-02) |
+| 11 | 01-shell | [F-DESK-11] a file the viewer cannot read shows one clear message per kind of problem | pass, 2026-12-24 (windows) |
+| 12 | 01-shell | [F-DESK-12] the engine process can crash and the app recovers | pass, 2026-12-24 (windows) |
+| 13 | 01-shell | [F-DESK-13] a file that changes on disk shows a banner; Reload shows the new content | pass, 2026-12-24 (windows) |
+| 14 | 01-shell | [F-DESK-14] full screen toggles from F11 and from the top-bar button | pass, 2026-12-24 (windows) |
 | 15 | 01-shell | [F-DESK-15] the application menu offers Open, and choosing it opens the scripted file | pass, 2026-12-24 (windows) |
 | 16 | 01-shell | [F-DESK-16] settings and recent files survive quitting and reopening the app | pass, 2026-12-24 (windows) |
 | 17 | 01-shell | [F-DESK-17] a document passed on the command line opens at startup | pass, 2026-12-24 (windows) |
-| 18 | 01-shell | [F-DESK-18] a file above the soft limit asks first: Cancel opens nothing, Open anyway opens it | not ported (P7-02) |
-| 19 | 01-shell | [F-DESK-19] a file above the hard limit is refused with the limit in the message | not ported (P7-02) |
+| 18 | 01-shell | [F-DESK-18] a file above the soft limit asks first: Cancel opens nothing, Open anyway opens it | pass, 2026-12-24 (windows) |
+| 19 | 01-shell | [F-DESK-19] a file above the hard limit is refused with the limit in the message | pass, 2026-12-24 (windows) |
 | 20 | 02-word | [F-DESK-20] opens a Word document with real page pixels, the pager, the status bar and the thumbnails | pass, 2026-12-24 (windows) |
 | 21 | 02-word | [F-DESK-21] scrolling moves the page box and the current thumbnail, and the visible page is mounted | pass, 2026-12-24 (windows) |
 | 22 | 02-word | [F-DESK-22] only the pages near the viewport exist as elements, however long the document is | pass, 2026-12-24 (windows) |
@@ -1453,6 +1527,6 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 180 | 16-memory | [F-DESK-192] hidden for a while, the app releases its caches and keeps the pages on screen; shown again, the page is intact and is not rendered again | not ported (P7-07) |
 | 181 | 16-memory | [F-DESK-192] a page scrolled to after the release is rendered again, and the engine decodes its picture again | not ported (P7-07) |
 | 182 | 16-memory | [F-DESK-194] when the engine process dies the window reloads and says the viewer restarted, and documents open again | not ported (P7-02) |
-| 183 | 16-memory | [F-DESK-194] an engine that dies at every start is tried three times and then given up on: the window says so and does not spin | not ported (P7-02) |
+| 183 | 16-memory | [F-DESK-194] an engine that dies at every start is tried three times and then given up on: the window says so and does not spin | pass, 2026-12-24 (windows) |
 | 184 | 17-fractional-scale | [F-DESK-196] a Word page at fit width never makes the viewport scroll sideways at [1.25, 1.5]x, at any window width | not ported (P7-06) |
 | 185 | 17-fractional-scale | [F-DESK-196] a page zoomed in beyond the width still scrolls sideways at [1.25, 1.5]x (the fix does not hide real overflow) | not ported (P7-06) |
