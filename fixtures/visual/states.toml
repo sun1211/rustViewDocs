@@ -1,5 +1,6 @@
 # The states that `cargo xtask visual` compares with v1.0 (README D8). Each has a light and a dark picture in `src/darwin`.
-# id: name of the pictures · size: of the window's content · steps: `open <fixture>`, `drag <fixture>` (last), `home`, `press <key>`,
+# id: name of the pictures · size: of the window's content · steps: `open <fixture>`, `notice <fixture>` (open, and
+# leave the notice about it), `drag <fixture>` (last), `home`, `press <key>`,
 # `type <text>` or `click <test id>`, with a number for one of several or two for a place in it · document: left, top,
 # width and height of the pages in pixels, which must be the same; everything else is chrome · element: the test id of
 # the dialog that the picture shows alone · ask_above: a file with more bytes is asked about. A value stands on one line.
@@ -112,6 +113,22 @@ size = [1280, 800]
 ask_above = 1000
 steps = ["open report"]
 element = "large-file-modal"
+
+# What the reader is told about a document, and what they can look up
+[[state]]
+id = "dialog-warnings"
+size = [1280, 800]
+steps = ["notice report"]
+element = "warnings-modal"
+
+[[state]]
+id = "dialog-info"
+size = [1280, 800]
+steps = ["open report", "click file-chip"]
+element = "info-modal"
+
+# No `dialog-shortcuts`: in the picture of v1.0 the dialog is higher than the window, cut off at the top and on half a pixel.
+# `the_rows_of_a_dialog_stand_as_far_apart_as_in_v1` has its measures
 
 # The question for a password: over the window, alone, and after a wrong one
 [[state]]

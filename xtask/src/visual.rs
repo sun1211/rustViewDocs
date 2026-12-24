@@ -49,7 +49,7 @@ pub struct State {
     pub id: String,
     /// Of the content, in points.
     pub size: [u32; 2],
-    /// `open <fixture>`, `home`, `click <test id>`, `press <key>` or `type <text>`, in this order after the start.
+    /// `open <fixture>`, `notice <fixture>`, `home`, `click <test id>`, `press <key>` or `type <text>`, in this order after the start.
     pub steps: Vec<String>,
     /// Left, top, width and height of the document, in pixels; without it everything is chrome.
     pub document: Option<[u32; 4]>,
