@@ -5,8 +5,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 145 (145 pass, 0 fail)
-- v1.0 cases: 185 (126 ported, 59 not ported)
+- Cases in this app: 156 (156 pass, 0 fail)
+- v1.0 cases: 185 (137 ported, 48 not ported)
 
 ## Test cases
 
@@ -637,6 +637,107 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Click the name of the file, then Escape. 2) F4 twice.
 - **Purpose:** The facts of a deck are those of slides.
 - **Expected output:** "Slides", "3" and "PPTX"; the thumbnails go and come back.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+### `05-dialogs`
+
+#### [F-DESK-176] the large-file and link questions follow the design: tone badge, one sentence, the subject in a box, a hint, the safe button focused
+
+- **Spec:** `05-dialogs`
+- **Input:** `Style guide.docx` with a soft limit of 1,000 bytes, and its web link.
+- **Flow:** 1) Open the guide, Enter. 2) Click the link, Enter.
+- **Purpose:** Enter never does something risky.
+- **Expected output:** The first question has a warning badge, name and size, and the focus on "Open anyway": it opens. The second has an info badge, the address, and the focus on Cancel: nothing opens.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-177] a notification card has its parts (tone badge, message, close, countdown), pauses under the pointer, closes on request, and Try again folds into the same card
+
+- **Spec:** `05-dialogs`
+- **Input:** The script link of `Style guide.docx`; `Broken.docx`.
+- **Flow:** 1) Click the link, rest the pointer on the card for 7 seconds, and take it away. 2) Click the link and close the card. 3) Open the broken file and click "Try again".
+- **Purpose:** A message never goes while it is being read.
+- **Expected output:** The card stays under the pointer although its time is 6 seconds, and goes afterwards. The close button takes it away at once. The error card has a title and "Try again"; the same error again is "×2" on the same card.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-80] the password dialog is a labelled modal that takes focus, validates input, reports wrong passwords in words and opens with the right one
+
+- **Spec:** `05-dialogs`
+- **Input:** `Secret.docx`.
+- **Flow:** 1) Open it. 2) A wrong password and Enter. 3) The right one and Open. 4) Look for the password in every element, in the settings and in the log.
+- **Purpose:** The one secret the app ever sees.
+- **Expected output:** A dialog "Password required" with the focus in a password field; Open is off while it is empty. "Incorrect password. Try again." is an alert, and the field is empty and focused again. The document opens, and no trace of the password is left.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-81] cancelling the password dialog opens nothing and shows no error; five wrong passwords stop the attempts
+
+- **Spec:** `05-dialogs`
+- **Input:** `Secret.docx`.
+- **Flow:** 1) Open it, Cancel. 2) Open it, Escape. 3) Open it and answer wrongly until nobody asks any more. 4) "Choose another file", cancelled.
+- **Purpose:** The user may change their mind, and guessing ends.
+- **Expected output:** No document and no error after the first two. After four wrong answers (the first of the five attempts had no password) the error says that the password is incorrect. Then the home screen.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-82] the font notice lists what was replaced, appears once per open, and closes with OK, Enter or Escape
+
+- **Spec:** `05-dialogs`
+- **Input:** `Quarterly report.docx` with a font that is not installed; `Budget 2026.xlsx`.
+- **Flow:** 1) Open the report, Enter. 2) Open it again, Escape. 3) Open the budget.
+- **Purpose:** The reader knows that the lines may break elsewhere than in Word.
+- **Expected output:** "1 font was replaced with similar fonts." with the focus on OK, for each open of the report; none for the budget.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-83] while a dialog is open the viewer behind it ignores the keyboard, and Escape closes the dialog
+
+- **Spec:** `05-dialogs`
+- **Input:** The question about the web link of `Style guide.docx`.
+- **Flow:** 1) Click the link. 2) Press Ctrl+F, Ctrl+G, F4, Page Down, End, Ctrl+=, F11. 3) Escape.
+- **Purpose:** A key for the dialog never changes the document.
+- **Expected output:** No search bar, no go-to field, the same page, the sidebar still there, no full screen. The dialog is in the middle, and Escape opens nothing.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-84] the shortcut list and the properties dialog open from the menu and the file chip and close with Escape or their button
+
+- **Spec:** `05-dialogs`
+- **Input:** `Style guide.docx`, open.
+- **Flow:** 1) More, Keyboard shortcuts, its button. 2) More, Properties, its button. 3) The file chip, Escape.
+- **Purpose:** Every key can be looked up.
+- **Expected output:** The list names the 16 actions and their keys; each dialog closes.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-85] a notification says what happened, sits above the status bar, disappears by itself, and a repeat folds into the same card
+
+- **Spec:** `05-dialogs`
+- **Input:** The script link and the file link of `Style guide.docx`.
+- **Flow:** 1) Click the one, then the other. 2) Wait.
+- **Purpose:** Messages neither pile up nor stay.
+- **Expected output:** An alert above the status bar; the second one makes it "×2"; it goes after some seconds.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-86] the changed-on-disk banner offers Reload, can be dismissed, and comes back when the file changes again
+
+- **Spec:** `05-dialogs`
+- **Input:** `Banner.docx`: the report, then the review draft, then the report, then the draft.
+- **Flow:** 1) Open it and change it. 2) Dismiss. 3) Change it twice. 4) Reload.
+- **Purpose:** The reader decides which version is on screen.
+- **Expected output:** The banner has text and "Reload"; the pages stay until Reload, which shows the newest version.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-87] a file that fails to open next to an open document is a message, and the open document stays
+
+- **Spec:** `05-dialogs`
+- **Input:** `Quarterly report.docx` and `Broken.docx`.
+- **Flow:** 1) Open the report. 2) Open the broken file.
+- **Purpose:** One bad file does not take the reader away from a good one.
+- **Expected output:** A card with the headline and the reason; the report is still in front and there is no error screen.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-88] a large file shows progress while it opens: the loading bar and the page-shaped skeleton
+
+- **Spec:** `05-dialogs`
+- **Input:** `Tall sheet.xlsx` with 200,000 rows.
+- **Flow:** 1) Open it and look at the window meanwhile. 2) Wait for the cells.
+- **Purpose:** The app is seen to work.
+- **Expected output:** A progress bar 4 px high, drawn with the colours of the brand, and an empty page. Both are gone when the cells are there.
 - **Latest result:** pass, 2026-12-24 (windows).
 
 ### `10-pdf`
@@ -1414,17 +1515,17 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 67 | 04-slides | [F-DESK-75] the show starts from the current slide, F5 starts it too, and the controls fade after a pause and return on movement | pass, 2026-12-24 (windows) |
 | 68 | 04-slides | [F-DESK-76] a slide with a stored advance time moves on by itself after its animations | pass, 2026-12-24 (windows) |
 | 69 | 04-slides | [F-DESK-77] the properties dialog counts slides and the sidebar toggles with F4 | pass, 2026-12-24 (windows) |
-| 70 | 05-dialogs | [F-DESK-80] the password dialog is a labelled modal that takes focus, validates input, reports wrong passwords in words and opens with the right one | not ported (P7-03) |
-| 71 | 05-dialogs | [F-DESK-81] cancelling the password dialog opens nothing and shows no error; five wrong passwords stop the attempts | not ported (P7-03) |
-| 72 | 05-dialogs | [F-DESK-82] the font notice lists what was replaced, appears once per open, and closes with OK, Enter or Escape | not ported (P7-03) |
-| 73 | 05-dialogs | [F-DESK-83] while a dialog is open the viewer behind it ignores the keyboard, and Escape closes the dialog | not ported (P7-03) |
-| 74 | 05-dialogs | [F-DESK-84] the shortcut list and the properties dialog open from the menu and the file chip and close with Escape or their button | not ported (P7-03) |
-| 75 | 05-dialogs | [F-DESK-85] a notification says what happened, sits above the status bar, disappears by itself, and a repeat folds into the same card | not ported (P7-03) |
-| 76 | 05-dialogs | [F-DESK-86] the changed-on-disk banner offers Reload, can be dismissed, and comes back when the file changes again | not ported (P7-03) |
-| 77 | 05-dialogs | [F-DESK-87] a file that fails to open next to an open document is a message, and the open document stays | not ported (P7-03) |
-| 78 | 05-dialogs | [F-DESK-88] a large file shows progress while it opens: the loading bar and the page-shaped skeleton | not ported (P7-03) |
-| 79 | 05-dialogs | [F-DESK-177] a notification card has its parts (tone badge, message, close, countdown), pauses under the pointer, closes on request, and Try again folds into the same card | not ported (P7-03) |
-| 80 | 05-dialogs | [F-DESK-176] the large-file and link questions follow the design: tone badge, one sentence, the subject in a box, a hint, the safe button focused | not ported (P7-03) |
+| 70 | 05-dialogs | [F-DESK-80] the password dialog is a labelled modal that takes focus, validates input, reports wrong passwords in words and opens with the right one | pass, 2026-12-24 (windows) |
+| 71 | 05-dialogs | [F-DESK-81] cancelling the password dialog opens nothing and shows no error; five wrong passwords stop the attempts | pass, 2026-12-24 (windows) |
+| 72 | 05-dialogs | [F-DESK-82] the font notice lists what was replaced, appears once per open, and closes with OK, Enter or Escape | pass, 2026-12-24 (windows) |
+| 73 | 05-dialogs | [F-DESK-83] while a dialog is open the viewer behind it ignores the keyboard, and Escape closes the dialog | pass, 2026-12-24 (windows) |
+| 74 | 05-dialogs | [F-DESK-84] the shortcut list and the properties dialog open from the menu and the file chip and close with Escape or their button | pass, 2026-12-24 (windows) |
+| 75 | 05-dialogs | [F-DESK-85] a notification says what happened, sits above the status bar, disappears by itself, and a repeat folds into the same card | pass, 2026-12-24 (windows) |
+| 76 | 05-dialogs | [F-DESK-86] the changed-on-disk banner offers Reload, can be dismissed, and comes back when the file changes again | pass, 2026-12-24 (windows) |
+| 77 | 05-dialogs | [F-DESK-87] a file that fails to open next to an open document is a message, and the open document stays | pass, 2026-12-24 (windows) |
+| 78 | 05-dialogs | [F-DESK-88] a large file shows progress while it opens: the loading bar and the page-shaped skeleton | pass, 2026-12-24 (windows) |
+| 79 | 05-dialogs | [F-DESK-177] a notification card has its parts (tone badge, message, close, countdown), pauses under the pointer, closes on request, and Try again folds into the same card | pass, 2026-12-24 (windows) |
+| 80 | 05-dialogs | [F-DESK-176] the large-file and link questions follow the design: tone badge, one sentence, the subject in a box, a hint, the safe button focused | pass, 2026-12-24 (windows) |
 | 81 | 06-layout | [F-DESK-95] Word at every width: full layout from 1200 px, drawer sidebar and merged fit menu from 768 px, phone layout below | not ported (P7-04) |
 | 82 | 06-layout | [F-DESK-96] Excel at every width: the same layouts, with the cell bar, tabs and quick stats kept | not ported (P7-04) |
 | 83 | 06-layout | [F-DESK-97] PowerPoint at every width: Present stays on tablet and desktop, goes on the phone; notes and thumbnails adapt | not ported (P7-04) |
