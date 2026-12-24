@@ -17,7 +17,7 @@ pub use dialogs::WindowsDialogs;
 pub(super) use job::{Job, without_console};
 pub use links::WindowsLinkLauncher;
 pub use media::open_file;
-pub use menu::WindowsMenu;
+pub use menu::{WindowsMenu, smallest_window};
 pub use power::WindowsPower;
 pub use single_instance::PipeSingleInstance;
 pub use theme::WindowsTheme;

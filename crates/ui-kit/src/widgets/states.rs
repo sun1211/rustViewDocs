@@ -100,9 +100,11 @@ fn render_state_icon(ui: &mut Ui, look: Look, icon: IconName, error: bool) {
 fn render_middle_row<R>(ui: &mut Ui, id: &'static str, height: f32, gap: f32, parts: impl FnOnce(&mut Ui) -> R) -> R {
     let id: Id = ui.scope_id().with(id);
     let width = known_size(ui, id).x;
-    // As wide as it was; it is drawn again when that was wrong
-    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    let mut row = ui.new_child(row_in(rect.with_max_x(f32::INFINITY)));
+    // As wide as it was; it is drawn again when that was wrong. It never widens the box around it
+    let (rect, _) = ui.allocate_exact_size(vec2(width.min(ui.available_width()), height), Sense::hover());
+    // A row that is too long reaches over both edges by the same, as in v1.0
+    let left = rect.center().x - width / 2.0;
+    let mut row = ui.new_child(row_in(rect.with_min_x(left).with_max_x(f32::INFINITY)));
     row.spacing_mut().item_spacing = vec2(gap, 0.0);
     let drawn = parts(&mut row);
     // Its width is known now

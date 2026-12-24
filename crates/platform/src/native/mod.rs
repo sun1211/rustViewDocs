@@ -34,6 +34,7 @@ pub use unsupported::{
 #[cfg(windows)]
 pub use windows::{
     PipeSingleInstance, WindowsClipboard, WindowsDialogs, WindowsLinkLauncher, WindowsMenu, WindowsPower, WindowsTheme,
+    smallest_window,
 };
 
 use crate::{Paths, Platform, Result};
