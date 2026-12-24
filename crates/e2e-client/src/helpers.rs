@@ -24,6 +24,11 @@ impl App {
         Ok(self.tree()?.by_id(id).cloned().collect())
     }
 
+    /// Every element of a role, for the parts that have no test id.
+    pub fn all_by_role(&mut self, role: &str) -> Result<Vec<Node>> {
+        Ok(self.tree()?.0.into_iter().filter(|node| node.role() == role).collect())
+    }
+
     /// How many elements have a test id.
     pub fn count(&mut self, id: &str) -> Result<usize> {
         Ok(self.tree()?.by_id(id).count())

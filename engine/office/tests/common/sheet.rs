@@ -1,7 +1,11 @@
 //! Helpers for the sheet tests: the recorded workbooks, opening them and comparing with what v1.0 showed.
 
+use std::sync::{Arc, Mutex};
+
 use serde_json::{Value, json};
 use vd_contracts::{CellRange, CivilDateTime, EngineError, SheetHandle};
+use vd_engine_base::image::PictureCache;
+use vd_engine_base::scene::DEFAULT_PICTURE_BYTES;
 use vd_engine_office::sheet::open::{SheetOpen, open_sheet};
 use vd_formats::{LimitsProfile, limits_for};
 
@@ -56,7 +60,10 @@ pub fn open_with(file: &str, bytes: Vec<u8>, password: Option<&str>) -> Result<B
     let limits = limits_for(LimitsProfile::Desktop);
     // The day the oracle was recorded
     let now = CivilDateTime { year: 2026, month: 1, day: 15, hour: 12, minute: 0, second: 0 };
-    open_sheet(format, bytes, SheetOpen { limits, password, encrypted: false, now }).map(|(book, _)| book)
+    // No fonts: these tests look at cells and shapes, not at letters
+    let (fonts, pictures) = (Arc::default(), Arc::new(Mutex::new(PictureCache::new(DEFAULT_PICTURE_BYTES))));
+    let open = SheetOpen { limits, password, encrypted: false, now, fonts, pictures };
+    open_sheet(format, bytes, open).map(|(book, _)| book)
 }
 
 pub fn open(case: &Recorded) -> Result<Box<dyn SheetHandle>, EngineError> {

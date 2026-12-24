@@ -114,6 +114,8 @@ pub struct GridMetrics {
     freeze_cols: u32,
     /// Cell key → index into the merges.
     merge_index: HashMap<u64, usize>,
+    /// The merges that are not in the index.
+    large_merges: Vec<CellRange>,
 }
 
 /// One number per cell.
@@ -121,13 +123,14 @@ fn cell_key(row: u32, col: u32) -> u64 {
     u64::from(row) * u64::from(MAX_COLS) + u64::from(col)
 }
 
-/// Indexes the small merges per cell. A merge like A1:XFD1048576 is left to the list scan.
-fn index_merges(merges: &[CellRange]) -> HashMap<u64, usize> {
-    let mut index = HashMap::new();
+/// Indexes the small merges per cell. A merge like A1:XFD1048576 is left to a scan, with the others that were left out.
+fn index_merges(merges: &[CellRange]) -> (HashMap<u64, usize>, Vec<CellRange>) {
+    let (mut index, mut large) = (HashMap::new(), Vec::new());
     // A later merge wins where two overlap, as in `$SRC`
     for (i, m) in merges.iter().enumerate() {
         let area = range_area(m);
         if area > MAX_INDEXED_MERGE_CELLS || index.len().saturating_add(area as usize) > MAX_INDEXED_CELLS {
+            large.push(*m);
             continue;
         }
         // An inverted merge has no area and both walks are empty
@@ -137,7 +140,7 @@ fn index_merges(merges: &[CellRange]) -> HashMap<u64, usize> {
             }
         }
     }
-    index
+    (index, large)
 }
 
 impl GridMetrics {
@@ -158,7 +161,7 @@ impl GridMetrics {
         let freeze_rows = geometry.freeze.map_or(0, |f| f.rows.min(MAX_ROWS));
         let freeze_cols = geometry.freeze.map_or(0, |f| f.cols.min(MAX_COLS));
         // Small merges are looked up per cell, large ones by scanning
-        let merge_index = index_merges(&geometry.merges);
+        let (merge_index, large_merges) = index_merges(&geometry.merges);
         Self {
             geometry,
             cols,
@@ -168,6 +171,7 @@ impl GridMetrics {
             freeze_rows,
             freeze_cols,
             merge_index,
+            large_merges,
         }
     }
 
@@ -232,7 +236,17 @@ impl GridMetrics {
             return Some(*hit);
         }
         // Slow path for merges too large to index
-        self.geometry.merges.iter().find(|m| range_contains(m, row, col)).copied()
+        self.large_merges.iter().find(|m| range_contains(m, row, col)).copied()
+    }
+
+    /// The merges that reach into a range, also those that begin outside of it.
+    pub fn merges_in(&self, range: CellRange) -> impl Iterator<Item = CellRange> + '_ {
+        // Of a file with thousands of merges only a few are in view
+        let touches = move |m: &&CellRange| {
+            let in_rows = m.first_row <= range.last_row && m.last_row >= range.first_row;
+            in_rows && m.first_col <= range.last_col && m.last_col >= range.first_col
+        };
+        self.geometry.merges.iter().filter(touches).copied()
     }
 
     /// A cell's rectangle: a merge anchor spans the whole merge, the other cells of a merge are empty.

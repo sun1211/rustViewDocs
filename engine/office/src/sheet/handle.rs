@@ -3,10 +3,10 @@
 use std::sync::OnceLock;
 
 use vd_contracts::{
-    CancelToken, CellInfo, CellRange, CellView, CivilDateTime, DocumentInfo, DocumentKind, Drawing, EngineError,
-    FindHit, FindOptions, HandleBase, OpenLimits, OutlineItem, OutlineKind, OutlineLine, OutlineTarget, RectCss,
-    SheetChart, SheetGeometry, SheetHandle, SheetImage, SheetObjects, SheetOutline, SheetSummary, Sparkline,
-    StyleRecord, Warning,
+    Bitmap, CancelToken, CellInfo, CellRange, CellView, CivilDateTime, DocumentInfo, DocumentKind, Drawing,
+    EngineError, FindHit, FindOptions, HandleBase, OpenLimits, OutlineItem, OutlineKind, OutlineLine, OutlineTarget,
+    RectCss, SheetChart, SheetGeometry, SheetHandle, SheetImage, SheetObjects, SheetOutline, SheetPicture,
+    SheetSummary, Sparkline, StyleRecord, Warning,
 };
 use vd_doc_rules::a1::{MAX_COLS, MAX_ROWS};
 use vd_doc_rules::find::find_in_text;
@@ -18,6 +18,7 @@ use super::geometry::Rect;
 use super::metafile_draw::{is_metafile_mime, metafile_primitives};
 use super::model::{Anchor, Cell, Drawn, DrawnKind, Level, Raw, Rng, SheetModel, Spark, Workbook};
 use super::numfmt::{Formatted, NumFormat, Value};
+use super::picture::{Placed, SheetDrawing};
 use super::shapes::{EMU_PER_PX, SHAPE_PAD, shapes_drawing};
 use crate::chart::chart_drawing;
 
@@ -42,6 +43,7 @@ struct Handle {
     formats: Vec<OnceLock<NumFormat>>,
     /// What the conditional formats of each sheet computed.
     cf: Vec<CfCache>,
+    drawing: SheetDrawing,
     now: CivilDateTime,
 }
 
@@ -52,6 +54,7 @@ pub fn create_sheet_handle(
     limits: OpenLimits,
     encrypted: bool,
     now: CivilDateTime,
+    mut drawing: SheetDrawing,
 ) -> Box<dyn SheetHandle> {
     // Empty title and author are absent
     let info = DocumentInfo {
@@ -65,7 +68,9 @@ pub fn create_sheet_handle(
     // One slot per style, filled when a cell first needs it
     let formats = book.styles.iter().map(|_| OnceLock::new()).collect();
     let cf = book.sheets.iter().map(|_| CfCache::default()).collect();
-    Box::new(Handle { book, limits, info, summaries, formats, cf, now })
+    // Nothing is placed before a sheet is shown
+    drawing.placed = book.sheets.iter().map(|_| OnceLock::new()).collect();
+    Box::new(Handle { book, limits, info, summaries, formats, cf, drawing, now })
 }
 
 fn invalid(field: &str) -> EngineError {
@@ -76,6 +81,12 @@ impl Handle {
     fn sheet(&self, index: u32) -> Result<&SheetModel, EngineError> {
         let model = usize::try_from(index).ok().and_then(|i| self.book.model(i));
         model.ok_or_else(|| invalid("sheet"))
+    }
+
+    /// Charts and pictures at their places, reckoned once: no recalculation changes them.
+    fn placed(&self, sheet: u32, m: &SheetModel) -> Result<&Placed, EngineError> {
+        let slot = usize::try_from(sheet).ok().and_then(|at| self.drawing.placed.get(at));
+        Ok(slot.ok_or_else(|| invalid("sheet"))?.get_or_init(|| place_all(m)))
     }
 
     /// The display text of a cell through its number format.
@@ -207,7 +218,7 @@ fn rect_css(r: Rect) -> RectCss {
 }
 
 /// One drawn object at its place: a picture stays encoded, everything else becomes a drawing.
-fn place(object: &Drawn, at: Rect, out: &mut SheetObjects) {
+fn place(object: &Drawn, at: Rect, out: &mut Placed) {
     let (w, h) = (at.w, at.h);
     if !(at.x.is_finite() && at.y.is_finite()) || w > MAX_OBJECT_PX || h > MAX_OBJECT_PX {
         return;
@@ -239,6 +250,31 @@ fn place(object: &Drawn, at: Rect, out: &mut SheetObjects) {
             draw(at, chart.title.filter(|t| !t.is_empty()), chart.drawing);
         }
     }
+}
+
+fn place_all(m: &SheetModel) -> Placed {
+    let mut out = Placed::default();
+    // Where rows and columns start matters only to what is drawn
+    if !m.drawings.is_empty() {
+        // A hidden row or column takes no room
+        let size = |hidden: bool, stored: Option<&f64>, default| match stored {
+            _ if hidden => 0.0,
+            stored => stored.copied().unwrap_or(default),
+        };
+        let cols = Starts::new(m.used_cols, m.default_col_w, |c| {
+            size(m.hidden_cols.contains(&c), m.col_widths.get(&c), m.default_col_w)
+        });
+        let rows = Starts::new(m.used_rows, m.default_row_h, |r| {
+            size(m.hidden_rows.contains(&r), m.row_heights.get(&r), m.default_row_h)
+        });
+        // An anchor without a place draws nothing
+        for object in &m.drawings {
+            if let Some(at) = anchor_rect(&object.anchor, &cols, &rows) {
+                place(object, at, &mut out);
+            }
+        }
+    }
+    out
 }
 
 fn cell_range(r: &Rng) -> CellRange {
@@ -332,7 +368,10 @@ impl SheetHandle for Handle {
 
     fn objects(&self, sheet: u32) -> Result<SheetObjects, EngineError> {
         let m = self.sheet(sheet)?;
-        let mut out = SheetObjects {
+        let placed = self.placed(sheet, m)?;
+        Ok(SheetObjects {
+            charts: placed.charts.clone(),
+            images: placed.images.clone(),
             // Cloned as they were read
             comments: m.comments.clone(),
             links: m.links.clone(),
@@ -341,29 +380,18 @@ impl SheetHandle for Handle {
             tables: m.tables.clone(),
             auto_filters: m.auto_filter.iter().map(cell_range).collect(),
             outline: SheetOutline { rows: levels(&m.row_levels), cols: levels(&m.col_levels) },
-            ..SheetObjects::default()
-        };
-        // Where rows and columns start matters only to what is drawn
-        if !m.drawings.is_empty() {
-            // A hidden row or column takes no room
-            let size = |hidden: bool, stored: Option<&f64>, default| match stored {
-                _ if hidden => 0.0,
-                stored => stored.copied().unwrap_or(default),
-            };
-            let cols = Starts::new(m.used_cols, m.default_col_w, |c| {
-                size(m.hidden_cols.contains(&c), m.col_widths.get(&c), m.default_col_w)
-            });
-            let rows = Starts::new(m.used_rows, m.default_row_h, |r| {
-                size(m.hidden_rows.contains(&r), m.row_heights.get(&r), m.default_row_h)
-            });
-            // An anchor without a place draws nothing
-            for object in &m.drawings {
-                if let Some(at) = anchor_rect(&object.anchor, &cols, &rows) {
-                    place(object, at, &mut out);
-                }
-            }
-        }
-        Ok(out)
+        })
+    }
+
+    fn picture(
+        &self,
+        sheet: u32,
+        picture: SheetPicture,
+        scale: f64,
+        cancel: &CancelToken,
+    ) -> Result<Bitmap, EngineError> {
+        let placed = self.placed(sheet, self.sheet(sheet)?)?;
+        self.drawing.draw(placed, picture, scale, cancel)
     }
 
     fn recalc(&mut self, sheet: Option<u32>, cancel: &CancelToken) -> Result<(), EngineError> {

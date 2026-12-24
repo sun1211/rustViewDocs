@@ -68,11 +68,17 @@ fn reach(app: &mut App, fixtures: &Fixtures, state: &State) -> Result {
         match step.split_once(' ') {
             // The notice about fonts would lie over everything
             Some(("open", key)) => open(app, &fixtures.path(key)?).and_then(|()| app.dismiss_warnings())?,
-            // "page-link 0" is the first of several
-            Some(("click", id)) => match id.split_once(' ') {
-                Some((id, nth)) => app.click_nth(id, nth.parse().map_err(|_| format!("no number in {step}"))?)?,
-                None => app.click(id)?,
-            },
+            // "page-link 0" is the first of several, "sheet-scroll 220 90" a place in it
+            Some(("click", what)) => {
+                let (id, rest) = what.split_once(' ').unwrap_or((what, ""));
+                let numbers: std::result::Result<Vec<f64>, _> = rest.split_whitespace().map(str::parse).collect();
+                match *numbers.map_err(|_| format!("no number in {step}"))? {
+                    [] => app.click(id)?,
+                    [nth] => app.click_nth(id, nth as usize)?,
+                    [x, y] => app.click_at(id, x, y, None)?,
+                    _ => return Err(format!("too many numbers in {step}")),
+                }
+            }
             Some(("press", key)) => app.press(key)?,
             // The search begins a moment later, but long before the picture counts as still
             Some(("type", text)) => app.type_text(text)?,

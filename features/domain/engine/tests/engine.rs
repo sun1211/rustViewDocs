@@ -14,8 +14,8 @@ use vd_contracts::{
     AreaRenderRequest, CancelToken, CellRange, CivilDateTime, DocumentEngine, ENGINE_API_VERSION, EngineCapabilities,
     EngineDetection, EngineDocument, EngineError, EngineOpenRequest, EngineRestarted, EngineStatus, FindOptions,
     FontFile, FontStyle, HandleBase, KindCapabilities, MediaItem, MediaKind, MemoryLevel, MemoryRelease, Origin,
-    PageRenderRequest, PagedHandle, PaperTheme, PdfView, PointPt, Pos, RectCss, RectPt, SheetImage, ShowStartOptions,
-    SizePt, SlideRenderRequest, Warning, WarningCode, WordMode, WordView,
+    PageRenderRequest, PagedHandle, PaperTheme, PdfView, PointPt, Pos, RectCss, RectPt, SheetImage, SheetPicture,
+    ShowStartOptions, SizePt, SlideRenderRequest, Warning, WarningCode, WordMode, WordView,
 };
 use vd_feature_engine::{EngineFeature, ReleaseMemory, RemoteEngine, Start};
 use vd_formats::{LimitsProfile, limits_for};
@@ -755,6 +755,9 @@ fn a_remote_workbook_answers_like_the_engine() {
     same!(direct, remote, h => h.objects(0));
     assert_eq!(remote.objects(0).map(|objects| objects.images.len()), Ok(1));
     same!(direct, remote, h => h.cell_info(0, 1, 2));
+    // Pixels in another scale, and a picture that is not there
+    same!(direct, remote, h => h.picture(0, SheetPicture::Image(0), 1.5, &cancel));
+    same!(direct, remote, h => h.picture(0, SheetPicture::Chart(0), 1.5, &cancel));
     same!(direct, remote, h => h.find("Row", &FindOptions::default(), &cancel));
     same!(direct, remote, h => h.outline());
     // One sheet, then all of them

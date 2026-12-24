@@ -8,7 +8,7 @@ mod run;
 #[cfg(feature = "ui")]
 pub mod ui;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -82,20 +82,25 @@ pub struct Found {
     pub hits: Vec<FindHit>,
     /// The hits of each page or slide, as places in `hits`; cells are not on a page.
     pub by_page: BTreeMap<u32, Vec<usize>>,
+    /// The cells that were hit on each sheet, by row and column.
+    pub cells: BTreeMap<u32, BTreeSet<(u32, u32)>>,
 }
 
 impl Found {
     #[must_use]
     pub fn new(hits: Vec<FindHit>) -> Self {
         let mut by_page: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
-        // Grouped once, because every frame asks for the pages on screen
+        let mut cells: BTreeMap<u32, BTreeSet<(u32, u32)>> = BTreeMap::new();
+        // Grouped once, because every frame asks for what is on screen
         for (at, hit) in hits.iter().enumerate() {
-            if let FindHit::Paged { index, .. } = hit {
-                by_page.entry(*index).or_default().push(at);
+            match hit {
+                FindHit::Paged { index, .. } => by_page.entry(*index).or_default().push(at),
+                // A cell is marked once, however often the word is in it
+                FindHit::Cell { sheet, row, col, .. } => drop(cells.entry(*sheet).or_default().insert((*row, *col))),
             }
         }
         // The list itself keeps the order of the document
-        Self { hits, by_page }
+        Self { hits, by_page, cells }
     }
 }
 

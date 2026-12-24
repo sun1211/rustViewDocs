@@ -11,7 +11,7 @@ use super::{
     render_sidebar, render_status_bar, sidebar_width,
 };
 use crate::style::app::{GOTO_TOP, PAGE_INDICATOR_BOTTOM};
-use crate::style::{VD_DRAWERSCRIM, VD_POPOVER, VD_STATUSBAR};
+use crate::style::{VD_DRAWERSCRIM, VD_POPOVER, VD_SHEETTABS, VD_STATUSBAR};
 
 /// What the user did in the body, and where it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -53,6 +53,19 @@ pub fn render_viewer_shell<R>(
         render_status_bar(&mut child_in(ui, room.with_min_y(line)), look, status);
     }
     shown
+}
+
+/// `body`, and the sheet tabs below it over the whole width.
+pub fn render_above_sheet_tabs<R, T>(
+    ui: &mut Ui,
+    body: impl FnOnce(&mut Ui) -> R,
+    tabs: impl FnOnce(&mut Ui) -> T,
+) -> (R, T) {
+    let room = ui.available_rect_before_wrap();
+    let line = (room.bottom() - Css::new(&[&VD_SHEETTABS]).height()).max(room.top());
+    // In reading order, so Tab goes from the cells to the tabs
+    let shown = body(&mut child_in(ui, room.with_max_y(line)));
+    (shown, tabs(&mut child_in(ui, room.with_min_y(line))))
 }
 
 /// The thumbnails scroll their own list, the outline is as high as it is.

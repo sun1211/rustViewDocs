@@ -289,3 +289,22 @@ fn a_point_exactly_between_two_cells_belongs_to_the_next_one() {
     assert_eq!(m.hit_test(&v, 50.0, 10.0), Some((1, 1)));
     assert_eq!(m.hit_test(&v, 80.0, 35.0), Some((2, 2)));
 }
+
+#[test]
+fn merges_reach_into_a_range_from_every_side_whatever_their_size() {
+    let merge = |first_row, first_col, last_row, last_col| CellRange { first_row, first_col, last_row, last_col };
+    // Above, a whole column, inside, and two that end just before the range
+    let merges = vec![
+        merge(0, 5, 10, 5),
+        merge(0, 7, 1_048_575, 7),
+        merge(12, 6, 13, 6),
+        merge(0, 0, 9, 20),
+        merge(10, 0, 20, 4),
+    ];
+    let metrics = GridMetrics::new(SheetGeometry { merges: merges.clone(), ..geometry() });
+    let found: Vec<CellRange> = metrics.merges_in(merge(10, 5, 20, 8)).collect();
+    assert_eq!(found, merges[..3]);
+    // The whole column is too large for the index, and is found by its cells all the same
+    assert_eq!(metrics.merge_at(500_000, 7), Some(merges[1]));
+    assert_eq!(metrics.merge_at(500_000, 8), None);
+}

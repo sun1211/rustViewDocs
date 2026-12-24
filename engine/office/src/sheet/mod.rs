@@ -10,6 +10,7 @@ pub mod model;
 pub mod numfmt;
 pub mod ods;
 pub mod open;
+pub mod picture;
 pub mod shapes;
 pub mod xls;
 pub mod xlsb;

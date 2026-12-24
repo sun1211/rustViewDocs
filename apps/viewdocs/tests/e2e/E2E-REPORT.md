@@ -5,8 +5,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 80 (80 pass, 0 fail)
-- v1.0 cases: 185 (63 ported, 122 not ported)
+- Cases in this app: 97 (97 pass, 0 fail)
+- v1.0 cases: 185 (80 ported, 105 not ported)
 
 ## Test cases
 
@@ -190,6 +190,161 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Press Home and click the list. 2) Press the down arrow five times. 3) Go home.
 - **Purpose:** Reading on by a few lines.
 - **Expected output:** The list has scrolled down.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+### `03-sheet`
+
+#### [F-DESK-195] the formula bar keeps long text whole: it scrolls and selects from the keyboard, copies the selection, and opens to show every line
+
+- **Spec:** `03-sheet`
+- **Input:** `Long text.xlsx`: a sentence of 630 letters, a long formula, and a cell of three lines.
+- **Flow:** 1) Click into the field, End, Left twice, Shift+Home, Home, Ctrl+A. 2) Type, delete, cut. 3) Ctrl+C. 4) Open and close the bar. 5) Go to A2 and A3.
+- **Purpose:** Nothing of a long cell is lost, and nothing can be changed.
+- **Expected output:** The caret follows the keys, the text stays, the clipboard has all of it without a message; the open bar is higher.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-45] opens a workbook: the grid is painted with a frozen header, headings, formats, cell bar, tabs and no pager
+
+- **Spec:** `03-sheet`
+- **Input:** `Budget 2026.xlsx`: 81 rows of 7 columns with a blue header row, and three sheets.
+- **Flow:** 1) Open it. 2) Look at the bars. 3) Look at a pixel of the header row.
+- **Purpose:** A workbook is read as cells, not as pages, and nothing can be changed.
+- **Expected output:** A1 = Region, three tabs, "Sales, 81 rows × 7 columns", 100 %, no pager and no fit; the text field is read-only.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-46] selecting cells: click, shift+click and drag update the address, the formula and the quick stats
+
+- **Spec:** `03-sheet`
+- **Input:** The budget sheet.
+- **Flow:** 1) Click C4. 2) Shift+click E7. 3) Drag from C2 to D3. 4) Click A2, then Shift+click B4.
+- **Purpose:** The selected cells are added up without a formula.
+- **Expected output:** 1148 in the field; 16,134 / 1,344.5 / 12 for C4:E7; a count of 4; "–" as the average of words.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-47] arrow keys, Page keys, Home and End move the selection inside the used area; Shift extends
+
+- **Spec:** `03-sheet`
+- **Input:** The budget sheet.
+- **Flow:** 1) Click A1, press Up and Left. 2) Down, Right, End, Right, Home. 3) Page Down and Page Up. 4) Shift+Right, Shift+Down. 5) Go to A81 and press Down.
+- **Purpose:** A sheet is read with the keys alone, and nobody gets lost in the empty rest.
+- **Expected output:** A1; B2, G2, G2, A2; a row past 20 and back; A2 with four cells; A81 twice.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-48] Go to: from Ctrl+G and from the address box, with sheet names, and a wrong reference shakes
+
+- **Spec:** `03-sheet`
+- **Input:** The budget workbook.
+- **Flow:** 1) Ctrl+G, D25. 2) Click the address, Notes!A2. 3) ZZZ, Nope!A1, A0 and 12, each followed by Escape.
+- **Purpose:** Any cell of any sheet is reached by its name.
+- **Expected output:** D25 and Notes!A2 with their values; each wrong text is refused and the field is empty again.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-49] sheet tabs switch sheets and reset the selection; hidden sheets are shown in italics
+
+- **Spec:** `03-sheet`
+- **Input:** The budget workbook: Sales, Notes and the hidden Archive.
+- **Flow:** 1) Look at the tabs. 2) Click Notes, then Archive. 3) Click both scroll buttons, then Sales.
+- **Purpose:** Every sheet can be read, also one that the file hides.
+- **Expected output:** Sales is active, Archive is marked as hidden; each sheet starts at A1 without sums.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-50] the sheet list is hidden by default, opens with F4, marks hidden sheets and switches sheets
+
+- **Spec:** `03-sheet`
+- **Input:** The budget workbook.
+- **Flow:** 1) Press F4. 2) Click Notes, then Sales in the list. 3) Press F4 again.
+- **Purpose:** A workbook with many sheets has a list beside the tabs.
+- **Expected output:** No sidebar at first; three rows, the third says "hidden"; the marked row follows the sheet.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-51] zoom steps with Ctrl +/-, Ctrl+0 and the dropdown, and stays within 10% to 800%
+
+- **Spec:** `03-sheet`
+- **Input:** The budget sheet.
+- **Flow:** 1) Ctrl+=, Ctrl+0. 2) 50 % from the menu, then the plus button. 3) Twenty times minus, 25 times Ctrl+=.
+- **Purpose:** Cells are read in the size that suits the reader.
+- **Expected output:** 125 % with more to scroll; 50 %, 75 %; 10 % and 800 % are the ends.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-52] gridlines can be turned off from the More menu and come back
+
+- **Spec:** `03-sheet`
+- **Input:** The budget sheet; the right edge of the empty column H.
+- **Flow:** 1) More > Gridlines off. 2) On again. The pixel is read each time.
+- **Purpose:** A printed look for whoever wants it.
+- **Expected output:** Grey, white, grey.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-53] search finds cells, steps through them with the selection following, names other sheets, and clears
+
+- **Spec:** `03-sheet`
+- **Input:** The budget workbook: "Product C" in many rows, "Figures" on the other two sheets.
+- **Flow:** 1) Search "Product C", press Enter. 2) "product c" with Match case on and off. 3) "Figures". 4) Escape.
+- **Purpose:** A word is found on every sheet, and the reader is taken there.
+- **Expected output:** Ten cells or more, the selection follows; no results in the other case; "1 of 2 in Notes".
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-54] a link in a cell goes to its target sheet, and a web link asks before opening
+
+- **Spec:** `03-sheet`
+- **Input:** The budget sheet: B2 leads to Notes!A2, A3 to `https://example.com/budget`.
+- **Flow:** 1) Click B2. 2) Back on Sales click A3. 3) Open the link in the dialog.
+- **Purpose:** A link of a file never opens a page without a question.
+- **Expected output:** Notes, A2; the address in the dialog, and one link opened after the click.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-55] hovering a cell with a comment shows its note next to the pointer
+
+- **Spec:** `03-sheet`
+- **Input:** The budget sheet with a comment on C2.
+- **Flow:** 1) Point at C2. 2) Point at F6.
+- **Purpose:** Comments can be read without a click.
+- **Expected output:** "Finance: Includes the January correction", then no note.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-56] copying a selected range puts it on the clipboard as tab-separated text and says so
+
+- **Spec:** `03-sheet`
+- **Input:** The budget sheet.
+- **Flow:** 1) Click C2, Shift+click D3. 2) Ctrl+C.
+- **Purpose:** Cells go into another program as cells.
+- **Expected output:** Two lines of two numbers with a tab between them, and "Copied to clipboard".
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-57] the frozen header row stays while the body scrolls, and far rows load on demand
+
+- **Spec:** `03-sheet`
+- **Input:** The budget sheet with its first row frozen.
+- **Flow:** 1) Turn the wheel down. 2) Go to G81. 3) Back to the top.
+- **Purpose:** The names of the columns stay in view.
+- **Expected output:** The blue row is at the top all the time; G81 has a value.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-58] recalculation is off by default, runs on request and updates stored results; hits in hidden rows are not offered
+
+- **Spec:** `03-sheet`
+- **Input:** `Stale values.xlsx`: =A1*2 with A1 = 5 and a stored 999. `Calculator.xlsx` with hidden rows.
+- **Flow:** 1) Search 999. 2) More > Recalculate. 3) Search 999 and 10. 4) In the other file search 100.
+- **Purpose:** The file is shown as it was saved, until the reader asks for more.
+- **Expected output:** 999 is found once, then never; 10 is found once; the hidden 100 is not offered.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-59] charts, pictures, merged cells and conditional formats are drawn; a sheet can switch its own gridlines off
+
+- **Spec:** `03-sheet`
+- **Input:** `Chart and links.xlsx`: a chart over E to I, and no gridlines in the file.
+- **Flow:** 1) Open it. 2) Count the coloured pixels where the chart is. 3) Read a pixel of an empty part.
+- **Purpose:** What is drawn on a sheet belongs to it.
+- **Expected output:** Many coloured pixels in the chart, white where nothing is.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-60] a sheet of 200,000 rows opens quickly, jumps anywhere, and scrolls without long frames
+
+- **Spec:** `03-sheet`
+- **Input:** `Tall sheet.xlsx`: 200,000 rows of three columns.
+- **Flow:** 1) Open it. 2) Go to A199990. 3) Scroll up thirty times by 40,000 px, frame by frame.
+- **Purpose:** Only the cells in view cost anything.
+- **Expected output:** Open in 12 s, the jump in 3 s, no step over 120 ms, and no picture asked of the engine meanwhile.
 - **Latest result:** pass, 2026-12-24 (windows).
 
 ### `10-pdf`
@@ -787,23 +942,23 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 37 | 02-word | [F-DESK-37] the properties dialog shows the document's facts and closes with Escape or Done | pass, 2026-12-24 (windows) |
 | 38 | 02-word | [F-DESK-38] the sidebar toggles with F4 and the button, and the status bar can be hidden | pass, 2026-12-24 (windows) |
 | 39 | 02-word | [F-DESK-39] arrow keys scroll the focused page list natively | pass, 2026-12-24 (windows) |
-| 40 | 03-sheet | [F-DESK-45] opens a workbook: the grid is painted with a frozen header, headings, formats, cell bar, tabs and no pager | not ported (P6-05) |
-| 41 | 03-sheet | [F-DESK-46] selecting cells: click, shift+click and drag update the address, the formula and the quick stats | not ported (P6-05) |
-| 42 | 03-sheet | [F-DESK-47] arrow keys, Page keys, Home and End move the selection inside the used area; Shift extends | not ported (P6-05) |
-| 43 | 03-sheet | [F-DESK-48] Go to: from Ctrl+G and from the address box, with sheet names, and a wrong reference shakes | not ported (P6-05) |
-| 44 | 03-sheet | [F-DESK-49] sheet tabs switch sheets and reset the selection; hidden sheets are shown in italics | not ported (P6-05) |
-| 45 | 03-sheet | [F-DESK-50] the sheet list is hidden by default, opens with F4, marks hidden sheets and switches sheets | not ported (P6-05) |
-| 46 | 03-sheet | [F-DESK-51] zoom steps with Ctrl +/-, Ctrl+0 and the dropdown, and stays within 10% to 800% | not ported (P6-05) |
-| 47 | 03-sheet | [F-DESK-52] gridlines can be turned off from the More menu and come back | not ported (P6-05) |
-| 48 | 03-sheet | [F-DESK-53] search finds cells, steps through them with the selection following, names other sheets, and clears | not ported (P6-05) |
-| 49 | 03-sheet | [F-DESK-54] a link in a cell goes to its target sheet, and a web link asks before opening | not ported (P6-05) |
-| 50 | 03-sheet | [F-DESK-55] hovering a cell with a comment shows its note next to the pointer | not ported (P6-05) |
-| 51 | 03-sheet | [F-DESK-56] copying a selected range puts it on the clipboard as tab-separated text and says so | not ported (P6-05) |
-| 52 | 03-sheet | [F-DESK-57] the frozen header row stays while the body scrolls, and far rows load on demand | not ported (P6-05) |
-| 53 | 03-sheet | [F-DESK-58] recalculation is off by default, runs on request and updates stored results; hits in hidden rows are not offered | not ported (P6-05) |
-| 54 | 03-sheet | [F-DESK-59] charts, pictures, merged cells and conditional formats are drawn; a sheet can switch its own gridlines off | not ported (P6-05) |
-| 55 | 03-sheet | [F-DESK-60] a sheet of 200,000 rows opens quickly, jumps anywhere, and scrolls without long frames | not ported (P6-05) |
-| 56 | 03-sheet | [F-DESK-195] the formula bar keeps long text whole: it scrolls and selects from the keyboard, copies the selection, and opens to show every line | not ported (P6-05) |
+| 40 | 03-sheet | [F-DESK-45] opens a workbook: the grid is painted with a frozen header, headings, formats, cell bar, tabs and no pager | pass, 2026-12-24 (windows) |
+| 41 | 03-sheet | [F-DESK-46] selecting cells: click, shift+click and drag update the address, the formula and the quick stats | pass, 2026-12-24 (windows) |
+| 42 | 03-sheet | [F-DESK-47] arrow keys, Page keys, Home and End move the selection inside the used area; Shift extends | pass, 2026-12-24 (windows) |
+| 43 | 03-sheet | [F-DESK-48] Go to: from Ctrl+G and from the address box, with sheet names, and a wrong reference shakes | pass, 2026-12-24 (windows) |
+| 44 | 03-sheet | [F-DESK-49] sheet tabs switch sheets and reset the selection; hidden sheets are shown in italics | pass, 2026-12-24 (windows) |
+| 45 | 03-sheet | [F-DESK-50] the sheet list is hidden by default, opens with F4, marks hidden sheets and switches sheets | pass, 2026-12-24 (windows) |
+| 46 | 03-sheet | [F-DESK-51] zoom steps with Ctrl +/-, Ctrl+0 and the dropdown, and stays within 10% to 800% | pass, 2026-12-24 (windows) |
+| 47 | 03-sheet | [F-DESK-52] gridlines can be turned off from the More menu and come back | pass, 2026-12-24 (windows) |
+| 48 | 03-sheet | [F-DESK-53] search finds cells, steps through them with the selection following, names other sheets, and clears | pass, 2026-12-24 (windows) |
+| 49 | 03-sheet | [F-DESK-54] a link in a cell goes to its target sheet, and a web link asks before opening | pass, 2026-12-24 (windows) |
+| 50 | 03-sheet | [F-DESK-55] hovering a cell with a comment shows its note next to the pointer | pass, 2026-12-24 (windows) |
+| 51 | 03-sheet | [F-DESK-56] copying a selected range puts it on the clipboard as tab-separated text and says so | pass, 2026-12-24 (windows) |
+| 52 | 03-sheet | [F-DESK-57] the frozen header row stays while the body scrolls, and far rows load on demand | pass, 2026-12-24 (windows) |
+| 53 | 03-sheet | [F-DESK-58] recalculation is off by default, runs on request and updates stored results; hits in hidden rows are not offered | pass, 2026-12-24 (windows) |
+| 54 | 03-sheet | [F-DESK-59] charts, pictures, merged cells and conditional formats are drawn; a sheet can switch its own gridlines off | pass, 2026-12-24 (windows) |
+| 55 | 03-sheet | [F-DESK-60] a sheet of 200,000 rows opens quickly, jumps anywhere, and scrolls without long frames | pass, 2026-12-24 (windows) |
+| 56 | 03-sheet | [F-DESK-195] the formula bar keeps long text whole: it scrolls and selects from the keyboard, copies the selection, and opens to show every line | pass, 2026-12-24 (windows) |
 | 57 | 04-slides | [F-DESK-65] opens a presentation: slide thumbnails (hidden one marked), a slide fitted to the window, Present, collapsed notes | not ported (P6-06) |
 | 58 | 04-slides | [F-DESK-66] slides can be navigated with the pager, thumbnails and keys, including the hidden one | not ported (P6-06) |
 | 59 | 04-slides | [F-DESK-67] speaker notes: collapsed by default, toggled with N and the More menu, per slide, read-only | not ported (P6-06) |

@@ -2,15 +2,19 @@
 
 use eframe::egui::{Context, Ui, ViewportCommand};
 use vd_feature_documents::ui::{HomeEvent, Times, answer, home_vm, render_home};
-use vd_feature_find::ui::{FindVm, find_vm, hits_on, render_find_bar, request_of};
+use vd_feature_find::ui::{FindVm, cell_hits, find_vm, hits_on, render_find_bar, request_of};
 use vd_feature_interaction::ui::render_dialogs;
 use vd_feature_links::ui::{follow, page_links};
 use vd_feature_outline::ui::{OutlineUi, outline_vm, render_outline_panel};
 use vd_feature_render::ui::{PageAsk, PageOver, ShownPages, ShownThumbnails, ThumbnailsAsk};
 use vd_feature_selection::Copy;
 use vd_feature_selection::ui::{PagePlace, TextPointer, selection_on};
+use vd_feature_sheet::ui::{
+    Left, Marks, SheetEvent, SheetParts, SheetScreenVm, SheetUi, Shown, answer as answer_sheet,
+    event_of_key as sheet_event_of_key, render_sheet_screen, sheet_screen_vm,
+};
 use vd_feature_view::ui::{
-    ChromeVm, PageSlot, PagedScreenVm, PagedUi, ScreenEvent, answer as answer_screen, chrome_vm, event_of_key,
+    ChromeVm, PageSlot, PagedScreenVm, PagedUi, ScreenEvent, answer as answer_screen, choose, chrome_vm, event_of_key,
     paged_screen_vm, render_document_screen, render_paged_screen,
 };
 use vd_feature_view::{GoTo, GoToParams, View};
@@ -30,6 +34,7 @@ pub struct Screen {
     pages: ShownPages,
     thumbnails: ShownThumbnails,
     paged: PagedUi,
+    sheet: SheetUi,
     outline: OutlineUi,
     pointer: TextPointer,
     /// The width the screen was drawn for; a key comes after the drawing.
@@ -47,6 +52,7 @@ impl Screen {
             pages: ShownPages::default(),
             thumbnails: ShownThumbnails::default(),
             paged: PagedUi::default(),
+            sheet: SheetUi::default(),
             outline: OutlineUi::default(),
             pointer: TextPointer::default(),
             // The first frame tells the real one
@@ -88,6 +94,31 @@ impl Screen {
             answer_event(ui.ctx(), event, &vms.chrome, &mut self.paged, out);
         }
     }
+
+    /// A workbook: the cells from `sheet`, the tab and the zoom from `view`, the marks from `find`.
+    fn render_workbook(&mut self, ui: &mut Ui, look: Look, view: &ReadView, vm: &SheetScreenVm, out: &mut Intents) {
+        let (find, hits) = (find_vm(view, vm.doc), cell_hits(view, vm.doc));
+        // The find bar, when it is open
+        let is_phone = vm.size == Breakpoint::Phone;
+        let mut found = Intents::new();
+        let search = |ui: &mut Ui| {
+            find.iter().for_each(|find| render_find_bar(ui, look, find, is_phone, &mut found));
+        };
+        let marks = |sheet: u32| Marks { hits: hits.cells_on(sheet), current: hits.current_on(sheet) };
+        let parts = SheetParts { view, marks: &marks };
+        let events = render_sheet_screen(ui, look, vm, &mut self.sheet, parts, search, out);
+        out.append(&mut found);
+        // Only now: the screen above still borrows what an answer changes
+        for event in events {
+            let action = answer_sheet_event(event, vm, &mut self.sheet, out);
+            // The shell does it for the key; here the button was clicked
+            action
+                .iter()
+                .filter(|action| **action == PagedAction::Fullscreen)
+                .for_each(|_| toggle_full_screen(ui.ctx()));
+        }
+    }
+
     fn render_home_screen(&mut self, ui: &mut Ui, look: Look, view: &ReadView) {
         let clock = &self.platform.clock;
         // Recent files say "Today" or "Yesterday"
@@ -111,6 +142,40 @@ fn chrome_of(view: &ReadView, paged: &mut PagedUi, size: Breakpoint) -> Option<(
     let find = find_vm(view, chrome.doc);
     chrome.is_search_open = find.is_some();
     Some((chrome, find))
+}
+
+/// The workbook in front; `None` for every other document.
+fn sheet_vm(view: &ReadView, ui: &mut SheetUi, size: Breakpoint) -> Option<SheetScreenVm> {
+    // Neither feature knows the other
+    let shown = |doc| {
+        let shown = view.document::<View>(doc)?;
+        Some(Shown { sheet: shown.sheet, zoom: shown.zoom, is_sidebar_open: shown.is_sheet_sidebar_open })
+    };
+    let mut vm = sheet_screen_vm(view, ui, shown, size)?;
+    // The button in the bar and Escape depend on it
+    vm.is_search_open = find_vm(view, vm.doc).is_some();
+    Some(vm)
+}
+
+/// Hands on what the screen of a workbook cannot do itself; answers what only the window can.
+fn answer_sheet_event(
+    event: SheetEvent,
+    vm: &SheetScreenVm,
+    ui: &mut SheetUi,
+    out: &mut Intents,
+) -> Option<PagedAction> {
+    match answer_sheet(event, vm, ui, out)? {
+        // The menu is that of the other screens
+        Left::More(action) => {
+            choose(action, vm.doc, out);
+            None
+        }
+        Left::Do(action) => {
+            // The search, if it is about it
+            out.extend(request_of(action, vm.doc));
+            Some(action)
+        }
+    }
 }
 
 /// What draws the pages and what follows the pointer over them.
@@ -176,11 +241,14 @@ fn answer_event(ctx: &Context, event: ScreenEvent, vm: &ChromeVm, paged: &mut Pa
 impl Root for Screen {
     fn render_root(&mut self, ui: &mut Ui, look: Look, size: Breakpoint, view: &ReadView, out: &mut Intents) {
         self.size = size;
+        let sheet = sheet_vm(view, &mut self.sheet, size);
         let chrome = chrome_of(view, &mut self.paged, size);
         let vms = chrome.zip(paged_screen_vm(view)).map(|((chrome, find), paged)| DocumentVms { chrome, paged, find });
-        match vms {
-            Some(vms) => self.render_document(ui, look, view, &vms, out),
-            None => self.render_home_screen(ui, look, view),
+        match (sheet, vms) {
+            // A workbook has no pages, though `view` could list none
+            (Some(vm), _) => self.render_workbook(ui, look, view, &vm, out),
+            (None, Some(vms)) => self.render_document(ui, look, view, &vms, out),
+            (None, None) => self.render_home_screen(ui, look, view),
         }
         render_dialogs(ui.ctx(), look, view, out);
         // Pages and thumbnails that scrolled away are let go
@@ -201,6 +269,12 @@ impl Root for Screen {
         let Some((vm, _)) = chrome_of(view, &mut self.paged, self.size) else { return };
         if command == Command::Copy {
             out.push(CommandRequest::of::<Copy>(vm.doc));
+            return;
+        }
+        // A workbook has a screen of its own
+        if let Some(vm) = sheet_vm(view, &mut self.sheet, self.size) {
+            let event = sheet_event_of_key(command, &vm);
+            event.and_then(|event| answer_sheet_event(event, &vm, &mut self.sheet, out));
             return;
         }
         if let Some(event) = event_of_key(command, &vm) {

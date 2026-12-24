@@ -42,7 +42,7 @@ pub use shared::{
 pub use sheet::{
     BorderEdge, Borders, CellAlign, CellFont, CellInfo, CellRange, CellView, CfBar, CfIcon, CfLook, Freeze,
     OutlineLine, SheetChart, SheetComment, SheetGeometry, SheetImage, SheetLink, SheetObjects, SheetOutline,
-    SheetSummary, SheetTable, SheetVisibility, Sparkline, SparklineKind, StyleRecord,
+    SheetPicture, SheetSummary, SheetTable, SheetVisibility, Sparkline, SparklineKind, StyleRecord,
 };
 pub use slides::{
     MediaItem, MediaKind, ShowStartOptions, ShowStep, SlideComment, SlideInfo, SlideRenderRequest, TransitionInfo,

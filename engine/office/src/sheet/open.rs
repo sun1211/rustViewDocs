@@ -1,16 +1,19 @@
 //! Which reader a sheet format goes to (`$SRC` `sheet/open.ts`).
 
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 use vd_contracts::{CivilDateTime, EngineError, OpenLimits, SheetHandle};
+use vd_engine_base::fonts::db::FontDb;
+use vd_engine_base::image::PictureCache;
 use vd_engine_base::package::cfb::CompoundFile;
 use vd_engine_base::package::opc::{Media, OpcPackage};
 
 use super::handle::create_sheet_handle;
+use super::picture::SheetDrawing;
 use super::{csv, ods, xls, xlsb, xlsx};
 
 /// What opening needs beside the bytes.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct SheetOpen<'a> {
     pub limits: OpenLimits,
     pub password: Option<&'a str>,
@@ -18,6 +21,9 @@ pub struct SheetOpen<'a> {
     pub encrypted: bool,
     /// Now, for the formulas of a recalculation: the engine has no clock.
     pub now: CivilDateTime,
+    /// For its charts and pictures; the cells are drawn by the app.
+    pub fonts: Arc<FontDb>,
+    pub pictures: Arc<Mutex<PictureCache>>,
 }
 
 /// An open workbook, with the pictures its package keeps when it has one.
@@ -47,5 +53,6 @@ pub fn open_sheet(format: &str, bytes: Vec<u8>, open: SheetOpen<'_>) -> Result<O
         "tsv" => csv::read_csv("tsv", &bytes, limits.max_cell_window.saturating_mul(100))?,
         other => return Err(EngineError::UnsupportedFormat { format: other.to_owned(), legacy: false }),
     };
-    Ok((create_sheet_handle(book, limits, open.encrypted, open.now), media))
+    let drawing = SheetDrawing::new(open.fonts, open.pictures);
+    Ok((create_sheet_handle(book, limits, open.encrypted, open.now, drawing), media))
 }

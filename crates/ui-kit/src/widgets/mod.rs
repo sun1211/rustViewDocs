@@ -65,7 +65,8 @@ pub use strips::{
 };
 pub use top_bar::{TopBar, TopBarEvent, render_top_bar};
 pub use viewer_shell::{
-    BodyShown, render_go_to_over, render_page_indicator_over, render_viewer_body, render_viewer_shell,
+    BodyShown, render_above_sheet_tabs, render_go_to_over, render_page_indicator_over, render_viewer_body,
+    render_viewer_shell,
 };
 pub use zoom::{ZOOM_PRESETS, Zoom, ZoomEvent, fit_choices, render_fit_dropdown, render_zoom, zoom_choices};
 

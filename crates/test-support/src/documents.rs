@@ -8,9 +8,9 @@ use vd_contracts::{
     AreaRenderRequest, Bitmap, Borders, CancelToken, CellAlign, CellFont, CellInfo, CellRange, CellView, DesignHandle,
     DocumentInfo, DocumentKind, EngineDocument, EngineError, FindHit, FindOptions, Freeze, HandleBase, Hit, LinkRegion,
     LinkTarget, MediaItem, OutlineItem, OutlineKind, OutlineTarget, PageRect, PageRenderRequest, PagedHandle,
-    PdfHandle, PdfView, PointPt, Pos, RectPt, SheetGeometry, SheetHandle, SheetObjects, SheetSummary, SheetVisibility,
-    ShowStartOptions, ShowStep, SizePt, SlideInfo, SlideRenderRequest, SlideShow, SlidesHandle, StyleRecord, TextRun,
-    VectorHandle, Warning, WarningCode, WordHandle, WordView,
+    PdfHandle, PdfView, PointPt, Pos, RectPt, SheetGeometry, SheetHandle, SheetObjects, SheetPicture, SheetSummary,
+    SheetVisibility, ShowStartOptions, ShowStep, SizePt, SlideInfo, SlideRenderRequest, SlideShow, SlidesHandle,
+    StyleRecord, TextRun, VectorHandle, Warning, WarningCode, WordHandle, WordView,
 };
 use vd_doc_rules::find::find_in_text;
 
@@ -647,8 +647,22 @@ pub struct FakeSheet {
     /// The windows that were read, in order, and the sheets whose sizes were.
     pub windows: Arc<Mutex<Vec<(u32, CellRange)>>>,
     pub sized: Arc<Mutex<Vec<u32>>>,
+    /// The charts and pictures that were drawn, and their scales.
+    pub pictures: Arc<Mutex<Vec<(SheetPicture, f64)>>>,
+    /// A sheet that looks as the test wants: styles, merges, rules.
+    pub drawn: Option<DrawnSheet>,
+    /// None of them can be drawn.
+    pub is_picture_damaged: bool,
     on_window: Option<OnWindow>,
     on_recalc: Option<OnRecalc>,
+}
+
+/// How one sheet looks.
+#[derive(Clone)]
+pub struct DrawnSheet {
+    pub geometry: SheetGeometry,
+    pub styles: Vec<StyleRecord>,
+    pub cell: Arc<dyn Fn(u32, u32) -> Option<CellView> + Send + Sync>,
 }
 
 impl Default for FakeSheet {
@@ -672,6 +686,9 @@ impl Default for FakeSheet {
             is_wild: false,
             windows: Arc::default(),
             sized: Arc::default(),
+            pictures: Arc::default(),
+            is_picture_damaged: false,
+            drawn: None,
             // No script until a test sets one
             on_window: None,
             on_recalc: None,
@@ -763,6 +780,9 @@ impl SheetHandle for FakeSheet {
     }
 
     fn styles(&self) -> Vec<StyleRecord> {
+        if let Some(drawn) = &self.drawn {
+            return drawn.styles.clone();
+        }
         // The one style of every cell
         let font = CellFont {
             name: "Carlito".into(),
@@ -781,6 +801,9 @@ impl SheetHandle for FakeSheet {
 
     fn geometry(&self, sheet: u32) -> Result<SheetGeometry, EngineError> {
         lock(&self.sized).push(sheet);
+        if let Some(drawn) = &self.drawn {
+            return Ok(drawn.geometry.clone());
+        }
         if self.is_damaged && sheet > 0 {
             *lock(&self.warnings) = vec![Warning { code: WarningCode::SheetSkipped, count: 1 + sheet }];
         }
@@ -816,6 +839,12 @@ impl SheetHandle for FakeSheet {
         // The script first: it may block or fail
         if let Some(run) = &self.on_window {
             run(sheet, range)?;
+        }
+        // Every cell of the sheet comes from the test
+        if let Some(drawn) = &self.drawn {
+            let cols = move |row| (range.first_col..=range.last_col).map(move |col| (row, col));
+            let places = (range.first_row..=range.last_row).flat_map(cols);
+            return Ok(places.filter_map(|(row, col)| (drawn.cell)(row, col)).collect());
         }
         let cell = |row, col, text, numeric| CellView {
             row,
@@ -864,6 +893,30 @@ impl SheetHandle for FakeSheet {
         let text = cell_text(row, col);
         let formula = (row > 0 && col > 0).then(|| format!("={row}*10+{col}"));
         Ok(CellInfo { formula, raw: text.clone(), text, note: None })
+    }
+
+    /// Red all over, in the size of the object.
+    fn picture(
+        &self,
+        _sheet: u32,
+        picture: SheetPicture,
+        scale: f64,
+        _cancel: &CancelToken,
+    ) -> Result<Bitmap, EngineError> {
+        // For the test to count
+        lock(&self.pictures).push((picture, scale));
+        if self.is_picture_damaged {
+            return Err(EngineError::OutOfMemory);
+        }
+        let rect = match picture {
+            SheetPicture::Chart(at) => self.objects.charts.get(at as usize).map(|chart| chart.rect),
+            SheetPicture::Image(at) => self.objects.images.get(at as usize).map(|image| image.rect),
+        };
+        let rect = rect.ok_or_else(|| EngineError::Validation { field: "picture".into() })?;
+        // Rounded up, as the engine does it
+        let (width, height) = ((rect.w * scale).ceil() as u32, (rect.h * scale).ceil() as u32);
+        let rgba = [255, 0, 0, 255].repeat((width * height) as usize).into();
+        Ok(Bitmap { width, height, rgba })
     }
 
     fn find(&self, query: &str, _options: &FindOptions, _cancel: &CancelToken) -> Result<Vec<FindHit>, EngineError> {

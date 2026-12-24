@@ -27,6 +27,28 @@ impl Node {
         self.0["value"].as_str().unwrap_or_default()
     }
 
+    /// What an empty field says.
+    #[must_use]
+    pub fn placeholder(&self) -> &str {
+        self.0["placeholder"].as_str().unwrap_or_default()
+    }
+
+    /// What a screen reader adds to the name.
+    #[must_use]
+    pub fn description(&self) -> &str {
+        self.0["description"].as_str().unwrap_or_default()
+    }
+
+    /// How far it is scrolled down, and how far it can be, in points.
+    pub fn scroll(&self) -> Option<(f64, f64)> {
+        Some((self.0["scroll"][0].as_f64()?, self.0["scroll"][1].as_f64()?))
+    }
+
+    /// The fixed and the moving end of the selected text, in letters from its start. Both are equal at a caret.
+    pub fn text_selection(&self) -> Option<(u64, u64)> {
+        Some((self.0["textSelection"][0].as_u64()?, self.0["textSelection"][1].as_u64()?))
+    }
+
     /// A state: `disabled`, `selected`, `expanded`, `toggled` or `focused`.
     #[must_use]
     pub fn is(&self, state: &str) -> bool {

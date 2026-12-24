@@ -120,6 +120,7 @@ fn f_ui_11_go_to_closes_on_a_valid_target_and_shakes_and_clears_on_a_wrong_one()
     // Still open, empty and marked
     assert_eq!(*h.state(), []);
     assert_eq!(get(&h, "goto-input").value().unwrap_or_default(), "");
+    assert_eq!(get(&h, "goto-input").accesskit_node().placeholder(), Some("B7 or Sheet2!A1"));
     assert!(shows(&h, LIGHT, ColorToken::Danger));
     get(&h, "goto-input").type_text("B7");
     press(&mut h, Key::Enter);
@@ -757,4 +758,15 @@ fn reduced_motion_keeps_a_wrong_value_in_its_place() {
         assert_eq!(get(&h, "pager-input").rect().left(), place.left());
         h.step();
     }
+}
+
+#[test]
+fn a_bar_of_the_grid_takes_room_only_where_something_does_not_fit() {
+    let outer = vec2(300.0, 200.0);
+    let room = |width, height| vd_ui_kit::grid_area::grid_room(outer, vec2(width, height));
+    assert_eq!(room(300.0, 200.0), outer);
+    // One bar of 15 px at the side, or below
+    assert_eq!((room(200.0, 201.0), room(301.0, 100.0)), (vec2(285.0, 200.0), vec2(300.0, 185.0)));
+    // It fits without the other bar, and no longer with it
+    assert_eq!((room(290.0, 201.0), room(301.0, 190.0)), (vec2(285.0, 185.0), vec2(285.0, 185.0)));
 }

@@ -9,8 +9,8 @@ use vd_contracts::{
     AreaRenderRequest, Bitmap, CancelToken, CellInfo, CellRange, CellView, DesignHandle, DocumentInfo, DocumentKind,
     EngineDocument, EngineError, FindHit, FindOptions, HandleBase, Hit, LinkRegion, MediaItem, OutlineItem, PageRect,
     PageRenderRequest, PagedHandle, PdfHandle, PdfView, PointPt, Pos, SheetGeometry, SheetHandle, SheetObjects,
-    SheetSummary, ShowStartOptions, ShowStep, SizePt, SlideInfo, SlideRenderRequest, SlideShow, SlidesHandle,
-    StyleRecord, TextRun, VectorHandle, Warning, WordHandle, WordView,
+    SheetPicture, SheetSummary, ShowStartOptions, ShowStep, SizePt, SlideInfo, SlideRenderRequest, SlideShow,
+    SlidesHandle, StyleRecord, TextRun, VectorHandle, Warning, WordHandle, WordView,
 };
 use vd_ipc::{Answer, Call, Connection, Opened, Request, Shape};
 
@@ -349,6 +349,16 @@ impl SheetHandle for Sheet {
 
     fn cell_info(&self, sheet: u32, row: u32, col: u32) -> Result<CellInfo, EngineError> {
         value_of!(self.link.ask(Call::CellInfo { sheet, row, col }), Answer::CellInfo(info) => info)
+    }
+
+    fn picture(
+        &self,
+        sheet: u32,
+        picture: SheetPicture,
+        scale: f64,
+        cancel: &CancelToken,
+    ) -> Result<Bitmap, EngineError> {
+        self.link.bitmap(Call::SheetPicture { sheet, picture, scale }, cancel)
     }
 
     fn find(&self, query: &str, options: &FindOptions, cancel: &CancelToken) -> Result<Vec<FindHit>, EngineError> {

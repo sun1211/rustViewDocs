@@ -91,6 +91,7 @@
   "ui.outline.empty": "This document has no headings.",
   "ui.outline.expand": "Expand",
   "ui.outline.collapse": "Collapse",
+  "ui.sheet.grid": "Sheet",
   "ui.sheet.hidden": "hidden",
   "ui.sheet.scroll-left": "Scroll tabs left",
   "ui.sheet.scroll-right": "Scroll tabs right",

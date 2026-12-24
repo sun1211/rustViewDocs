@@ -613,6 +613,35 @@ fn f_ui_10_the_top_bar_adapts_to_format_and_width() {
 }
 
 #[test]
+fn two_bars_in_one_column_both_end_at_the_right_edge() {
+    let zoom = Zoom { zoom: 1.0, fit: FitMode::None, label: "100%".into(), merge_fit: false };
+    // The bars of a workbook: neither may take the measure of the other
+    let top = TopBar {
+        kind: DocumentKind::Sheet,
+        name: "Budget.xlsx",
+        phone: false,
+        sidebar_open: false,
+        search_open: false,
+        pager: None,
+        zoom: Some(&zoom),
+        fit: None,
+        can_fullscreen: true,
+        more: &[],
+    };
+    let cell = CellBar { address: "B7", formula: "7", phone: false };
+    // In one parent, as on the screen
+    let h = still(|ui| {
+        render_top_bar(ui, LIGHT, &top, &mut Vec::new());
+        nothing(render_cell_bar(ui, LIGHT, &cell));
+    });
+    // The last part of each, inside its bar and near the edge
+    for (bar, last) in [("top-bar", "more-button"), ("cell-bar", "cell-read-only")] {
+        let left = get(&h, bar).rect().right() - get(&h, last).rect().right();
+        assert!((0.0..20.0).contains(&left), "{left} px after {last}");
+    }
+}
+
+#[test]
 fn the_top_bar_reports_each_tool() {
     // The zoom at its actual size
     let zoom = Zoom { zoom: 1.0, fit: FitMode::None, label: "100%".into(), merge_fit: false };
@@ -667,6 +696,8 @@ fn f_ui_10_the_formula_bar_refuses_every_edit_and_opens() {
     let mut h = cell("B7", &long);
     assert!(get(&h, "cell-formula").accesskit_node().is_read_only());
     assert_eq!(formula(&h), long);
+    // A screen reader and a test find it where it is seen
+    assert!(get(&h, "cell-bar").rect().contains_rect(get(&h, "cell-formula").rect()));
     // Everything can be selected and copied
     get(&h, "cell-formula").focus();
     h.run_steps(2);

@@ -8,8 +8,8 @@ use vd_contracts::{
     AreaRenderRequest, CellInfo, CellRange, CellView, CivilDateTime, DocumentInfo, DrawItem, EngineCapabilities,
     EngineDetection, EngineError, FindHit, FindOptions, FontFile, FontStyle, Hit, KindCapabilities, LinkRegion,
     MediaItem, OpenLimits, OutlineItem, PageRect, PageRenderRequest, PdfView, PointPt, Pos, RectPt, Secret,
-    SheetGeometry, SheetObjects, SheetSummary, ShowStartOptions, ShowStep, SizePt, SlideInfo, SlideRenderRequest,
-    StyleRecord, TextRun, Warning, WordView,
+    SheetGeometry, SheetObjects, SheetPicture, SheetSummary, ShowStartOptions, ShowStep, SizePt, SlideInfo,
+    SlideRenderRequest, StyleRecord, TextRun, Warning, WordView,
 };
 
 /// Bytes that travel beside the JSON.
@@ -173,6 +173,11 @@ pub enum Call {
     },
     Recalc {
         sheet: Option<u32>,
+    },
+    SheetPicture {
+        sheet: u32,
+        picture: SheetPicture,
+        scale: f64,
     },
 }
 

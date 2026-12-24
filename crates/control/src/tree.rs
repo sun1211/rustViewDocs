@@ -26,6 +26,14 @@ fn in_reading_order(state: &State) -> Vec<&(accesskit::NodeId, accesskit::Node)>
     nodes
 }
 
+/// Letters of the whole text before one end of a selection. `egui` splits a line into runs, and each counts from 0.
+fn letters_before(state: &State, field: &accesskit::Node, end: &accesskit::TextPosition) -> usize {
+    let run = |id: &accesskit::NodeId| state.nodes.iter().find(|(node, _)| node == id).map(|(_, node)| node);
+    // The runs of the lines before are whole
+    let before = field.children().iter().take_while(|id| **id != end.node).filter_map(run);
+    before.map(|run| run.character_lengths().len()).sum::<usize>() + end.character_index
+}
+
 /// All nodes in reading order.
 pub(crate) fn nodes(state: &State) -> Value {
     let one = |(id, node): &(accesskit::NodeId, accesskit::Node)| {
@@ -37,12 +45,17 @@ pub(crate) fn nodes(state: &State) -> Value {
             "role": format!("{:?}", node.role()),
             // What it says
             "label": node.label(), "value": node.value(), "placeholder": node.placeholder(),
+            "description": node.description(),
             "number": node.numeric_value(),
             // Of a heading in a tree
             "level": node.level(),
             // How it is
             "disabled": node.is_disabled(), "selected": node.is_selected(), "expanded": node.is_expanded(),
             "toggled": node.toggled().map(|toggled| toggled == accesskit::Toggled::True),
+            // How far it is scrolled, and how far it can go
+            "scroll": node.scroll_y().zip(node.scroll_y_max()).map(|(at, last)| [at, last]),
+            // The fixed and the moving end of the selected text
+            "textSelection": node.text_selection().map(|at| [&at.anchor, &at.focus].map(|end| letters_before(state, node, end))),
             "focused": state.focus == Some(*id),
             "bounds": bounds(node).map(|r| [r.min.x, r.min.y, r.max.x, r.max.y]),
             "children": children,

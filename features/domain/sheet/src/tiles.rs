@@ -18,6 +18,7 @@ use vd_kernel::{
 };
 
 use crate::commands::{follow_selection, select, update_stats};
+use crate::pictures::{self, Looked};
 use crate::{SheetData, SheetView};
 
 /// The engine keeps sheets in bands of this many rows, so a tile never needs two of them.
@@ -144,9 +145,14 @@ impl Tiles {
 
     /// The cells of a range that are read, as far as the sheet is used. The caller limits the range.
     pub(crate) fn cells(&self, doc: DocId, sheet: u32, range: &CellRange) -> Vec<CellView> {
+        self.cells_in(doc, sheet, *range).cloned().collect()
+    }
+
+    /// The same without copies, for drawing.
+    pub fn cells_in(&self, doc: DocId, sheet: u32, range: CellRange) -> impl Iterator<Item = &CellView> {
         // Tile by tile: a column of a whole sheet has few tiles and many cells
-        let tiles = tiles_of(doc, sheet, *range).filter_map(|place| self.cache.peek(&place.key()));
-        tiles.flat_map(|tile| &tile.0).filter(|cell| range_contains(range, cell.row, cell.col)).cloned().collect()
+        let tiles = tiles_of(doc, sheet, range).filter_map(|place| self.cache.peek(&place.key()));
+        tiles.flat_map(|tile| &tile.0).filter(move |cell| range_contains(&range, cell.row, cell.col))
     }
 
     /// How many tiles are kept.
@@ -211,8 +217,10 @@ pub struct LookParams {
     pub doc: DocId,
     /// The tab that is open, as `view` says.
     pub sheet: u32,
-    /// The scrolling part and the frozen strips; empty until the sizes of the sheet are known.
+    /// The scrolling part first, then the frozen strips; empty until the sizes of the sheet are known.
     pub ranges: Vec<CellRange>,
+    /// Device pixels per CSS px, for the charts and pictures.
+    pub scale: f64,
 }
 
 pub struct Look;
@@ -222,7 +230,7 @@ impl Command for Look {
     type Params = LookParams;
     type Output = ();
 
-    fn run(ctx: &mut Ctx<'_>, LookParams { doc, sheet, ranges }: LookParams) -> Result<(), CommandError> {
+    fn run(ctx: &mut Ctx<'_>, LookParams { doc, sheet, ranges, scale }: LookParams) -> Result<(), CommandError> {
         let document = workbook(ctx, doc)?;
         // The tab may be one of an older version
         if document.sheets.len() <= sheet as usize {
@@ -238,7 +246,9 @@ impl Command for Look {
         for place in follow(ctx, doc, seen)? {
             read_tile(ctx, place, document.handle.clone());
         }
-        Ok(())
+        // Pictures lie over the scrolling part
+        ctx.document_mut::<SheetView>(doc)?.looked = Looked { body: ranges.first().copied(), scale };
+        pictures::follow(ctx, doc)
     }
 }
 
@@ -252,6 +262,7 @@ fn show(ctx: &mut Ctx<'_>, doc: DocId, sheet: u32) -> Result<(), CommandError> {
     // At A1, unless a jump was aimed at it; one that was aimed elsewhere is over
     let jump = view.jump.take().filter(|(at, _)| *at == sheet).map(|(_, cell)| cell);
     select(view, vd_grid_view::selection::select_cell(jump.unwrap_or_default()), jump.is_some());
+    pictures::clear(ctx, doc)?;
     // Shown before: nothing to wait for
     if is_missing {
         read_data(ctx, doc)?;
@@ -308,6 +319,9 @@ impl Command for DataRead {
             Err(error) if error.is_gone() => return Ok(()),
             Err(error) => view.failure = Some(error.describe()),
         }
+        // Another version may have other pictures in the same places
+        pictures::clear(ctx, doc)?;
+        pictures::follow(ctx, doc)?;
         // A sheet that is damaged is found out only now, and the document has something more to warn about
         ctx.enqueue(CommandRequest::named("documents.refresh", json!({ "doc": doc })));
         Ok(())

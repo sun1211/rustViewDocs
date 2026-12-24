@@ -6,6 +6,7 @@ use vd_kernel::CommandRequest;
 pub type Intents = Vec<CommandRequest>;
 
 pub mod fonts;
+pub mod grid_area;
 pub mod icons;
 pub mod paged_list;
 pub mod painter;

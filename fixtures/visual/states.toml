@@ -1,8 +1,8 @@
 # The states that `cargo xtask visual` compares with v1.0 (README D8). Each has a light and a dark picture in `src/darwin`.
-# id: name of the pictures · size: of the window's content · steps: `open <fixture>`, `home`,
-# `click <test id>` or `press <key>` or `type <text>` · document: left, top, width
-# and height of the pages in pixels, which must be the same; everything else is chrome · element: the test id of the
-# dialog that the picture shows alone. A value stands on one line.
+# id: name of the pictures · size: of the window's content · steps: `open <fixture>`, `home`, `press <key>`,
+# `type <text>` or `click <test id>`, with a number for one of several or two for a place in it · document: left, top,
+# width and height of the pages in pixels, which must be the same; everything else is chrome · element: the test id of
+# the dialog that the picture shows alone. A value stands on one line.
 
 [[state]]
 id = "home-empty"
@@ -117,3 +117,39 @@ id = "dialog-password-wrong"
 size = [1280, 800]
 steps = ["open secret", "type not the password", "press Enter"]
 element = "password-modal"
+
+# Workbooks
+[[state]]
+id = "sheet-budget"
+size = [1280, 800]
+steps = ["open budget"]
+
+[[state]]
+id = "sheet-selection"
+size = [1280, 800]
+steps = ["open budget", "click sheet-scroll 220 90"]
+
+[[state]]
+id = "sheet-search"
+size = [1280, 800]
+steps = ["open budget", "click sheet-scroll 220 90", "press ControlOrMeta+f", "type Product C"]
+
+[[state]]
+id = "sheet-more-menu"
+size = [1280, 800]
+steps = ["open budget", "click sheet-scroll 220 90", "press ControlOrMeta+f", "type Product C", "press Escape", "click more-button"]
+
+[[state]]
+id = "sheet-features"
+size = [1280, 800]
+steps = ["open sheetFeatures"]
+
+[[state]]
+id = "tablet-sheet"
+size = [800, 1000]
+steps = ["open budget"]
+
+[[state]]
+id = "phone-sheet"
+size = [480, 800]
+steps = ["open budget"]

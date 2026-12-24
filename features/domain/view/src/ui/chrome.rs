@@ -311,8 +311,8 @@ fn save(patch: ViewSettingsPatch) -> CommandRequest {
     CommandRequest::named("settings.update", serde_json::to_value(patch).unwrap_or(Value::Null))
 }
 
-/// An item of the More menu. A preference is saved first, so that the file and the document do not differ after a fault.
-fn choose(action: MoreAction, doc: DocId, out: &mut Intents) {
+/// An item of the More menu, on every screen. A preference is saved first, so that the file and the document do not differ after a fault.
+pub fn choose(action: MoreAction, doc: DocId, out: &mut Intents) {
     let patch = ViewSettingsPatch::default();
     let change = |patch: ViewPatch| CommandRequest::of::<Change>(ChangeParams { doc, patch });
     match action {
@@ -320,6 +320,9 @@ fn choose(action: MoreAction, doc: DocId, out: &mut Intents) {
         MoreAction::Layout(layout) => out.push(save(ViewSettingsPatch { layout: Some(layout), ..patch })),
         MoreAction::Status(is_shown) => out.push(save(ViewSettingsPatch { show_status_bar: Some(is_shown), ..patch })),
         MoreAction::Theme(theme) => out.push(save(ViewSettingsPatch { app_theme: Some(theme), ..patch })),
+        MoreAction::Gridlines(is_shown) => {
+            out.push(save(ViewSettingsPatch { show_gridlines: Some(is_shown), ..patch }));
+        }
         // The engine draws these, so the document changes as well
         MoreAction::Paper(paper) => out.extend([
             save(ViewSettingsPatch { paper: Some(paper), ..patch }),
@@ -336,11 +339,9 @@ fn choose(action: MoreAction, doc: DocId, out: &mut Intents) {
         // Dialogs lie over every screen, so another feature has them
         MoreAction::Properties => out.push(CommandRequest::named("interaction.showPanel", json!("properties"))),
         MoreAction::Shortcuts => out.push(CommandRequest::named("interaction.showPanel", json!("shortcuts"))),
-        // Of sheets, slides and the VS Code editor: not in the menu of pages
-        MoreAction::Gridlines(_)
-        | MoreAction::Recalc
-        | MoreAction::Notes
-        | MoreAction::SlideGrid
-        | MoreAction::ReopenAsText => {}
+        // The cells belong to `sheet`
+        MoreAction::Recalc => out.push(CommandRequest::named("sheet.recalc", json!(doc))),
+        // Of slides (P6-06) and the VS Code editor
+        MoreAction::Notes | MoreAction::SlideGrid | MoreAction::ReopenAsText => {}
     }
 }

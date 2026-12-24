@@ -1,7 +1,7 @@
 //! The cell bar of a sheet (port of `CellBar` in `$SRC` `components/bars.tsx`): the address, which opens Go to, and the
 //! formula in a field that can be read, selected and copied but never changed.
 
-use eframe::egui::accesskit::Role;
+use eframe::egui::accesskit::{self, Role};
 use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
@@ -187,19 +187,23 @@ fn render_formula(ui: &mut Ui, look: Look, rect: Rect, formula: &str, state: Ope
             ui.add(edit)
         },
     );
-    describe_formula(ui, id);
+    describe_formula(ui, id, inside);
     if ui.memory(|memory| memory.has_focus(id)) {
         render_formula_focus(ui, look, rect, &css);
     }
 }
 
-/// `egui` wrote the text into the node; name, test id and "read-only" are added.
-fn describe_formula(ui: &Ui, id: Id) {
+/// `egui` wrote the text into the node; name, test id and "read-only" are added. Its place is the part in view: the text
+/// itself can be wider than the window.
+fn describe_formula(ui: &Ui, id: Id, inside: Rect) {
     describe(ui, id, |node| {
         // The test id of `$SRC`
         node.set_author_id("cell-formula");
         node.set_label(t("ui.cell.formula", &[]));
         node.set_read_only();
+        // In points, as `egui` writes the place of every widget
+        let (min, max) = (inside.min, inside.max);
+        node.set_bounds(accesskit::Rect { x0: min.x.into(), y0: min.y.into(), x1: max.x.into(), y1: max.y.into() });
     });
 }
 
