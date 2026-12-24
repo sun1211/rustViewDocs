@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use eframe::egui::vec2;
 use egui_kittest::Harness;
+use egui_kittest::kittest::{Queryable, by};
 use vd_contracts::{EngineCapabilities, EngineDocument, KindCapabilities, PageLayoutMode, PaperTheme, ViewSettings};
 use vd_feature_documents::{CloseAll, DocumentsFeature, Open, OpenParams};
 use vd_feature_interaction::{Dialogs, InteractionFeature, Panel};
@@ -14,7 +15,7 @@ use vd_feature_render::RenderFeature;
 use vd_feature_settings::SettingsFeature;
 use vd_feature_view::ui::{
     ChromeVm, PagedScreenVm, PagedUi, ScreenEvent, answer, chrome_vm, event_of_key, paged_screen_vm,
-    render_paged_screen,
+    render_document_screen, render_paged_screen,
 };
 use vd_feature_view::{GoTo, GoToParams, View, ViewFeature, Zoom, ZoomChange, ZoomParams};
 use vd_formats::{LimitsProfile, limits_for};
@@ -347,4 +348,32 @@ fn zoom_keys_change_the_zoom_and_full_screen_goes_back_to_the_window() {
     assert_eq!(bars.vm().fit, FitMode::Page);
     // Only the window can do this
     assert_eq!(bars.act(ScreenEvent::Do(PagedAction::Fullscreen)), Some(PagedAction::Fullscreen));
+}
+
+/// What a click on the search button of the top bar means.
+fn search_button(is_search_open: bool) -> Vec<ScreenEvent> {
+    let k = kernel(|| FakePaged::word(1).open());
+    let mut vm = chrome_vm(&k.kernel.read(), &mut PagedUi::default(), Breakpoint::Desktop).unwrap();
+    vm.is_search_open = is_search_open;
+    let mut window = Harness::builder().with_size(vec2(900.0, 300.0)).build_ui_state(
+        // Only the bar matters here
+        move |ui, out| render_document_screen(ui, LOOK, &vm, |_| (), |_, _| None, |_| (), out),
+        Vec::new(),
+    );
+    window.run_steps(2);
+    window.get(by().predicate(|node| node.author_id() == Some("search-toggle"))).click();
+    window.run_steps(3);
+    window.state().clone()
+}
+
+#[test]
+fn an_open_search_is_closed_by_its_button_and_by_escape() {
+    assert_eq!(search_button(false), [ScreenEvent::Do(PagedAction::OpenSearch)]);
+    assert_eq!(search_button(true), [ScreenEvent::Do(PagedAction::CloseSearch)]);
+    // Escape has nothing to close without it
+    let k = kernel(|| FakePaged::word(1).open());
+    let mut vm = chrome_vm(&k.kernel.read(), &mut PagedUi::default(), Breakpoint::Desktop).unwrap();
+    assert_eq!(event_of_key(Command::Escape, &vm), None);
+    vm.is_search_open = true;
+    assert_eq!(event_of_key(Command::Escape, &vm), Some(ScreenEvent::Do(PagedAction::CloseSearch)));
 }
