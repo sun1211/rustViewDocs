@@ -239,6 +239,14 @@ pub struct PanelsPatch {
     pub grid: Option<bool>,
 }
 
+impl PanelsPatch {
+    /// Changes nothing yet.
+    #[must_use]
+    pub fn of(doc: DocId) -> Self {
+        Self { doc, sidebar_tab: None, sheet_sidebar: None, notes: None, grid: None }
+    }
+}
+
 pub struct Panels;
 
 impl Command for Panels {

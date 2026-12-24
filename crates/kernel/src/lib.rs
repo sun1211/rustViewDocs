@@ -17,7 +17,7 @@ mod sync;
 
 pub use command::{Command, CommandInfo, CommandMeta, CommandRequest, MenuPlace, Origins};
 pub use ctx::Ctx;
-pub use effects::Effect;
+pub use effects::{Effect, MediaCopy};
 pub use error::{CommandError, InstallError, Message};
 pub use inbox::Inbox;
 pub use install::{Enqueue, Event, Feature, Installer};

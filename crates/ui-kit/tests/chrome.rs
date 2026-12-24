@@ -8,7 +8,9 @@ use std::collections::HashSet;
 
 use common::{DARK, LIGHT, all, click, get, harness, label, press, shows, type_over, wait};
 use eframe::egui::accesskit::Role;
-use eframe::egui::{Event, Key, Modifiers, PointerButton, Rect, Ui, pos2, vec2};
+use eframe::egui::{
+    Color32, ColorImage, Context, Event, Key, Modifiers, PointerButton, Rect, TextureId, TextureOptions, Ui, pos2, vec2,
+};
 use egui_kittest::Harness;
 use egui_kittest::kittest::NodeT;
 use vd_contracts::{
@@ -459,7 +461,7 @@ fn the_banner_and_the_notes_answer_to_their_buttons() {
 fn the_show_bar_steps_and_leaves_at_the_lower_edge() {
     let mut h = harness(Vec::new(), |ui, out| {
         let stage = ui.ctx().content_rect();
-        out.extend(render_show_bar(ui, LIGHT, stage, 5, 30));
+        out.extend(render_show_bar(ui, LIGHT, stage, &ShowBar { page: 5, total: 30, is_shown: true }));
     });
     assert_eq!(label(&h, "show-count"), "5 / 30");
     // In the middle, a little above the edge
@@ -488,6 +490,27 @@ fn the_slide_grid_wants_only_the_slides_in_view() {
     all(&h, "slide-grid-item")[2].click();
     h.run_steps(2);
     assert_eq!(h.state().1, Some(2));
+}
+
+#[test]
+fn a_slide_that_is_higher_than_its_place_in_the_grid_does_not_reach_the_next_row() {
+    // 4:3, in more than one row
+    let sizes = [SizePt { w: 720.0, h: 540.0 }; 12];
+    let grid = SlideGrid { sizes: &sizes, current: 0, hidden: &[] };
+    let red = |ctx: &Context| {
+        let picture = ColorImage::filled([72, 54], Color32::RED);
+        ctx.load_texture("slide", picture, TextureOptions::NEAREST)
+    };
+    let h = still(|ui| {
+        let texture = red(ui.ctx());
+        nothing(render_slide_grid(ui, LIGHT, &grid, &|_| Some(&texture)));
+    });
+    // What is seen of each picture lies inside its own place
+    let places: Vec<Rect> = all(&h, "slide-grid-item").iter().map(|item| item.rect()).collect();
+    let pictures = h.output().shapes.iter().filter(|clipped| clipped.shape.texture_id() != TextureId::default());
+    let seen: Vec<Rect> = pictures.map(|c| c.shape.visual_bounding_rect().intersect(c.clip_rect)).collect();
+    assert_eq!(seen.len(), 12);
+    assert!(seen.iter().zip(&places).all(|(seen, place)| place.contains_rect(*seen)), "{seen:?} {places:?}");
 }
 
 // Outline and sidebar

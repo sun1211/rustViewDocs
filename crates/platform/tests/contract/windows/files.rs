@@ -50,7 +50,9 @@ fn a_document_that_another_program_edits_still_opens() {
 #[test]
 fn each_save_by_a_rename_is_seen() {
     let dir = TempDir::new();
-    let path = dir.path().join("Report.docx");
+    // No document by its name: other programs (a virus scanner, the search index) touch a new one a moment later, and the
+    // watcher rightly tells that too
+    let path = dir.path().join("report.saved");
     std::fs::write(&path, "one").unwrap();
     let file = StdFileSource.describe(&path).unwrap();
     let (_handle, changes) = watch(&file);

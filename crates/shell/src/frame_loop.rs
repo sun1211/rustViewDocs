@@ -8,7 +8,7 @@ use std::sync::mpsc::Receiver;
 
 use eframe::egui::{Context, Frame, Theme, Ui, ViewportCommand};
 use serde_json::json;
-use vd_contracts::{DocId, EngineStatus, OpenDocuments, Origin, ViewSettings};
+use vd_contracts::{DocId, DocumentKind, EngineStatus, OpenDocuments, Origin, ViewSettings};
 use vd_feature_notifications::{Act, Dismiss, Hold, HoldParams, Notifications};
 use vd_kernel::{CommandRequest, Kernel, ReadView};
 use vd_platform::Platform;
@@ -102,7 +102,9 @@ impl<R: Root> Shell<R> {
     /// Everything that waits: messages, due timers and what they cause.
     fn run_commands(&mut self, ctx: &Context) {
         // A failed command has changed nothing, and the kernel has logged it
-        self.parts.kernel.pump();
+        let report = self.parts.kernel.pump();
+        // The slide show takes the whole screen and gives it back
+        report.full_screen.into_iter().for_each(|is_on| ctx.send_viewport_cmd(ViewportCommand::Fullscreen(is_on)));
         let is_ready = self.read().slice::<EngineStatus>() == Some(&EngineStatus::Ready);
         self.waiting.extend(self.parts.when_ready.try_iter());
         // Files that were asked for before the engine could open them, one by one
@@ -150,7 +152,8 @@ impl<R: Root> Shell<R> {
         // What belongs to the window; the rest is for the screen that is showing
         match command {
             Command::CloseTab | Command::NextTab | Command::PreviousTab => out.extend(tab_request(command, view)),
-            Command::Fullscreen => toggle_full_screen(ctx),
+            // Slides fill the screen with their show, which their own screen starts
+            Command::Fullscreen if !is_slides(view) => toggle_full_screen(ctx),
             Command::Escape if modals::is_open(view) => out.extend(modals::close_top(view)),
             _ => self.parts.root.run(command, view, out),
         }
@@ -188,6 +191,13 @@ impl<R: Root> Shell<R> {
         let theme = resolve_theme(preference, ctx.system_theme() == Some(Theme::Dark));
         Look { theme, reduced_motion: false }
     }
+}
+
+/// Whether the document in front is a presentation.
+fn is_slides(view: &ReadView) -> bool {
+    let documents = view.slice::<OpenDocuments>();
+    let active = documents.and_then(|documents| documents.get(documents.active?));
+    active.is_some_and(|document| document.kind == DocumentKind::Slides)
 }
 
 /// Full screen, or back to the window.

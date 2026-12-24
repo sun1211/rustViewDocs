@@ -37,7 +37,7 @@ that pack: it is the bundled fallback of the UI font (ARCHITECTURE SD9).
 | fonts/manifest.json | this project | v1.0 `packages/fonts/manifest.json` | same as the project | `228142346d7eb5607bd2580830e2e02cd307687e03d44f567cac58d325f3dff1` |
 | i18n/en/errors.json | this project | v1.0 `packages/i18n/catalogs/en/errors.json` | same as the project | `22c7031f930c49b7c8edf452c9441cb8e035130842a3f9ebeccf75fc586b7ed7` |
 | i18n/en/search.json | this project | v1.0 `packages/i18n/catalogs/en/search.json` | same as the project | `5365b0dcdf726be2895d917e875134022e8008d7f7faa58971adf6410b8e16ec` |
-| i18n/en/ui.json | this project | v1.0 `packages/i18n/catalogs/en/ui.json` | same as the project | `8222f93ed3a7947c23b0aca76ce5b4fabc6c5e1cb623e87fd54aaef2fd20d33a` |
+| i18n/en/ui.json | this project | v1.0 `packages/i18n/catalogs/en/ui.json` | same as the project | `69f3736c862c62b32a191ff5236ede2d85ac53aaed8dd8e5541f2ff37e5ee4e4` |
 | i18n/en/viewer.json | this project | v1.0 `packages/i18n/catalogs/en/viewer.json` | same as the project | `f1c5d5be5c2b32df304fe2ffc79bacc4557a48af903476221518f08e55c907fd` |
 | i18n/en/warnings.json | this project | v1.0 `packages/i18n/catalogs/en/warnings.json` | same as the project | `416c183b3e69884f9ea60e89e5a7431eabded7101548bce1280c626c1d62cabf` |
 | fonts/inter/Inter-Regular.ttf | The Inter Project Authors (Rasmus Andersson) | https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip `extras/ttf/Inter-Regular.ttf`, version 4.1, zip SHA-256 `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e` | OFL-1.1 (fonts/inter/LICENSE.txt) | `40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82` |

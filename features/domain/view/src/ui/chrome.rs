@@ -46,8 +46,11 @@ pub struct ChromeVm {
     pub size: Breakpoint,
     pub sidebar: Option<Sidebar>,
     pub more: Vec<MoreItem>,
-    /// `None` when the status bar is hidden.
-    pub status: Option<[String; 2]>,
+    /// The place, and how pages are laid out, which slides leave out. `None` when the status bar is hidden.
+    pub status: Option<(String, Option<String>)>,
+    /// Of slides: the strip of notes, and the grid of all slides in place of the one.
+    pub is_notes_open: bool,
+    pub is_grid_open: bool,
     pub is_goto_open: bool,
     /// Set by the caller: another feature has the search.
     pub is_search_open: bool,
@@ -61,6 +64,8 @@ pub enum ScreenEvent {
     Tab(SidebarTab),
     /// A click beside the drawer.
     CloseDrawer,
+    /// Starts the slide show.
+    Present,
 }
 
 fn mode_text(mode: PageLayoutMode) -> String {
@@ -74,6 +79,17 @@ fn mode_text(mode: PageLayoutMode) -> String {
         },
         &[],
     )
+}
+
+/// What the status bar says.
+fn status_of(kind: DocumentKind, shown: &View, count: u32) -> (String, Option<String>) {
+    let place = Param::Int(i64::from(shown.current) + 1);
+    let count = Param::Int(i64::from(count));
+    // Slides come one at a time, so there is no layout to name
+    match kind {
+        DocumentKind::Slides => (t("viewer.slide-of", &[("slide", place), ("count", count)]), None),
+        _ => (t("viewer.page-of", &[("page", place), ("count", count)]), Some(mode_text(shown.mode))),
+    }
 }
 
 /// The active document; `None` when none is open. `ui` starts afresh with another document.
@@ -96,7 +112,7 @@ pub fn chrome_vm(view: &ReadView, ui: &mut PagedUi, size: Breakpoint) -> Option<
     };
     // 3. The texts
     let count = u32::try_from(shown.sizes.len()).unwrap_or(u32::MAX);
-    let page = [("page", Param::Int(i64::from(shown.current) + 1)), ("count", Param::Int(i64::from(count)))];
+    let status = status_of(document.kind, shown, count);
     let label = zoom_label(shown.fit, shown.zoom, &t("ui.fit.width", &[]), &t("ui.fit.page", &[]));
     let more = MoreContext {
         kind: document.kind,
@@ -117,15 +133,28 @@ pub fn chrome_vm(view: &ReadView, ui: &mut PagedUi, size: Breakpoint) -> Option<
         zoom: widgets::Zoom { zoom: shown.zoom, fit: shown.fit, label, merge_fit: size == Breakpoint::Tablet },
         size,
         // Without page sizes there is nothing to list
-        sidebar: (is_sidebar_open && count > 0).then_some(Sidebar { tab: Some(tab), drawer: !is_wide }),
+        // Slides have no headings, so no tabs either
+        sidebar: (is_sidebar_open && count > 0)
+            .then_some(Sidebar { tab: (document.kind != DocumentKind::Slides).then_some(tab), drawer: !is_wide }),
         more: build_more_items(&more, &translate),
-        status: settings.show_status_bar.then(|| [t("viewer.page-of", &page), mode_text(shown.mode)]),
+        status: settings.show_status_bar.then_some(status),
+        is_notes_open: shown.is_notes_open,
+        is_grid_open: shown.is_grid_open,
         is_goto_open: ui.is_goto_open && count > 0,
         is_search_open: false,
     })
 }
 
 impl ChromeVm {
+    fn is_slides(&self) -> bool {
+        self.kind == DocumentKind::Slides
+    }
+
+    /// What the page box and Go to call a page.
+    fn nouns(&self) -> (PagerNoun, GoToNoun) {
+        if self.is_slides() { (PagerNoun::Slide, GoToNoun::Slide) } else { (PagerNoun::Page, GoToNoun::Page) }
+    }
+
     fn is_phone(&self) -> bool {
         self.size == Breakpoint::Phone
     }
@@ -153,8 +182,8 @@ impl ChromeVm {
             // The button closes the bar as well, unlike the key
             TopBarEvent::Search if self.is_search_open => PagedAction::CloseSearch,
             TopBarEvent::Search => PagedAction::OpenSearch,
-            // Only slides have "Present", and a screen of their own
-            TopBarEvent::Fullscreen | TopBarEvent::Present => PagedAction::Fullscreen,
+            TopBarEvent::Present => return Some(ScreenEvent::Present),
+            TopBarEvent::Fullscreen => PagedAction::Fullscreen,
             TopBarEvent::More(action) => return Some(ScreenEvent::More(action)),
         };
         Some(ScreenEvent::Do(action))
@@ -174,7 +203,12 @@ pub fn render_document_screen(
 ) {
     render_bar(ui, look, vm, out);
     search(ui);
-    let status = vm.status.as_ref().map(|[left, mode]| StatusBar { left, mode: Some(mode), zoom: Some(vm.zoom.zoom) });
+    let status = vm.status.as_ref().map(|(left, mode)| StatusBar {
+        left,
+        mode: mode.as_deref(),
+        // Slides say neither
+        zoom: mode.is_some().then_some(vm.zoom.zoom),
+    });
     // The bar at the bottom takes its room first
     let body = render_viewer_shell(ui, look, status.as_ref(), |ui| {
         let tab = vm.sidebar.and_then(|sidebar| sidebar.tab).unwrap_or(widgets::SidebarTab::Thumbs);
@@ -193,7 +227,7 @@ pub fn render_document_screen(
 fn render_bar(ui: &mut Ui, look: Look, vm: &ChromeVm, out: &mut Vec<ScreenEvent>) {
     let accepts = |text: &str| parse_page_input(text, vm.count).is_some();
     // The page box counts from one
-    let pager = Pager { noun: PagerNoun::Page, value: vm.current + 1, total: vm.count, accepts: &accepts };
+    let pager = Pager { noun: vm.nouns().0, value: vm.current + 1, total: vm.count, accepts: &accepts };
     let mut events = Vec::new();
     let bar = TopBar {
         kind: vm.kind,
@@ -206,7 +240,8 @@ fn render_bar(ui: &mut Ui, look: Look, vm: &ChromeVm, out: &mut Vec<ScreenEvent>
         // A phone zooms with two fingers; a tablet has the fit in the zoom menu
         zoom: (!vm.is_phone()).then_some(&vm.zoom),
         fit: (vm.size == Breakpoint::Desktop).then_some(vm.fit),
-        can_fullscreen: true,
+        // Slides have "Present" in its place
+        can_fullscreen: !vm.is_slides(),
         more: &vm.more,
     };
     render_top_bar(ui, look, &bar, &mut events);
@@ -228,7 +263,7 @@ fn render_go_to_page(ui: &mut Ui, look: Look, vm: &ChromeVm, room: Rect, out: &m
     let accepts = |text: &str| parse_page_input(text, vm.count).is_some();
     // It opens with the page being read
     let initial = page_input_text(vm.current);
-    let field = GoToField { noun: GoToNoun::Page, initial: &initial, accepts: &accepts };
+    let field = GoToField { noun: vm.nouns().1, initial: &initial, accepts: &accepts };
     let event = render_go_to_over(ui.ctx(), look, room, &field);
     out.extend(event.into_iter().flat_map(|event| of_go_to(&event, vm)));
 }
@@ -246,6 +281,11 @@ fn of_go_to(event: &GoToEvent, vm: &ChromeVm) -> impl Iterator<Item = ScreenEven
 /// What a key does on this screen; `None` for one that it does not know.
 #[must_use]
 pub fn event_of_key(command: Key, vm: &ChromeVm) -> Option<ScreenEvent> {
+    if vm.is_slides()
+        && let Some(event) = event_of_slide_key(command, vm)
+    {
+        return Some(event);
+    }
     let state = PagedState {
         // Where the reader is, for "next" and "previous"
         count: vm.count,
@@ -258,17 +298,44 @@ pub fn event_of_key(command: Key, vm: &ChromeVm) -> Option<ScreenEvent> {
     paged_action(command, &state).map(ScreenEvent::Do)
 }
 
+/// What only slides answer; the other keys are those of every document.
+fn event_of_slide_key(command: Key, vm: &ChromeVm) -> Option<ScreenEvent> {
+    match command {
+        Key::ToggleNotes => Some(ScreenEvent::More(MoreAction::Notes)),
+        Key::ToggleGrid => Some(ScreenEvent::More(MoreAction::SlideGrid)),
+        // The show is what fills the screen
+        Key::Present | Key::Fullscreen => Some(ScreenEvent::Present),
+        // Before Go to and the search
+        Key::Escape if vm.is_grid_open => Some(ScreenEvent::More(MoreAction::SlideGrid)),
+        _ => None,
+    }
+}
+
 /// Does what the user asked for. Answers what this feature cannot do itself: the search and full screen.
 pub fn answer(event: ScreenEvent, vm: &ChromeVm, ui: &mut PagedUi, out: &mut Intents) -> Option<PagedAction> {
     match event {
         // What this feature cannot do goes back to the caller
         ScreenEvent::Do(action) => return act(action, vm, ui, out),
+        ScreenEvent::More(MoreAction::Notes) => {
+            out.push(CommandRequest::of::<Panels>(PanelsPatch {
+                notes: Some(!vm.is_notes_open),
+                ..PanelsPatch::of(vm.doc)
+            }));
+        }
+        ScreenEvent::More(MoreAction::SlideGrid) => {
+            let patch = PanelsPatch { grid: Some(!vm.is_grid_open), ..PanelsPatch::of(vm.doc) };
+            out.push(CommandRequest::of::<Panels>(patch));
+        }
         ScreenEvent::More(action) => choose(action, vm.doc, out),
+        // From the slide on screen. The show belongs to another feature
+        ScreenEvent::Present => {
+            let params = json!({ "doc": vm.doc, "options": { "fromSlide": vm.current } });
+            out.push(CommandRequest::named("show.start", params));
+        }
         ScreenEvent::CloseDrawer => ui.is_drawer_open = false,
         // Kept for each document
         ScreenEvent::Tab(tab) => {
-            let patch =
-                PanelsPatch { doc: vm.doc, sidebar_tab: Some(tab), sheet_sidebar: None, notes: None, grid: None };
+            let patch = PanelsPatch { sidebar_tab: Some(tab), ..PanelsPatch::of(vm.doc) };
             out.push(CommandRequest::of::<Panels>(patch));
         }
     }
@@ -341,7 +408,7 @@ pub fn choose(action: MoreAction, doc: DocId, out: &mut Intents) {
         MoreAction::Shortcuts => out.push(CommandRequest::named("interaction.showPanel", json!("shortcuts"))),
         // The cells belong to `sheet`
         MoreAction::Recalc => out.push(CommandRequest::named("sheet.recalc", json!(doc))),
-        // Of slides (P6-06) and the VS Code editor
+        // `answer` knows whether these are open; the last is of the VS Code editor
         MoreAction::Notes | MoreAction::SlideGrid | MoreAction::ReopenAsText => {}
     }
 }

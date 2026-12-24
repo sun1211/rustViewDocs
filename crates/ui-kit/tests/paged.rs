@@ -217,7 +217,7 @@ fn list_with(step_dt: f32, count: usize, look: Look, scale: f32) -> Harness<'sta
     let pages = Pages { layout: layout(count, 1.0), request: None, shown: None, drawn: Vec::new() };
     harness_with(step_dt, vec2(900.0, 700.0), scale, pages, move |ui, pages| {
         pages.drawn.clear();
-        let list = PagedList { document: "doc", layout: &pages.layout, request: pages.request };
+        let list = PagedList { document: "doc", layout: &pages.layout, request: pages.request, arrows_scroll: true };
         pages.shown = Some(render_paged_list(ui, look, &list, &mut |_, page| pages.drawn.push(*page)));
     })
 }
@@ -786,7 +786,7 @@ fn a_request_for_a_place_scrolls_to_exactly_that_place() {
         let mut harness = harness(vec2(900.0, 700.0), 1.0, 0.0, |ui, seen: &mut f64| {
             let height = f64::from(room_without_bars(ui.available_size(), &layout).y);
             let request = ScrollRequest::to_top(&layout, top, height, nonce, false);
-            let list = PagedList { document: "d", layout: &layout, request };
+            let list = PagedList { document: "d", layout: &layout, request, arrows_scroll: true };
             *seen = render_paged_list(ui, LIGHT, &list, &mut |_, _| {}).view.y;
         });
         // The scroll shows one frame later

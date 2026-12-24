@@ -8,13 +8,15 @@
 mod frames;
 mod moves;
 mod slides;
+#[cfg(feature = "ui")]
+pub mod ui;
 
 use vd_contracts::Origin;
 use vd_kernel::{CommandMeta, Feature, InstallError, Installer, Origins};
 
 pub use frames::{FRAME_PAUSE, MAX_FRAME_SIDE, Stage, StageParams};
 pub use moves::{GoTo, GoToParams, Next, Previous, Running, Show, Start, StartParams, Stop};
-pub use slides::{Media, MediaParams, Presenter, SlideMedia, Slides, presenter};
+pub use slides::{Media, MediaParams, Play, PlayParams, Presenter, SlideMedia, Slides, presenter};
 
 /// For commands that only this feature's own jobs, timers and handlers may run.
 fn internal(origins: &'static [Origin]) -> CommandMeta {

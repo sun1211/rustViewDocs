@@ -1,6 +1,7 @@
 //! What fills the window: the active document, or the home screen while none is open.
 
 use eframe::egui::{Context, Ui, ViewportCommand};
+use vd_contracts::{DocumentKind, PictureList};
 use vd_feature_documents::ui::{HomeEvent, Times, answer, home_vm, render_home};
 use vd_feature_find::ui::{FindVm, cell_hits, find_vm, hits_on, render_find_bar, request_of};
 use vd_feature_interaction::ui::render_dialogs;
@@ -13,6 +14,7 @@ use vd_feature_sheet::ui::{
     Left, Marks, SheetEvent, SheetParts, SheetScreenVm, SheetUi, Shown, answer as answer_sheet,
     event_of_key as sheet_event_of_key, render_sheet_screen, sheet_screen_vm,
 };
+use vd_feature_slide_show::ui::{NotesAsk, ShowUi, end_show, hidden_slides, render_show, render_with_notes, show_vm};
 use vd_feature_view::ui::{
     ChromeVm, PageSlot, PagedScreenVm, PagedUi, ScreenEvent, answer as answer_screen, choose, chrome_vm, event_of_key,
     paged_screen_vm, render_document_screen, render_paged_screen,
@@ -25,6 +27,7 @@ use vd_ui_kit::Intents;
 use vd_ui_kit::theme::Breakpoint;
 use vd_ui_kit::widgets::{EmptyStateEvent, Look, SidebarTab};
 use vd_viewer_model::keys::Command;
+use vd_viewer_model::more_items::MoreAction;
 use vd_viewer_model::screen_commands::PagedAction;
 
 /// Joins the screens of the features.
@@ -33,6 +36,9 @@ pub struct Screen {
     smoke_exit: bool,
     pages: ShownPages,
     thumbnails: ShownThumbnails,
+    /// All slides at once.
+    grid: ShownThumbnails,
+    show: ShowUi,
     paged: PagedUi,
     sheet: SheetUi,
     outline: OutlineUi,
@@ -50,7 +56,9 @@ impl Screen {
             smoke_exit,
             // Nothing is shown yet
             pages: ShownPages::default(),
-            thumbnails: ShownThumbnails::default(),
+            thumbnails: ShownThumbnails::new(PictureList::Sidebar),
+            grid: ShownThumbnails::new(PictureList::Grid),
+            show: ShowUi::default(),
             paged: PagedUi::default(),
             sheet: SheetUi::default(),
             outline: OutlineUi::default(),
@@ -65,14 +73,16 @@ impl Screen {
     fn render_document(&mut self, ui: &mut Ui, look: Look, view: &ReadView, vms: &DocumentVms, out: &mut Intents) {
         let (thumbnails, outline) = (&mut self.thumbnails, &mut self.outline);
         let page_parts = PageParts { pages: &mut self.pages, pointer: &mut self.pointer };
-        let (mut events, mut asked) = (Vec::new(), Intents::new());
+        let (mut events, mut asked, mut of_slides) = (Vec::new(), Intents::new(), Vec::new());
         // The thumbnails need the shape of every page
         let sizes = view.document::<View>(vms.paged.doc).map(|shown| shown.sizes.clone()).unwrap_or_default();
+        let hidden = hidden_slides(view, vms.paged.doc);
         let ask = ThumbnailsAsk {
             doc: vms.paged.doc,
             noun: vms.paged.noun,
             sizes: sizes.as_slice(),
             current: vms.chrome.current,
+            hidden: &hidden,
         };
         // The find bar, when it is open
         let is_phone = vms.chrome.size == Breakpoint::Phone;
@@ -85,12 +95,13 @@ impl Screen {
             SidebarTab::Thumbs => thumbnails.render_sidebar_thumbnails(ui, look, view, &ask, &mut asked),
             SidebarTab::Outline => render_outline_side(ui, look, view, &vms.chrome, outline, &mut asked),
         };
-        let list = |ui: &mut Ui| render_pages(ui, look, view, &vms.paged, page_parts, out);
+        let middle = Middle { grid: &mut self.grid, pages: page_parts, ask: &ask };
+        let list = |ui: &mut Ui| render_middle(ui, look, view, vms, middle, (&mut of_slides, out));
         render_document_screen(ui, look, &vms.chrome, search, side, list, &mut events);
         out.append(&mut found);
         out.append(&mut asked);
         // Only now: the parts above still borrow what an answer changes
-        for event in events {
+        for event in events.into_iter().chain(of_slides) {
             answer_event(ui.ctx(), event, &vms.chrome, &mut self.paged, out);
         }
     }
@@ -117,6 +128,30 @@ impl Screen {
                 .filter(|action| **action == PagedAction::Fullscreen)
                 .for_each(|_| toggle_full_screen(ui.ctx()));
         }
+    }
+
+    /// The active document or the home screen.
+    fn render_screens(&mut self, ui: &mut Ui, look: Look, view: &ReadView, out: &mut Intents) {
+        let size = self.size;
+        // The next show starts afresh
+        end_show(&mut self.show);
+        let sheet = sheet_vm(view, &mut self.sheet, size);
+        let chrome = chrome_of(view, &mut self.paged, size);
+        let vms = chrome.zip(paged_screen_vm(view)).map(|((chrome, find), paged)| DocumentVms { chrome, paged, find });
+        match (sheet, vms) {
+            // A workbook has no pages, though `view` could list none
+            (Some(vm), _) => self.render_workbook(ui, look, view, &vm, out),
+            (None, Some(vms)) => self.render_document(ui, look, view, &vms, out),
+            (None, None) => self.render_home_screen(ui, look, view),
+        }
+        render_dialogs(ui.ctx(), look, view, out);
+        // Pages and thumbnails that scrolled away are let go
+        self.pages.end_frame(ui.ctx().cumulative_frame_nr());
+        self.thumbnails.end_frame(out);
+        self.grid.end_frame(out);
+        // Asked for inside a frame, so a frame has really been built
+        let close = self.smoke_exit.then_some(ViewportCommand::Close);
+        close.into_iter().for_each(|command| ui.ctx().send_viewport_cmd(command));
     }
 
     fn render_home_screen(&mut self, ui: &mut Ui, look: Look, view: &ReadView) {
@@ -184,6 +219,69 @@ struct PageParts<'a> {
     pointer: &'a mut TextPointer,
 }
 
+/// What stands in the middle of the screen.
+struct Middle<'a> {
+    grid: &'a mut ShownThumbnails,
+    pages: PageParts<'a>,
+    ask: &'a ThumbnailsAsk<'a>,
+}
+
+/// The pages, or what slides have in their place.
+fn render_middle(
+    ui: &mut Ui,
+    look: Look,
+    view: &ReadView,
+    vms: &DocumentVms,
+    middle: Middle<'_>,
+    asked: (&mut Vec<ScreenEvent>, &mut Intents),
+) {
+    let (events, out) = asked;
+    // Only slides have notes and a grid
+    if vms.chrome.kind == DocumentKind::Slides {
+        render_slides(ui, look, view, vms, middle, (events, out));
+    } else {
+        render_pages(ui, look, view, &vms.paged, middle.pages, out);
+    }
+}
+
+/// One slide or all of them, and the notes below.
+fn render_slides(
+    ui: &mut Ui,
+    look: Look,
+    view: &ReadView,
+    vms: &DocumentVms,
+    middle: Middle<'_>,
+    asked: (&mut Vec<ScreenEvent>, &mut Intents),
+) {
+    let (chrome, (events, out)) = (&vms.chrome, asked);
+    let notes = NotesAsk { doc: chrome.doc, slide: chrome.current, is_open: chrome.is_notes_open };
+    // The grid takes the place of the slide until one is chosen
+    let is_toggled = render_with_notes(ui, look, view, notes, |ui| {
+        if chrome.is_grid_open {
+            render_all_slides(ui, look, view, middle, events, out);
+        } else {
+            render_pages(ui, look, view, &vms.paged, middle.pages, out);
+        }
+    });
+    // The heading of the notes
+    events.extend(is_toggled.then_some(ScreenEvent::More(MoreAction::Notes)));
+}
+
+fn render_all_slides(
+    ui: &mut Ui,
+    look: Look,
+    view: &ReadView,
+    middle: Middle<'_>,
+    events: &mut Vec<ScreenEvent>,
+    out: &mut Intents,
+) {
+    let picked = middle.grid.render_grid(ui, look, view, middle.ask, out);
+    // The grid closes with a choice
+    let go_to =
+        |slide: u32| [ScreenEvent::Do(PagedAction::GoTo(slide.into())), ScreenEvent::More(MoreAction::SlideGrid)];
+    events.extend(picked.map(go_to).into_iter().flatten());
+}
+
 fn render_pages(ui: &mut Ui, look: Look, view: &ReadView, vm: &PagedScreenVm, parts: PageParts<'_>, out: &mut Intents) {
     let PageParts { pages, pointer } = parts;
     // Text and links of the pages in view
@@ -241,28 +339,21 @@ fn answer_event(ctx: &Context, event: ScreenEvent, vm: &ChromeVm, paged: &mut Pa
 impl Root for Screen {
     fn render_root(&mut self, ui: &mut Ui, look: Look, size: Breakpoint, view: &ReadView, out: &mut Intents) {
         self.size = size;
-        let sheet = sheet_vm(view, &mut self.sheet, size);
-        let chrome = chrome_of(view, &mut self.paged, size);
-        let vms = chrome.zip(paged_screen_vm(view)).map(|((chrome, find), paged)| DocumentVms { chrome, paged, find });
-        match (sheet, vms) {
-            // A workbook has no pages, though `view` could list none
-            (Some(vm), _) => self.render_workbook(ui, look, view, &vm, out),
-            (None, Some(vms)) => self.render_document(ui, look, view, &vms, out),
-            (None, None) => self.render_home_screen(ui, look, view),
+        // The show lies over everything, whatever tab is in front
+        match show_vm(view) {
+            Some(show) => render_show(ui, look, &show, &mut self.show, out),
+            None => self.render_screens(ui, look, view, out),
         }
-        render_dialogs(ui.ctx(), look, view, out);
-        // Pages and thumbnails that scrolled away are let go
-        self.pages.end_frame(ui.ctx().cumulative_frame_nr());
-        self.thumbnails.end_frame(out);
-        // Asked for inside a frame, so a frame has really been built
-        let close = self.smoke_exit.then_some(ViewportCommand::Close);
-        close.into_iter().for_each(|command| ui.ctx().send_viewport_cmd(command));
     }
 
     fn run(&mut self, command: Command, view: &ReadView, out: &mut Intents) {
         // The file picker keeps the frame waiting, so it is answered after it
         if command == Command::Open {
             self.clicked.push(HomeEvent::Home(EmptyStateEvent::Open));
+            return;
+        }
+        // The show takes its own keys, and nothing below it answers one
+        if show_vm(view).is_some() {
             return;
         }
         // The other keys are for the document in front; the shell does full screen itself

@@ -1,6 +1,8 @@
 //! Rules of `$SRC` `packages/ui-dom/src/styles/viewdocs.css` that the design file does not have: the app needed them
 //! where the design shows a single state or no place at all. They are not in `RULES`, which mirrors the design.
 
+use std::time::Duration;
+
 use eframe::egui::{Color32, Pos2, Rect};
 
 use super::{Decl, Font, Len, Line, LineStyle, Paint, Rule};
@@ -605,3 +607,12 @@ pub const HEADING_FONT: f64 = 12.0;
 pub const PAGE_KEEP_ROWS: f64 = 2.0;
 /// The note of a cell stands so far right of the pointer and below it.
 pub const NOTE_OFFSET: f32 = 12.0;
+/// The controls of the slide show hide after so long without a movement, and fade for so many milliseconds
+/// (`slideshow-screen.tsx`, `.vd-showbar`).
+pub const SHOW_IDLE: Duration = Duration::from_millis(2500);
+pub const SHOW_FADE_MS: u32 = 150;
+/// Audio on a slide is at least so high, or nobody could hit it (`slide-media.tsx`).
+pub const MEDIA_MIN_HEIGHT: f32 = 32.0;
+
+/// So much may be missing from a whole number of pixels.
+pub const PIXEL_TOLERANCE: f64 = 1e-3;

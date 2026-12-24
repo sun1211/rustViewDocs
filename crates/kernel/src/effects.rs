@@ -4,12 +4,27 @@
 //! not change places. The window's effects go to the shell instead.
 
 use std::collections::VecDeque;
+use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use vd_platform::{LogLevel, Platform};
 
 use crate::sync::lock;
+
+/// Audio or video of a document.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MediaCopy {
+    pub mime: String,
+    pub bytes: Arc<[u8]>,
+}
+
+impl fmt::Debug for MediaCopy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // The type and the bytes are document content
+        write!(f, "MediaCopy({} bytes)", self.bytes.len())
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
@@ -24,6 +39,10 @@ pub enum Effect {
     /// Opens a URL that the link policy accepted.
     OpenUrl(String),
     CopyText(String),
+    /// Gives a copy of audio or video to the player of the system.
+    PlayMedia(MediaCopy),
+    /// Deletes those copies.
+    ClearMedia,
     /// Carried out by the shell, which owns the window (`PumpReport::full_screen`).
     FullScreen(bool),
 }
@@ -36,6 +55,8 @@ impl Effect {
             Self::DeleteValue { .. } => "delete-value",
             Self::OpenUrl(_) => "open-url",
             Self::CopyText(_) => "copy-text",
+            Self::PlayMedia(_) => "play-media",
+            Self::ClearMedia => "clear-media",
             // Never queued, named so that the match stays complete
             Self::FullScreen(_) => "full-screen",
         }
@@ -47,6 +68,8 @@ impl Effect {
             Self::DeleteValue { key } => platform.store.delete(key),
             Self::OpenUrl(url) => platform.links.open(url),
             Self::CopyText(text) => platform.clipboard.write_text(text),
+            Self::PlayMedia(copy) => platform.media.play(&copy.mime, &copy.bytes),
+            Self::ClearMedia => platform.media.clear(),
             // The kernel hands this one to the shell and never queues it
             Self::FullScreen(_) => Ok(()),
         };

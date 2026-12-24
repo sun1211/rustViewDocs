@@ -37,6 +37,8 @@ pub(crate) struct State {
     pub hovering: usize,
     /// What `egui` itself wanted to put on the clipboard.
     pub copied: Vec<String>,
+    /// What the app asked of the window: full screen, or back.
+    pub full_screen: Vec<bool>,
     /// The kernel has nothing to do, as of the last turn of the loop.
     pub is_kernel_settled: bool,
 }
@@ -72,6 +74,12 @@ impl Recorded {
         std::mem::take(&mut self.0.lock().copied)
     }
 
+    /// Every wish for full screen (`true`) and back since the start.
+    #[must_use]
+    pub fn full_screen(&self) -> Vec<bool> {
+        self.0.lock().full_screen.clone()
+    }
+
     /// What the system says about light and dark from the next frame on.
     pub fn set_system_theme(&self, theme: Theme) {
         self.0.lock().system_theme = Some(theme);
@@ -100,6 +108,8 @@ impl egui::Plugin for Plugin {
         // The window as it is now
         if let Some(window) = input.viewports.get_mut(&ViewportId::ROOT) {
             window.focused = Some(true);
+            // The app believes that it got what it asked for
+            window.fullscreen = state.full_screen.last().copied().or(window.fullscreen);
             state.title = window.title.clone().unwrap_or_default();
         }
         if let Some(rect) = input.screen_rect {
@@ -123,11 +133,19 @@ impl egui::Plugin for Plugin {
     }
 
     fn output_hook(&mut self, ctx: &egui::Context, output: &mut FullOutput) {
-        for viewport in output.viewport_output.values_mut() {
-            // Would take the keyboard from whoever uses the computer
-            viewport.commands.retain(|command| !matches!(command, ViewportCommand::Focus));
-        }
         let mut state = self.0.lock();
+        for viewport in output.viewport_output.values_mut() {
+            viewport.commands.retain(|command| match command {
+                // Would take the keyboard from whoever uses the computer
+                ViewportCommand::Focus => false,
+                // Would take the screen, and change the size that a test has set
+                ViewportCommand::Fullscreen(is_on) => {
+                    state.full_screen.push(*is_on);
+                    false
+                }
+                _ => true,
+            });
+        }
         // The real clipboard stays as it is
         output.platform_output.commands.retain(|command| match command {
             OutputCommand::CopyText(text) => {

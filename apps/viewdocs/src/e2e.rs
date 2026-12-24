@@ -13,10 +13,13 @@ use vd_control::{Control, Host, Recorded, Reply};
 use vd_feature_documents::OpenState;
 use vd_feature_engine::RemoteEngine;
 use vd_feature_render::Pictures;
+use vd_feature_slide_show::Show;
 use vd_feature_view::View;
 use vd_formats::{LimitOverrides, resolve_limits};
 use vd_kernel::{Kernel, ReadView};
-use vd_platform::fake::{FakeClipboard, FakeDialogs, FakeLinkLauncher, FakeNativeMenu, FakePower, FakeSystemTheme};
+use vd_platform::fake::{
+    FakeClipboard, FakeDialogs, FakeLinkLauncher, FakeMediaPlayer, FakeNativeMenu, FakePower, FakeSystemTheme,
+};
 use vd_platform::native::resident_bytes;
 use vd_platform::{
     Clipboard, EngineChild, EngineHost, EngineProcess, ExitListener, LogLevel, LogSink, Platform, PowerEvent,
@@ -113,6 +116,8 @@ pub fn build(ctx: &Context, mut platform: Platform, setup: Setup) -> Result<Driv
     platform.dialogs = dialogs.clone();
     platform.clipboard = clipboard.clone();
     platform.links = links.clone();
+    // No player of this computer opens during a test
+    platform.media = Arc::new(FakeMediaPlayer::default());
     platform.power = power.clone();
     // The commands of the menu are run directly, and the window keeps the size that a test gives it
     platform.menu = Arc::new(FakeNativeMenu::default());
@@ -181,6 +186,8 @@ impl Host for Turn<'_> {
                 json!(services.clipboard.text())
             }
             "platform.fake.links" => json!(services.links.opened()),
+            // Asked of the window: `true` for each entry, `false` for each end
+            "platform.fake.fullScreen" => json!(self.recorded.full_screen()),
             "platform.fake.power" => return Some(services.emit_power(params)),
             "platform.fake.theme" => {
                 let is_dark = params["theme"].as_str() == Some("dark");
@@ -257,6 +264,10 @@ fn state(view: &ReadView) -> Value {
             "hasFailed": opening.is_some_and(|state| state.failure.is_some()),
         }),
     );
+    // Where the slide show is; no key while none runs
+    let show = view.slice::<Show>().and_then(|show| show.running.as_ref());
+    let show = show.map(|show| json!({ "slide": show.step.slide, "click": show.step.click }));
+    state.extend(show.map(|show| ("show".to_owned(), show)));
     // A missing key is `null` for whoever asks
     Value::Object(state)
 }

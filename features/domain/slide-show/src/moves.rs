@@ -14,7 +14,7 @@ use vd_kernel::{
 };
 use vd_viewer_model::slide_show::auto_advance_delay_ms;
 
-use crate::{frames, internal};
+use crate::{frames, internal, slides};
 
 /// Timer of a slide that moves on by itself.
 const ADVANCE: &str = "show.advance";
@@ -39,6 +39,8 @@ pub struct Running {
 pub struct Show {
     pub running: Option<Running>,
     pub(crate) drawing: frames::Drawing,
+    /// Set for good once a player was given a copy.
+    pub(crate) has_played: bool,
     /// Clicks that wait for the engine: it takes them one after the other, in order.
     waiting: VecDeque<Move>,
     is_moving: bool,
@@ -245,8 +247,9 @@ fn end(ctx: &mut Ctx<'_>) -> Result<(), CommandError> {
     show.session += 1;
     show.waiting.clear();
     // The window is only given back when the show had taken it
-    if show.running.take().is_some() {
+    if let Some(running) = show.running.take() {
         ctx.effect(Effect::FullScreen(false));
+        slides::drop_media(ctx, running.doc)?;
     }
     Ok(())
 }

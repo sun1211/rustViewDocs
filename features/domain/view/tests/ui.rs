@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use eframe::egui::vec2;
+use eframe::egui::{Key, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{Queryable, by};
 use vd_contracts::{EngineCapabilities, EngineDocument, KindCapabilities, PageLayoutMode, PaperTheme, ViewSettings};
@@ -234,6 +234,12 @@ impl Bars {
         Self { k: kernel(|| FakePaged::word(9).open()), ui: PagedUi::default(), size }
     }
 
+    /// Five slides.
+    fn of_slides() -> Self {
+        let k = kernel(|| FakeSlides::new(5, &[], &[]).open());
+        Self { k, ui: PagedUi::default(), size: Breakpoint::Desktop }
+    }
+
     fn vm(&mut self) -> ChromeVm {
         chrome_vm(&self.k.kernel.read(), &mut self.ui, self.size).unwrap()
     }
@@ -284,6 +290,26 @@ fn keys_move_through_the_pages_and_stop_at_both_ends() {
 }
 
 #[test]
+fn an_arrow_after_a_click_scrolls_pages_and_is_left_for_the_window_on_slides() {
+    let is_left = |k: TestKernel| {
+        let mut window = window(k);
+        rest(&mut window);
+        // The click gives the list the focus
+        let at = pos2(400.0, 300.0);
+        window.hover_at(at);
+        window.drag_at(at);
+        window.drop_at(at);
+        window.run_steps(2);
+        window.key_down(Key::ArrowDown);
+        window.step();
+        window.ctx.input(|input| input.key_pressed(Key::ArrowDown))
+    };
+    assert!(!is_left(kernel(|| FakePaged::word(9).open())));
+    // The window goes to the next slide with it
+    assert!(is_left(kernel(|| FakeSlides::new(5, &[], &[]).open())));
+}
+
+#[test]
 fn go_to_opens_by_key_and_closes_with_its_document() {
     let mut bars = Bars::new(Breakpoint::Desktop);
     bars.key(Command::Goto);
@@ -328,7 +354,7 @@ fn the_more_menu_changes_the_preferences_and_the_document() {
     let mode = bars.k.kernel.read().document::<View>(doc).unwrap().mode;
     assert_eq!(mode, PageLayoutMode::Single);
     // The status bar names it, until it is hidden
-    assert_eq!(bars.vm().status, Some(["Page 1 of 9".to_owned(), "Single page".to_owned()]));
+    assert_eq!(bars.vm().status, Some(("Page 1 of 9".to_owned(), Some("Single page".to_owned()))));
     bars.act(ScreenEvent::More(MoreAction::Status(false)));
     assert_eq!(bars.vm().status, None);
     // A preference of sheets, saved like the others
@@ -391,4 +417,54 @@ fn recalculate_asks_the_sheet_feature_by_name() {
     choose(MoreAction::Recalc, doc, &mut out);
     // Nobody here knows the command, so only its name is looked at
     assert_eq!(out.iter().map(CommandRequest::id).collect::<Vec<_>>(), ["sheet.recalc"]);
+}
+
+// Slides
+
+#[test]
+fn slides_have_words_of_their_own_and_neither_tabs_nor_a_layout() {
+    let vm = Bars::of_slides().vm();
+    assert_eq!(vm.status, Some(("Slide 1 of 5".to_owned(), None)));
+    assert_eq!(vm.sidebar.map(|sidebar| sidebar.tab), Some(None));
+    // Pages keep both
+    assert!(Bars::new(Breakpoint::Desktop).vm().sidebar.unwrap().tab.is_some());
+}
+
+#[test]
+fn notes_and_grid_open_and_close_by_key_and_by_menu() {
+    let mut bars = Bars::of_slides();
+    // Notes, then grid
+    let state = |bars: &mut Bars| (bars.vm().is_notes_open, bars.vm().is_grid_open);
+    assert_eq!(state(&mut bars), (false, false));
+    bars.key(Command::ToggleNotes);
+    assert_eq!(state(&mut bars), (true, false));
+    bars.act(ScreenEvent::More(MoreAction::SlideGrid));
+    assert_eq!(state(&mut bars), (true, true));
+    // Escape closes the grid before Go to, and never the notes
+    bars.key(Command::Goto);
+    bars.key(Command::Escape);
+    assert_eq!((state(&mut bars), bars.vm().is_goto_open), ((true, false), true));
+    bars.key(Command::Escape);
+    assert!(!bars.vm().is_goto_open);
+    bars.act(ScreenEvent::More(MoreAction::Notes));
+    bars.key(Command::ToggleGrid);
+    assert_eq!(state(&mut bars), (false, true));
+}
+
+#[test]
+fn the_show_starts_by_two_keys_and_only_for_slides() {
+    let mut bars = Bars::of_slides();
+    let vm = bars.vm();
+    // F11 fills the screen with the show, not with the window
+    for key in [Command::Present, Command::Fullscreen] {
+        assert_eq!(event_of_key(key, &vm), Some(ScreenEvent::Present), "{key:?}");
+    }
+    let mut out = Vec::new();
+    assert_eq!(answer(ScreenEvent::Present, &vm, &mut bars.ui, &mut out), None);
+    // Nobody here knows the command, so it is looked at and not run
+    assert_eq!(out[0].id(), "show.start");
+    let pages = Bars::new(Breakpoint::Desktop).vm();
+    assert_eq!(event_of_key(Command::Present, &pages), None);
+    assert_eq!(event_of_key(Command::ToggleNotes, &pages), None);
+    assert_eq!(event_of_key(Command::Fullscreen, &pages), Some(ScreenEvent::Do(PagedAction::Fullscreen)));
 }

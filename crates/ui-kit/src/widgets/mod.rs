@@ -55,7 +55,10 @@ pub use sidebar::{
     OutlineEvent, Sidebar, SidebarContent, SidebarTab, render_outline, render_outline_filter, render_sidebar,
     render_sidebar_tabs, render_sidebar_text, sidebar_width,
 };
-pub use slide_show::{SlideGrid, SlideShowEvent, render_show_bar, render_slide_grid};
+pub use slide_show::{
+    ShowBar, SlideGrid, SlideShowEvent, render_media_button, render_show_bar, render_show_frame, render_show_stage,
+    render_slide_grid,
+};
 pub use states::{
     EmptyState, EmptyStateEvent, ErrorStateEvent, FILTERED_RECENT_LIMIT, HOME_RECENT_LIMIT, render_empty_state,
     render_engine_stopped, render_error_state, render_skeleton,
@@ -65,8 +68,8 @@ pub use strips::{
 };
 pub use top_bar::{TopBar, TopBarEvent, render_top_bar};
 pub use viewer_shell::{
-    BodyShown, render_above_sheet_tabs, render_go_to_over, render_page_indicator_over, render_viewer_body,
-    render_viewer_shell,
+    BodyShown, render_above_notes, render_above_sheet_tabs, render_go_to_over, render_page_indicator_over,
+    render_viewer_body, render_viewer_shell,
 };
 pub use zoom::{ZOOM_PRESETS, Zoom, ZoomEvent, fit_choices, render_fit_dropdown, render_zoom, zoom_choices};
 

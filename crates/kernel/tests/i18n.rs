@@ -175,8 +175,9 @@ mod i18n {
             }
             total += catalog.len();
         }
-        // Texts that `$SRC` has in its code and not in a catalog: the name of the grid (`sheet-viewer.tsx`)
-        let moved = ["ui.sheet.grid"];
+        // The name of the grid, which `$SRC` has in its code (`sheet-viewer.tsx`), and the buttons that stand for the
+        // players of the browser (README D9)
+        let moved = ["ui.sheet.grid", "ui.show.play-video", "ui.show.play-audio"];
         assert!(moved.iter().all(|key| has_message(key)));
         assert_eq!(message_keys().len(), total + moved.len());
     }

@@ -234,6 +234,12 @@ impl App {
         serde_json::from_value(links).map_err(|error| error.to_string())
     }
 
+    /// What the app has asked of the window: full screen, or back.
+    pub fn full_screen_wishes(&mut self) -> Result<Vec<bool>> {
+        let wishes = self.call("platform.fake.fullScreen", &Value::Null)?;
+        serde_json::from_value(wishes).map_err(|error| error.to_string())
+    }
+
     /// Kills the engine process, as a crash does.
     pub fn kill_engine(&mut self) -> Result {
         self.call("engine.kill", &Value::Null).map(drop)

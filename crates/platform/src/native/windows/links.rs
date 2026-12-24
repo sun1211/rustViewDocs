@@ -11,7 +11,7 @@ use crate::{LinkLauncher, Result};
 /// The only starts of a link that are opened. Why again after core's policy: this call would start any program.
 const SCHEMES: [&str; 3] = ["http://", "https://", "mailto:"];
 /// `ShellExecuteW` answers with a number above this when it worked.
-const SUCCESS_ABOVE: isize = 32;
+pub(super) const SUCCESS_ABOVE: isize = 32;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WindowsLinkLauncher;
