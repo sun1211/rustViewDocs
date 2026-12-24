@@ -160,6 +160,7 @@ fn bar_colour(h: &Window) -> Color32 {
 fn a_slide_fills_the_stage_in_whole_pixels_and_keeps_its_shape() {
     // 600 points of height are 540 of the slide
     let h = showing(0);
+    assert_eq!(count(&h, "slideshow"), 1);
     assert_eq!(rect(&h, "show-root"), Rect::from_min_size(pos2(0.0, 0.0), vec2(900.0, 600.0)));
     assert_eq!(rect(&h, "show-canvas"), Rect::from_min_size(pos2(50.0, 0.0), vec2(800.0, 600.0)));
     let frame = h.state().k.kernel.read().slice::<Show>().unwrap().running.clone().unwrap().frame.unwrap();
@@ -212,7 +213,7 @@ fn the_keys_of_a_show_step_jump_and_leave() {
     assert_eq!(h.state().at(), Some((0, 0)));
     h.key_press(Key::Escape);
     h.run_steps(2);
-    assert_eq!((h.state().at(), count(&h, "show-root")), (None, 0));
+    assert_eq!((h.state().at(), count(&h, "show-root"), count(&h, "slideshow")), (None, 0, 0));
 }
 
 #[test]

@@ -3,7 +3,8 @@
 use eframe::egui::{Context, Ui, ViewportCommand};
 use vd_contracts::{DocumentKind, OpenDocuments, PictureList};
 use vd_feature_documents::ui::{
-    HomeEvent, Times, answer, home_vm, is_changed, render_changed_banner, render_home, render_tabs, tabs_vm,
+    HomeEvent, Times, announce, answer, home_vm, is_changed, render_changed_banner, render_home, render_tabs, tabs_vm,
+    window_title,
 };
 use vd_feature_find::ui::{FindVm, cell_hits, find_vm, hits_on, missing_word, render_find_bar, request_of};
 use vd_feature_interaction::ui::render_dialogs;
@@ -29,7 +30,7 @@ use vd_platform::{LogLevel, Platform};
 use vd_shell::{Root, toggle_full_screen};
 use vd_ui_kit::Intents;
 use vd_ui_kit::theme::Breakpoint;
-use vd_ui_kit::widgets::{EmptyStateEvent, Look, SidebarTab};
+use vd_ui_kit::widgets::{EmptyStateEvent, Look, SidebarTab, render_drop_veil};
 use vd_viewer_model::keys::Command;
 use vd_viewer_model::more_items::MoreAction;
 use vd_viewer_model::palette::PaletteMode;
@@ -53,6 +54,8 @@ pub struct Screen {
     /// Clicks on the home screen, answered after the frame.
     clicked: Vec<HomeEvent>,
     palette: PaletteUi,
+    /// The title the window has.
+    title: String,
     /// Commands chosen in the palette, for the shell.
     chosen: Vec<Command>,
 }
@@ -76,6 +79,7 @@ impl Screen {
             clicked: Vec::new(),
             // Closed, and nothing chosen
             palette: PaletteUi::default(),
+            title: String::new(),
             chosen: Vec::new(),
         }
     }
@@ -164,6 +168,10 @@ impl Screen {
             (None, None) => self.render_home_screen(ui, look, view),
         }
         self.render_palette(ui.ctx(), look, view, out);
+        // At home the drop zone itself changes
+        if is_dragged_over(ui.ctx()) && has_documents(view) {
+            render_drop_veil(ui.ctx(), look);
+        }
         render_dialogs(ui.ctx(), look, view, out);
         // Pages and thumbnails that scrolled away are let go
         self.pages.end_frame(ui.ctx().cumulative_frame_nr());
@@ -183,12 +191,31 @@ impl Screen {
         vm.iter().for_each(|vm| render_palette_panel(ctx, look, vm, &mut self.palette, out));
     }
 
+    /// The title follows the document in front.
+    fn follow_title(&mut self, ctx: &Context, view: &ReadView) {
+        let title = window_title(view);
+        // Told once, not in every frame
+        if title != self.title {
+            ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
+            self.title = title;
+        }
+    }
+
     fn render_home_screen(&mut self, ui: &mut Ui, look: Look, view: &ReadView) {
         let clock = &self.platform.clock;
         // Recent files say "Today" or "Yesterday"
         let times = Times { now: clock.local(), to_local: &|at_ms| clock.local_at(at_ms) };
-        render_home(ui, look, &home_vm(view), times, &mut self.clicked);
+        render_home(ui, look, &home_vm(view), times, is_dragged_over(ui.ctx()), &mut self.clicked);
     }
+}
+
+/// Files are dragged over the window; a text that is dragged is none.
+fn is_dragged_over(ctx: &Context) -> bool {
+    ctx.input(|input| !input.raw.hovered_files.is_empty())
+}
+
+fn has_documents(view: &ReadView) -> bool {
+    view.slice::<OpenDocuments>().is_some_and(|documents| !documents.list.is_empty())
 }
 
 /// Which palette is open.
@@ -203,12 +230,11 @@ fn palette_of(dialogs: &Dialogs) -> Option<PaletteMode> {
 
 /// The palette that a key opens; `None` for every other key.
 fn palette_for(command: Command, view: &ReadView) -> Option<Panel> {
-    let has_documents = view.slice::<OpenDocuments>().is_some_and(|documents| !documents.list.is_empty());
     // Its own shortcut closes it: the field sees that key first
     match command {
         Command::Palette => Some(Panel::Palette),
         // With no document there is no text to search
-        Command::SearchAll if has_documents => Some(Panel::PaletteContent),
+        Command::SearchAll if has_documents(view) => Some(Panel::PaletteContent),
         Command::SearchAll => Some(Panel::Palette),
         _ => None,
     }
@@ -397,6 +423,9 @@ fn answer_event(ctx: &Context, event: ScreenEvent, vm: &ChromeVm, paged: &mut Pa
 impl Root for Screen {
     fn render_root(&mut self, ui: &mut Ui, look: Look, size: Breakpoint, view: &ReadView, out: &mut Intents) {
         self.size = size;
+        // Told in every frame, whatever is on the screen
+        self.follow_title(ui.ctx(), view);
+        out.extend(announce(view));
         // The show lies over everything, whatever tab is in front
         match show_vm(view) {
             Some(show) => render_show(ui, look, &show, &mut self.show, out),

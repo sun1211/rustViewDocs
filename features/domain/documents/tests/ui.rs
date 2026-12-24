@@ -148,7 +148,7 @@ fn drawn(vm: HomeVm, id: &str) -> Vec<HomeEvent> {
     let mut harness = Harness::builder().with_context_setup(move |ctx| ctx.set_fonts(fonts)).build_ui_state(
         move |ui, out: &mut Vec<HomeEvent>| {
             let times = Times { now: FAKE_LOCAL, to_local: &|_| FAKE_LOCAL };
-            render_home(ui, LOOK, &vm, times, out);
+            render_home(ui, LOOK, &vm, times, false, out);
         },
         Vec::new(),
     );

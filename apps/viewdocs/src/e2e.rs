@@ -22,7 +22,7 @@ use vd_platform::fake::{
 };
 use vd_platform::native::resident_bytes;
 use vd_platform::{
-    Clipboard, EngineChild, EngineHost, EngineProcess, ExitListener, LogLevel, LogSink, Platform, PowerEvent,
+    Clipboard, EngineChild, EngineHost, EngineProcess, ExitListener, LogLevel, LogSink, MenuItem, Platform, PowerEvent,
 };
 
 use crate::app::{App, Error, Setup, assemble};
@@ -101,6 +101,7 @@ struct Services {
     clipboard: Arc<FakeClipboard>,
     links: Arc<FakeLinkLauncher>,
     power: Arc<FakePower>,
+    menu: Arc<FakeNativeMenu>,
     engines: Arc<WatchedEngines>,
     log: Arc<WatchedLog>,
     engine: Arc<RemoteEngine>,
@@ -119,8 +120,9 @@ pub fn build(ctx: &Context, mut platform: Platform, setup: Setup) -> Result<Driv
     // No player of this computer opens during a test
     platform.media = Arc::new(FakeMediaPlayer::default());
     platform.power = power.clone();
-    // The commands of the menu are run directly, and the window keeps the size that a test gives it
-    platform.menu = Arc::new(FakeNativeMenu::default());
+    // A test reads and clicks the menu here, and the window keeps the size that it was given
+    let menu = Arc::new(FakeNativeMenu::default());
+    platform.menu = menu.clone();
     // Not the theme of this computer: the pictures of a test must not depend on it
     let is_dark = hook("VIEWDOCS_E2E_SCHEME").as_deref() == Some("dark");
     let theme = FakeSystemTheme::default();
@@ -140,7 +142,7 @@ pub fn build(ctx: &Context, mut platform: Platform, setup: Setup) -> Result<Driv
         // Known before the first frame: a new install saves the theme it starts with
         control.recorded().set_system_theme(if is_dark { Theme::Dark } else { Theme::Light });
     }
-    let services = Services { dialogs, clipboard, links, power, engines, log, engine };
+    let services = Services { dialogs, clipboard, links, power, menu, engines, log, engine };
     Ok(Driven { app, control, services })
 }
 
@@ -188,6 +190,11 @@ impl Host for Turn<'_> {
             "platform.fake.links" => json!(services.links.opened()),
             // Asked of the window: `true` for each entry, `false` for each end
             "platform.fake.fullScreen" => json!(self.recorded.full_screen()),
+            "platform.fake.menu" => services.menu(),
+            "platform.fake.menuClick" => {
+                params["id"].as_str().into_iter().for_each(|id| services.menu.click(id));
+                Value::Null
+            }
             "platform.fake.power" => return Some(services.emit_power(params)),
             "platform.fake.theme" => {
                 let is_dark = params["theme"].as_str() == Some("dark");
@@ -211,6 +218,25 @@ impl Services {
         let paths = paths.map(|paths| paths.iter().filter_map(Value::as_str).map(PathBuf::from).collect());
         self.dialogs.answer(paths);
         Value::Null
+    }
+
+    /// The menu bar as it is now: the name of each menu and its entries.
+    fn menu(&self) -> Value {
+        let entry = |item: &MenuItem| match item {
+            MenuItem::Command { id, label, accelerator } => {
+                Some(json!({ "id": id, "label": label, "accelerator": accelerator }))
+            }
+            // A line between entries has no name
+            MenuItem::Separator => None,
+        };
+        let newest = self.menu.installed().pop();
+        // No menu yet is an empty bar
+        let menus = newest.into_iter().flat_map(|model| model.menus);
+        menus
+            .map(
+                |menu| json!({ "label": menu.label, "items": menu.items.iter().filter_map(entry).collect::<Vec<_>>() }),
+            )
+            .collect()
     }
 
     fn emit_power(&self, params: &Value) -> Reply {

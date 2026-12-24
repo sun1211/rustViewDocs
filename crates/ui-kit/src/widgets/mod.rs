@@ -60,8 +60,8 @@ pub use slide_show::{
     render_slide_grid,
 };
 pub use states::{
-    EmptyState, EmptyStateEvent, ErrorStateEvent, FILTERED_RECENT_LIMIT, HOME_RECENT_LIMIT, render_empty_state,
-    render_engine_stopped, render_error_state, render_skeleton,
+    EmptyState, EmptyStateEvent, ErrorStateEvent, FILTERED_RECENT_LIMIT, HOME_RECENT_LIMIT, render_drop_veil,
+    render_empty_state, render_engine_stopped, render_error_state, render_skeleton,
 };
 pub use strips::{
     Banner, BannerEvent, NotesPanel, StatusBar, render_banner, render_notes, render_page_indicator, render_status_bar,

@@ -68,6 +68,13 @@ fn reach(app: &mut App, fixtures: &Fixtures, state: &State) -> Result {
         match step.split_once(' ') {
             // The notice about fonts would lie over everything
             Some(("open", key)) => open(app, &fixtures.path(key)?).and_then(|()| app.dismiss_warnings())?,
+            // Files held over the window, always the last step: `egui` draws without a pause until they are gone
+            Some(("drag", key)) => {
+                let file = fixtures.path(key)?;
+                park(app)?;
+                app.drag_over(&[&file])?;
+                return app.wait_for("drop-veil").map(drop);
+            }
             // "page-link 0" is the first of several, "sheet-scroll 220 90" a place in it
             Some(("click", what)) => {
                 let (id, rest) = what.split_once(' ').unwrap_or((what, ""));
@@ -87,7 +94,11 @@ fn reach(app: &mut App, fixtures: &Fixtures, state: &State) -> Result {
             _ => return Err(format!("no step {step}")),
         }
     }
-    // The mouse where v1.0 parked it: nothing is hovered
+    park(app)
+}
+
+/// Puts the mouse where v1.0 parked it, so nothing is hovered, and waits for the last picture.
+fn park(app: &mut App) -> Result {
     app.move_mouse(1.0, 1.0)?;
     wait_drawn(app)
 }

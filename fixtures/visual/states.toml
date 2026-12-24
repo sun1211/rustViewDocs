@@ -1,5 +1,5 @@
 # The states that `cargo xtask visual` compares with v1.0 (README D8). Each has a light and a dark picture in `src/darwin`.
-# id: name of the pictures · size: of the window's content · steps: `open <fixture>`, `home`, `press <key>`,
+# id: name of the pictures · size: of the window's content · steps: `open <fixture>`, `drag <fixture>` (last), `home`, `press <key>`,
 # `type <text>` or `click <test id>`, with a number for one of several or two for a place in it · document: left, top,
 # width and height of the pages in pixels, which must be the same; everything else is chrome · element: the test id of
 # the dialog that the picture shows alone. A value stands on one line.
@@ -13,6 +13,11 @@ steps = []
 id = "home-recents"
 size = [1280, 800]
 steps = ["open report", "open text", "open budget", "open deck", "home"]
+
+[[state]]
+id = "drop-veil"
+size = [1280, 800]
+steps = ["open text", "drag report"]
 
 [[state]]
 id = "error-corrupt"

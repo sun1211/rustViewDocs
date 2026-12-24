@@ -5,10 +5,129 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 124 (124 pass, 0 fail)
-- v1.0 cases: 185 (107 ported, 78 not ported)
+- Cases in this app: 137 (137 pass, 0 fail)
+- v1.0 cases: 185 (119 ported, 66 not ported)
 
 ## Test cases
+
+### `01-shell`
+
+#### [F-DESK-01] the home screen has the drop zone, the formats, an Open button and nothing else
+
+- **Spec:** `01-shell`
+- **Input:** None; the first start with a new data folder.
+- **Flow:** 1) Start. 2) Read every element of the window and its title.
+- **Purpose:** The home screen is quiet: no advertising, and no tools that need a document.
+- **Expected output:** Drop zone, "Open file", Word, Excel and PowerPoint among the formats. No recent list, page field, More or search button; none of the words upgrade, cloud, sign in, premium, assistant, share. The title is "ViewDocs".
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-02] dragging files over the window highlights the drop zone and leaving removes it
+
+- **Spec:** `01-shell`
+- **Input:** `Notes.txt`, held over the window.
+- **Flow:** 1) Hold the file over the window. 2) Take it away.
+- **Purpose:** The window says that it takes the file before it is let go.
+- **Expected output:** The drop zone says "Release to open" and has another colour; both are gone afterwards. Dragged text never reaches the app as a file: the window system sends it as something else.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-03] dropping a file opens it, and a drop over an open document shows the veil first
+
+- **Spec:** `01-shell`
+- **Input:** `Quarterly report.docx`, `Notes.txt` and a path that ends in `.exe`.
+- **Flow:** 1) Drop the report. 2) Hold the notes over it. 3) Drop them. 4) Drop the `.exe`.
+- **Purpose:** Opening files by drag and drop, at home and beside a document.
+- **Expected output:** The report shows a page. The veil shows while the notes are held and goes with the drop; the notes are in front. The `.exe` changes nothing.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-04] every supported text and data format opens in the right viewer
+
+- **Spec:** `01-shell`
+- **Input:** `Notes.txt`, `Readme.md`, `Page.html`, `Memo.rtf`, `Data.csv`, `Data.tsv`.
+- **Flow:** Open each one and close it.
+- **Purpose:** Texts are read as pages, tables as sheets.
+- **Expected output:** The first four have a page field and no cell bar; the two tables the other way round.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-05] a file is routed by its content, not its extension
+
+- **Spec:** `01-shell`
+- **Input:** `Actually a workbook.docx`: a workbook with the name of a text.
+- **Flow:** Open it.
+- **Purpose:** A wrong ending must not keep a good file from being read.
+- **Expected output:** It is shown as a sheet, with the cell bar.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-06] the window title follows the open document
+
+- **Spec:** `01-shell`
+- **Input:** `Quarterly report.docx` and `Budget 2026.xlsx`.
+- **Flow:** 1) Open the report. 2) Open the budget. 3) Close both.
+- **Purpose:** The task bar shows which document a window has.
+- **Expected output:** "<name> – ViewDocs" for the one in front, "ViewDocs" at home.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-07] several documents can be open: switch from the properties dialog, and closing one selects the tab that slides into its place
+
+- **Spec:** `01-shell`
+- **Input:** `Quarterly report.docx`, `Budget 2026.xlsx`, `Pitch deck.pptx`.
+- **Flow:** 1) Open all three. 2) Open the properties and choose the report. 3) Close it there.
+- **Purpose:** The dialog is a second way between documents.
+- **Expected output:** The dialog lists the other two. The report comes to the front with its page field; after closing it, its right neighbour, the budget, is in front.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-08] opening a file that was already open again does not break the view
+
+- **Spec:** `01-shell`
+- **Input:** `Quarterly report.docx`, twice.
+- **Flow:** 1) Open it and go to page 3. 2) Open it again. 3) Go back to the first tab.
+- **Purpose:** Each open is a document with a place of its own.
+- **Expected output:** The second one starts at page 1; the first one is still at page 3.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-09] the home screen lists recent files newest first (five at most), reopens one, and clears the list
+
+- **Spec:** `01-shell`
+- **Input:** The report, the budget, the deck, `Notes.txt`, `Data.csv` and `Readme.md`.
+- **Flow:** 1) Open all six in turn. 2) Go home. 3) Click `Data.csv`. 4) Go home and clear the list.
+- **Purpose:** The way back to what was read before.
+- **Expected output:** Five entries: `Readme.md` first with "Today", `Data.csv` second, no report. The click opens the file. After clearing there is no list.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-10] a recent file whose file was deleted reports that it cannot be found
+
+- **Spec:** `01-shell`
+- **Input:** `Temporary.txt`, made and deleted by the test.
+- **Flow:** 1) Open it and go home. 2) Delete it. 3) Click it in the list. 4) "Choose another file", cancelled.
+- **Purpose:** The list may name files that are gone.
+- **Expected output:** The error says that the file can't be found. The cancelled picker leaves a clean home screen.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-15] the application menu offers Open, and choosing it opens the scripted file
+
+- **Spec:** `01-shell`
+- **Input:** `Notes.txt`, the answer of the picker.
+- **Flow:** 1) Read the menu that the app gave the system. 2) Choose File > Open….
+- **Purpose:** The menu does what the keys do.
+- **Expected output:** Menus File, Edit, View and Window. "Open…" has a shortcut with O, and opens the file.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-16] settings and recent files survive quitting and reopening the app
+
+- **Spec:** `01-shell`
+- **Input:** `Quarterly report.docx`, `Budget 2026.xlsx`; a light system.
+- **Flow:** 1) Open the report, choose the dark theme, close the sidebar with F4. 2) Open the budget. 3) Quit and start with the same data folder. 4) Click the report in the list.
+- **Purpose:** Choices are made once.
+- **Expected output:** The app is dark on a light system, lists the budget and then the report, opens the report from the list, and its sidebar is closed.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-17] a document passed on the command line opens at startup
+
+- **Spec:** `01-shell`
+- **Input:** `Budget 2026.xlsx`; then the report, `Notes.txt`, a relative path and an `.exe`.
+- **Flow:** 1) Start with the budget. 2) Start with the four others.
+- **Purpose:** "Open with" and a double click start the app like this.
+- **Expected output:** The budget shows its cells. Then the notes are in front, the last good argument, and the report is the only other document.
+- **Latest result:** pass, 2026-12-24 (windows).
 
 ### `02-word`
 
@@ -1108,15 +1227,15 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Expected output:** The saved theme is dark. The file is refused, and the home screen says so.
 - **Latest result:** pass, 2026-12-24 (windows).
 
-### `launches`
+### `single_instance`
 
 #### [P9-01] a second launch opens its file in the running app and ends
 
-- **Spec:** `launches`
+- **Spec:** `single_instance`
 - **Input:** `Notes.txt` as the argument of a second launch with the same data folder.
-- **Flow:** 1) Start the app. 2) Start the program again with the file. 3) Wait for it to end.
+- **Flow:** 1) Start the app. 2) Start the program again with the file, and once more with `Quarterly report.docx`, each time waiting for it to end. 3) Start it without a file.
 - **Purpose:** Opening a file in Explorer while the app runs must not start a second app.
-- **Expected output:** The second launch ends without an error, and the first window shows the page of the file.
+- **Expected output:** Each later launch ends without an error, so one app is left. The first window shows the file, then the other one in a second tab; the launch without a file changes nothing.
 - **Latest result:** pass, 2026-12-24 (windows).
 
 ### `walking_skeleton`
@@ -1153,22 +1272,22 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | # | Spec | Case | State |
 |---|---|---|---|
 | 1 | 01-shell | [F-DESK-01] the home screen has the drop zone, the three formats, an Open button and nothing else | not ported (P7-01) |
-| 2 | 01-shell | [F-DESK-02] dragging files over the window highlights the drop zone and leaving removes it | not ported (P7-01) |
-| 3 | 01-shell | [F-DESK-03] dropping a file opens it, and a drop over an open document shows the veil first | not ported (P7-01) |
-| 4 | 01-shell | [F-DESK-04] every supported text and data format opens in the right viewer | not ported (P7-01) |
-| 5 | 01-shell | [F-DESK-05] a file is routed by its content, not its extension | not ported (P7-01) |
-| 6 | 01-shell | [F-DESK-06] the window title follows the open document | not ported (P7-01) |
-| 7 | 01-shell | [F-DESK-07] several documents can be open: switch from the properties dialog, and closing one selects the tab that slides into its place | not ported (P7-01) |
-| 8 | 01-shell | [F-DESK-08] opening a file that was already open again does not break the view | not ported (P7-01) |
-| 9 | 01-shell | [F-DESK-09] the home screen lists recent files newest first (five at most), reopens one, and clears the list | not ported (P7-01) |
-| 10 | 01-shell | [F-DESK-10] a recent file whose file was deleted reports that it cannot be found | not ported (P7-01) |
+| 2 | 01-shell | [F-DESK-02] dragging files over the window highlights the drop zone and leaving removes it | pass, 2026-12-24 (windows) |
+| 3 | 01-shell | [F-DESK-03] dropping a file opens it, and a drop over an open document shows the veil first | pass, 2026-12-24 (windows) |
+| 4 | 01-shell | [F-DESK-04] every supported text and data format opens in the right viewer | pass, 2026-12-24 (windows) |
+| 5 | 01-shell | [F-DESK-05] a file is routed by its content, not its extension | pass, 2026-12-24 (windows) |
+| 6 | 01-shell | [F-DESK-06] the window title follows the open document | pass, 2026-12-24 (windows) |
+| 7 | 01-shell | [F-DESK-07] several documents can be open: switch from the properties dialog, and closing one selects the tab that slides into its place | pass, 2026-12-24 (windows) |
+| 8 | 01-shell | [F-DESK-08] opening a file that was already open again does not break the view | pass, 2026-12-24 (windows) |
+| 9 | 01-shell | [F-DESK-09] the home screen lists recent files newest first (five at most), reopens one, and clears the list | pass, 2026-12-24 (windows) |
+| 10 | 01-shell | [F-DESK-10] a recent file whose file was deleted reports that it cannot be found | pass, 2026-12-24 (windows) |
 | 11 | 01-shell | [F-DESK-11] a file the viewer cannot read shows one clear message per kind of problem | not ported (P7-02) |
 | 12 | 01-shell | [F-DESK-12] the engine process can crash and the app recovers | not ported (P7-02) |
 | 13 | 01-shell | [F-DESK-13] a file that changes on disk shows a banner; Reload shows the new content | not ported (P7-02) |
 | 14 | 01-shell | [F-DESK-14] full screen toggles from F11 and from the top-bar button | not ported (P7-02) |
-| 15 | 01-shell | [F-DESK-15] the application menu offers Open, and choosing it opens the scripted file | not ported (P7-01) |
-| 16 | 01-shell | [F-DESK-16] settings and recent files survive quitting and reopening the app | not ported (P7-01) |
-| 17 | 01-shell | [F-DESK-17] a document passed on the command line opens at startup | not ported (P7-01) |
+| 15 | 01-shell | [F-DESK-15] the application menu offers Open, and choosing it opens the scripted file | pass, 2026-12-24 (windows) |
+| 16 | 01-shell | [F-DESK-16] settings and recent files survive quitting and reopening the app | pass, 2026-12-24 (windows) |
+| 17 | 01-shell | [F-DESK-17] a document passed on the command line opens at startup | pass, 2026-12-24 (windows) |
 | 18 | 01-shell | [F-DESK-18] a file above the soft limit asks first: Cancel opens nothing, Open anyway opens it | not ported (P7-02) |
 | 19 | 01-shell | [F-DESK-19] a file above the hard limit is refused with the limit in the message | not ported (P7-02) |
 | 20 | 02-word | [F-DESK-20] opens a Word document with real page pixels, the pager, the status bar and the thumbnails | pass, 2026-12-24 (windows) |

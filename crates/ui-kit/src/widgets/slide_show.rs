@@ -8,7 +8,7 @@ use vd_kernel::i18n::{Param, t};
 
 use super::button::{IconButtonPlace, render_icon_button_on};
 use super::css::{Css, px};
-use super::draw::{control, id_of, layout_line, note, paint_box, paint_focus_ring, paint_text};
+use super::draw::{announce, control, id_of, layout_line, note, paint_box, paint_focus_ring, paint_text};
 use super::layout::{keep_size, known_size, row_in};
 use super::{IconButton, Look, TestId};
 use crate::icons::{IconName, paint};
@@ -34,7 +34,10 @@ pub fn render_show_stage(ui: &Ui, look: Look, stage: Rect) -> bool {
     note(ui, stage, &TestId::from("show-root"), Role::Group, "");
     paint_box(ui.painter(), stage, &Css::new(&[&VD_SHOW]), look);
     // A place to click, not a button: keys have their own meaning in a show
-    ui.interact(stage, id_of(ui, &TestId::from("slideshow")), Sense::CLICK).clicked()
+    let test_id = TestId::from("slideshow");
+    let response = ui.interact(stage, id_of(ui, &test_id), Sense::CLICK);
+    announce(ui, &response, &test_id, Role::GenericContainer, "", true);
+    response.clicked()
 }
 
 /// A frame of the show, pixel by pixel; one of another size is stretched until the right one is there.
