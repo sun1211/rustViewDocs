@@ -86,6 +86,16 @@ pub struct View {
     own: Own,
 }
 
+/// The list on its way to a place, in CSS px.
+#[derive(Clone, Copy)]
+struct Glide {
+    to: f64,
+    /// The point in the current page that was asked for, in points: another layout has it at another place.
+    offset_pt: Option<f64>,
+    /// How near it has come.
+    nearest: f64,
+}
+
 /// What nobody else needs to see.
 #[derive(Clone, Default)]
 struct Own {
@@ -98,6 +108,8 @@ struct Own {
     scale: f64,
     /// The scale the timer waits for.
     next_scale: Option<f64>,
+    /// The page a glide was sent to stays the current one until the list is there.
+    glide: Option<Glide>,
     /// The page to show once there is something to scroll.
     restore: Option<u32>,
     /// Pages whose text is on its way.

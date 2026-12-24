@@ -3,6 +3,7 @@
 //! feature loads, cancels and hands the textures in.
 
 use eframe::egui::accesskit::Role;
+use eframe::egui::scroll_area::State as AreaState;
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::{
     Align, Color32, CornerRadius, CursorIcon, EventFilter, Id, Key, Margin, Modifiers, Pos2, Rect, Response,
@@ -17,7 +18,7 @@ use vd_viewer_model::viewport::{
 
 use crate::painter::{Picture, exact_rect, fit_rect, multiply_tint, paint_picture, paint_tinted, snap_to_pixel};
 use crate::style::app::{
-    ARROW_SCROLL, NO_ZOOM, SAME_WIDTH, SCROLL_BAR, SCROLL_BAR_EDGE, SCROLL_BAR_HOVER, SCROLL_BAR_OPACITY,
+    ARROW_SCROLL, GLIDE_END, NO_ZOOM, SAME_WIDTH, SCROLL_BAR, SCROLL_BAR_EDGE, SCROLL_BAR_HOVER, SCROLL_BAR_OPACITY,
     SCROLL_BAR_PRESSED, SCROLL_BAR_REST, SCROLL_GUTTER, SCROLL_TRACK_OPACITY, THIRDS, TILE_MARGIN, TILE_SCROLL_STEP,
     VD_OVERLAY_CUR, VD_OVERLAY_HIT, VD_PAGEBOX, VD_PAGEBOX_FAILED, VD_PAGEBOX_PENDING, VD_TEXT_SELECTION,
 };
@@ -84,6 +85,19 @@ struct Memory {
     height_css: f64,
     top_css: f64,
     answered: Option<u64>,
+    /// Where it glides to, and the scroll area that does so.
+    glide: Option<(f64, Id)>,
+}
+
+/// Ends the glide that is on its way before another scroll starts; answers where to start from. `egui` would go on with
+/// it after a jump, back to where it led.
+fn end_glide(ui: &Ui, memory: &Memory, jump: Option<f64>, smooth: Option<f64>) -> Option<Vec2> {
+    let (_, area) = memory.glide.filter(|_| jump.is_some() || smooth.is_some())?;
+    let state = AreaState::load(ui.ctx(), area)?;
+    // Only the place is kept: a glide cannot be taken out of it
+    AreaState::default().store(ui.ctx(), area);
+    let place = state.clamped_offset();
+    Some(vec2(place.x, jump.map_or(place.y, |top| top as f32)))
 }
 
 /// The place to scroll to before this frame is drawn, and the place to move to smoothly.
@@ -103,13 +117,14 @@ fn next_scroll(list: &PagedList<'_>, memory: &Memory, height: f64, look: Look) -
     (jump.or(anchored).map(|top| top.min(last)), smooth.map(|top| top.min(last)))
 }
 
-/// The scroll area of a list, moved to `jump` before it is drawn.
-fn scroll_area(id: Id, jump: Option<f64>) -> ScrollArea {
+/// The scroll area of a list, moved to `jump` before it is drawn, or to `restart` when a glide was ended.
+fn scroll_area(id: Id, jump: Option<f64>, restart: Option<Vec2>) -> ScrollArea {
     let area = ScrollArea::both().id_salt(id).auto_shrink(false).content_margin(Margin::ZERO);
     // Without a jump it stays where the user left it
-    match jump {
-        Some(top) => area.vertical_scroll_offset(top as f32),
-        None => area,
+    match (restart, jump) {
+        (Some(place), _) => area.scroll_offset(place),
+        (None, Some(top)) => area.vertical_scroll_offset(top as f32),
+        (None, None) => area,
     }
 }
 
@@ -192,7 +207,8 @@ pub fn render_paged_list(
     let style = ui.style().clone();
     show_bars_in_gutter(ui);
     ui.spacing_mut().scroll.kinetic.rubber_band &= jump.is_none();
-    let shown = scroll_area(id, jump).show_viewport(ui, |ui, view| {
+    let restart = end_glide(ui, &memory, jump, smooth);
+    let shown = scroll_area(id, jump, restart).show_viewport(ui, |ui, view| {
         // Nothing in here is laid out: the content only has its size, and each page its place
         let bars = outer.size() - room;
         ui.set_min_size(vec2(list.layout.width_css as f32, list.layout.height_css as f32) + bars);
@@ -207,7 +223,11 @@ pub fn render_paged_list(
     let view = RectCss { w: f64::from(room.x), h: f64::from(room.y), ..view };
     let answered = list.request.map(|request| request.nonce).or(memory.answered);
     let top_css = f64::from(shown.state.clamped_offset().y);
-    ui.data_mut(|data| data.insert_temp(id, Memory { height_css: list.layout.height_css, top_css, answered }));
+    // Over with a jump, and once it is there
+    let running = memory.glide.filter(|(to, _)| jump.is_none() && (to - top_css).abs() > GLIDE_END);
+    let glide = smooth.map(|to| (to, shown.id)).or(running);
+    let memory = Memory { height_css: list.layout.height_css, top_css, answered, glide };
+    ui.data_mut(|data| data.insert_temp(id, memory));
     PagedViewport { state, mounted, view, zoom_by: zoom_gesture(ui, outer) }
 }
 

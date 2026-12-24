@@ -7,8 +7,8 @@ use vd_contracts::{DocId, OpenDocument, OpenDocuments};
 use vd_kernel::{CommandRequest, ReadView};
 use vd_ui_kit::Intents;
 use vd_ui_kit::widgets::{
-    Confirm, DetailsEvent, DocumentDetails, Look, render_confirm, render_details_dialog, render_shortcuts_dialog,
-    render_warnings_dialog,
+    Confirm, DetailsEvent, DocumentDetails, Look, PasswordEvent, render_confirm, render_details_dialog,
+    render_password_dialog, render_shortcuts_dialog, render_warnings_dialog,
 };
 
 use crate::{Answer, AnswerParams, Dialog, DialogAnswer, Dialogs, Panel, ShowPanel};
@@ -24,6 +24,7 @@ pub fn render_dialogs(ctx: &Context, look: Look, view: &ReadView, out: &mut Inte
             }
         }
         (Some((id, Dialog::ExternalLink { url })), _) => render_link(ctx, look, id, url, out),
+        (Some((id, Dialog::Password { retry, .. })), _) => render_password(ctx, look, id, *retry, out),
         // No panel either: it would hide that a question waits
         (Some(_), _) | (None, None) => {}
         (None, Some(Panel::Properties)) => render_properties(ctx, look, view, out),
@@ -40,6 +41,22 @@ fn render_link(ctx: &Context, look: Look, id: &str, url: &str, out: &mut Intents
             answer: Some(DialogAnswer::Yes(is_wanted)),
         }));
     }
+}
+
+/// Asks for the password of a protected file; `retry` after a wrong one.
+fn render_password(ctx: &Context, look: Look, id: &str, retry: bool, out: &mut Intents) {
+    let event = render_password_dialog(ctx, look, retry);
+    out.extend(event.map(|event| answer_password(id, event)));
+}
+
+/// No text in the answer is a cancel.
+fn answer_password(id: &str, event: PasswordEvent) -> CommandRequest {
+    let answer = match event {
+        // Kept nowhere but in this request
+        PasswordEvent::Submit(password) => Some(DialogAnswer::Text(password)),
+        PasswordEvent::Cancel => None,
+    };
+    CommandRequest::of::<Answer>(AnswerParams { id: id.to_owned(), answer })
 }
 
 fn close_panel() -> CommandRequest {

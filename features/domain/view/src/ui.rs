@@ -91,7 +91,9 @@ impl PagedScreenVm {
         let screen = Screen { width: view.w, height: view.h, left: view.x, top: view.y, pixel_ratio };
         // A list that is told the same again would be drawn for ever
         let Screen { width, height, left, top, pixel_ratio } = Some(screen).filter(|now| *now != self.reported)?;
-        let params = ViewportParams { doc: self.doc, width, height, left, top, pixel_ratio };
+        // The list answers a request in the frame that it comes with
+        let scroll = self.scroll.number;
+        let params = ViewportParams { doc: self.doc, width, height, left, top, pixel_ratio, scroll };
         Some(CommandRequest::of::<Viewport>(params))
     }
 }
