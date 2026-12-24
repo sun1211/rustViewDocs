@@ -100,6 +100,13 @@ struct Script {
 
 struct Screen(Arc<Mutex<Script>>);
 
+fn render_field(ui: &mut Ui, script: &mut Script) {
+    let field = ui.add(TextEdit::singleline(&mut script.text).id(Id::unique(FIELD)));
+    ui.ctx().accesskit_node_builder(field.id, |node| node.set_label(FIELD));
+    // Enter closes it, as it does the go-to field
+    script.is_closed = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+}
+
 impl Root for Screen {
     fn render_root(&mut self, ui: &mut Ui, _look: Look, size: Breakpoint, _view: &ReadView, _out: &mut Intents) {
         let mut script = self.0.lock().unwrap();
@@ -107,9 +114,7 @@ impl Root for Screen {
         script.size = Some(size);
         // Only the field takes keys; everything else is the window's
         if !script.is_closed {
-            let field = ui.add(TextEdit::singleline(&mut script.text).id(Id::unique(FIELD)));
-            ui.ctx().accesskit_node_builder(field.id, |node| node.set_label(FIELD));
-            script.is_closed = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+            render_field(ui, &mut script);
         }
     }
 
