@@ -42,6 +42,7 @@ fn leave_fields(app: &mut App) -> Result {
 /// Starts the show and waits for its number.
 fn present(app: &mut App, count: &str) -> Result {
     app.click("present-button")?;
+    app.wait_for("slideshow")?;
     wait_show(app, count)
 }
 
