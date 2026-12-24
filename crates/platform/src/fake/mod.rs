@@ -9,6 +9,7 @@ mod font_provider;
 mod key_value_store;
 mod link_launcher;
 mod log_sink;
+mod media_player;
 mod native_menu;
 mod paths;
 mod power;
@@ -26,6 +27,7 @@ pub use font_provider::{FakeFontProvider, FontCall};
 pub use key_value_store::{MemoryKeyValueStore, StoreCall};
 pub use link_launcher::FakeLinkLauncher;
 pub use log_sink::FakeLogSink;
+pub use media_player::FakeMediaPlayer;
 pub use native_menu::FakeNativeMenu;
 pub use paths::FakePaths;
 pub use power::FakePower;
@@ -47,6 +49,7 @@ pub struct FakePlatform {
     pub engine_host: Arc<FakeEngineHost>,
     pub fonts: Arc<FakeFontProvider>,
     pub links: Arc<FakeLinkLauncher>,
+    pub media: Arc<FakeMediaPlayer>,
     pub clipboard: Arc<FakeClipboard>,
     pub store: Arc<MemoryKeyValueStore>,
     pub single_instance: Arc<FakeSingleInstance>,
@@ -70,6 +73,7 @@ impl FakePlatform {
             engine_host: self.engine_host.clone(),
             fonts: self.fonts.clone(),
             links: self.links.clone(),
+            media: self.media.clone(),
             clipboard: self.clipboard.clone(),
             store: self.store.clone(),
             single_instance: self.single_instance.clone(),

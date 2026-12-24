@@ -6,6 +6,7 @@ mod file_log_sink;
 mod fonts;
 mod json_key_value_store;
 mod log_sink;
+mod media_player;
 mod memory;
 mod paths;
 mod std_file_source;
@@ -22,6 +23,7 @@ pub use file_log_sink::FileLogSink;
 pub use fonts::{PackFontProvider, system_font_dirs};
 pub use json_key_value_store::JsonKeyValueStore;
 pub use log_sink::TracingLogSink;
+pub use media_player::{Launch, TempMediaPlayer};
 pub use memory::resident_bytes;
 pub use paths::{Build, NativePaths, resolve_data_dir};
 pub use std_file_source::StdFileSource;
@@ -62,6 +64,7 @@ impl Platform {
             engine_host: Arc::new(engine_host),
             fonts: Arc::new(PackFontProvider::for_this_os(config.font_pack_dir)),
             links: Arc::new(UnsupportedLinkLauncher),
+            media: Arc::new(TempMediaPlayer::new(data_dir.join("media"), open_file)),
             clipboard: Arc::new(UnsupportedClipboard),
             store: Arc::new(store),
             single_instance: Arc::new(UnsupportedSingleInstance),
@@ -74,6 +77,15 @@ impl Platform {
         };
         Ok(with_os_services(platform, &data_dir))
     }
+}
+
+#[cfg(windows)]
+use windows::open_file;
+
+/// macOS comes with P4-07, Linux with P9-02.
+#[cfg(not(windows))]
+fn open_file(_path: &std::path::Path) -> Result<()> {
+    Err(vd_contracts::EngineError::UnsupportedOnPlatform { feature: "media".into() })
 }
 
 #[cfg(windows)]

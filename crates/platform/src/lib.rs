@@ -10,6 +10,7 @@ mod font_provider;
 mod key_value_store;
 mod link_launcher;
 mod log_sink;
+mod media_player;
 mod native_menu;
 mod paths;
 mod power;
@@ -31,6 +32,7 @@ pub use font_provider::FontProvider;
 pub use key_value_store::KeyValueStore;
 pub use link_launcher::LinkLauncher;
 pub use log_sink::{LogLevel, LogSink};
+pub use media_player::MediaPlayer;
 pub use native_menu::{Menu, MenuItem, MenuListener, MenuModel, NativeMenu};
 pub use paths::Paths;
 pub use power::{Power, PowerEvent, PowerListener};
@@ -48,6 +50,7 @@ pub struct Platform {
     pub engine_host: Arc<dyn EngineHost>,
     pub fonts: Arc<dyn FontProvider>,
     pub links: Arc<dyn LinkLauncher>,
+    pub media: Arc<dyn MediaPlayer>,
     pub clipboard: Arc<dyn Clipboard>,
     pub store: Arc<dyn KeyValueStore>,
     pub single_instance: Arc<dyn SingleInstance>,
