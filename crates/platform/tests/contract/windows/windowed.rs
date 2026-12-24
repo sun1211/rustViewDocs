@@ -124,7 +124,7 @@ fn a_new_menu_takes_the_place_of_the_one_before() {
     assert_eq!(clicks.recv_timeout(WAIT), Err(RecvTimeoutError::Disconnected));
 }
 
-/// The open clipboard of the test; closed again however the test ends, because it outlives this process.
+/// The open clipboard of the test; closed again when the test ends, also by a panic.
 struct Held(HWND);
 
 impl Held {
@@ -146,8 +146,8 @@ impl Drop for Held {
 }
 
 /// Moves this process to the window station without a screen, which has a clipboard apart from that of the user. All programs
-/// of a login share it, so the answer keeps it to one test at a time. `None` when a program outside these tests holds
-/// that clipboard: then nothing can be said about ours.
+/// of a login share it, so the answer keeps it to one test at a time. `None` when that clipboard cannot be opened even
+/// before the test starts: then the test proves nothing, and says so.
 fn own_clipboard() -> Option<File> {
     let turn = File::create(Path::new(env!("CARGO_TARGET_TMPDIR")).join("clipboard.lock")).unwrap();
     turn.lock().unwrap();
@@ -158,7 +158,7 @@ fn own_clipboard() -> Option<File> {
     }
     enter(own_desktop());
     if Held::new().is_none() {
-        println!("SKIPPED: another program holds the clipboard without a screen");
+        println!("SKIPPED, nothing was checked: the clipboard without a screen is already open");
         return None;
     }
     Some(turn)

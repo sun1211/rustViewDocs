@@ -1,6 +1,7 @@
 //! Services without a window: theme, links, power, and one running app.
 
 use std::process::Command;
+use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
@@ -8,13 +9,15 @@ use vd_contracts::{AppTheme, EngineError};
 use vd_platform::native::{PipeSingleInstance, WindowsLinkLauncher, WindowsPower, WindowsTheme};
 use vd_platform::{InstanceRole, LinkLauncher, Power, PowerEvent, SingleInstance, SystemTheme};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::SystemInformation::GetTickCount;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, GetWindowThreadProcessId, HWND_MESSAGE, PBT_APMRESUMEAUTOMATIC, PBT_APMSUSPEND, PostMessageW,
     WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::w;
 
-use super::WAIT;
+use super::{WAIT, wait_for};
 use crate::TempDir;
 
 /// Long enough for something to arrive that should not.
@@ -76,14 +79,24 @@ fn sleep_and_lock_are_told_and_their_ends_are_not() {
     assert!(events.recv_timeout(QUIET).is_err());
 }
 
+/// What Windows itself says, in milliseconds.
+fn idle_ms() -> u32 {
+    let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY: `info` is writable and carries its own size
+    unsafe {
+        assert!(GetLastInputInfo(&raw mut info).as_bool());
+        GetTickCount().wrapping_sub(info.dwTime)
+    }
+}
+
 #[test]
-fn idle_time_counts_seconds() {
-    let before = WindowsPower.idle_seconds().unwrap();
-    // The delay is what is measured
-    std::thread::sleep(Duration::from_secs(2));
-    let after = WindowsPower.idle_seconds().unwrap();
-    // Two seconds more, or the user has just used the computer
-    assert!((before + 1..=before + 4).contains(&after) || after <= 2, "{before} then {after}");
+fn idle_time_is_that_of_windows_in_seconds() {
+    // Someone may be using the computer: wait for the first pause of two seconds
+    wait_for("pause of the user", || (idle_ms() >= 2000).then_some(()));
+    let (before, seconds, after) = (idle_ms(), WindowsPower.idle_seconds().unwrap(), idle_ms());
+    // A key pressed between the looks starts the count again
+    let is_between = (u64::from(before) / 1000..=u64::from(after) / 1000).contains(&seconds);
+    assert!(is_between || after < before, "{before} ms, {seconds} s, {after} ms");
 }
 
 /// The first launch with a data folder, and what later ones hand to it.
@@ -138,4 +151,38 @@ fn many_launches_at_once_are_all_heard_and_none_becomes_a_second_app() {
     let mut heard: Vec<u32> = (0..40).map(|_| received.recv_timeout(WAIT).unwrap()[0].parse().unwrap()).collect();
     heard.sort_unstable();
     assert_eq!(heard, (0..40).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_launch_with_as_many_files_as_windows_allows_is_heard() {
+    let dir = TempDir::new();
+    let instance = PipeSingleInstance::new(dir.path());
+    let received = first(&instance);
+    // The longest command line has 32,767 characters
+    let args = vec!["\u{5e74}".repeat(100); 327];
+    is_secondary(&instance, &args);
+    assert_eq!(received.recv_timeout(WAIT), Ok(args));
+}
+
+#[test]
+fn a_launch_that_the_first_app_never_hears_gives_up() {
+    let dir = TempDir::new();
+    let instance = PipeSingleInstance::new(dir.path());
+    // The first app hangs with the first launch it hears
+    let (hangs, is_hanging) = channel();
+    let (end, wait) = channel::<()>();
+    let wait = Mutex::new(wait);
+    let listener = move |_| {
+        hangs.send(()).ok();
+        wait.lock().unwrap().recv().ok();
+    };
+    assert_eq!(instance.acquire(&[], Box::new(listener)), Ok(InstanceRole::Primary));
+    is_secondary(&instance, &[]);
+    is_hanging.recv_timeout(WAIT).unwrap();
+    // The one end that is still free takes one more; after that there is none
+    is_secondary(&instance, &[]);
+    let (answer, answered) = channel();
+    std::thread::spawn(move || answer.send(instance.acquire(&[], Box::new(|_| {}))));
+    assert!(answered.recv_timeout(WAIT).unwrap().is_err());
+    drop(end);
 }
