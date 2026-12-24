@@ -5,10 +5,17 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+ui = ["dep:eframe", "dep:vd-search", "dep:vd-ui-kit", "dep:vd-viewer-model"]
+
 [lints]
 workspace = true
 
 [dependencies]
+eframe = { workspace = true, optional = true }
+vd-search = { path = "../../../libs/search", optional = true }
+vd-ui-kit = { path = "../../../crates/ui-kit", optional = true }
+vd-viewer-model = { path = "../../../libs/viewer-model", optional = true }
 vd-contracts = { path = "../../../crates/contracts" }
 vd-kernel = { path = "../../../crates/kernel" }
 serde.workspace = true

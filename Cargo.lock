@@ -3670,6 +3670,7 @@ dependencies = [
  "vd-kernel",
  "vd-platform",
  "vd-test-support",
+ "vd-ui-kit",
  "vd-viewer-model",
 ]
 
@@ -3688,6 +3689,7 @@ dependencies = [
 name = "vd-feature-outline"
 version = "2.0.0"
 dependencies = [
+ "eframe",
  "serde",
  "serde_json",
  "vd-contracts",
@@ -3701,7 +3703,10 @@ dependencies = [
  "vd-formats",
  "vd-kernel",
  "vd-platform",
+ "vd-search",
  "vd-test-support",
+ "vd-ui-kit",
+ "vd-viewer-model",
 ]
 
 [[package]]
@@ -3772,6 +3777,7 @@ dependencies = [
 name = "vd-feature-selection"
 version = "2.0.0"
 dependencies = [
+ "eframe",
  "serde",
  "serde_json",
  "vd-contracts",
@@ -3789,6 +3795,7 @@ dependencies = [
  "vd-kernel",
  "vd-platform",
  "vd-test-support",
+ "vd-ui-kit",
 ]
 
 [[package]]

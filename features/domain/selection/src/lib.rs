@@ -6,6 +6,8 @@
 
 mod copy;
 mod text;
+#[cfg(feature = "ui")]
+pub mod ui;
 
 use std::sync::Arc;
 

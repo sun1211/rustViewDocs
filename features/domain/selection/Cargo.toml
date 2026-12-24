@@ -5,10 +5,15 @@ version.workspace = true
 edition.workspace = true
 publish = false
 
+[features]
+ui = ["dep:eframe", "dep:vd-ui-kit"]
+
 [lints]
 workspace = true
 
 [dependencies]
+eframe = { workspace = true, optional = true }
+vd-ui-kit = { path = "../../../crates/ui-kit", optional = true }
 vd-contracts = { path = "../../../crates/contracts" }
 vd-doc-rules = { path = "../../../libs/doc-rules" }
 vd-grid-view = { path = "../../../libs/grid-view" }

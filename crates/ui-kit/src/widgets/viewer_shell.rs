@@ -55,6 +55,15 @@ pub fn render_viewer_shell<R>(
     shown
 }
 
+/// The thumbnails scroll their own list, the outline is as high as it is.
+fn content_of(sidebar: &Sidebar) -> SidebarContent {
+    // Slides have thumbnails without a tab
+    match sidebar.tab {
+        Some(SidebarTab::Outline) => SidebarContent::Flows,
+        Some(SidebarTab::Thumbs) | None => SidebarContent::Scrolls,
+    }
+}
+
 /// The sidebar, if there is one, and the page.
 pub fn render_viewer_body<S>(
     ui: &mut Ui,
@@ -88,7 +97,7 @@ fn render_side_by_side<S>(
     let line = (room.left() + sidebar_width(sidebar)).min(room.right());
     // In reading order, so Tab goes from the sidebar to the page
     let mut left = child_in(ui, room.with_max_x(line));
-    let (tab, shown) = render_sidebar(&mut left, look, sidebar, SidebarContent::Scrolls, side);
+    let (tab, shown) = render_sidebar(&mut left, look, sidebar, content_of(sidebar), side);
     canvas(&mut child_in(ui, room.with_min_x(line)));
     BodyShown { room, tab, sidebar: Some(shown), dismissed: false }
 }
@@ -113,7 +122,7 @@ fn render_drawer_over<S>(
         // On the scrim, over the whole height
         let card = rect.with_max_x((rect.left() + sidebar_width(sidebar)).min(rect.right()));
         let mut drawer = ui.new_child(UiBuilder::new().max_rect(card));
-        (render_sidebar(&mut drawer, look, sidebar, SidebarContent::Scrolls, side), scrim.clicked())
+        (render_sidebar(&mut drawer, look, sidebar, content_of(sidebar), side), scrim.clicked())
     });
     let ((tab, sidebar), dismissed) = shown.inner;
     BodyShown { room, tab, sidebar: Some(sidebar), dismissed }

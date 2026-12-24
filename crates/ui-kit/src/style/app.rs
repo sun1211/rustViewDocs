@@ -123,6 +123,10 @@ pub const VD_OVERLAY_CUR: Rule = Rule {
 pub const VD_TEXT_SELECTION: Rule =
     Rule { selector: ".vd-textlayer span::selection", decls: &[Decl::Background(Paint::Literal(Rgba(0x2559_E866)))] };
 
+/// The space around a sentence in the sidebar, which `$SRC` writes into the element (`word-screen.tsx`).
+pub const VD_SIDEBAR_TEXT: Rule =
+    Rule { selector: "p.vd-state__text[style]", decls: &[Decl::Padding([8.0, 8.0, 8.0, 8.0])] };
+
 /// `.vd-thumb__canvas`: the picture inside the box of a thumbnail.
 pub const VD_THUMB_CANVAS: Rule = Rule {
     selector: ".vd-thumb__canvas",
