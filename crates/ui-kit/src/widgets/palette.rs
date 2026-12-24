@@ -492,7 +492,9 @@ fn render_hint(ui: &mut Ui, look: Look, css: &Css) {
 
 /// The status, which gives way to the hint.
 fn render_status(ui: &mut Ui, look: Look, css: &Css, text: &str) {
+    // Darker than the hint
     let status = Css::new(&[&VD_PALETTE_FOOT, &VD_PALETTE_STATUS]);
+    // A long one is cut where the hint begins
     split(
         ui,
         "hint",
