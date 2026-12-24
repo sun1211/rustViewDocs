@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use vd_contracts::{
     DocId, DocumentOpened, EngineError, ErrorDescription, ErrorParam, OpenDocument, OpenDocuments, Origin, RecentFile,
-    Secret, ViewSettings,
+    Secret, ViewSettings, Warning,
 };
 use vd_kernel::i18n::{Param, t};
 use vd_kernel::{
@@ -445,6 +445,10 @@ fn register(ctx: &mut Ctx<'_>, id: u64, opened: Opened) -> Result<(), CommandErr
         sheets: state.sheets,
         handle,
     };
+    // Loaded again, it may say what was already told
+    let told =
+        replaces.and_then(|old| ctx.slice::<OpenDocuments>().ok()?.get(old).map(|old| old.late_warnings.clone()));
+    tell_late(ctx, &document.name, &told.unwrap_or_default(), &document.late_warnings);
     // New documents open at the end and are shown
     let documents = ctx.slice_mut::<OpenDocuments>()?;
     documents.list.push(Arc::new(document));
@@ -466,6 +470,20 @@ fn register(ctx: &mut Ctx<'_>, id: u64, opened: Opened) -> Result<(), CommandErr
     }
     ctx.emit(DocumentOpened { doc, replaces });
     Ok(())
+}
+
+/// Tells each warning in `now` that `before` did not have: found by layout, or when a sheet was first read, so the dialog
+/// of the open could not list it.
+pub(crate) fn tell_late(ctx: &mut Ctx<'_>, name: &str, before: &[Warning], now: &[Warning]) {
+    // Another count of the same kind is news as well
+    for warning in now.iter().filter(|warning| !before.contains(warning)) {
+        // The catalog has the names of the codes
+        let code = json!(warning.code);
+        let key = format!("warning.{}", code.as_str().unwrap_or_default());
+        let message = t(&key, &[("count", Param::Int(warning.count.into()))]);
+        let card = json!({ "message": message, "level": "warning", "title": name });
+        ctx.enqueue(CommandRequest::named("notifications.show", card));
+    }
 }
 
 /// Stops a request to open files: the one on its way and those after it. Not a failure.

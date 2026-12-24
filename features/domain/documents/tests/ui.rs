@@ -8,7 +8,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{Queryable, by};
 use vd_contracts::{EngineCapabilities, KindCapabilities, OpenDocuments};
 use vd_feature_documents::ui::{
-    HomeEvent, HomeVm, Times, answer, home_vm, is_changed, render_changed_banner, render_home, render_tabs, tabs_vm,
+    HomeEvent, HomeVm, Times, answer, banner_vm, home_vm, render_document_banner, render_home, render_tabs, tabs_vm,
 };
 use vd_feature_documents::{DocumentsFeature, Open, OpenParams};
 use vd_feature_interaction::InteractionFeature;
@@ -208,7 +208,7 @@ fn two_tabs() -> Harness<'static, Tabs> {
             state.adds += usize::from(render_tabs(ui, LOOK, &vm, false, &mut out));
             // The banner is that of the document in front
             let doc = view.slice::<OpenDocuments>().unwrap().active.unwrap();
-            is_changed(&view, doc).then(|| render_changed_banner(ui, LOOK, doc, false, &mut out));
+            banner_vm(&view, doc).into_iter().for_each(|vm| render_document_banner(ui, LOOK, vm, doc, false, &mut out));
             drop(view);
             out.into_iter().for_each(|request| assert!(state.k.run(request).unwrap()[0].result.is_ok()));
         },
@@ -287,4 +287,28 @@ fn a_file_that_is_still_opening_has_a_name_in_the_strip_and_no_tab() {
     k.kernel.pump();
     let vm = tabs_vm(&k.kernel.read()).unwrap();
     assert_eq!((vm.tabs.len(), vm.opening), (2, vec!["a.docx".to_owned()]));
+}
+
+// From `$SRC` screens/chrome.tsx `renderBanner`: the bar has the place of the banner while a file opens
+#[test]
+fn the_loading_bar_stands_over_an_open_document_before_its_banner() {
+    let mut window = two_tabs();
+    let shown = |window: &Harness<'_, Tabs>| {
+        ["loading-bar", "banner"]
+            .map(|id| window.query_all(by().predicate(|node| node.author_id() == Some(id))).count())
+    };
+    // The document in front has changed
+    window.state().k.platform.files.touch("/secret/b.docx");
+    window.state_mut().k.settle().unwrap();
+    window.run_steps(3);
+    assert_eq!(shown(&window), [0, 1]);
+    // Another file is on its way: not settled, so it is still being looked at
+    window.state().k.kernel.inbox().post(open("/secret/a.docx"), vd_contracts::Origin::Ui);
+    window.state_mut().k.kernel.pump();
+    window.step();
+    assert_eq!(shown(&window), [1, 0]);
+    // The question about the change is still there afterwards
+    window.state_mut().k.settle().unwrap();
+    click_nth(&mut window, "doc-tab-select", 1);
+    assert_eq!(shown(&window), [0, 1]);
 }

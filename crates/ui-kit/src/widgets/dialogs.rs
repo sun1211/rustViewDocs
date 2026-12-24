@@ -209,7 +209,7 @@ pub fn render_warnings_dialog(ctx: &Context, look: Look, warnings: &[Warning], m
         for (index, line) in lines.iter().enumerate() {
             ui.push_id(index, |ui| render_bullet(ui, look, line, &list));
         }
-        ui.add_space(list.margin_bottom());
+        // CSS lets the margin of the list and the larger one of the buttons overlap: the buttons bring it
     })
 }
 
@@ -306,7 +306,10 @@ fn render_detail_rows(ui: &mut Ui, look: Look, rows: &[(String, String)]) {
     let names: f32 = rows.iter().map(|(name, _)| layout_line(ui, &muted, look, name).size().x).fold(0.0, f32::max);
     // The values start in one column
     let left = names + MODAL_DL_COLUMN_GAP;
-    for (index, (name, value)) in rows.iter().enumerate() {
+    // Only between two rows
+    let gaps = std::iter::once(0.0).chain(std::iter::repeat(list.gap()));
+    for (index, ((name, value), above)) in rows.iter().zip(gaps).enumerate() {
+        ui.add_space(above);
         let galley = layout_text(ui, &plain, look, value, (ui.available_width() - left).max(0.0), None);
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), galley.size().y), Sense::hover());
         // Both start at the same line
@@ -317,9 +320,7 @@ fn render_detail_rows(ui: &mut Ui, look: Look, rows: &[(String, String)]) {
             let row = note(ui, rect, &TestId::from("info-row"), Role::Row, name);
             describe(ui, row.id, |node| node.set_value(value.as_str()));
         });
-        ui.add_space(list.gap());
     }
-    ui.add_space(list.margin_bottom() - list.gap());
 }
 
 /// The other open documents; choosing one shows it.
@@ -334,7 +335,8 @@ fn render_others(ui: &mut Ui, look: Look, others: &[(String, String)]) -> Option
 
 fn render_other_files(ui: &mut Ui, look: Look, others: &[(String, String)], chosen: &mut Option<String>) {
     let css = Css::new(&[&VD_RECENT, &VD_RECENT_IN_MODAL]);
-    ui.add_space(css.margin_top());
+    // The margin under the properties: without this list it overlaps with that of the buttons
+    ui.add_space(css.margin_top() + Css::new(&[&VD_MODAL_DL]).margin_bottom());
     let heading = Css::new(&[&VD_RECENT_H5]);
     render_text(ui, &heading, look, &t("ui.info.open-files", &[]), &TestId::from("open-files"));
     // The space of the heading, then the rows
@@ -391,11 +393,13 @@ fn render_shortcut(ui: &mut Ui, look: Look, keys: &str, label: &str) {
     let text = layout_line(ui, &css, look, label);
     let shown = layout_line(ui, &kbd, look, keys);
     let cap = shown.size() + kbd.inset().sum();
-    // As high as the key cap, with a line under it
-    let height = text.size().y.max(cap.y) + css.inset().sum().y;
+    // As high as the text, with a line under it: a cap is part of the line and may reach over it
+    let line: f32 = css.edges().iter().flatten().map(|line| line.width).sum();
+    let height = text.size().y + css.inset().sum().y + line;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     paint_box(ui.painter(), rect, &css, look);
-    let row: Rect = rect - css.inset();
+    // Above that line
+    let row = Rect::from_min_max(rect.min, rect.max - vec2(0.0, line)) - css.inset();
     paint_text(ui.painter(), in_row(row, row.left(), text.size()).min, text);
     let place = in_row(row, row.right() - cap.x, cap);
     paint_box(ui.painter(), place, &kbd, look);

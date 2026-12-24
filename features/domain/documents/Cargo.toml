@@ -31,6 +31,7 @@ vd-platform = { path = "../../../crates/platform", features = ["fake"] }
 vd-engine = { path = "../../../engine/engine" }
 vd-feature-engine = { path = "../engine" }
 vd-feature-interaction = { path = "../../core/interaction" }
+vd-feature-notifications = { path = "../../core/notifications" }
 vd-feature-recents = { path = "../../core/recents" }
 vd-feature-settings = { path = "../../core/settings" }
 vd-ipc = { path = "../../../libs/ipc" }

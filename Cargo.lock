@@ -3582,6 +3582,7 @@ dependencies = [
  "vd-engine",
  "vd-feature-engine",
  "vd-feature-interaction",
+ "vd-feature-notifications",
  "vd-feature-recents",
  "vd-feature-settings",
  "vd-formats",

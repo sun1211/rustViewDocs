@@ -304,6 +304,38 @@ fn f_ui_09_the_dialogs_show_what_they_ask_about() {
     assert!(*h.state());
 }
 
+// Measured in `$SRC` apps/desktop/e2e/visual/baselines/darwin/dialog-{warnings,info,shortcuts}.light.png
+#[test]
+fn the_rows_of_a_dialog_stand_as_far_apart_as_in_v1() {
+    // From the end of the last row to the button: the margins of both overlap, so it is the larger one
+    let gap = |h: &Harness<'_, ()>, row: &str, button: &str| {
+        get(h, button).rect().top() - all(h, row).last().unwrap().rect().bottom()
+    };
+    let replaced = [Warning { code: WarningCode::FontsSubstituted, count: 1 }];
+    let h = still(|ui| nothing(render_warnings_dialog(ui.ctx(), LIGHT, &replaced, 1)));
+    assert!((gap(&h, "warning-line", "warnings-ok") - 20.0).abs() < 0.5, "{}", gap(&h, "warning-line", "warnings-ok"));
+    let alone = details(DocumentKind::Word);
+    let h = still(|ui| nothing(render_details_dialog(ui.ctx(), LIGHT, &alone)));
+    assert!((gap(&h, "info-row", "info-done") - 20.0).abs() < 0.5, "{}", gap(&h, "info-row", "info-done"));
+    // The first row 8 under the title, the next one after a line of 20 and a gap of 6
+    let (title, rows) = (get(&h, "modal-badge").rect(), all(&h, "info-row"));
+    let (first, second) = (rows[0].rect().top(), rows[1].rect().top());
+    assert!(
+        (first - title.bottom() - 8.0).abs() < 0.5 && (second - first - 26.0).abs() < 0.5,
+        "{title} {first} {second}"
+    );
+    // The list of the other files stands under the properties with the margin of those
+    let others = [("d2".to_owned(), "Other.xlsx".to_owned())];
+    let two = DocumentDetails { others: &others, ..details(DocumentKind::Word) };
+    let h = still(|ui| nothing(render_details_dialog(ui.ctx(), LIGHT, &two)));
+    assert!((gap(&h, "info-row", "open-files") - 16.0).abs() < 0.5, "{}", gap(&h, "info-row", "open-files"));
+    // 6 of padding on both sides of a line of 20, and the line under it
+    let h = still(|ui| nothing(render_shortcuts_dialog(ui.ctx(), LIGHT)));
+    let rows = all(&h, "shortcut-row");
+    let step = rows[1].rect().top() - rows[0].rect().top();
+    assert!((step - 33.0).abs() < 0.1, "{step}");
+}
+
 #[test]
 fn f_ui_09_the_properties_dialog_shows_what_is_known_and_the_other_files() {
     let others = [("d2".to_owned(), "Other.xlsx".to_owned())];

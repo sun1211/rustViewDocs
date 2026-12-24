@@ -72,6 +72,10 @@ fn reach(app: &mut App, fixtures: &Fixtures, state: &State) -> Result {
         match step.split_once(' ') {
             // The notice about fonts would lie over everything
             Some(("open", key)) => open(app, &fixtures.path(key)?).and_then(|()| app.dismiss_warnings())?,
+            // That notice itself
+            Some(("notice", key)) => {
+                open(app, &fixtures.path(key)?).and_then(|()| app.wait_for("warnings-modal").map(drop))?
+            }
             // Files held over the window, always the last step: `egui` draws without a pause until they are gone
             Some(("drag", key)) => {
                 let file = fixtures.path(key)?;

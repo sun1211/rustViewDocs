@@ -9,6 +9,7 @@ use vd_kernel::{CommandRequest, ReadView};
 use vd_ui_kit::Intents;
 use vd_ui_kit::widgets::{
     Banner, BannerEvent, DocumentTab, DocumentTabs, DocumentTabsEvent, Look, render_banner, render_document_tabs,
+    render_loading_bar,
 };
 
 use crate::{Activate, Close, DismissChange, OpenState, Reload};
@@ -58,14 +59,41 @@ fn request_of(event: &DocumentTabsEvent) -> Option<CommandRequest> {
     }
 }
 
-/// Whether the banner of a changed file stands above this document.
+/// What stands between the top bar and a document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BannerVm {
+    /// Another file is being opened.
+    Opening,
+    /// The file was changed by another program.
+    Changed,
+}
+
+/// `None` most of the time: nothing stands there.
 #[must_use]
-pub fn is_changed(view: &ReadView, doc: DocId) -> bool {
-    view.slice::<OpenDocuments>().and_then(|documents| documents.get(doc)).is_some_and(|open| open.changed_on_disk)
+pub fn banner_vm(view: &ReadView, doc: DocId) -> Option<BannerVm> {
+    // The progress has the place first
+    if view.slice::<OpenState>().is_some_and(|state| !state.opening.is_empty()) {
+        return Some(BannerVm::Opening);
+    }
+    let document = view.slice::<OpenDocuments>()?.get(doc)?;
+    document.changed_on_disk.then_some(BannerVm::Changed)
+}
+
+pub fn render_document_banner(ui: &mut Ui, look: Look, vm: BannerVm, doc: DocId, is_phone: bool, out: &mut Intents) {
+    // One place for both
+    match vm {
+        BannerVm::Opening => render_opening_bar(ui, look),
+        BannerVm::Changed => render_changed_banner(ui, look, doc, is_phone, out),
+    }
+}
+
+fn render_opening_bar(ui: &mut Ui, look: Look) {
+    // Nobody knows how long it takes
+    render_loading_bar(ui, look, None);
 }
 
 /// "This file changed on disk", with Reload. The document can be read on.
-pub fn render_changed_banner(ui: &mut Ui, look: Look, doc: DocId, is_phone: bool, out: &mut Intents) {
+fn render_changed_banner(ui: &mut Ui, look: Look, doc: DocId, is_phone: bool, out: &mut Intents) {
     let (text, action) = (t("ui.changed.text", &[]), t("ui.reload", &[]));
     let event = render_banner(ui, look, &Banner { text: &text, action: &action, phone: is_phone });
     // Nothing is loaded again unless the user wants it

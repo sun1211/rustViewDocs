@@ -3,7 +3,7 @@
 use eframe::egui::{Context, Ui, ViewportCommand};
 use vd_contracts::{DocumentKind, EngineStatus, OpenDocuments, PictureList};
 use vd_feature_documents::ui::{
-    HomeEvent, Times, announce, answer, home_vm, is_changed, render_changed_banner, render_home, render_tabs, tabs_vm,
+    HomeEvent, Times, announce, answer, banner_vm, home_vm, render_document_banner, render_home, render_tabs, tabs_vm,
     window_title,
 };
 use vd_feature_find::ui::{FindVm, cell_hits, find_vm, hits_on, missing_word, render_find_bar, request_of};
@@ -103,12 +103,14 @@ impl Screen {
             current: vms.chrome.current,
             hidden: &hidden,
         };
-        // The banner of a changed file, and the find bar when it is open
+        // The banner, and the find bar when it is open
         let is_phone = vms.chrome.size == Breakpoint::Phone;
         let mut found = Intents::new();
-        let is_changed = is_changed(view, vms.paged.doc);
+        let banner = banner_vm(view, vms.paged.doc);
         let search = |ui: &mut Ui| {
-            is_changed.then(|| render_changed_banner(ui, look, vms.paged.doc, is_phone, &mut found));
+            banner
+                .into_iter()
+                .for_each(|banner| render_document_banner(ui, look, banner, vms.paged.doc, is_phone, &mut found));
             vms.find.iter().for_each(|find| render_find(ui, look, view, find, is_phone, &mut found));
         };
         // Each part is drawn by the feature that has its pixels
@@ -130,12 +132,14 @@ impl Screen {
     /// A workbook: the cells from `sheet`, the tab and the zoom from `view`, the marks from `find`.
     fn render_workbook(&mut self, ui: &mut Ui, look: Look, view: &ReadView, vm: &SheetScreenVm, out: &mut Intents) {
         let (find, hits) = (find_vm(view, vm.doc), cell_hits(view, vm.doc));
-        // The banner of a changed file, and the find bar when it is open
+        // The banner, and the find bar when it is open
         let is_phone = vm.size == Breakpoint::Phone;
         let mut found = Intents::new();
-        let is_changed = is_changed(view, vm.doc);
+        let banner = banner_vm(view, vm.doc);
         let search = |ui: &mut Ui| {
-            is_changed.then(|| render_changed_banner(ui, look, vm.doc, is_phone, &mut found));
+            banner
+                .into_iter()
+                .for_each(|banner| render_document_banner(ui, look, banner, vm.doc, is_phone, &mut found));
             find.iter().for_each(|find| render_find(ui, look, view, find, is_phone, &mut found));
         };
         let marks = |sheet: u32| Marks { hits: hits.cells_on(sheet), current: hits.current_on(sheet) };

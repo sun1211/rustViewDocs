@@ -20,6 +20,7 @@ use vd_feature_documents::{
 };
 use vd_feature_engine::{EngineFeature, RemoteEngine, Start};
 use vd_feature_interaction::{Answer, AnswerParams, CancelAll, Dialog, DialogAnswer, Dialogs, InteractionFeature};
+use vd_feature_notifications::{Notifications, NotificationsFeature};
 use vd_feature_recents::RecentsFeature;
 use vd_feature_settings::SettingsFeature;
 use vd_formats::{LimitsProfile, limits_for};
@@ -30,6 +31,7 @@ use vd_platform::{EngineChild, EngineExit, EngineHost, EngineProcess, ExitListen
 use vd_test_support::documents::{FakePaged, FakeSheet, FakeSlides, LiveWarnings};
 use vd_test_support::fixtures;
 use vd_test_support::kernel::{FakeEngine, Recorded, TestKernel, TestKernelBuilder};
+use vd_viewer_model::notifications::NotificationLevel;
 
 const WORD: &str = "/home/someone/secret plans/a.docx";
 const SHEET: &str = "/home/someone/b.xlsx";
@@ -156,7 +158,7 @@ impl Setup {
         let mut builder = TestKernelBuilder::default().platform(platform).engine(engine.clone());
         let (opened, closed, revised) = (builder.record(), builder.record(), builder.record());
         let builder = builder.feature(documents).feature(InteractionFeature).feature(SettingsFeature);
-        let k = builder.feature(RecentsFeature).feature(Other).build().unwrap();
+        let k = builder.feature(RecentsFeature).feature(NotificationsFeature).feature(Other).build().unwrap();
         // As the composition root does
         changes.report_to(k.kernel.inbox());
         Self { k, engine, opened, closed, revised }
@@ -215,6 +217,13 @@ impl Setup {
 
     fn dialog(&self) -> Option<Dialog> {
         self.k.kernel.read().slice::<Dialogs>().unwrap().current().map(|(_, dialog)| dialog.clone())
+    }
+
+    /// Title and message of each card.
+    fn cards(&self) -> Vec<(String, String)> {
+        let read = self.k.kernel.read();
+        let cards = read.slice::<Notifications>().unwrap().items.iter();
+        cards.map(|card| (card.title.clone().unwrap_or_default(), card.message.clone())).collect()
     }
 
     fn answer(&mut self, answer: Option<DialogAnswer>) {
@@ -859,6 +868,63 @@ fn only_word_and_sheets_have_late_warnings() {
     refresh(&mut s, None, false);
     assert!(Arc::ptr_eq(&before, &s.only()));
     assert!(before.warnings.is_empty() && before.late_warnings.is_empty());
+}
+
+// Ported: $SRC packages/ui-dom/test/app.test.tsx "[F-VIEWER-16] a warning that layout finds after the open dialog is shown as one notice, however many snapshots carry it"
+#[test]
+fn a_late_warning_is_told_once() {
+    let warnings = LiveWarnings::default();
+    let now = warnings.clone();
+    let mut s = Setup::with(limits(), move |_| {
+        let mut fake = FakePaged::word(3);
+        fake.warnings = now.clone();
+        Ok(fake.open())
+    });
+    s.open(&[WORD]);
+    // Nothing to say yet
+    assert!(s.cards().is_empty());
+    // Laying out cuts the pages off; every later look at the document finds the same
+    warnings.lock().unwrap().push(Warning { code: WarningCode::PagesTruncated, count: 1 });
+    for _ in 0..3 {
+        refresh(&mut s, None, false);
+    }
+    let card = ("a.docx".to_owned(), "Only the first pages are shown.".to_owned());
+    assert_eq!((s.cards(), s.dialog()), (vec![card], None));
+    // Named after its document, with no dialog over the page
+    let shown = s.k.kernel.read().slice::<Notifications>().unwrap().items[0].clone();
+    assert_eq!((shown.level, shown.count), (NotificationLevel::Warning, 1));
+    // Another kind later: only that one is told, the first is not counted again
+    warnings.lock().unwrap().push(Warning { code: WarningCode::ImageSkipped, count: 1 });
+    refresh(&mut s, None, false);
+    let counts: Vec<_> =
+        s.k.kernel.read().slice::<Notifications>().unwrap().items.iter().map(|card| card.count).collect();
+    assert_eq!(counts, [1, 1]);
+}
+
+// Ported: $SRC packages/ui-dom/test/app.test.tsx "[F-VIEWER-16] a sheet that cannot be read when it is first shown is a notice, and a second such sheet is a new one"
+#[test]
+fn each_sheet_that_cannot_be_shown_is_news() {
+    let skipped = |count| vec![Warning { code: WarningCode::SheetSkipped, count }];
+    let warnings = LiveWarnings::default();
+    let now = warnings.clone();
+    let mut s = Setup::with(limits(), move |_| {
+        let mut sheet = FakeSheet::default();
+        sheet.warnings = now.clone();
+        Ok(sheet.open())
+    });
+    // Its other sheets are read only when they are shown
+    s.open(&[SHEET]);
+    // Shown twice, told once
+    *warnings.lock().unwrap() = skipped(1);
+    refresh(&mut s, None, false);
+    refresh(&mut s, None, false);
+    let card = |message: &str| ("b.xlsx".to_owned(), message.to_owned());
+    assert_eq!(s.cards(), [card("1 sheet couldn't be shown.")]);
+    // The next one
+    *warnings.lock().unwrap() = skipped(2);
+    refresh(&mut s, None, false);
+    assert_eq!(s.cards(), [card("1 sheet couldn't be shown."), card("2 sheets couldn't be shown.")]);
+    assert_eq!(s.dialog(), None);
 }
 
 #[test]
