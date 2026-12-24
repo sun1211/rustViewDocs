@@ -11,7 +11,8 @@ use vd_contracts::EngineRestarted;
 use vd_kernel::i18n::t;
 use vd_kernel::{Command, CommandError, CommandRequest, Ctx, Feature, InstallError, Installer};
 use vd_viewer_model::notifications::{
-    NotificationInput, NotificationItem, NotificationLevel, dismiss_notification, push_notification,
+    MAX_VISIBLE_NOTIFICATIONS, NotificationInput, NotificationItem, NotificationLevel, dismiss_notification,
+    push_notification,
 };
 
 /// The cards on screen, oldest first.
@@ -22,6 +23,9 @@ pub struct Notifications {
     actions: BTreeMap<String, NotificationAction>,
     /// Cards under the pointer or the keyboard focus: their countdown waits.
     held: BTreeSet<String>,
+    /// The card whose button was clicked last, as long as it would have stayed: "Try again" that fails in the same way brings
+    /// it back and counts.
+    answered: Option<NotificationItem>,
     shown_so_far: u64,
 }
 
@@ -58,6 +62,8 @@ fn close(ctx: &mut Ctx<'_>, id: &str) -> Result<(), CommandError> {
     stack.items = dismiss_notification(&stack.items, id);
     stack.actions.remove(id);
     stack.held.remove(id);
+    // Also one that is only remembered
+    stack.answered.take_if(|card| card.id == id);
     Ok(())
 }
 
@@ -75,7 +81,14 @@ impl Command for Show {
         // Ids only have to differ among the cards on screen
         let stack = ctx.slice_mut::<Notifications>()?;
         stack.shown_so_far += 1;
-        let after = push_notification(&stack.items, &input, &format!("n{}", stack.shown_so_far));
+        let id = format!("n{}", stack.shown_so_far);
+        // The card of the last click comes back when it says the same; two cards mean that it does not
+        let returned =
+            stack.answered.take_if(|card| push_notification(std::slice::from_ref(card), &input, &id).len() == 1);
+        let before: Vec<_> = stack.items.iter().cloned().chain(returned).collect();
+        let mut after = push_notification(&before, &input, &id);
+        // One that comes back is one more, and the cap holds for it too
+        after.drain(..after.len().saturating_sub(MAX_VISIBLE_NOTIFICATIONS));
         // Cards over the cap left, the oldest first
         let gone: Vec<String> = stack
             .items
@@ -119,7 +132,7 @@ impl Command for Dismiss {
     }
 }
 
-/// Runs the action of a card and closes the card.
+/// Runs the action of a card and closes the card. It is remembered for the time it would have stayed.
 pub struct Act;
 
 impl Command for Act {
@@ -132,7 +145,15 @@ impl Command for Act {
         if let Some(action) = ctx.slice::<Notifications>()?.actions.get(&id).cloned() {
             ctx.enqueue(CommandRequest::named(&action.command, action.params));
         }
-        close(ctx, &id)
+        let card = ctx.slice::<Notifications>()?.items.iter().find(|card| card.id == id).cloned();
+        close(ctx, &id)?;
+        // Later the same message is news again
+        if let Some(card) = card {
+            let time = Duration::from_millis(card.duration_ms);
+            ctx.schedule(&timer_key(&id), time, CommandRequest::of::<Dismiss>(id));
+            ctx.slice_mut::<Notifications>()?.answered = Some(card);
+        }
+        Ok(())
     }
 }
 

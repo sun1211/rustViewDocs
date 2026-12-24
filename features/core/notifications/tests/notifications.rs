@@ -198,3 +198,48 @@ fn the_action_runs_its_command_once_and_closes_the_card() {
     k.run(CommandRequest::of::<Act>("n3".to_owned())).unwrap();
     assert!(cards(&k).is_empty());
 }
+
+// From `$SRC` docs/plan/desktop-app-plan.md F-DESK-177: "Try again folds into the same card (×2)"
+#[test]
+fn try_again_that_fails_in_the_same_way_counts_on_the_same_card() {
+    let mut k = kernel();
+    // The button changes nothing here; the failure comes later, as from a file that is read again
+    let failure = json!({
+        "message": "bad", "level": "error",
+        "action": { "label": "Try again", "command": "notifications.dismiss", "params": "none" },
+    });
+    show(&mut k, failure.clone());
+    k.run(CommandRequest::of::<Act>("n1".to_owned())).unwrap();
+    assert!(cards(&k).is_empty());
+    k.advance(5000 * MS).unwrap();
+    // Another message does not disturb it
+    show(&mut k, json!({ "message": "news" }));
+    show(&mut k, failure.clone());
+    assert_eq!(cards(&k), [card("n2", "news", 1), card("n1", "bad", 2)]);
+    // The full time again, and its button works again
+    k.advance(11_999 * MS).unwrap();
+    assert_eq!(cards(&k), [card("n1", "bad", 2)]);
+    k.run(CommandRequest::of::<Act>("n1".to_owned())).unwrap();
+    // After the time that the card would have stayed it is a new failure
+    k.advance(12_000 * MS).unwrap();
+    show(&mut k, failure);
+    assert_eq!(cards(&k), [card("n4", "bad", 1)]);
+}
+
+#[test]
+fn a_card_that_comes_back_does_not_break_the_cap() {
+    let mut k = kernel();
+    let failure = json!({
+        "message": "bad", "level": "error",
+        "action": { "label": "Try again", "command": "notifications.dismiss", "params": "none" },
+    });
+    show(&mut k, failure.clone());
+    k.run(CommandRequest::of::<Act>("n1".to_owned())).unwrap();
+    // As many as there is room for
+    for message in ["a", "b", "c", "d"] {
+        show(&mut k, json!({ "message": message, "level": "error" }));
+    }
+    // It is the fifth, so the oldest leaves
+    show(&mut k, failure);
+    assert_eq!(cards(&k), [card("n3", "b", 1), card("n4", "c", 1), card("n5", "d", 1), card("n1", "bad", 2)]);
+}
