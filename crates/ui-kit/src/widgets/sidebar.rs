@@ -82,14 +82,18 @@ pub fn render_sidebar<R>(
 fn render_sidebar_content<R>(ui: &mut Ui, kind: SidebarContent, content: impl FnOnce(&mut Ui) -> R) -> R {
     // Two scroll areas in one another would fight for the wheel
     match kind {
-        SidebarContent::Scrolls => render_as_it_is(ui, content),
+        SidebarContent::Scrolls => render_inset(ui, content),
         SidebarContent::Flows => render_scrolled(ui, content),
     }
 }
 
-/// The thumbnails have the space around them in their own list.
-fn render_as_it_is<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
-    content(ui)
+/// The list scrolls inside the space around it, and its scroll bar stands there as well.
+fn render_inset<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {
+    let inside = ui.available_rect_before_wrap() - Css::new(&[&VD_SIDEBAR_SCROLL]).inset();
+    let mut child = ui.new_child(UiBuilder::new().max_rect(inside));
+    // What scrolled away ends at the space, not at the card
+    child.set_clip_rect(inside.intersect(ui.clip_rect()));
+    content(&mut child)
 }
 
 fn render_scrolled<R>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> R) -> R {

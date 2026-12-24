@@ -12,7 +12,9 @@ use vd_kernel::{CommandRequest, ReadView};
 use vd_paged_view::layout::PagedLayout;
 use vd_paged_view::zoom::CSS_PER_PT;
 use vd_ui_kit::Intents;
-use vd_ui_kit::paged_list::{MountedPage, PageNoun, PagedList, PagedViewport, ScrollRequest, render_paged_list};
+use vd_ui_kit::paged_list::{
+    MountedPage, PageNoun, PagedList, PagedViewport, ScrollRequest, render_paged_list, room_without_bars,
+};
 use vd_ui_kit::widgets::Look;
 
 pub use chrome::{ChromeVm, PagedUi, ScreenEvent, answer, chrome_vm, event_of_key, render_document_screen};
@@ -97,7 +99,7 @@ pub fn render_paged_screen(
 ) {
     // The id keeps the scroll places of two documents apart
     let document = vm.doc.0.to_string();
-    let request = vm.request(f64::from(ui.available_height()));
+    let request = vm.request(f64::from(room_without_bars(ui.available_size(), &vm.layout).y));
     let list = PagedList { document: &document, layout: &vm.layout, request };
     let shown = render_paged_list(ui, look, &list, &mut |ui, at| page(ui, &vm.slot(at)));
     out.extend(vm.report(&shown, f64::from(ui.pixels_per_point())));

@@ -17,8 +17,9 @@ use vd_viewer_model::viewport::{
 
 use crate::painter::{Picture, exact_rect, fit_rect, multiply_tint, paint_picture, paint_tinted, snap_to_pixel};
 use crate::style::app::{
-    ARROW_SCROLL, NO_ZOOM, THIRDS, TILE_MARGIN, TILE_SCROLL_STEP, VD_OVERLAY_CUR, VD_OVERLAY_HIT, VD_PAGEBOX,
-    VD_PAGEBOX_FAILED, VD_PAGEBOX_PENDING, VD_TEXT_SELECTION,
+    ARROW_SCROLL, NO_ZOOM, SAME_WIDTH, SCROLL_BAR, SCROLL_BAR_EDGE, SCROLL_BAR_HOVER, SCROLL_BAR_OPACITY,
+    SCROLL_BAR_PRESSED, SCROLL_BAR_REST, SCROLL_GUTTER, SCROLL_TRACK_OPACITY, THIRDS, TILE_MARGIN, TILE_SCROLL_STEP,
+    VD_OVERLAY_CUR, VD_OVERLAY_HIT, VD_PAGEBOX, VD_PAGEBOX_FAILED, VD_PAGEBOX_PENDING, VD_TEXT_SELECTION,
 };
 use crate::widgets::css::Css;
 use crate::widgets::draw::{
@@ -38,7 +39,7 @@ pub struct ScrollRequest {
 }
 
 impl ScrollRequest {
-    /// To a place in the content, in CSS px from its top, in a list of this height. `None` when no page is placed.
+    /// To a place in the content, in CSS px from its top, in a list whose [`room_without_bars`] is this high. `None` when no page is placed.
     pub fn to_top(layout: &PagedLayout, top_css: f64, height_css: f64, nonce: u64, smooth: bool) -> Option<Self> {
         let page = layout.pages.first()?;
         // A request inside a page puts its point a third below the upper edge, so that much is added here
@@ -112,6 +113,35 @@ fn scroll_area(id: Id, jump: Option<f64>) -> ScrollArea {
     }
 }
 
+/// Scroll bars that always show, for a list that keeps [`SCROLL_GUTTER`] free for them. `egui` itself reserves no room: it
+/// would do so over several frames, and a page that fits the width would change its size in each of them.
+pub(crate) fn show_bars_in_gutter(ui: &mut Ui) {
+    let scroll = &mut ui.spacing_mut().scroll;
+    (scroll.floating, scroll.foreground_color) = (true, false);
+    // The same width at rest and under the pointer
+    (scroll.bar_width, scroll.floating_width, scroll.bar_outer_margin) = (SCROLL_BAR, SCROLL_BAR, SCROLL_BAR_EDGE);
+    scroll.dormant_handle_opacity = SCROLL_BAR_OPACITY;
+    scroll.active_handle_opacity = SCROLL_BAR_OPACITY;
+    scroll.interact_handle_opacity = SCROLL_BAR_OPACITY;
+    // No track
+    scroll.dormant_background_opacity = SCROLL_TRACK_OPACITY;
+    scroll.active_background_opacity = SCROLL_TRACK_OPACITY;
+    scroll.interact_background_opacity = SCROLL_TRACK_OPACITY;
+    // `egui` paints the bar like one of its buttons
+    let widgets = &mut ui.visuals_mut().widgets;
+    widgets.inactive.bg_fill = SCROLL_BAR_REST;
+    widgets.hovered.bg_fill = SCROLL_BAR_HOVER;
+    widgets.active.bg_fill = SCROLL_BAR_PRESSED;
+}
+
+/// The room for the pages in a list of size `outer`, without the scroll bars. The one below is only there for pages that
+/// are wider than the room.
+pub fn room_without_bars(outer: Vec2, layout: &PagedLayout) -> Vec2 {
+    let width = outer.x - SCROLL_GUTTER;
+    let is_wide = layout.width_css as f32 > width + SAME_WIDTH;
+    vec2(width, outer.y - if is_wide { SCROLL_GUTTER } else { 0.0 }).max(Vec2::ZERO)
+}
+
 /// Starts to move the scroll area around `ui` so that `top` comes to its upper edge.
 fn move_smoothly(ui: &Ui, view: Rect, top: Option<f64>) {
     let Some(top) = top else { return };
@@ -149,7 +179,8 @@ pub fn render_paged_list(
     let test_id = TestId::from("paged-viewport");
     let id = id_of(ui, &test_id).with(list.document);
     let memory: Memory = ui.data(|data| data.get_temp(id)).unwrap_or_default();
-    let (jump, smooth) = next_scroll(list, &memory, f64::from(outer.height()), look);
+    let room = room_without_bars(outer.size(), list.layout);
+    let (jump, smooth) = next_scroll(list, &memory, f64::from(room.y), look);
     // It can have the focus, but the pages lie above it and get the clicks
     let viewport = ui.interact(outer, id, Sense::focusable_noninteractive());
     announce(ui, &viewport, &test_id, Role::ScrollView, "", true);
@@ -158,20 +189,22 @@ pub fn render_paged_list(
     let spacing = std::mem::take(&mut ui.spacing_mut().item_spacing);
     // Workaround: `egui` knows only the height of the frame before. In a document that has grown it would take the new place
     // for one past the end, and the pages would glide back for seconds
-    let kinetic = ui.spacing().scroll.kinetic;
+    let style = ui.style().clone();
+    show_bars_in_gutter(ui);
     ui.spacing_mut().scroll.kinetic.rubber_band &= jump.is_none();
     let shown = scroll_area(id, jump).show_viewport(ui, |ui, view| {
         // Nothing in here is laid out: the content only has its size, and each page its place
-        ui.set_min_size(vec2(list.layout.width_css as f32, list.layout.height_css as f32));
+        let bars = outer.size() - room;
+        ui.set_min_size(vec2(list.layout.width_css as f32, list.layout.height_css as f32) + bars);
         move_smoothly(ui, view, smooth);
         ui.scroll_with_delta_animation(-by_keys, ScrollAnimation::none());
         render_pages(ui, list.layout, outer.min, view, page)
     });
+    ui.set_style(style);
     ui.spacing_mut().item_spacing = spacing;
-    ui.spacing_mut().scroll.kinetic = kinetic;
     let (state, mounted, view) = shown.inner;
-    // The room without the scroll bars
-    let view = RectCss { w: f64::from(shown.inner_rect.width()), h: f64::from(shown.inner_rect.height()), ..view };
+    // What the pages are fitted to
+    let view = RectCss { w: f64::from(room.x), h: f64::from(room.y), ..view };
     let answered = list.request.map(|request| request.nonce).or(memory.answered);
     let top_css = f64::from(shown.state.clamped_offset().y);
     ui.data_mut(|data| data.insert_temp(id, Memory { height_css: list.layout.height_css, top_css, answered }));
