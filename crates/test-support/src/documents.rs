@@ -649,6 +649,8 @@ pub struct FakeSheet {
     pub sized: Arc<Mutex<Vec<u32>>>,
     /// The charts and pictures that were drawn, and their scales.
     pub pictures: Arc<Mutex<Vec<(SheetPicture, f64)>>>,
+    /// None of them can be drawn.
+    pub is_picture_damaged: bool,
     on_window: Option<OnWindow>,
     on_recalc: Option<OnRecalc>,
 }
@@ -675,6 +677,7 @@ impl Default for FakeSheet {
             windows: Arc::default(),
             sized: Arc::default(),
             pictures: Arc::default(),
+            is_picture_damaged: false,
             // No script until a test sets one
             on_window: None,
             on_recalc: None,
@@ -878,6 +881,9 @@ impl SheetHandle for FakeSheet {
         _cancel: &CancelToken,
     ) -> Result<Bitmap, EngineError> {
         lock(&self.pictures).push((picture, scale));
+        if self.is_picture_damaged {
+            return Err(EngineError::OutOfMemory);
+        }
         let rect = match picture {
             SheetPicture::Chart(at) => self.objects.charts.get(at as usize).map(|chart| chart.rect),
             SheetPicture::Image(at) => self.objects.images.get(at as usize).map(|image| image.rect),

@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use vd_contracts::{
-    CellRange, CellView, DocId, EngineCapabilities, EngineDocument, EngineError, EngineOpenRequest, Freeze,
-    KindCapabilities, MemoryLevel, MemoryRelease, OpenDocument, OpenDocuments, OpenLimits, Origin, Warning,
-    WarningCode,
+    CellRange, CellView, DocId, Drawing, EngineCapabilities, EngineDocument, EngineError, EngineOpenRequest, Freeze,
+    KindCapabilities, MemoryLevel, MemoryRelease, OpenDocument, OpenDocuments, OpenLimits, Origin, RectCss, SheetChart,
+    SheetImage, SheetPicture, Warning, WarningCode,
 };
 use vd_feature_documents::{Close, DocumentsFeature, Open, OpenParams};
 use vd_feature_interaction::InteractionFeature;
@@ -115,7 +115,7 @@ impl App {
 
     /// The UI shows these cells of this tab.
     fn look(&mut self, sheet: u32, ranges: &[CellRange]) {
-        let params = LookParams { doc: self.doc, sheet, ranges: ranges.to_vec() };
+        let params = LookParams { doc: self.doc, sheet, ranges: ranges.to_vec(), scale: 1.0 };
         self.run(CommandRequest::of::<Look>(params)).unwrap();
     }
 
@@ -196,7 +196,7 @@ fn the_empty_rest_of_a_sheet_and_a_closed_one_are_not_read() {
     app.look(0, &[range(500, 500, 600, 600)]);
     assert!(asked(&book).is_empty());
     // Closed while the first is being read: the second, which waits for the workbook, is never asked for
-    let look = LookParams { doc: app.doc, sheet: 0, ranges: vec![range(0, 0, 5, 39)] };
+    let look = LookParams { doc: app.doc, sheet: 0, ranges: vec![range(0, 0, 5, 39)], scale: 1.0 };
     app.k.kernel.inbox().post(CommandRequest::of::<Look>(look), Origin::Ui);
     pump_until(&mut app, &begun);
     app.k.kernel.inbox().post(CommandRequest::of::<Close>(app.doc), Origin::Ui);
@@ -222,7 +222,7 @@ fn a_little_more_than_the_screen_is_read_and_each_tile_once() {
     let mut app = App::new(&book);
     // The next tiles are 40 rows and 8 columns away or nearer: above and on the left, not below and on the right
     let look = |app: &mut App| {
-        let look = LookParams { doc: app.doc, sheet: 0, ranges: vec![range(230, 39, 240, 50)] };
+        let look = LookParams { doc: app.doc, sheet: 0, ranges: vec![range(230, 39, 240, 50)], scale: 1.0 };
         app.k.kernel.inbox().post(CommandRequest::of::<Look>(look), Origin::Ui);
     };
     look(&mut app);
@@ -298,7 +298,7 @@ fn a_band_is_read_once_and_a_hostile_sheet_asks_for_a_limited_number() {
     app.look(0, &[range(2, 0, 3, 2)]);
     assert_eq!(*book.windows.lock().unwrap(), [(0, range(0, 0, 63, 31))]);
     // A tab that does not exist
-    let look = LookParams { doc: app.doc, sheet: 5, ranges: vec![range(0, 0, 1, 1)] };
+    let look = LookParams { doc: app.doc, sheet: 5, ranges: vec![range(0, 0, 1, 1)], scale: 1.0 };
     let error = app.run(CommandRequest::of::<Look>(look)).unwrap_err();
     assert_eq!(error, EngineError::Validation { field: "sheet".into() }.into());
     // Columns and rows without a size: 17 billion cells are on screen at once
@@ -597,7 +597,7 @@ fn cells_nobody_asked_for_are_not_kept() {
 #[test]
 fn a_document_of_pages_has_no_cells() {
     let mut app = App::with(true, || FakePaged::word(2).open());
-    let look = LookParams { doc: app.doc, sheet: 0, ranges: Vec::new() };
+    let look = LookParams { doc: app.doc, sheet: 0, ranges: Vec::new(), scale: 1.0 };
     let error = Err(EngineError::Validation { field: "kind".into() }.into());
     assert_eq!(app.run(CommandRequest::of::<Look>(look)), error);
     // Laid out again, it says nothing to `sheet` that would fail
@@ -609,7 +609,7 @@ fn a_document_of_pages_has_no_cells() {
 fn a_tab_that_does_not_exist_is_refused() {
     let mut app = App::new(&FakeSheet::default());
     // Two tabs: 0 and 1
-    let look = LookParams { doc: app.doc, sheet: 2, ranges: Vec::new() };
+    let look = LookParams { doc: app.doc, sheet: 2, ranges: Vec::new(), scale: 1.0 };
     let refused = app.run(CommandRequest::of::<Look>(look)).unwrap_err();
     assert!(format!("{refused:?}").contains("validation"), "{refused:?}");
     // The one on screen stays
@@ -626,6 +626,7 @@ fn its_own_steps_are_closed_to_the_ui() {
     let steps = [
         ("sheet.dataRead", json!({ "doc": doc, "sheet": 0 })),
         ("sheet.tileRead", json!({ "place": place })),
+        ("sheet.pictureRead", json!({ "doc": doc, "sheet": 0, "picture": { "image": 0 }, "scale": 1.0 })),
         ("sheet.infoRead", json!({ "doc": doc })),
         ("sheet.recalculated", json!({ "doc": doc })),
         ("sheet.timedOut", json!(doc)),
@@ -638,4 +639,87 @@ fn its_own_steps_are_closed_to_the_ui() {
         let result = app.run(CommandRequest::named(id, params));
         assert!(matches!(result, Err(CommandError::Forbidden { .. })), "{id}: {result:?}");
     }
+}
+
+/// A sheet with a picture in its first rows and one in row 500, 100 by 50 px each.
+fn with_pictures() -> FakeSheet {
+    let mut book = FakeSheet::sized(1000, 10);
+    let at = |y: f64| RectCss { x: 10.0, y, w: 100.0, h: 50.0 };
+    // 20 px for each row
+    let image = |y| SheetImage { rect: at(y), mime: "image/png".into(), bytes: b"png".as_slice().into() };
+    book.objects.images = vec![image(0.0), image(10_000.0)];
+    book
+}
+
+/// The pictures that are kept, with their scales.
+fn drawn(app: &App) -> Vec<(SheetPicture, f64)> {
+    app.view().pictures.iter().map(|(at, picture)| (*at, picture.scale)).collect()
+}
+
+fn look_at(app: &mut App, first_row: u32, scale: f64) {
+    // About a screen
+    let ranges = vec![range(first_row, 0, first_row + 30, 9)];
+    app.run(CommandRequest::of::<Look>(LookParams { doc: app.doc, sheet: 0, ranges, scale })).unwrap();
+}
+
+#[test]
+fn pictures_are_drawn_once_for_each_scale_and_only_while_they_are_in_view() {
+    let book = with_pictures();
+    let asked = || book.pictures.lock().unwrap().clone();
+    let mut app = App::new(&book);
+    assert!(asked().is_empty());
+    let (top, low) = (SheetPicture::Image(0), SheetPicture::Image(1));
+    // Twice the same screen, then a little further: nothing new
+    [0, 0, 5].into_iter().for_each(|row| look_at(&mut app, row, 1.5));
+    assert_eq!((asked(), drawn(&app)), (vec![(top, 1.5)], vec![(top, 1.5)]));
+    assert_eq!(app.view().pictures[&top].bitmap.width, 150);
+    // A zoom
+    look_at(&mut app, 0, 3.0);
+    assert_eq!((asked().len(), drawn(&app)), (2, vec![(top, 3.0)]));
+    // Far down there is the other one
+    look_at(&mut app, 490, 3.0);
+    assert_eq!(drawn(&app), [(low, 3.0)]);
+    // Nothing of this sheet on the next one
+    app.look(1, &[]);
+    assert!(drawn(&app).is_empty());
+}
+
+#[test]
+fn a_huge_or_highly_zoomed_picture_gets_fewer_pixels() {
+    let mut book = with_pictures();
+    // Both at the top
+    book.objects.images[0].rect = RectCss { x: 0.0, y: 0.0, w: 8000.0, h: 8000.0 };
+    book.objects.images[1].rect = RectCss { x: 0.0, y: 0.0, w: 4000.0, h: 1.0 };
+    let mut app = App::new(&book);
+    look_at(&mut app, 0, 12.0);
+    let view = app.view();
+    let size = |at| view.pictures.get(&SheetPicture::Image(at)).map(|p| (p.bitmap.width, p.bitmap.height)).unwrap();
+    // By its area, and by its longest side
+    assert_eq!(size(0), (2048, 2048));
+    assert_eq!(size(1), (8192, 3));
+}
+
+#[test]
+fn a_picture_that_cannot_be_drawn_is_left_out_and_not_asked_for_again() {
+    let mut book = with_pictures();
+    let rect = book.objects.images[0].rect;
+    let drawing = Drawing { width: 1.0, height: 1.0, items: Vec::new() };
+    book.objects.charts = vec![SheetChart { rect, title: None, drawing }];
+    book.is_picture_damaged = true;
+    let mut app = App::new(&book);
+    look_at(&mut app, 0, 1.0);
+    look_at(&mut app, 0, 1.0);
+    // The chart and the picture, once each
+    assert_eq!((book.pictures.lock().unwrap().len(), drawn(&app)), (2, vec![]));
+}
+
+#[test]
+fn a_new_version_of_the_workbook_draws_its_pictures_again() {
+    let book = with_pictures();
+    let mut app = App::new(&book);
+    look_at(&mut app, 0, 1.0);
+    // Everything is read again, without a word from the screen
+    app.run(CommandRequest::of::<Recalc>(app.doc)).unwrap();
+    assert_eq!(book.pictures.lock().unwrap().len(), 2);
+    assert_eq!(drawn(&app), [(SheetPicture::Image(0), 1.0)]);
 }

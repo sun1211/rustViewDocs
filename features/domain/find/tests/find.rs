@@ -225,7 +225,7 @@ fn hidden_cells_are_not_offered() {
     book.hidden_rows = vec![2];
     // The third row is hidden
     let mut app = App::with(limits(), move || book.clone().open());
-    let look = LookParams { doc: app.doc, sheet: 0, ranges: Vec::new() };
+    let look = LookParams { doc: app.doc, sheet: 0, ranges: Vec::new(), scale: 1.0 };
     app.run(CommandRequest::of::<Look>(look)).unwrap();
     app.search("Row");
     let find = app.find();
@@ -306,7 +306,7 @@ fn a_place_without_a_word_is_only_shown() {
     let mut app = App::with(limits(), || FakeSheet::default().open());
     app.start("Row", ChunkLocation::Cell { sheet: 1, row: 2, col: 1 });
     assert_eq!(app.view().sheet, 1);
-    let look = LookParams { doc: app.doc, sheet: 1, ranges: Vec::new() };
+    let look = LookParams { doc: app.doc, sheet: 1, ranges: Vec::new(), scale: 1.0 };
     app.run(CommandRequest::of::<Look>(look)).unwrap();
     // Selected there
     let active = app.sheet().selection.active;

@@ -245,7 +245,8 @@ fn a_cell_link_goes_to_its_sheet_and_cell() {
     let names: Vec<String> =
         app.k.kernel.read().slice::<OpenDocuments>().unwrap().list[0].sheets.iter().map(|s| s.name.clone()).collect();
     let show = |app: &mut App, sheet: u32| {
-        app.run(CommandRequest::of::<Look>(LookParams { doc: app.doc, sheet, ranges: Vec::new() })).unwrap();
+        app.run(CommandRequest::of::<Look>(LookParams { doc: app.doc, sheet, ranges: Vec::new(), scale: 1.0 }))
+            .unwrap();
         let read = app.k.kernel.read();
         let cell = read.document::<SheetView>(app.doc).unwrap().selection.active;
         (cell.row, cell.col)

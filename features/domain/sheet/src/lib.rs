@@ -7,14 +7,16 @@
 // packages/ui-dom/src/screens/sheet-screen.tsx
 
 mod commands;
+mod pictures;
 mod tiles;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use pictures::Looked;
 use vd_contracts::{
     CellInfo, DocumentClosed, DocumentRevised, ErrorDescription, MemoryLevel, MemoryRelease, OpenLimits, SheetObjects,
-    StyleRecord,
+    SheetPicture, StyleRecord,
 };
 use vd_grid_view::metrics::GridMetrics;
 use vd_grid_view::selection::{CellAddress, SheetSelection, select_cell};
@@ -22,6 +24,7 @@ use vd_grid_view::stats::QuickStats;
 use vd_kernel::{CommandRequest, Feature, InstallError, Installer};
 
 pub use commands::{GoTo, GoToParams, MAX_STAT_CELLS, Recalc, Select, SelectParams};
+pub use pictures::{DrawnPicture, MAX_PICTURE_PIXELS, MAX_PICTURE_SIDE};
 pub use tiles::{Look, LookParams, MAX_TILES, Tile, Tiles};
 
 /// What the painter needs of one sheet besides its cells.
@@ -46,6 +49,8 @@ pub struct SheetView {
     /// `None` while it is read.
     pub data: Option<Arc<SheetData>>,
     pub selection: SheetSelection,
+    /// The charts and pictures in view, as far as they are drawn.
+    pub pictures: Arc<BTreeMap<SheetPicture, DrawnPicture>>,
     /// The formula and the value of the active cell; `None` while they are read.
     pub info: Option<CellInfo>,
     /// Of the selected cells that are loaded; `None` for a single cell and for more than `MAX_STAT_CELLS`.
@@ -58,6 +63,9 @@ pub struct SheetView {
     read: BTreeMap<u32, Arc<SheetData>>,
     /// The cell to select once its sheet is on screen.
     jump: Option<(u32, CellAddress)>,
+    /// The scale that each picture in view was asked for in.
+    drawing: BTreeMap<SheetPicture, f64>,
+    looked: Looked,
 }
 
 impl Default for SheetView {
@@ -69,6 +77,9 @@ impl Default for SheetView {
             read: BTreeMap::new(),
             // A1, as in every new sheet
             selection: select_cell(CellAddress::default()),
+            pictures: Arc::default(),
+            drawing: BTreeMap::new(),
+            looked: Looked::default(),
             info: None,
             stats: None,
             reveal: Reveal::default(),
@@ -101,6 +112,7 @@ impl Feature for SheetFeature {
         installer.document_slice(SheetView::default())?;
         installer.slice(Tiles::new(self.limits))?;
         tiles::install(installer)?;
+        pictures::install(installer)?;
         commands::install(installer)?;
         // The cells of another version, and of nobody
         installer.on(|_view, event: &DocumentRevised, out| out.push(CommandRequest::of::<tiles::Again>(event.0)));
