@@ -262,8 +262,25 @@ pub fn thumbnail_shapes(app: &mut App) -> Result<Vec<f64>> {
     thumbnails.iter().map(|node| Ok((bounds(node)?[3] - THUMBNAIL_FRAME) / THUMBNAIL_WIDTH)).collect()
 }
 
+/// Scrolls the list until the middle of a thumbnail is in view; the tabs above cover what has scrolled away.
+fn show_thumbnail(app: &mut App, number: usize) -> Result {
+    let [_, top, _, height] = bounds(&app.all_by_id("thumbnail")?[number - 1])?;
+    let [_, tabs, _, tabs_height] = bounds(&app.by_id("sidebar-tab-thumbs")?)?;
+    let [_, sidebar, _, sidebar_height] = bounds(&app.by_id("sidebar")?)?;
+    // A click goes to the middle
+    let middle = top + height / 2.0;
+    if (tabs + tabs_height..sidebar + sidebar_height).contains(&middle) {
+        return Ok(());
+    }
+    // To the middle of the sidebar, or as far as the list goes
+    app.wheel("sidebar", middle - (sidebar + sidebar_height / 2.0), None)?;
+    app.settle()
+}
+
 /// Clicks the thumbnail of a page, which then is the current one.
 pub fn click_thumbnail(app: &mut App, number: usize) -> Result {
+    // Out of view, the click would reach what lies over the list
+    show_thumbnail(app, number)?;
     app.click_nth("thumbnail", number - 1)?;
     app.expect_page(number)?;
     app.wait_until("the current thumbnail", LIMIT, |app| Ok(app.all_by_id("thumbnail")?[number - 1].is("selected")))
