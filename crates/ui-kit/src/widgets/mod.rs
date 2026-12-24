@@ -105,6 +105,16 @@ pub fn prepare_context(ctx: &eframe::egui::Context) {
     });
 }
 
+/// `egui` fades scroll bars, dialogs and tooltips by itself. Called with the look of each frame.
+pub fn follow_motion(ctx: &eframe::egui::Context, look: Look) {
+    let usual = eframe::egui::Style::default().animation_time;
+    let time = if look.reduced_motion { 0.0 } else { usual };
+    // Writing a style is work, so only a change is written
+    if ctx.global_style().animation_time.to_bits() != time.to_bits() {
+        ctx.all_styles_mut(|style| style.animation_time = time);
+    }
+}
+
 /// The messages of the app for the helpers of `vd-viewer-model`, which know no catalog.
 pub fn translate(key: &str, args: &[(&str, Arg<'_>)]) -> String {
     // The same values in the form the catalog takes

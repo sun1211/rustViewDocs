@@ -16,7 +16,7 @@ use vd_ui_kit::Intents;
 use vd_ui_kit::repaint::{Reason, repaint};
 use vd_ui_kit::theme::{AppTheme, Breakpoint, ColorToken, resolve_theme};
 use vd_ui_kit::widgets::{
-    Look, NotificationEvent, follow_input, give_focus_back, prepare_context, render_notifications,
+    Look, NotificationEvent, follow_input, follow_motion, give_focus_back, prepare_context, render_notifications,
 };
 use vd_viewer_model::keys::Command;
 use vd_viewer_model::tabs::step_tab;
@@ -261,6 +261,7 @@ impl<R: Root> eframe::App for Shell<R> {
         let (view, look) = (self.read(), self.look(&ctx));
         let field = Field::focused(&ctx);
         ctx.set_theme(theme_of(look));
+        follow_motion(&ctx, look);
         let mut asked = Asked::default();
         // The canvas behind every screen
         let canvas = Frame::new().fill(ColorToken::Canvas.color32(look.theme));
