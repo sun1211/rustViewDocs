@@ -428,6 +428,34 @@ fn gridlines_go_with_the_preference_and_a_selected_range_is_tinted() {
     let corner = area(&window).min.to_vec2();
     assert_eq!(washed, [cell_rect(2, 1).union(cell_rect(5, 3)).translate(corner)]);
     assert!(has_text(&window, "r3c1"));
+    // The letters B to D and the numbers 3 to 6 have the tint, the others have not
+    let tinted = fills(&window, token(ColorToken::AccentTint));
+    let (across, down): (Vec<Rect>, Vec<Rect>) = tinted.iter().partition(|rect| rect.top() < TOP);
+    assert_eq!((across.len(), down.len()), (3, 4), "{tinted:?}");
+    assert!(across.iter().all(|rect| rect.left() >= LEFT + 80.0) && down.iter().all(|rect| rect.top() >= TOP + 40.0));
+}
+
+#[test]
+fn a_frame_that_changes_nothing_asks_for_nothing() {
+    let mut window = window(&labels());
+    click(&mut window, (2, 1), Modifiers::NONE);
+    window.state_mut().asked.clear();
+    // Every command leads to another frame, so one of these would keep the app busy for ever
+    window.run_steps(5);
+    assert!(window.state().asked.is_empty(), "{:?}", window.state().asked);
+}
+
+#[test]
+fn a_drag_does_not_go_on_in_the_cells_that_a_jump_brought() {
+    let mut window = window(&labels());
+    let (from, to) = (point(&window, 3, 1), point(&window, 6, 3));
+    press(&mut window, from, Modifiers::NONE, true);
+    // The press can lead away: a link, or a search that ends now. The button is still down
+    go_to(&mut window, 500, 2);
+    // Over the cells that are there now
+    window.hover_at(to);
+    window.run_steps(2);
+    assert_eq!(selected(&window), ((500, 2), [500, 2, 500, 2]));
 }
 
 #[test]
