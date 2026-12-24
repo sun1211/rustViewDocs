@@ -8,7 +8,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{Queryable, by};
 use vd_contracts::{EngineCapabilities, KindCapabilities, OpenDocuments};
 use vd_feature_documents::ui::{
-    HomeEvent, HomeVm, Times, answer, home_vm, is_changed, render_changed_banner, render_home, render_tabs, tabs_vm,
+    HomeEvent, HomeVm, Times, answer, banner_vm, home_vm, render_document_banner, render_home, render_tabs, tabs_vm,
 };
 use vd_feature_documents::{DocumentsFeature, Open, OpenParams};
 use vd_feature_interaction::InteractionFeature;
@@ -208,7 +208,7 @@ fn two_tabs() -> Harness<'static, Tabs> {
             state.adds += usize::from(render_tabs(ui, LOOK, &vm, false, &mut out));
             // The banner is that of the document in front
             let doc = view.slice::<OpenDocuments>().unwrap().active.unwrap();
-            is_changed(&view, doc).then(|| render_changed_banner(ui, LOOK, doc, false, &mut out));
+            banner_vm(&view, doc).into_iter().for_each(|vm| render_document_banner(ui, LOOK, vm, doc, false, &mut out));
             drop(view);
             out.into_iter().for_each(|request| assert!(state.k.run(request).unwrap()[0].result.is_ok()));
         },
