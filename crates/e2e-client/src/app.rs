@@ -3,7 +3,7 @@
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -50,6 +50,9 @@ struct Running {
     connection: Connection,
     /// Every line the app wrote to its error output.
     errors: Receiver<String>,
+    /// What it prints. A run that follows it prints to the same place.
+    printed: Receiver<String>,
+    token: String,
 }
 
 impl App {
@@ -104,6 +107,28 @@ impl App {
                 return Err("the app did not end".to_owned());
             }
             std::thread::sleep(LOOK);
+        }
+    }
+
+    /// The app has been told to start itself again: waits until the old run has ended, and drives the new one. Call
+    /// [`App::end_restarted`] when done with it: it is no child of this program.
+    pub fn follow_restart(&mut self) -> Result {
+        let running = self.running.as_mut().ok_or("the app is not running")?;
+        let status = running.child.wait().map_err(|error| error.to_string())?;
+        check(status.success(), format!("the app ended with {status}"))?;
+        // The same data folder, token and output
+        running.connection = connect(&running.printed, &running.token)?;
+        self.call("ui.waitFrame", &Value::Null).map(drop)
+    }
+
+    /// Closes the run that followed another one, and waits until it is gone.
+    pub fn end_restarted(&mut self) -> Result {
+        let Some(mut running) = self.running.take() else { return Ok(()) };
+        running.connection.call("app.quit", &Value::Null).ok();
+        // Its output ends with it
+        match running.printed.recv_timeout(END_LIMIT) {
+            Err(RecvTimeoutError::Disconnected) => Ok(()),
+            other => Err(format!("the new run did not end: {other:?}")),
         }
     }
 
@@ -216,12 +241,8 @@ fn start(mut command: Command, token: &str) -> Result<Running> {
     let errors = lines(child.stderr.take());
     let printed = lines(child.stdout.take());
     // It prints its port when it listens
-    let connected = printed
-        .recv_timeout(START_LIMIT)
-        .map_err(|_| "the app has not opened its control channel".to_owned())
-        .and_then(|line| Connection::open(line.trim_start_matches("control listening "), token));
-    match connected {
-        Ok(connection) => Ok(Running { child, connection, errors }),
+    match connect(&printed, token) {
+        Ok(connection) => Ok(Running { child, connection, errors, printed, token: token.to_owned() }),
         Err(error) => {
             // Never leave it running alone
             child.kill().ok();
@@ -229,6 +250,13 @@ fn start(mut command: Command, token: &str) -> Result<Running> {
             Err(format!("{error}: {}", errors.try_iter().collect::<Vec<_>>().join("\n")))
         }
     }
+}
+
+/// The connection to the app that prints its port next.
+fn connect(printed: &Receiver<String>, token: &str) -> Result<Connection> {
+    // It does so when it listens
+    let line = printed.recv_timeout(START_LIMIT).map_err(|_| "the app has not opened its control channel")?;
+    Connection::open(line.trim_start_matches("control listening "), token)
 }
 
 /// The lines of a stream, read on a thread of their own so that the app never waits for a reader.

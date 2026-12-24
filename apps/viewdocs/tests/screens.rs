@@ -3,10 +3,10 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Event, Key, Modifiers, vec2};
+use eframe::egui::{Event, Key, Modifiers, ViewportCommand, ViewportId, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable, by};
 use vd_contracts::{AppTheme, EngineStatus, ViewSettings};
@@ -14,7 +14,7 @@ use vd_e2e_client::Fixtures;
 use vd_kernel::CommandRequest;
 use vd_platform::fake::FakePlatform;
 use vd_platform::native::{ENGINE_HOST_ARG, PackFontProvider, ProcessEngineHost};
-use vd_platform::{FontProvider, Platform};
+use vd_platform::{EngineChild, EngineHost, EngineProcess, ExitListener, FontProvider, Platform};
 use viewdocs::{App, build};
 
 /// The time from one frame to the next.
@@ -23,8 +23,46 @@ const DEADLINE: Duration = Duration::from_secs(30);
 /// Of the protected file of the fixtures.
 const PASSWORD: &str = "ViewDocs1";
 
+/// The real engine processes, so that a test can end one.
+struct Engines {
+    host: ProcessEngineHost,
+    newest: Mutex<Option<Arc<dyn EngineProcess>>>,
+}
+
+/// The app's half of a process that the test holds as well.
+struct Shared(Arc<dyn EngineProcess>);
+
+impl EngineProcess for Shared {
+    fn id(&self) -> u32 {
+        self.0.id()
+    }
+
+    fn kill(&self) -> vd_platform::Result<()> {
+        self.0.kill()
+    }
+}
+
+impl Drop for Shared {
+    fn drop(&mut self) {
+        // The app lets go of an engine to end it
+        self.0.kill().ok();
+    }
+}
+
+impl EngineHost for Engines {
+    fn spawn(&self, on_exit: ExitListener) -> vd_platform::Result<EngineChild> {
+        let mut child = self.host.spawn(on_exit)?;
+        // Both hold the same one
+        let process: Arc<dyn EngineProcess> = Arc::from(child.process);
+        child.process = Box::new(Shared(process.clone()));
+        *self.newest.lock().unwrap() = Some(process);
+        Ok(child)
+    }
+}
+
 struct Window {
     fake: FakePlatform,
+    engines: Arc<Engines>,
     app: Harness<'static, App>,
 }
 
@@ -46,12 +84,13 @@ fn window_on(fake: FakePlatform, keys: &[&str]) -> Window {
     }
     // The program itself is the engine process
     let host = ProcessEngineHost::new(PathBuf::from(env!("CARGO_BIN_EXE_viewdocs")), vec![ENGINE_HOST_ARG.into()]);
-    let platform = Platform { engine_host: Arc::new(host), ..fake.platform() };
+    let engines = Arc::new(Engines { host, newest: Mutex::default() });
+    let platform = Platform { engine_host: engines.clone(), ..fake.platform() };
     let app = Harness::builder()
         .with_size(vec2(1280.0, 860.0))
         .with_step_dt(0.02)
         .build_eframe(|cc| build(&cc.egui_ctx, platform, Vec::new(), false).unwrap());
-    let mut window = Window { fake, app };
+    let mut window = Window { fake, engines, app };
     window.until("the engine", |window| window.slice::<EngineStatus>() == Some(EngineStatus::Ready));
     window
 }
@@ -191,6 +230,11 @@ impl Window {
         while self.count("warnings-modal") > 0 {
             self.press(Modifiers::NONE, Key::Escape);
         }
+    }
+
+    /// Ends the engine as a crash does.
+    fn kill_engine(&self) {
+        self.engines.newest.lock().unwrap().as_ref().unwrap().kill().unwrap();
     }
 
     fn theme(&self) -> Option<AppTheme> {
@@ -408,4 +452,42 @@ fn a_file_that_fails_beside_a_document_is_told_in_a_card() {
     window.click("toast-action");
     window.wait_text("file-chip", "Broken.docx");
     assert_eq!((window.count("toast"), window.texts("doc-tab-select").len()), (0, 2));
+}
+
+// Ported: "[F-DESK-194] after an engine restart the window says so once, and a normal start says nothing"
+#[test]
+fn a_new_engine_is_told_once_and_the_first_one_is_not() {
+    let mut window = window(&[]);
+    // The engine has started, for the first time
+    window.app.run_steps(5);
+    assert_eq!(window.count("toast"), 0);
+    // It dies, and another one starts
+    window.kill_engine();
+    window.wait_for("toast");
+    window.app.run_steps(5);
+    assert_eq!((window.count("toast"), window.text("toast-message").as_str()), (1, "The viewer restarted."));
+}
+
+#[test]
+fn an_engine_that_cannot_stay_leaves_one_button_that_starts_the_app_again() {
+    let mut window = window(&["text"]);
+    window.show(&[NOTES]);
+    // Four times within a minute
+    for _ in 0..4 {
+        window.until("an engine", |window| window.slice::<EngineStatus>() == Some(EngineStatus::Ready));
+        window.kill_engine();
+        window.until("its end", |window| window.slice::<EngineStatus>() != Some(EngineStatus::Ready));
+    }
+    window.wait_for("engine-stopped");
+    // Nothing of the old document, and no key does anything
+    window.press(Modifiers::COMMAND, Key::O);
+    window.press(Modifiers::COMMAND, Key::K);
+    assert_eq!(["file-chip", "page-canvas", "doc-tab", "palette"].map(|id| window.count(id)), [0; 4]);
+    assert!(window.fake.dialogs.calls().is_empty());
+    // The run ends; the case of F-DESK-194 follows it into the next one
+    window.app.get(by().predicate(|node| node.author_id() == Some("engine-restart"))).click();
+    window.until("the window closes", |window| {
+        let root = window.app.output().viewport_output.get(&ViewportId::ROOT);
+        root.is_some_and(|root| root.commands.contains(&ViewportCommand::Close))
+    });
 }
