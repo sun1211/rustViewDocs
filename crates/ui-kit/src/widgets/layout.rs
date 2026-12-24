@@ -48,6 +48,8 @@ pub(super) fn bar<R>(
     let [top, right, bottom, left] = css.margin();
     let size = vec2(ui.available_width(), height + top + bottom);
     let (outer, _) = ui.allocate_exact_size(size, eframe::egui::Sense::hover());
+    // `egui` leaves a gap after everything, and here the margins are all there is
+    ui.add_space(-ui.spacing().item_spacing.y);
     // The margins belong to the bar, so its neighbours keep their distance
     let rect = Rect::from_min_max(outer.min + vec2(left, top), outer.max - vec2(right, bottom));
     // The box first, the parts lie on it
