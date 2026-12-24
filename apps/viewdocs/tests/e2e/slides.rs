@@ -17,6 +17,8 @@ pub fn suites() -> Vec<Suite> {
 const NOTES_1: &str = "Open with the customer problem, then show the demo. Keep this slide under two minutes.";
 const NOTES_3: &str = "The chart shows the quarterly trend; mention the table first.";
 const BLACK: [u8; 3] = [0, 0, 0];
+/// Along the lower edge of every slide of the deck.
+const STRIPE: [u8; 3] = [68, 114, 196];
 
 fn slides(session: &mut Session<'_>) -> Result {
     // In the order of v1.0
@@ -424,16 +426,16 @@ fn show_time(session: &mut Session<'_>) {
             // 1. From the slide on screen
             app.press("F5")?;
             wait_show(app, "3 / 3")?;
-            // The lower edge of the bar lies below the slide, on black
+            // The lower edge of the bar lies on the blue stripe of the slide
             let [_, _, width, height] = bounds(&app.by_id("show-bar")?)?;
             let bar = |app: &mut App| app.pixel_at("show-bar", width / 2.0, height - 4.0);
             // 2. Awake, and then left alone
             app.move_mouse(400.0, 300.0)?;
             app.move_mouse(402.0, 302.0)?;
-            app.wait_until("the controls", LIMIT, |app| Ok(bar(app)? != BLACK))?;
-            app.wait_until("no controls", LIMIT, |app| Ok(bar(app)? == BLACK))?;
+            app.wait_until("the controls", LIMIT, |app| Ok(!near(bar(app)?, STRIPE, 6)))?;
+            app.wait_until("no controls", LIMIT, |app| Ok(near(bar(app)?, STRIPE, 6)))?;
             app.move_mouse(500.0, 400.0)?;
-            app.wait_until("the controls again", LIMIT, |app| Ok(bar(app)? != BLACK))?;
+            app.wait_until("the controls again", LIMIT, |app| Ok(!near(bar(app)?, STRIPE, 6)))?;
             // The wait is what is tested: longer than the time of any slide of this deck
             thread::sleep(Duration::from_millis(3500));
             check_eq(&app.text_of("show-count")?, &"3 / 3".to_owned(), "the number after a rest")?;
