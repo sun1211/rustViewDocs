@@ -15,7 +15,7 @@ use vd_viewer_model::tabs::pick_active_after_close;
 
 use crate::Private;
 use crate::jobs::{HandleState, Watch};
-use crate::opening::{begin, cancel_all};
+use crate::opening::{begin, cancel_all, tell_late};
 
 /// Where a document came from. The path never leaves this feature.
 #[derive(Clone)]
@@ -261,6 +261,8 @@ impl Command for Refreshed {
         if !is_stale && (old.count, &old.warnings, &old.late_warnings) == (count, &warnings, &late) {
             return Ok(());
         }
+        let (name, told) = (old.name.clone(), old.late_warnings.clone());
+        tell_late(ctx, &name, &told, &late);
         update(ctx, doc, |document| {
             (document.count, document.warnings, document.late_warnings) = (count, warnings, late);
             document.revision += u32::from(is_stale);

@@ -10,10 +10,11 @@ use vd_kernel::{CommandRequest, ReadView};
 use vd_platform::{Dialogs, PickRequest};
 use vd_ui_kit::Intents;
 use vd_ui_kit::widgets::{
-    EmptyState, EmptyStateEvent, ErrorStateEvent, Look, render_empty_state, render_error_state, render_skeleton,
+    EmptyState, EmptyStateEvent, ErrorStateEvent, Look, render_empty_state, render_error_state, render_loading_bar,
+    render_skeleton,
 };
 
-pub use tabs::{TabsVm, is_changed, render_changed_banner, render_tabs, tabs_vm};
+pub use tabs::{BannerVm, TabsVm, banner_vm, render_document_banner, render_tabs, tabs_vm};
 
 use crate::{Announce, DismissFailure, Open, OpenParams, OpenState, Retry};
 
@@ -62,11 +63,17 @@ pub enum HomeEvent {
     Failure(ErrorStateEvent),
 }
 
+/// The bar at the top, and a page that is still empty.
+fn render_opening(ui: &mut Ui, look: Look) {
+    render_loading_bar(ui, look, None);
+    render_skeleton(ui, look);
+}
+
 /// `over` is true while files are dragged over the window.
 pub fn render_home(ui: &mut Ui, look: Look, vm: &HomeVm, times: Times<'_>, over: bool, out: &mut Vec<HomeEvent>) {
     // Exactly one of the three
     match vm {
-        HomeVm::Opening => render_skeleton(ui, look),
+        HomeVm::Opening => render_opening(ui, look),
         HomeVm::Failed { error, can_retry } => render_failure(ui, look, error, *can_retry, out),
         HomeVm::Empty { recents } => render_empty(ui, look, recents, times, over, out),
     }
