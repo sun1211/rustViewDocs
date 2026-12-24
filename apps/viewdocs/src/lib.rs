@@ -43,6 +43,9 @@ pub fn run(args: Vec<String>) -> Result<(), Error> {
     // A running app opens the files instead. The smoke test is about this program and no other
     let launches = if smoke_exit { Some(Launches::default()) } else { Launches::of(&platform, &files) };
     let Some(launches) = launches else { return Ok(()) };
+    // Audio and video that a run left behind after a crash; the smoke test may run beside another one
+    let media = (!smoke_exit).then(|| platform.media.clone());
+    media.iter().for_each(|media| drop(media.clear()));
     let setup = app::Setup { launches, ..app::Setup::new(files, smoke_exit) };
     // Built when the window is there: the kernel wakes that window
     let create = move |cc: &eframe::CreationContext<'_>| -> Result<Box<dyn eframe::App>, Error> {
@@ -51,5 +54,8 @@ pub fn run(args: Vec<String>) -> Result<(), Error> {
         #[cfg(not(feature = "e2e"))]
         Ok(Box::new(app::assemble(&cc.egui_ctx, platform, setup)?.0))
     };
-    Ok(eframe::run_native("ViewDocs", vd_shell::window_options(), Box::new(create))?)
+    let result = eframe::run_native("ViewDocs", vd_shell::window_options(), Box::new(create));
+    // What a player still holds goes at the next start
+    media.iter().for_each(|media| drop(media.clear()));
+    Ok(result?)
 }

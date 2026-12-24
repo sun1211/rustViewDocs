@@ -2,13 +2,14 @@
 //! page or over it, what floats over both, and the status bar below. The page scrolls; what is around it never does.
 
 use eframe::egui::accesskit::Role;
-use eframe::egui::{Align2, Area, Context, Id, Order, Rect, Sense, Ui, UiBuilder, Vec2, pos2};
+use eframe::egui::{Align2, Area, Context, Id, Order, Rect, Sense, Ui, UiBuilder, Vec2, pos2, vec2};
 
 use super::css::Css;
 use super::draw::{announce, paint_box};
+use super::layout::{keep_size, known_size};
 use super::{
-    GoTo, GoToEvent, Look, Sidebar, SidebarContent, SidebarTab, StatusBar, TestId, render_go_to, render_page_indicator,
-    render_sidebar, render_status_bar, sidebar_width,
+    GoTo, GoToEvent, Look, NotesPanel, Sidebar, SidebarContent, SidebarTab, StatusBar, TestId, render_go_to,
+    render_notes, render_page_indicator, render_sidebar, render_status_bar, sidebar_width,
 };
 use crate::style::app::{GOTO_TOP, PAGE_INDICATOR_BOTTOM};
 use crate::style::{VD_DRAWERSCRIM, VD_POPOVER, VD_SHEETTABS, VD_STATUSBAR};
@@ -66,6 +67,20 @@ pub fn render_above_sheet_tabs<R, T>(
     // In reading order, so Tab goes from the cells to the tabs
     let shown = body(&mut child_in(ui, room.with_max_y(line)));
     (shown, tabs(&mut child_in(ui, room.with_min_y(line))))
+}
+
+/// `stage`, and the notes below it over the whole width. True when the heading of the notes was clicked.
+pub fn render_above_notes(ui: &mut Ui, look: Look, notes: &NotesPanel<'_>, stage: impl FnOnce(&mut Ui)) -> bool {
+    let room = ui.available_rect_before_wrap();
+    // The notes are as high as their text, which is known once they are drawn
+    let id = ui.scope_id().with("notes-height");
+    let line = (room.bottom() - known_size(ui, id).y).max(room.top());
+    stage(&mut child_in(ui, room.with_max_y(line)));
+    // In reading order, so Tab goes from the slide to its notes
+    let mut below = child_in(ui, room.with_min_y(line));
+    let toggled = render_notes(&mut below, look, notes);
+    keep_size(ui, id, vec2(0.0, below.min_rect().height()));
+    toggled
 }
 
 /// The thumbnails scroll their own list, the outline is as high as it is.

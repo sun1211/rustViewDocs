@@ -2,11 +2,12 @@
 //! are drawn. Each is wanted at exactly the pixels it covers on the screen, so nothing is resampled; one that is not
 //! wanted any more has scrolled away, and its rendering is to be cancelled.
 
-use eframe::egui::accesskit::Role;
+use eframe::egui::accesskit::{Node, Role};
 use eframe::egui::{
     CornerRadius, Id, Margin, Pos2, Rect, ScrollArea, Stroke, StrokeKind, TextureHandle, Ui, Vec2, pos2, vec2,
 };
 use vd_contracts::SizePt;
+use vd_kernel::i18n::t;
 use vd_paged_view::coordinates::plan_bitmap;
 use vd_viewer_model::virtual_list::{build_offsets, visible_items};
 
@@ -226,7 +227,7 @@ pub(crate) fn render_thumbnail(ui: &Ui, look: Look, item: &Item, texture: Option
     let active = item.current;
     let (test_id, role) = item.node;
     let response = control(ui, item.rect, &TestId::from(test_id), role, &item.noun.name(item.index), true);
-    describe(ui, response.id, |node| node.set_selected(active));
+    describe(ui, response.id, |node| describe_thumbnail(node, item));
     // The tint of the current one stays under the pointer
     let css = Css::new(&[&VD_THUMB]).when(response.hovered(), &VD_THUMB_HOVER).when(active, &VD_THUMB_IS_ACTIVE);
     paint_box(ui.painter(), item.rect, &css, look);
@@ -240,6 +241,14 @@ pub(crate) fn render_thumbnail(ui: &Ui, look: Look, item: &Item, texture: Option
     paint_text(ui.painter(), pos2(item.rect.center().x - label.size().x / 2.0, below), label);
     paint_focus_ring(ui, &response, &css, look);
     response.clicked()
+}
+
+fn describe_thumbnail(node: &mut Node, item: &Item) {
+    node.set_selected(item.current);
+    // What the crossed-out eye says
+    if item.hidden {
+        node.set_description(t("ui.sheet.hidden", &[]));
+    }
 }
 
 /// The white box, and the bitmap in it once it is there.

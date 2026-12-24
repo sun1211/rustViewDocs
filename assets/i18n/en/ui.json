@@ -112,6 +112,8 @@
   "ui.show.next": "Next",
   "ui.show.exit": "Exit",
   "ui.show.count": "{current} / {total}",
+  "ui.show.play-video": "Play video",
+  "ui.show.play-audio": "Play audio",
   "ui.show.end": "End of slide show. Click to exit.",
   "ui.show.no-slides": "This presentation has no slides to show.",
   "ui.slide-grid.label": "All slides",

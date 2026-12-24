@@ -459,7 +459,7 @@ fn the_banner_and_the_notes_answer_to_their_buttons() {
 fn the_show_bar_steps_and_leaves_at_the_lower_edge() {
     let mut h = harness(Vec::new(), |ui, out| {
         let stage = ui.ctx().content_rect();
-        out.extend(render_show_bar(ui, LIGHT, stage, 5, 30));
+        out.extend(render_show_bar(ui, LIGHT, stage, &ShowBar { page: 5, total: 30, is_shown: true }));
     });
     assert_eq!(label(&h, "show-count"), "5 / 30");
     // In the middle, a little above the edge

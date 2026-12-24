@@ -14,14 +14,15 @@ use vd_ui_kit::theme::ColorToken;
 use vd_ui_kit::thumbnails::{ThumbnailList, render_thumbnails};
 use vd_ui_kit::widgets::{
     Banner, Button, CellBar, Confirm, DocumentDetails, DocumentTab, DocumentTabs, EmptyState, FileChip, GoTo, GoToNoun,
-    IconButton, Look, NotesPanel, Pager, PagerNoun, Palette, SearchBar, SheetStats, SheetTabs, Sidebar, SidebarContent,
-    SidebarTab, SlideGrid, StatusBar, TestId, TopBar, Zoom, render_banner, render_button, render_cell_bar,
-    render_confirm, render_details_dialog, render_document_tabs, render_empty_state, render_engine_stopped,
-    render_error_state, render_file_chip, render_fit_dropdown, render_go_to, render_icon_button, render_loading_bar,
-    render_more_menu, render_notes, render_notifications, render_outline, render_outline_filter, render_page_indicator,
-    render_page_input, render_palette, render_password_dialog, render_search_bar, render_sheet_list, render_sheet_tabs,
-    render_shortcuts_dialog, render_show_bar, render_sidebar, render_sidebar_tabs, render_skeleton, render_slide_grid,
-    render_status_bar, render_top_bar, render_view_only_badge, render_warnings_dialog, render_zoom,
+    IconButton, Look, NotesPanel, Pager, PagerNoun, Palette, SearchBar, SheetStats, SheetTabs, ShowBar, Sidebar,
+    SidebarContent, SidebarTab, SlideGrid, StatusBar, TestId, TopBar, Zoom, render_banner, render_button,
+    render_cell_bar, render_confirm, render_details_dialog, render_document_tabs, render_empty_state,
+    render_engine_stopped, render_error_state, render_file_chip, render_fit_dropdown, render_go_to, render_icon_button,
+    render_loading_bar, render_more_menu, render_notes, render_notifications, render_outline, render_outline_filter,
+    render_page_indicator, render_page_input, render_palette, render_password_dialog, render_search_bar,
+    render_sheet_list, render_sheet_tabs, render_shortcuts_dialog, render_show_bar, render_sidebar,
+    render_sidebar_tabs, render_skeleton, render_slide_grid, render_status_bar, render_top_bar, render_view_only_badge,
+    render_warnings_dialog, render_zoom,
 };
 use vd_viewer_model::fit::FitMode;
 use vd_viewer_model::more_items::{MoreAction, MoreItem};
@@ -521,7 +522,7 @@ fn palette(ui: &mut Ui, look: Look) {
 fn show_bar(ui: &mut Ui, look: Look) {
     let stage: Rect = ui.ctx().content_rect();
     ui.painter().rect_filled(stage, 0.0, ColorToken::Stage.color32(look.theme));
-    render_show_bar(ui, look, stage, 5, 30);
+    render_show_bar(ui, look, stage, &ShowBar { page: 5, total: 30, is_shown: true });
 }
 
 /// Slides of the usual shape.

@@ -8,10 +8,11 @@ use vd_contracts::{
     SlideInfo,
 };
 use vd_kernel::{
-    Command, CommandError, CommandMeta, CommandRequest, Ctx, InstallError, Installer, JobEnv, JobKey, JobSpec, Pool,
+    Command, CommandError, CommandMeta, CommandRequest, Ctx, Effect, InstallError, Installer, JobEnv, JobKey, JobSpec,
+    MediaCopy, Pool,
 };
 
-use crate::internal;
+use crate::{Show, internal};
 
 /// The audio and video of one slide. Their bytes stay in the app.
 #[derive(Clone, Debug, PartialEq)]
@@ -122,13 +123,12 @@ impl Command for Media {
 
     fn run(ctx: &mut Ctx<'_>, MediaParams { doc, slide }: MediaParams) -> Result<(), CommandError> {
         let handle = handle(ctx, doc)?;
-        let slides = ctx.document_mut::<Slides>(doc)?;
         // Asked again for the same slide
-        if slides.media.as_ref().is_some_and(|media| media.slide == slide) {
+        if ctx.document_mut::<Slides>(doc)?.media.as_ref().is_some_and(|media| media.slide == slide) {
             return Ok(());
         }
         // The players of the slide before go at once, and its bytes with them
-        slides.media = None;
+        drop_media(ctx, doc)?;
         let run = move |_: &JobEnv<'_>| {
             let items = match &*handle.lock() {
                 EngineDocument::Slides(slides) => slides.media(slide),
@@ -171,6 +171,48 @@ impl Command for MediaRead {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayParams {
+    pub doc: DocId,
+    pub slide: u32,
+    /// The place in the media of the slide.
+    pub item: usize,
+}
+
+/// Plays audio or video of the slide on screen in the player of the system (README D9).
+pub struct Play;
+
+impl Command for Play {
+    const ID: &'static str = "show.play";
+    type Params = PlayParams;
+    type Output = ();
+
+    fn run(ctx: &mut Ctx<'_>, PlayParams { doc, slide, item }: PlayParams) -> Result<(), CommandError> {
+        let media = ctx.document_mut::<Slides>(doc)?.media.clone();
+        // The slide has changed since the button was drawn
+        let Some(media) = media.filter(|media| media.slide == slide) else { return Ok(()) };
+        let missing = || EngineError::NotFound { what: "media".into() };
+        let item = media.items.get(item).ok_or_else(missing)?;
+        // From now on every change of the slide clears
+        ctx.slice_mut::<Show>()?.has_played = true;
+        ctx.effect(Effect::PlayMedia(MediaCopy { mime: item.mime.clone(), bytes: item.bytes.clone() }));
+        Ok(())
+    }
+}
+
+/// Forgets the audio and video of a slide, and deletes the copies that a player was given.
+pub(crate) fn drop_media(ctx: &mut Ctx<'_>, doc: DocId) -> Result<(), CommandError> {
+    // Gone already with a closed document
+    if let Ok(slides) = ctx.document_mut::<Slides>(doc) {
+        slides.media = None;
+    }
+    // Asked for again after the first one was played: a player may still hold a copy, which then goes the next time
+    if ctx.slice::<Show>()?.has_played {
+        ctx.effect(Effect::ClearMedia);
+    }
+    Ok(())
+}
+
 pub(crate) fn install(installer: &mut Installer) -> Result<(), InstallError> {
     installer.document_slice(Slides::default())?;
     // Read by themselves, and asked for by the UI
@@ -178,6 +220,7 @@ pub(crate) fn install(installer: &mut Installer) -> Result<(), InstallError> {
     installer.command::<InfosRead>()?;
     installer.command::<Media>()?;
     installer.command::<MediaRead>()?;
+    installer.command::<Play>()?;
     // Only presentations have slides
     installer.on(|view, event: &DocumentOpened, out| {
         let document = view.slice::<OpenDocuments>().and_then(|documents| documents.get(event.doc).cloned());

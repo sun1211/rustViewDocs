@@ -3849,6 +3849,8 @@ dependencies = [
 name = "vd-feature-slide-show"
 version = "2.0.0"
 dependencies = [
+ "eframe",
+ "egui_kittest",
  "serde",
  "serde_json",
  "vd-contracts",
@@ -3861,8 +3863,10 @@ dependencies = [
  "vd-feature-view",
  "vd-formats",
  "vd-kernel",
+ "vd-paged-view",
  "vd-platform",
  "vd-test-support",
+ "vd-ui-kit",
  "vd-viewer-model",
 ]
 
