@@ -5,8 +5,8 @@ use eframe::egui::{Color32, Pos2, Rect};
 
 use super::{Decl, Font, Len, Line, LineStyle, Paint, Rule};
 use crate::theme::{
-    ColorToken, RADIUS_LG, RADIUS_PILL, RADIUS_SM, RADIUS_XL, Rgba, SHADOW_MODAL, SHADOW_PAGE, STATUSBAR_H, Z_POPOVER,
-    Z_TOAST,
+    ColorToken, RADIUS_LG, RADIUS_MD, RADIUS_PILL, RADIUS_SM, RADIUS_XL, Rgba, SHADOW_MODAL, SHADOW_PAGE,
+    SHADOW_POPOVER, STATUSBAR_H, Z_POPOVER, Z_TOAST,
 };
 
 /// A hairline, the edge of most boxes.
@@ -475,6 +475,21 @@ pub const VD_PALETTE_FOOT: Rule = Rule {
 pub const VD_PALETTE_STATUS: Rule =
     Rule { selector: ".vd-palette__status", decls: &[Decl::Color(Paint::Token(ColorToken::Text))] };
 
+/// `.vd-sheetnote`: the comment of a cell, next to the pointer.
+pub const VD_SHEETNOTE: Rule = Rule {
+    selector: ".vd-sheetnote",
+    decls: &[
+        Decl::MaxWidth(Len::Px(260.0)),
+        Decl::Padding([8.0, 12.0, 8.0, 12.0]),
+        // The colours of a tooltip
+        Decl::Background(Paint::Token(ColorToken::Tooltip)),
+        Decl::Color(Paint::Token(ColorToken::OnTooltip)),
+        Decl::Radius([RADIUS_MD, RADIUS_MD, RADIUS_MD, RADIUS_MD]),
+        Decl::Shadow(SHADOW_POPOVER),
+        Decl::Font(sans(400, 12.0, 16.0)),
+    ],
+};
+
 // Sizes that `$SRC` writes in the components instead of the stylesheet
 /// Width of a thumbnail picture (`thumbnail-list.tsx`): a page, and a slide, which fills its column.
 pub const THUMB_PAGE_WIDTH: f32 = 120.0;
@@ -555,3 +570,38 @@ pub const WINDOW_SIZE: [f32; 2] = [1280.0, 860.0];
 pub const WINDOW_MIN_SIZE: [f32; 2] = [480.0, 360.0];
 /// A search hit is shown this part of the viewport below its top (`$SRC` `scrollTargetFor`).
 pub const THIRDS: f64 = 3.0;
+/// The grid (`sheet-painter.ts`), in CSS px at a zoom of 100 %: text stands so far from the sides of its cell, and so far from
+/// its upper or lower edge when it is aligned there.
+pub const CELL_TEXT_INSET: f64 = 3.0;
+pub const CELL_TEXT_EDGE: f64 = 10.0;
+/// What the width of a cell must have beyond its text.
+pub const CELL_TEXT_ROOM: f64 = 4.0;
+/// One step of indentation, and the line height of wrapped text.
+pub const CELL_INDENT: f64 = 8.0;
+pub const CELL_LINE: f64 = 15.0;
+/// A cell without a style has this size in points, and a point has so many CSS px.
+pub const CELL_FONT_PT: f64 = 11.0;
+pub const CELL_PX_PER_PT: f64 = 96.0 / 72.0;
+/// An underline stands so far below the middle of its text.
+pub const CELL_UNDERLINE: f64 = 7.0;
+/// Nothing is narrower than this: a length that comes out as nothing would vanish or divide by zero.
+pub const LEAST_LENGTH: f64 = 1.0;
+/// The borders of cells: hair and thin lines, and the thick, double and medium ones.
+pub const BORDER_THIN: f64 = 1.0;
+pub const BORDER_THICK: f64 = 2.0;
+/// Data bars: their distance from the edges of the cell and their opacity.
+pub const DATA_BAR_INSET: f64 = 2.0;
+pub const DATA_BAR_OPACITY: f32 = 0.45;
+/// Sparklines: their distance from the edges, the width of the line, and the gap between two columns.
+pub const SPARKLINE_INSET: f64 = 3.0;
+pub const SPARKLINE_WIDTH: f64 = 1.5;
+pub const SPARKLINE_GAP: f64 = 2.0;
+/// The wash over the selected cells, and the outline of the active one.
+pub const SELECTION_OPACITY: f32 = 0.14;
+pub const ACTIVE_OUTLINE: f64 = 2.0;
+/// Letters and numbers of the headings.
+pub const HEADING_FONT: f64 = 12.0;
+/// Page Up and Page Down leave so many rows of the page before in view.
+pub const PAGE_KEEP_ROWS: f64 = 2.0;
+/// The note of a cell stands so far right of the pointer and below it.
+pub const NOTE_OFFSET: f32 = 12.0;

@@ -145,9 +145,14 @@ impl Tiles {
 
     /// The cells of a range that are read, as far as the sheet is used. The caller limits the range.
     pub(crate) fn cells(&self, doc: DocId, sheet: u32, range: &CellRange) -> Vec<CellView> {
+        self.cells_in(doc, sheet, *range).cloned().collect()
+    }
+
+    /// The same without copies, for drawing.
+    pub fn cells_in(&self, doc: DocId, sheet: u32, range: CellRange) -> impl Iterator<Item = &CellView> {
         // Tile by tile: a column of a whole sheet has few tiles and many cells
-        let tiles = tiles_of(doc, sheet, *range).filter_map(|place| self.cache.peek(&place.key()));
-        tiles.flat_map(|tile| &tile.0).filter(|cell| range_contains(range, cell.row, cell.col)).cloned().collect()
+        let tiles = tiles_of(doc, sheet, range).filter_map(|place| self.cache.peek(&place.key()));
+        tiles.flat_map(|tile| &tile.0).filter(move |cell| range_contains(&range, cell.row, cell.col))
     }
 
     /// How many tiles are kept.

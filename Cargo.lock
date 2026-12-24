@@ -3822,6 +3822,8 @@ dependencies = [
 name = "vd-feature-sheet"
 version = "2.0.0"
 dependencies = [
+ "eframe",
+ "egui_kittest",
  "serde",
  "serde_json",
  "vd-contracts",
@@ -3839,6 +3841,8 @@ dependencies = [
  "vd-kernel",
  "vd-platform",
  "vd-test-support",
+ "vd-ui-kit",
+ "vd-viewer-model",
 ]
 
 [[package]]

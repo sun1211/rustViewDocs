@@ -66,6 +66,7 @@ fn wanted(data: &SheetData, looked: &Looked) -> Vec<(SheetPicture, f64)> {
     let x1 = metrics.col_x(body.last_col.saturating_add(1)) + MARGIN;
     let y1 = metrics.row_y(body.last_row.saturating_add(1)) + MARGIN;
     let is_near = |rect: &RectCss| rect.x < x1 && rect.x + rect.w > x0 && rect.y < y1 && rect.y + rect.h > y0;
+    // Each in the scale of the screen, or as large as it may be
     objects(data).filter(|(_, rect)| is_near(rect)).map(|(at, rect)| (at, scale_for(rect, looked.scale))).collect()
 }
 

@@ -9,6 +9,8 @@
 mod commands;
 mod pictures;
 mod tiles;
+#[cfg(feature = "ui")]
+pub mod ui;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

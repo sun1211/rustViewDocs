@@ -27,7 +27,7 @@ vd-feature-render = { path = "../../features/domain/render", features = ["ui"] }
 vd-feature-search = { path = "../../features/domain/search" }
 vd-feature-selection = { path = "../../features/domain/selection", features = ["ui"] }
 vd-feature-settings = { path = "../../features/core/settings" }
-vd-feature-sheet = { path = "../../features/domain/sheet" }
+vd-feature-sheet = { path = "../../features/domain/sheet", features = ["ui"] }
 vd-feature-slide-show = { path = "../../features/domain/slide-show" }
 vd-feature-view = { path = "../../features/domain/view", features = ["ui"] }
 vd-formats = { path = "../../libs/formats" }

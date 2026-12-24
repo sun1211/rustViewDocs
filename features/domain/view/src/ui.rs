@@ -17,7 +17,7 @@ use vd_ui_kit::paged_list::{
 };
 use vd_ui_kit::widgets::Look;
 
-pub use chrome::{ChromeVm, PagedUi, ScreenEvent, answer, chrome_vm, event_of_key, render_document_screen};
+pub use chrome::{ChromeVm, PagedUi, ScreenEvent, answer, choose, chrome_vm, event_of_key, render_document_screen};
 
 use crate::look::Screen;
 use crate::{Scroll, View, Viewport, ViewportParams, Zoom, ZoomChange, ZoomParams};

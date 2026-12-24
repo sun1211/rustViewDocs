@@ -46,6 +46,7 @@ impl SheetDrawing {
         scale: f64,
         cancel: &CancelToken,
     ) -> Result<Bitmap, EngineError> {
+        // The number comes from the app process
         let missing = || EngineError::Validation { field: "picture".into() };
         let at = |index: u32| usize::try_from(index).unwrap_or(usize::MAX);
         // A picture is a drawing with one item
@@ -61,6 +62,7 @@ impl SheetDrawing {
     }
 
     fn rasterise(&self, drawing: &Drawing, scale: f64, cancel: &CancelToken) -> Result<Bitmap, EngineError> {
+        // The number of an item is where its state is found
         let items = (0u32..).zip(&drawing.items).map(|(index, item)| scene_item(index, item)).collect();
         let background = Some(TRANSPARENT.to_owned());
         let scene = Scene { width: drawing.width, height: drawing.height, background, items };
@@ -87,6 +89,7 @@ fn whole(image: &SheetImage) -> Drawing {
 
 /// The item for the rasteriser, which finds its state by `index`.
 fn scene_item(index: u32, item: &DrawItem) -> SceneItem {
+    // The same shapes as on a page
     let mut scene = SceneItem::from(item);
     scene.shape = Some(index);
     // The rasteriser keeps pictures upright, but it can flip them
