@@ -19,6 +19,7 @@ use vd_platform::fake::FakePlatform;
 use vd_shell::{Root, Shell, ShellParts, waker, window_options};
 use vd_test_support::kernel::FakeEngine;
 use vd_ui_kit::Intents;
+use vd_ui_kit::theme::Breakpoint;
 use vd_ui_kit::widgets::Look;
 use vd_viewer_model::view_settings::DEFAULT_VIEW_SETTINGS;
 
@@ -129,7 +130,7 @@ struct Script {
 struct Screen(Arc<Mutex<Script>>);
 
 impl Root for Screen {
-    fn render_root(&mut self, _ui: &mut Ui, look: Look, view: &ReadView, out: &mut Intents) {
+    fn render_root(&mut self, _ui: &mut Ui, look: Look, _size: Breakpoint, view: &ReadView, out: &mut Intents) {
         let mut script = self.0.lock().unwrap();
         // What is on the screen is what the state holds
         let texts = view.slice::<Ran>().unwrap().0.iter().map(|(text, _)| text.clone()).collect();
@@ -152,11 +153,11 @@ struct App {
 impl App {
     fn new(when_ready: Vec<CommandRequest>) -> Self {
         let (send, waiting) = channel();
-        when_ready.into_iter().for_each(|request| send.send(request).unwrap());
+        when_ready.into_iter().for_each(|request| send.send((request, Origin::Launch)).unwrap());
         Self::with_launches(waiting)
     }
 
-    fn with_launches(when_ready: Receiver<CommandRequest>) -> Self {
+    fn with_launches(when_ready: Receiver<(CommandRequest, Origin)>) -> Self {
         let (platform, script) = (FakePlatform::default(), Arc::new(Mutex::new(Script::default())));
         let (services, screen) = (platform.platform(), Screen(script.clone()));
         let mut inbox = None;
@@ -171,7 +172,7 @@ impl App {
             })
             .unwrap();
             inbox = Some(kernel.inbox());
-            Shell::new(&cc.egui_ctx, ShellParts { kernel, clock: services.clock.clone(), root: screen, when_ready })
+            Shell::new(&cc.egui_ctx, ShellParts { kernel, platform: services, root: screen, when_ready })
         });
         // The first frames settle the layout
         let mut app = Self { window, inbox: inbox.unwrap(), platform, script };
@@ -305,14 +306,14 @@ fn files_of_a_later_launch_open_in_the_running_app() {
     let (send, waiting) = channel();
     let mut app = App::with_launches(waiting);
     // One comes before the engine is ready, and one long after
-    send.send(note("early.docx")).unwrap();
+    send.send((note("early.docx"), Origin::Launch)).unwrap();
     app.window.step();
     assert_eq!(app.ran(), []);
     app.post(CommandRequest::of::<Ready>(()));
     app.window.step();
-    send.send(note("late.docx")).unwrap();
+    send.send((note("late.docx"), Origin::SecondInstance)).unwrap();
     app.window.step();
-    let expected = [("early.docx".to_owned(), Origin::Launch), ("late.docx".to_owned(), Origin::Launch)];
+    let expected = [("early.docx".to_owned(), Origin::Launch), ("late.docx".to_owned(), Origin::SecondInstance)];
     assert_eq!(app.ran(), expected);
     // What it changed is drawn, and then the app sleeps
     app.rest();

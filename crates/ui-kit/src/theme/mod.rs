@@ -1,8 +1,10 @@
 //! Design tokens (port of `$SRC` `packages/tokens/src/index.ts`, values from the design file's `tokens-json`).
 //! This module and `style` are the only places of the UI that hold a colour or a size literal (`cargo xtask ui-rule`).
 
+mod breakpoint;
 mod tokens;
 
+pub use breakpoint::Breakpoint;
 use eframe::egui::Color32;
 pub use tokens::*;
 pub use vd_contracts::{AppTheme, PaperTheme};

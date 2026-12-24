@@ -117,12 +117,11 @@ pub(crate) fn assemble(ctx: &Context, platform: Platform, setup: Setup) -> Resul
     let (open, when_ready) = channel();
     if let Some(request) = open_files(setup.files) {
         // The other end is held here, so this cannot fail
-        open.send(request).ok();
+        open.send((request, Origin::Launch)).ok();
     }
     setup.launches.report_to(ctx, open);
-    let clock = platform.clock.clone();
-    let root = Screen::new(platform, setup.smoke_exit);
-    Ok((Shell::new(ctx, ShellParts { kernel, clock, root, when_ready }), engine))
+    let root = Screen::new(platform.clone(), setup.smoke_exit);
+    Ok((Shell::new(ctx, ShellParts { kernel, platform, root, when_ready }), engine))
 }
 
 /// The command that opens `paths`.

@@ -3965,6 +3965,12 @@ dependencies = [
  "egui_kittest",
  "serde_json",
  "vd-contracts",
+ "vd-feature-documents",
+ "vd-feature-interaction",
+ "vd-feature-notifications",
+ "vd-feature-recents",
+ "vd-feature-settings",
+ "vd-formats",
  "vd-kernel",
  "vd-platform",
  "vd-test-support",
@@ -4081,6 +4087,7 @@ dependencies = [
  "vd-shell",
  "vd-test-support",
  "vd-ui-kit",
+ "vd-viewer-model",
  "xtask",
 ]
 

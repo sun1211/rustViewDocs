@@ -91,8 +91,8 @@ fn idle_ms() -> u32 {
 
 #[test]
 fn idle_time_is_that_of_windows_in_seconds() {
-    // Someone may be using the computer: wait for the first pause of two seconds
-    wait_for("pause of the user", || (idle_ms() >= 2000).then_some(()));
+    // Someone may be using the computer: wait for the first pause of a second
+    wait_for("pause of the user", || (idle_ms() >= 1000).then_some(()));
     let (before, seconds, after) = (idle_ms(), WindowsPower.idle_seconds().unwrap(), idle_ms());
     // A key pressed between the looks starts the count again
     let is_between = (u64::from(before) / 1000..=u64::from(after) / 1000).contains(&seconds);

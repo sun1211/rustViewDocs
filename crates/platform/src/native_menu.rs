@@ -28,6 +28,6 @@ pub struct MenuModel {
 pub type MenuListener = Box<dyn Fn(String) + Send + Sync>;
 
 pub trait NativeMenu: Send + Sync {
-    /// Shows `menu` as the menu bar, replacing the one before.
+    /// Shows `menu` as the menu bar, replacing the one before. Without menus the window has no bar at all.
     fn install(&self, menu: &MenuModel, on_click: MenuListener) -> Result<()>;
 }

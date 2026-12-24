@@ -149,7 +149,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Start the app. 2) Look for recent files. 3) Click Open file. 4) Wait for the page.
 - **Purpose:** The way through every layer: window, command, platform, engine process, picture, window.
 - **Expected output:** There are no recent files. The page of `Notes.txt` shows and the home screen is gone.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 #### remembers the file and opens it again from the list
 
@@ -158,7 +158,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Read `settings.json`. 2) Quit and start again. 3) Click the file in the list of recent files.
 - **Purpose:** What is kept between two runs, and that it holds nothing private.
 - **Expected output:** The one entry has a name, a source id, a kind and a time; the path is nowhere but in the source id, and no text of the file is there. The list has one entry, and a click shows the page again.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 #### shows the page with the pixels of v1.0
 
@@ -167,7 +167,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Set 1.5 pixels per point and a zoom of 100 %, which is the scale of the oracle picture. 2) Wait for rest. 3) Take a picture of the window and cut the page out.
 - **Purpose:** What the engine draws reaches the screen unchanged: not stretched, not shifted, in the right colours.
 - **Expected output:** All of the page that is in the window has the pixels of the oracle, within the bar of the engine tests.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 ## The cases of v1.0
 

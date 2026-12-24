@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Context, Ui, ViewportCommand};
+use eframe::egui::{Context, Rect, Ui, ViewportCommand};
 use vd_contracts::{EngineStatus, OpenDocuments};
 use vd_feature_render::Pictures;
 use vd_test_support::corpus::manifest;
@@ -29,6 +29,8 @@ struct Seen {
     unasked: Vec<Instant>,
     /// The time of the last frame with input.
     asked: Option<Instant>,
+    /// Where the window is, in points.
+    place: Option<Rect>,
     is_ready: bool,
     pictures: usize,
 }
@@ -49,7 +51,10 @@ impl eframe::App for Watched {
         let mut seen = self.seen.lock().unwrap();
         // Noted after the frame, so the state is the one that was drawn
         seen.all.push(Instant::now());
-        if ui.input(|input| !input.events.is_empty()) {
+        // Someone who drags the window causes frames too, but `egui` has no event for that
+        let place = ui.input(|input| input.viewport().outer_rect);
+        let is_moved = place != std::mem::replace(&mut seen.place, place);
+        if is_moved || ui.input(|input| !input.events.is_empty()) {
             seen.asked = Some(Instant::now());
         }
         // `egui` answers an input with a few frames, such as the focus it gets when the window of the other test closes

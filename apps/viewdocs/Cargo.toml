@@ -36,6 +36,7 @@ vd-kernel = { path = "../../crates/kernel" }
 vd-platform = { path = "../../crates/platform" }
 vd-shell = { path = "../../crates/shell" }
 vd-ui-kit = { path = "../../crates/ui-kit" }
+vd-viewer-model = { path = "../../libs/viewer-model" }
 
 [lints]
 workspace = true

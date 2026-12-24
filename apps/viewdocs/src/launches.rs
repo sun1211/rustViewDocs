@@ -4,6 +4,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use eframe::egui::{Context, ViewportCommand};
+use vd_contracts::Origin;
 use vd_kernel::CommandRequest;
 use vd_platform::{ArgsListener, InstanceRole, LogLevel, Platform};
 
@@ -22,7 +23,7 @@ pub struct Launches(Arc<Mutex<State>>);
 struct State {
     /// The files of launches before the window was there.
     waiting: Vec<Vec<String>>,
-    window: Option<(Context, Sender<CommandRequest>)>,
+    window: Option<(Context, Sender<(CommandRequest, Origin)>)>,
 }
 
 impl Launches {
@@ -47,7 +48,7 @@ impl Launches {
     }
 
     /// From now on files go to `open`, and the window of `ctx` comes to the front.
-    pub(crate) fn report_to(&self, ctx: &Context, open: Sender<CommandRequest>) {
+    pub(crate) fn report_to(&self, ctx: &Context, open: Sender<(CommandRequest, Origin)>) {
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         // First what came before the window was there, in its order
         for files in std::mem::take(&mut state.waiting) {
@@ -66,10 +67,10 @@ impl Launches {
     }
 }
 
-fn show(ctx: &Context, open: &Sender<CommandRequest>, files: Vec<String>) {
+fn show(ctx: &Context, open: &Sender<(CommandRequest, Origin)>, files: Vec<String>) {
     // A closed channel means that the window is closing
     open_files(files).into_iter().for_each(|request| {
-        open.send(request).ok();
+        open.send((request, Origin::SecondInstance)).ok();
     });
     ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
     // Also wakes the app, which then takes the files
