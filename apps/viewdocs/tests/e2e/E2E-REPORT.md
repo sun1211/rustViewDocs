@@ -5,8 +5,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 97 (97 pass, 0 fail)
-- v1.0 cases: 185 (80 ported, 105 not ported)
+- Cases in this app: 110 (110 pass, 0 fail)
+- v1.0 cases: 185 (93 ported, 92 not ported)
 
 ## Test cases
 
@@ -345,6 +345,125 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Open it. 2) Go to A199990. 3) Scroll up thirty times by 40,000 px, frame by frame.
 - **Purpose:** Only the cells in view cost anything.
 - **Expected output:** Open in 12 s, the jump in 3 s, no step over 120 ms, and no picture asked of the engine meanwhile.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+### `04-slides`
+
+#### [F-DESK-65] opens a presentation: slide thumbnails (hidden one marked), a slide fitted to the window, Present, collapsed notes
+
+- **Spec:** `04-slides`
+- **Input:** `Pitch deck.pptx`: three slides, the second is hidden.
+- **Flow:** 1) Open it. 2) Look at the thumbnails, the bars and the notes.
+- **Purpose:** A presentation is read slide by slide, with what the show leaves out marked.
+- **Expected output:** Three thumbnails, only the second marked; "Slide 1 of 3", "/ 3", Fit page; one slide; Present and no Full screen; no tabs; notes closed.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-66] slides can be navigated with the pager, thumbnails and keys, including the hidden one
+
+- **Spec:** `04-slides`
+- **Input:** The deck of three slides.
+- **Flow:** 1) Next, the third thumbnail, previous. 2) Home, arrows, Page keys and End. 3) Type 1 in the box. 4) Go to 3.
+- **Purpose:** Every way through a document works for slides, also to the hidden one.
+- **Expected output:** Slides 2, 3, 2; then as each key says, and no further than the ends; 1; 3. The placeholder is "Slide number".
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-67] speaker notes: collapsed by default, toggled with N and the More menu, per slide, read-only
+
+- **Spec:** `04-slides`
+- **Input:** The deck: slides 1 and 3 have notes, slide 2 has none.
+- **Flow:** 1) Press N. 2) Go to slides 2 and 3. 3) Close with the heading, open with More, close with N.
+- **Purpose:** The words of the speaker belong to their slide, and nobody can change them.
+- **Expected output:** The notes of each slide, "No notes for this slide." on the second; no field to type in; all three ways work.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-68] the slide grid (G) shows every slide, marks the current one, and picking a slide returns to it; Esc and More work too
+
+- **Spec:** `04-slides`
+- **Input:** The deck, at slide 1.
+- **Flow:** 1) Press G and choose the third slide. 2) G, then Escape. 3) The same switch in More, and choose the first.
+- **Purpose:** All slides at a glance, and one click to any of them.
+- **Expected output:** Three slides, the first selected; slide 3; still slide 3; slide 1.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-69] search finds text on slides (including the hidden one), marks it, and moves to its slide
+
+- **Spec:** `04-slides`
+- **Input:** Words of slide 1, of the hidden slide 2 and of a table on slide 3.
+- **Flow:** Search "Welcome", "Hidden", "r1c1" and "zzzz", then press Escape.
+- **Purpose:** A word is found wherever it stands in the deck.
+- **Expected output:** "1 of 1" three times, with a mark, at slides 1, 2 and 3; "No results"; no marks after Escape.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-70] zoom and fit: the slide starts fitted to the page, zooming in lets it scroll, fit page restores it
+
+- **Spec:** `04-slides`
+- **Input:** Slide 1.
+- **Flow:** 1) Zoom in three times and turn the wheel. 2) Ctrl+2. 3) Fit width from the list, and Ctrl+2.
+- **Purpose:** Small print can be read, and the whole slide is one key away.
+- **Expected output:** A larger zoom and a slide that moves; the zoom of the start; "Fit width", then "Fit page".
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-71] a hyperlink on a slide asks before opening, like any external link
+
+- **Spec:** `04-slides`
+- **Input:** A link with a web address on slide 1.
+- **Flow:** Click it, read the question, and cancel.
+- **Purpose:** A deck cannot send anybody to an address unseen.
+- **Expected output:** The question shows the address of the link; nothing is opened after Cancel.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-72] Present starts a full-window show with the slide drawn by the engine and asks the window for full screen
+
+- **Spec:** `04-slides`
+- **Input:** The deck at slide 1; the window only writes down what it is asked.
+- **Flow:** 1) Click Present. 2) Look at the window. 3) Click Exit.
+- **Purpose:** The audience sees the slide and nothing else.
+- **Expected output:** "1 / 3"; the show covers the window, black around a drawn slide; full screen, and back after Exit.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-73] in the show, click steps stay on the slide, hidden slides are skipped, and the show ends after the last slide
+
+- **Spec:** `04-slides`
+- **Input:** Slide 1 has two animations that wait for a click; slide 2 is hidden.
+- **Flow:** 1) Present, and Right three times. 2) Left, End, Home. 3) End, then Right.
+- **Purpose:** The show runs as its author has made it.
+- **Expected output:** Two clicks on slide 1, then slide 3; 1, 3, 1; after slide 3 the deck is back.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-74] every advance and retreat key works in the show, a click on the stage advances, and Escape leaves
+
+- **Spec:** `04-slides`
+- **Input:** The show, from slide 3.
+- **Flow:** 1) Each key that goes back. 2) The buttons. 3) Space, Enter, Page Down. 4) Three clicks on the stage. 5) Escape.
+- **Purpose:** Any remote control and any habit works.
+- **Expected output:** Every key back leaves slide 3; the buttons, the keys and the clicks go from 1 to 3; Escape ends the show.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-75] the show starts from the current slide, F5 starts it too, and the controls fade after a pause and return on movement
+
+- **Spec:** `04-slides`
+- **Input:** Slide 3, which has no advance time.
+- **Flow:** 1) Type 3, press F5. 2) Move the pointer, then rest it. 3) Move it again, and wait 3.5 s.
+- **Purpose:** The show begins where the speaker is, and nothing lies over the slide while they speak.
+- **Expected output:** "3 / 3"; the bar is there, gone after about 2.5 s, and there again; the show does not move on by itself.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-76] a slide with a stored advance time moves on by itself after its animations
+
+- **Spec:** `04-slides`
+- **Input:** Slide 1: two animations, then "after 3 seconds".
+- **Flow:** 1) F5 at slide 1. 2) Two clicks with the right arrow, and wait.
+- **Purpose:** A show that its author has timed needs no hand.
+- **Expected output:** The show goes to slide 3 without another key.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-77] the properties dialog counts slides and the sidebar toggles with F4
+
+- **Spec:** `04-slides`
+- **Input:** The deck.
+- **Flow:** 1) Click the name of the file, then Escape. 2) F4 twice.
+- **Purpose:** The facts of a deck are those of slides.
+- **Expected output:** "Slides", "3" and "PPTX"; the thumbnails go and come back.
 - **Latest result:** pass, 2026-12-24 (windows).
 
 ### `10-pdf`
@@ -959,19 +1078,19 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 54 | 03-sheet | [F-DESK-59] charts, pictures, merged cells and conditional formats are drawn; a sheet can switch its own gridlines off | pass, 2026-12-24 (windows) |
 | 55 | 03-sheet | [F-DESK-60] a sheet of 200,000 rows opens quickly, jumps anywhere, and scrolls without long frames | pass, 2026-12-24 (windows) |
 | 56 | 03-sheet | [F-DESK-195] the formula bar keeps long text whole: it scrolls and selects from the keyboard, copies the selection, and opens to show every line | pass, 2026-12-24 (windows) |
-| 57 | 04-slides | [F-DESK-65] opens a presentation: slide thumbnails (hidden one marked), a slide fitted to the window, Present, collapsed notes | not ported (P6-06) |
-| 58 | 04-slides | [F-DESK-66] slides can be navigated with the pager, thumbnails and keys, including the hidden one | not ported (P6-06) |
-| 59 | 04-slides | [F-DESK-67] speaker notes: collapsed by default, toggled with N and the More menu, per slide, read-only | not ported (P6-06) |
-| 60 | 04-slides | [F-DESK-68] the slide grid (G) shows every slide, marks the current one, and picking a slide returns to it; Esc and More work too | not ported (P6-06) |
-| 61 | 04-slides | [F-DESK-69] search finds text on slides (including the hidden one), marks it, and moves to its slide | not ported (P6-06) |
-| 62 | 04-slides | [F-DESK-70] zoom and fit: the slide starts fitted to the page, zooming in lets it scroll, fit page restores it | not ported (P6-06) |
-| 63 | 04-slides | [F-DESK-71] a hyperlink on a slide asks before opening, like any external link | not ported (P6-06) |
-| 64 | 04-slides | [F-DESK-72] Present starts a full-window show with the slide drawn by the engine and asks the window for full screen | not ported (P6-06) |
-| 65 | 04-slides | [F-DESK-73] in the show, click steps stay on the slide, hidden slides are skipped, and the show ends after the last slide | not ported (P6-06) |
-| 66 | 04-slides | [F-DESK-74] every advance and retreat key works in the show, a click on the stage advances, and Escape leaves | not ported (P6-06) |
-| 67 | 04-slides | [F-DESK-75] the show starts from the current slide, F5 starts it too, and the controls fade after a pause and return on movement | not ported (P6-06) |
-| 68 | 04-slides | [F-DESK-76] a slide with a stored advance time moves on by itself after its animations | not ported (P6-06) |
-| 69 | 04-slides | [F-DESK-77] the properties dialog counts slides and the sidebar toggles with F4 | not ported (P6-06) |
+| 57 | 04-slides | [F-DESK-65] opens a presentation: slide thumbnails (hidden one marked), a slide fitted to the window, Present, collapsed notes | pass, 2026-12-24 (windows) |
+| 58 | 04-slides | [F-DESK-66] slides can be navigated with the pager, thumbnails and keys, including the hidden one | pass, 2026-12-24 (windows) |
+| 59 | 04-slides | [F-DESK-67] speaker notes: collapsed by default, toggled with N and the More menu, per slide, read-only | pass, 2026-12-24 (windows) |
+| 60 | 04-slides | [F-DESK-68] the slide grid (G) shows every slide, marks the current one, and picking a slide returns to it; Esc and More work too | pass, 2026-12-24 (windows) |
+| 61 | 04-slides | [F-DESK-69] search finds text on slides (including the hidden one), marks it, and moves to its slide | pass, 2026-12-24 (windows) |
+| 62 | 04-slides | [F-DESK-70] zoom and fit: the slide starts fitted to the page, zooming in lets it scroll, fit page restores it | pass, 2026-12-24 (windows) |
+| 63 | 04-slides | [F-DESK-71] a hyperlink on a slide asks before opening, like any external link | pass, 2026-12-24 (windows) |
+| 64 | 04-slides | [F-DESK-72] Present starts a full-window show with the slide drawn by the engine and asks the window for full screen | pass, 2026-12-24 (windows) |
+| 65 | 04-slides | [F-DESK-73] in the show, click steps stay on the slide, hidden slides are skipped, and the show ends after the last slide | pass, 2026-12-24 (windows) |
+| 66 | 04-slides | [F-DESK-74] every advance and retreat key works in the show, a click on the stage advances, and Escape leaves | pass, 2026-12-24 (windows) |
+| 67 | 04-slides | [F-DESK-75] the show starts from the current slide, F5 starts it too, and the controls fade after a pause and return on movement | pass, 2026-12-24 (windows) |
+| 68 | 04-slides | [F-DESK-76] a slide with a stored advance time moves on by itself after its animations | pass, 2026-12-24 (windows) |
+| 69 | 04-slides | [F-DESK-77] the properties dialog counts slides and the sidebar toggles with F4 | pass, 2026-12-24 (windows) |
 | 70 | 05-dialogs | [F-DESK-80] the password dialog is a labelled modal that takes focus, validates input, reports wrong passwords in words and opens with the right one | not ported (P7-03) |
 | 71 | 05-dialogs | [F-DESK-81] cancelling the password dialog opens nothing and shows no error; five wrong passwords stop the attempts | not ported (P7-03) |
 | 72 | 05-dialogs | [F-DESK-82] the font notice lists what was replaced, appears once per open, and closes with OK, Enter or Escape | not ported (P7-03) |
