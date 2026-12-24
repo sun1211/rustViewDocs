@@ -10,8 +10,8 @@ use vd_kernel::{CommandRequest, ReadView};
 use vd_platform::{Dialogs, PickRequest};
 use vd_ui_kit::Intents;
 use vd_ui_kit::widgets::{
-    EmptyState, EmptyStateEvent, ErrorStateEvent, Look, render_empty_state, render_error_state, render_loading_bar,
-    render_skeleton,
+    EmptyState, EmptyStateEvent, ErrorStateEvent, Look, render_empty_state, render_error_state, render_home_bar,
+    render_loading_bar, render_skeleton,
 };
 
 pub use tabs::{BannerVm, TabsVm, banner_vm, render_document_banner, render_tabs, tabs_vm};
@@ -71,6 +71,8 @@ fn render_opening(ui: &mut Ui, look: Look) {
 
 /// `over` is true while files are dragged over the window.
 pub fn render_home(ui: &mut Ui, look: Look, vm: &HomeVm, times: Times<'_>, over: bool, out: &mut Vec<HomeEvent>) {
+    // The same bar over each of them, as in `HomeScreen`
+    render_home_bar(ui, look);
     // Exactly one of the three
     match vm {
         HomeVm::Opening => render_opening(ui, look),

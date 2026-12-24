@@ -659,6 +659,24 @@ fn more(kind: DocumentKind) -> Vec<vd_viewer_model::more_items::MoreItem> {
     )
 }
 
+// From `$SRC` viewer-app.tsx `HomeScreen`: a bar with the name of the app, on phones flat and over the full width
+#[test]
+fn the_bar_of_the_home_screen_shows_the_name_of_the_app() {
+    // Width of the window, then where the bar begins and where it ends
+    for (width, left, right) in [(1280.0, 8.0, 1272.0), (800.0, 8.0, 792.0), (767.0, 0.0, 767.0)] {
+        let mut h = still(|ui| render_home_bar(ui, LIGHT));
+        // The window of these tests has 8 px on each side that the app has not
+        h.set_size(vec2(width + 16.0, 200.0));
+        h.run_steps(3);
+        let (bar, name) = (get(&h, "home-bar").rect(), get(&h, "app-name").rect());
+        assert_eq!((bar.left() - 8.0, bar.right() - 8.0, bar.height()), (left, right, 52.0), "{width}");
+        assert_eq!(label(&h, "app-name"), "ViewDocs");
+        // 8 px of its own after the edge and the padding of the bar
+        assert!((name.left() - bar.left() - 18.0).abs() <= 1.0, "{width}: {name:?}");
+        assert!((name.center().y - bar.center().y).abs() <= 1.0, "{width}: {name:?}");
+    }
+}
+
 // Ported: $SRC packages/ui-dom/test/components.test.tsx "[F-UI-10] the top bar adapts to each format: Excel has no pager, PowerPoint has Present, the phone keeps the essentials"
 #[test]
 fn f_ui_10_the_top_bar_adapts_to_format_and_width() {

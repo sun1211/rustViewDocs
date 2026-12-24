@@ -67,7 +67,7 @@ pub use states::{
 pub use strips::{
     Banner, BannerEvent, NotesPanel, StatusBar, render_banner, render_notes, render_page_indicator, render_status_bar,
 };
-pub use top_bar::{TopBar, TopBarEvent, render_top_bar};
+pub use top_bar::{TopBar, TopBarEvent, render_home_bar, render_top_bar};
 pub use viewer_shell::{
     BodyShown, render_above_notes, render_above_sheet_tabs, render_go_to_over, render_page_indicator_over,
     render_viewer_body, render_viewer_shell,

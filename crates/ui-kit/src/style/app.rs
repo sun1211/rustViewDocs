@@ -162,6 +162,17 @@ pub const VD_BAR_PHONE: Rule = Rule {
     ],
 };
 
+/// `.vd-topbar strong` of the home screen: the space that `viewer-app.tsx` writes on the name of the app. The browser
+/// makes it bold; the heavier of our two weights stands for that.
+pub const VD_HOME_NAME: Rule = Rule {
+    selector: ".vd-topbar strong",
+    decls: &[
+        Decl::Padding([0.0, 8.0, 0.0, 8.0]),
+        Decl::Color(Paint::Token(ColorToken::Text)),
+        Decl::Font(sans(700, 14.0, 20.0)),
+    ],
+};
+
 /// `.vd-btn[data-testid=present-button]`: the numbers `top-bar.tsx` writes on the button.
 pub const VD_PRESENT: Rule = Rule {
     selector: ".vd-btn[data-testid=present-button]",
