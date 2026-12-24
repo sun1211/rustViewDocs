@@ -5,6 +5,7 @@ mod design;
 mod dialogs;
 mod harness;
 mod launches;
+mod layout;
 mod memory;
 mod pages;
 mod pdf;
@@ -32,7 +33,7 @@ fn main() -> ExitCode {
     let mut suites = first
         .into_iter()
         .chain(documents)
-        .chain([dialogs::suites(), tabs::suites(), search::suites(), memory::suites()])
+        .chain([dialogs::suites(), layout::suites(), tabs::suites(), search::suites(), memory::suites()])
         .flatten()
         .collect::<Vec<_>>();
     // The measurements of `cargo xtask resource` and `visual` run only by their names
