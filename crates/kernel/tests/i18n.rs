@@ -175,7 +175,10 @@ mod i18n {
             }
             total += catalog.len();
         }
-        assert_eq!(message_keys().len(), total);
+        // Texts that `$SRC` has in its code and not in a catalog: the name of the grid (`sheet-viewer.tsx`)
+        let moved = ["ui.sheet.grid"];
+        assert!(moved.iter().all(|key| has_message(key)));
+        assert_eq!(message_keys().len(), total + moved.len());
     }
 
     #[test]
