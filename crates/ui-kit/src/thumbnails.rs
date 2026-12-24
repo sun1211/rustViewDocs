@@ -4,7 +4,7 @@
 
 use eframe::egui::accesskit::{Node, Role};
 use eframe::egui::{
-    CornerRadius, Id, Margin, Pos2, Rect, ScrollArea, Stroke, StrokeKind, TextureHandle, Ui, Vec2, pos2, vec2,
+    CornerRadius, Id, Margin, Painter, Pos2, Rect, ScrollArea, Stroke, StrokeKind, TextureHandle, Ui, Vec2, pos2, vec2,
 };
 use vd_contracts::SizePt;
 use vd_kernel::i18n::t;
@@ -175,6 +175,8 @@ pub(crate) struct Item {
     pub rect: Rect,
     /// The width of the picture
     pub width: f32,
+    /// Its height when that is not the height of the page: the rest of the page is cut off
+    pub height: Option<f32>,
     pub noun: PageNoun,
     /// The page being read
     pub current: bool,
@@ -199,6 +201,7 @@ fn item_at(list: &ThumbnailList<'_>, index: i64, offsets: &[f64], column: Rect, 
         size,
         rect,
         width: picture_width(list.noun),
+        height: None,
         noun: list.noun,
         current: index == list.current,
         // The list may be shorter than the pages
@@ -231,9 +234,11 @@ pub(crate) fn render_thumbnail(ui: &Ui, look: Look, item: &Item, texture: Option
     // The tint of the current one stays under the pointer
     let css = Css::new(&[&VD_THUMB]).when(response.hovered(), &VD_THUMB_HOVER).when(active, &VD_THUMB_IS_ACTIVE);
     paint_box(ui.painter(), item.rect, &css, look);
-    let size = picture_size(item.size, item.width);
+    // In the grid the box is lower than some slides
+    let whole = picture_size(item.size, item.width);
+    let size = vec2(whole.x, item.height.unwrap_or(whole.y));
     let picture = snap(Rect::from_min_size(picture_corner(ui, item, &css, size.x), size), ui.pixels_per_point());
-    render_picture(ui, look, picture, texture);
+    render_picture(ui, look, picture, whole, texture);
     render_marks(ui, look, picture, active, item.hidden);
     // The number stands below, centred like the picture
     let label = layout_line(ui, &css, look, &(u64::from(item.index) + 1).to_string());
@@ -252,12 +257,23 @@ fn describe_thumbnail(node: &mut Node, item: &Item) {
 }
 
 /// The white box, and the bitmap in it once it is there.
-fn render_picture(ui: &Ui, look: Look, rect: Rect, texture: Option<&TextureHandle>) {
+fn render_picture(ui: &Ui, look: Look, rect: Rect, whole: Vec2, texture: Option<&TextureHandle>) {
     paint_box(ui.painter(), rect, &Css::new(&[&VD_THUMB_IMG]), look);
     let Some(texture) = texture else { return };
     let radius: CornerRadius = Css::new(&[&VD_THUMB_CANVAS]).radius(rect.height());
     // A bitmap from another display is stretched until the right one is there
-    paint_picture(ui.painter(), Picture { texture, rect: fit_rect(texture, rect, ui.pixels_per_point()) }, radius);
+    // From the upper left corner of the box
+    let page = Rect::from_min_size(rect.min, whole);
+    let picture = Picture { texture, rect: fit_rect(texture, page, ui.pixels_per_point()) };
+    let painter = painter_for(ui, rect, whole);
+    paint_picture(&painter, picture, radius);
+}
+
+/// As in `$SRC`, what does not fit into the box is not seen.
+fn painter_for(ui: &Ui, rect: Rect, whole: Vec2) -> Painter {
+    let is_cut = whole.y > rect.height();
+    // Only then, so that the shadow around the others stays whole
+    if is_cut { ui.painter_at(rect) } else { ui.painter().clone() }
 }
 
 /// What the design adds to a picture: the ring of the current page and the eye on a hidden slide.

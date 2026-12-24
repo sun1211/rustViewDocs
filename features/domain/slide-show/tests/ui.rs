@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use eframe::egui::{Color32, CursorIcon, Event, Key, Rect, Shape, Ui, pos2, vec2};
+use eframe::egui::{Color32, CursorIcon, Event, Key, Rect, Shape, TextureId, Ui, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable, by};
 use vd_contracts::{DocId, EngineCapabilities, KindCapabilities, MediaItem, MediaKind, OpenDocuments, RectPt};
@@ -171,6 +171,17 @@ fn a_slide_fills_the_stage_in_whole_pixels_and_keeps_its_shape() {
     let frame = h.state().k.kernel.read().slice::<Show>().unwrap().running.clone().unwrap().frame.unwrap();
     assert_eq!((frame.width, frame.height), (1200, 900));
     assert!((rect(&h, "show-canvas").width() - 800.0).abs() < 1.0);
+}
+
+#[test]
+fn a_row_of_pixels_that_the_slide_fills_by_half_is_left_out() {
+    let mut h = window(1.0);
+    // 934 pixels of width make 700.5 of height
+    h.set_size(vec2(1000.0, 701.0));
+    h.state_mut().start(0);
+    h.run_steps(3);
+    let seen = h.output().shapes.iter().find(|clipped| clipped.shape.texture_id() != TextureId::default());
+    assert_eq!(seen.unwrap().clip_rect.size(), vec2(934.0, 700.0));
 }
 
 #[test]

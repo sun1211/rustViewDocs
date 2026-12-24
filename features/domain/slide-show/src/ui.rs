@@ -10,7 +10,7 @@ use vd_kernel::{CommandRequest, ReadView};
 use vd_paged_view::coordinates::plan_bitmap;
 use vd_ui_kit::Intents;
 use vd_ui_kit::painter::upload;
-use vd_ui_kit::style::app::{MEDIA_MIN_HEIGHT, SHOW_IDLE};
+use vd_ui_kit::style::app::{MEDIA_MIN_HEIGHT, PIXEL_TOLERANCE, SHOW_IDLE};
 use vd_ui_kit::widgets::{
     Look, NotesPanel, ShowBar, SlideShowEvent, render_above_notes, render_media_button, render_show_bar,
     render_show_frame, render_show_stage,
@@ -88,6 +88,8 @@ pub fn render_with_notes(ui: &mut Ui, look: Look, view: &ReadView, ask: NotesAsk
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Fit {
     rect: Rect,
+    /// Without the last column and row of pixels when the slide fills only a part of them: on black they are a light line.
+    full: Rect,
     /// Device pixels per point.
     scale: f64,
 }
@@ -104,7 +106,11 @@ fn fit(stage: Rect, size: SizePt, pixels_per_point: f64) -> Option<Fit> {
     let whole = (size.w * largest).floor() / size.w;
     let plan = plan_bitmap(size.w, size.h, whole.min(MAX_FRAME_SIDE / size.w.max(size.h)));
     let shown = vec2((f64::from(plan.w) / pixels_per_point) as f32, (f64::from(plan.h) / pixels_per_point) as f32);
-    Some(Fit { rect: Rect::from_center_size(stage.center(), shown), scale: plan.scale })
+    let rect = Rect::from_center_size(stage.center(), shown);
+    // The plan lies a hair below the scale that was asked for
+    let full = |pt: f64| ((pt * plan.scale + PIXEL_TOLERANCE).floor() / pixels_per_point) as f32;
+    let full = Rect::from_min_size(rect.min, vec2(full(size.w), full(size.h)));
+    Some(Fit { rect, full, scale: plan.scale })
 }
 
 /// The show over the whole window. Its keys are taken here, before any button could take them.
@@ -216,13 +222,19 @@ fn render_slide(ui: &mut Ui, look: Look, fit: Fit, vm: &ShowVm, state: &mut Show
     render_media(ui, look, fit, vm, out);
 }
 
-fn render_frame(ui: &Ui, fit: Fit, vm: &ShowVm) {
+fn render_frame(ui: &mut Ui, fit: Fit, vm: &ShowVm) {
     let upload = |bitmap| upload(ui.ctx(), "show", &bitmap);
     // Black until the engine has drawn it
     let texture: Option<Arc<TextureHandle>> = vm.frame.as_ref().and_then(|frame| frame.show(upload));
     if let Some(texture) = texture {
-        render_show_frame(ui, fit.rect, &texture);
+        render_full_pixels(ui, fit, &texture);
     }
+}
+
+fn render_full_pixels(ui: &mut Ui, fit: Fit, texture: &TextureHandle) {
+    let mut frame = ui.new_child(UiBuilder::new().max_rect(fit.rect));
+    frame.set_clip_rect(fit.full);
+    render_show_frame(&frame, fit.rect, texture);
 }
 
 /// A play button over each audio and video. The engine draws its picture; the player of the system plays it (README D9).

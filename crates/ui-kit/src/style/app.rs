@@ -613,3 +613,6 @@ pub const SHOW_IDLE: Duration = Duration::from_millis(2500);
 pub const SHOW_FADE_MS: u32 = 150;
 /// Audio on a slide is at least so high, or nobody could hit it (`slide-media.tsx`).
 pub const MEDIA_MIN_HEIGHT: f32 = 32.0;
+
+/// So much may be missing from a whole number of pixels.
+pub const PIXEL_TOLERANCE: f64 = 1e-3;

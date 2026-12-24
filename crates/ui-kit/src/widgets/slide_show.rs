@@ -168,7 +168,7 @@ pub fn render_slide_grid<'t>(
     let columns = columns(&css, outer.width() - inset.sum().x);
     let cell = Css::new(&[&VD_THUMB, &VD_SLIDEGRID_THUMB]);
     let around = cell.inset().sum();
-    // Every cell is as high as a slide of the usual shape with its number
+    // Every cell is as high as a slide of 16:9 with its number; of a higher slide the lower part is cut off, as in `$SRC`
     let picture = columns.width - around.x;
     let height = picture * SLIDE_SHAPE + around.y + cell.gap() + cell.font().line;
     // The last row may be short
@@ -196,6 +196,7 @@ pub fn render_slide_grid<'t>(
                 size: *size,
                 rect,
                 width: picture,
+                height: Some(picture * SLIDE_SHAPE),
                 noun: PageNoun::Slide,
                 current: index == grid.current,
                 hidden: grid.hidden.get(index as usize).copied().unwrap_or_default(),
