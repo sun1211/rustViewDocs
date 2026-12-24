@@ -33,6 +33,11 @@ impl Node {
         self.0[state].as_bool() == Some(true)
     }
 
+    /// How deep a heading stands in its tree, from 1.
+    pub fn level(&self) -> Option<u64> {
+        self.0["level"].as_u64()
+    }
+
     /// Left, top, width and height in points.
     #[must_use]
     pub fn bounds(&self) -> Option<[f64; 4]> {

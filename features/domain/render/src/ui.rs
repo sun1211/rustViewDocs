@@ -8,15 +8,24 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use eframe::egui::{Context, TextureHandle, Ui};
-use vd_contracts::{DocId, OpenDocuments, Picture, PictureItem};
+use vd_contracts::{DocId, OpenDocuments, Picture, PictureItem, RectPt, TextRun};
 use vd_kernel::ReadView;
-use vd_ui_kit::paged_list::{MountedPage, PageNoun, PageTile, PageView, render_page};
+use vd_ui_kit::paged_list::{MountedPage, PageLink, PageNoun, PageShown, PageTile, PageView, render_page};
 use vd_ui_kit::painter::upload;
 use vd_ui_kit::widgets::Look;
 
 pub use thumbnails::{ShownThumbnails, ThumbnailsAsk};
 
 use crate::Pictures;
+
+/// What other features lay over the pixels of a page.
+#[derive(Clone, Copy, Default)]
+pub struct PageOver<'a> {
+    pub selection: &'a [RectPt],
+    pub links: &'a [PageLink],
+    /// `None` until it was read.
+    pub text: Option<&'a [TextRun]>,
+}
 
 /// The page to draw: its place, and the pictures that belong on it.
 #[derive(Clone, Copy)]
@@ -26,6 +35,7 @@ pub struct PageAsk<'a> {
     pub noun: PageNoun,
     pub css_per_pt: f64,
     pub items: &'a [PictureItem],
+    pub over: PageOver<'a>,
 }
 
 /// What there is to show of a page.
@@ -69,8 +79,8 @@ impl ShownPages {
         self.kept.retain(|_, (last, _)| *last == frame);
     }
 
-    /// Draws one page.
-    pub fn render_shown_page(&mut self, ui: &mut Ui, look: Look, view: &ReadView, ask: &PageAsk<'_>) {
+    /// Draws one page, and answers what was done on it.
+    pub fn render_shown_page(&mut self, ui: &mut Ui, look: Look, view: &ReadView, ask: &PageAsk<'_>) -> PageShown {
         let pixels = self.pixels(view, ask, ui.ctx().cumulative_frame_nr());
         let base = pixels.base.as_ref().map(|picture| texture_of(ui.ctx(), picture));
         // A picture that the graphics card does not take is a page that cannot be shown
@@ -85,13 +95,14 @@ impl ShownPages {
             base: base.as_deref(),
             failed,
             tiles: &tiles,
-            // Text and links come with the screens of each kind
-            selection: &[],
+            selection: ask.over.selection,
+            // The search comes with P6-03
             hits: &[],
             current_hit: None,
-            links: &[],
+            links: ask.over.links,
+            text: ask.over.text,
         };
-        render_page(ui, look, ask.at, &page);
+        render_page(ui, look, ask.at, &page)
     }
 }
 

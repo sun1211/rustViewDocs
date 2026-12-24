@@ -7,15 +7,17 @@ use vd_kernel::i18n::t;
 use vd_viewer_model::outline::OutlineRow;
 
 use super::css::Css;
-use super::draw::{control, describe, in_row, layout_line, layout_text, note, paint_box, paint_focus_ring, paint_text};
+use super::draw::{
+    control, describe, in_row, layout_line, layout_text, note, paint_box, paint_focus_ring, paint_text, render_text,
+};
 use super::field::render_filter_field;
 use super::{Look, TestId};
 use crate::icons::{IconName, paint};
-use crate::style::app::{VD_OUTLINE_FILTER, VD_OUTLINE_FILTERFIELD, VD_SIDEBAR_DRAWER};
+use crate::style::app::{VD_OUTLINE_FILTER, VD_OUTLINE_FILTERFIELD, VD_SIDEBAR_DRAWER, VD_SIDEBAR_TEXT};
 use crate::style::{
     VD_ICON, VD_OUTLINE_LVL2, VD_OUTLINE_LVL3, VD_OUTLINE_ROW, VD_OUTLINE_ROW_HOVER, VD_OUTLINE_ROW_ICON,
-    VD_OUTLINE_ROW_IS_ACTIVE, VD_SIDEBAR, VD_SIDEBAR_SCROLL, VD_SIDEBAR_TABS, VD_TAB, VD_TAB_HOVER, VD_TAB_ICON,
-    VD_TAB_IS_ACTIVE,
+    VD_OUTLINE_ROW_IS_ACTIVE, VD_SIDEBAR, VD_SIDEBAR_SCROLL, VD_SIDEBAR_TABS, VD_STATE_TEXT, VD_TAB, VD_TAB_HOVER,
+    VD_TAB_ICON, VD_TAB_IS_ACTIVE,
 };
 
 /// The two views of a text document's sidebar.
@@ -171,6 +173,12 @@ pub fn render_outline_filter(ui: &mut Ui, look: Look, value: &str) -> Option<Str
             render_filter_field(ui, look, &TestId::from("outline-filter"), css, &t("ui.outline.filter", &[]), value)
         })
         .inner
+}
+
+/// A sentence in place of the list: there is nothing to show, and why.
+pub fn render_sidebar_text(ui: &mut Ui, look: Look, test_id: &TestId, text: &str) {
+    let css = Css::new(&[&VD_STATE_TEXT, &VD_SIDEBAR_TEXT]);
+    eframe::egui::Frame::NONE.inner_margin(css.inset()).show(ui, |ui| render_text(ui, &css, look, text, test_id));
 }
 
 /// What the user did in the outline, with the key of the row.

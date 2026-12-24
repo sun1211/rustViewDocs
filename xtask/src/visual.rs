@@ -53,6 +53,8 @@ pub struct State {
     pub steps: Vec<String>,
     /// Left, top, width and height of the document, in pixels; without it everything is chrome.
     pub document: Option<[u32; 4]>,
+    /// The test id of a dialog, when the picture shows only that.
+    pub element: Option<String>,
 }
 
 impl State {
@@ -82,6 +84,7 @@ pub fn states(text: &str) -> Result<Vec<State>, String> {
             "id" => value.as_str().map(|id| state.id = id.to_owned()),
             "size" => numbers(&value).map(|size| state.size = size),
             "document" => numbers(&value).map(|document| state.document = Some(document)),
+            "element" => value.as_str().map(|id| state.element = Some(id.to_owned())),
             "steps" => words(&value).map(|steps| state.steps = steps),
             _ => None,
         };
@@ -106,6 +109,19 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+}
+
+impl Picture {
+    /// The part inside a rectangle of left, top, width and height, as far as the picture goes.
+    #[must_use]
+    pub fn part(&self, [left, top, width, height]: [u32; 4]) -> Self {
+        let (right, bottom) = ((left + width).min(self.width), (top + height).min(self.height));
+        let rows = (top..bottom).map(|y| y as usize * self.width as usize);
+        // Four bytes for each pixel
+        let row = |start: usize| (start + left as usize) * 4..(start + right as usize) * 4;
+        let rgba = rows.filter_map(|start| self.rgba.get(row(start))).flatten().copied().collect();
+        Self { width: right.saturating_sub(left), height: bottom.saturating_sub(top), rgba }
+    }
 }
 
 pub fn read_png(path: &Path) -> Result<Picture, String> {

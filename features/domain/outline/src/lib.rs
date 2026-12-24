@@ -4,6 +4,9 @@
 //! (`vd_viewer_model::outline`), and which headings are collapsed is its own business.
 // Ported: $SRC packages/core/src/services/outline-service.ts
 
+#[cfg(feature = "ui")]
+pub mod ui;
+
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};

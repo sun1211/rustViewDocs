@@ -2,6 +2,9 @@
 //! Nothing a link leads to is ever loaded by the app.
 // Ported: $SRC packages/core/src/services/link-service.ts, packages/ui-dom/src/screens/links.ts
 
+#[cfg(feature = "ui")]
+pub mod ui;
+
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use vd_contracts::{

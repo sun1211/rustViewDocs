@@ -1,5 +1,5 @@
 //! Word documents: pages, thumbnails, navigation, zoom, tiles, layouts, paper, properties, the sidebar and its keys.
-// Ported: $SRC apps/desktop/e2e/specs/02-word.spec.mjs (cases 1–5, 9, 10, 12, 16–20)
+// Ported: $SRC apps/desktop/e2e/specs/02-word.spec.mjs (cases 1–5, 9–20)
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -21,10 +21,12 @@ const THUMBNAIL_FRAME: f64 = 6.0 + 4.0 + 16.0 + 6.0;
 const VIEWPORT: &str = "paged-viewport";
 
 fn word(session: &mut Session<'_>) -> Result {
+    // In the order of v1.0, so each case finds what it expects
     reading(session);
     moving(session);
     zooming(session);
     // The cases after a zoom leave the document fitted to the width
+    contents(session);
     looks(session);
     around(session);
     Ok(())
@@ -152,6 +154,8 @@ fn reading(session: &mut Session<'_>) {
                        the page, and thumbnail 1 as the current one.",
         },
         |app, fixtures| {
+            // Before that an open is refused
+            app.wait_until("the engine", LIMIT * 2, |app| Ok(app.state("engine")? == "Ready"))?;
             open(app, fixtures, "report", REPORT)?;
             // The bar on top
             check(app.text_of("file-chip")?.contains("View only"), "no \"View only\"")?;
@@ -387,6 +391,183 @@ fn zooming(session: &mut Session<'_>) {
             let side = shown(app, "largestPicture")?;
             check(side > 0.0 && side < 5000.0, format!("a picture with a side of {side} pixels"))?;
             app.press("ControlOrMeta+1")
+        },
+    );
+}
+
+/// The headings of `Style guide.docx` in their order.
+const HEADINGS: [&str; 9] =
+    ["Introduction", "Purpose", "Scope", "Limits", "Method", "Results", "Summary", "Discussion", "Appendix"];
+
+/// The texts of the pages in view, one after the other.
+fn text_layer(app: &mut App) -> Result<String> {
+    Ok(app.all_by_id("text-run")?.iter().map(Node::value).collect())
+}
+
+/// Clicks the heading or link that is called `name`.
+fn click_named(app: &mut App, id: &str, name: &str) -> Result {
+    let nodes = app.all_by_id(id)?;
+    let nth = nodes.iter().position(|node| node.label() == name).ok_or_else(|| format!("no {id} {name}"))?;
+    app.click_nth(id, nth)
+}
+
+fn wait_heading(app: &mut App, name: &str) -> Result {
+    app.wait_until(&format!("the heading {name}"), LIMIT, |app| {
+        // The heading of the page being read
+        Ok(app.all_by_id("outline-row")?.iter().any(|row| row.is("selected") && row.label() == name))
+    })
+}
+
+/// Waits for a number of rows in the outline.
+fn wait_rows(app: &mut App, count: usize) -> Result {
+    app.wait_until(&format!("{count} headings"), LIMIT, |app| Ok(app.count("outline-row")? == count))
+}
+
+/// Outline, links and text: what stands in the document.
+fn contents(session: &mut Session<'_>) {
+    session.test(
+        Case {
+            name: "[F-DESK-30] the outline shows three levels, collapses and expands, follows the page, and jumps to a \
+                   heading",
+            input: "`Style guide.docx` with nine headings on three levels.",
+            flow: "1) Open the outline tab. 2) Close and open \"Introduction\". 3) Click \"Method\", then \"Appendix\". \
+                   4) Back to the thumbnails.",
+            purpose: "A long document is read by its headings.",
+            expected: "Nine rows, indented by level; six while the first is closed; the heading of the page is marked; the \
+                       appendix is on the last page.",
+        },
+        |app, fixtures| {
+            open(app, fixtures, "guide", "Style guide.docx")?;
+            app.click("sidebar-tab-outline")?;
+            wait_rows(app, HEADINGS.len())?;
+            let rows = app.all_by_id("outline-row")?;
+            check_eq(&rows.iter().map(Node::label).collect::<Vec<_>>(), &HEADINGS.to_vec(), "headings")?;
+            // Indented by level
+            let levels: Vec<_> = rows.iter().take(4).map(Node::level).collect();
+            check_eq(&levels, &vec![Some(1), Some(2), Some(2), Some(3)], "levels")?;
+            check(rows[0].is("expanded"), "open at first")?;
+            // The chevron does not go to the heading
+            app.click_nth("outline-toggle", 0)?;
+            wait_rows(app, 6)?;
+            check(!app.all_by_id("outline-row")?[0].is("expanded"), "closed")?;
+            // Open again: nothing was lost
+            app.click_nth("outline-toggle", 0)?;
+            wait_rows(app, HEADINGS.len())?;
+            // The page goes to the heading, and the mark follows the page
+            click_named(app, "outline-row", "Method")?;
+            wait_heading(app, "Method")?;
+            check(page_box(app)? > 1, "Method is not on the first page")?;
+            click_named(app, "outline-row", "Appendix")?;
+            wait_heading(app, "Appendix")?;
+            let count = shown(app, "count")? as usize;
+            app.expect_page(count)?;
+            // The tabs change places
+            app.click("sidebar-tab-thumbs")?;
+            app.wait_for("thumbnail")
+        },
+    );
+    session.test(
+        Case {
+            name: "[F-DESK-32] links: web and mail ask first, scripts and files are blocked with a message, internal links \
+                   navigate",
+            input: "The links on page 1 of `Style guide.docx`.",
+            flow: "1) Click the web link: cancel, then open. 2) Click the mail link and cancel. 3) Click the script link and \
+                   the file link. 4) Click the link to the appendix.",
+            purpose: "A document cannot start anything by itself, and the user sees where a link leads.",
+            expected: "Only the confirmed address reaches the system; blocked links show a message and no question; the \
+                       last link changes the page.",
+        },
+        |app, _| {
+            const WEB: &str = "https://example.com/guide";
+            app.press("Home")?;
+            app.wait_for("page-link")?;
+            // Declined: nothing leaves the app
+            let before = app.opened_links()?.len();
+            click_named(app, "page-link", WEB)?;
+            app.wait_text("link-url", WEB)?;
+            app.click("link-cancel")?;
+            app.wait_gone("link-modal")?;
+            check_eq(&app.opened_links()?.len(), &before, "addresses after Cancel")?;
+            // Confirmed: the system gets exactly this address
+            click_named(app, "page-link", WEB)?;
+            app.click("link-open")?;
+            app.wait_gone("link-modal")?;
+            app.wait_until("the address", LIMIT, |app| Ok(app.opened_links()?.len() > before))?;
+            check_eq(&app.opened_links()?.split_off(before), &vec![WEB.to_owned()], "opened")?;
+            // Mail asks as well
+            click_named(app, "page-link", "mailto:team@example.com")?;
+            app.wait_text("link-url", "mailto:team@example.com")?;
+            // Declined too
+            app.click("link-cancel")?;
+            app.wait_gone("link-modal")?;
+            // A message instead of a question
+            for blocked in ["javascript:alert(1)", "file:///etc/passwd"] {
+                click_named(app, "page-link", blocked)?;
+                app.wait_text("toast", "blocked")?;
+                check_eq(&app.count("link-modal")?, &0, "questions about a blocked link")?;
+                app.wait_gone("toast")?;
+            }
+            check_eq(&app.opened_links()?.len(), &(before + 1), "opened in all")?;
+            // The last link leads to the appendix
+            let last = app.count("page-link")?.checked_sub(1).ok_or("no link")?;
+            app.click_nth("page-link", last)?;
+            app.wait_until("another page", LIMIT, |app| Ok(page_box(app)? > 1))?;
+            check_eq(&app.count("link-modal")?, &0, "questions about an internal link")
+        },
+    );
+    session.test(
+        Case {
+            name: "[F-DESK-33] selecting text and copying it puts the document's text on the clipboard",
+            input: "`Quarterly report.docx`.",
+            flow: "1) Drag the mouse over the line with \"Paragraph 0\". 2) Press Ctrl+C.",
+            purpose: "Text can be taken out of a document that is drawn as a picture.",
+            expected: "The clipboard has the words of the line, and more than five runs are there for a screen reader.",
+        },
+        |app, fixtures| {
+            open(app, fixtures, "report", REPORT)?;
+            app.wait_for("text-run")?;
+            // Nothing is selected yet, so nothing is copied
+            let before = app.clipboard_text()?;
+            app.press("ControlOrMeta+c")?;
+            app.settle()?;
+            check_eq(&app.clipboard_text()?, &before, "clipboard without a selection")?;
+            let runs = app.all_by_id("text-run")?;
+            let line = runs.iter().find(|run| run.value().contains("Paragraph 0")).ok_or("no Paragraph 0")?;
+            let ([x, y, width, height], [left, top, ..]) =
+                (bounds(line)?, bounds(app.all_by_id("text-layer")?.first().ok_or("no text")?)?);
+            // From the left end of the line to its right end
+            app.drag("text-layer", (x - left, y - top + height / 2.0), (width, 0.0))?;
+            app.settle()?;
+            app.press("ControlOrMeta+c")?;
+            app.wait_until("the text", LIMIT, |app| Ok(app.clipboard_text()?.contains("Paragraph 0")))?;
+            check(runs.len() > 5, format!("{} runs", runs.len()))
+        },
+    );
+    session.test(
+        Case {
+            name: "[F-DESK-34] the review markup and field code switches change what the page shows",
+            input: "`Review draft.docx` with an insertion, a deletion and a date field.",
+            flow: "1) Switch the markup off and on. 2) Switch the field codes on and off.",
+            purpose: "A draft can be read as it will be, and a field as it is written.",
+            expected: "The deleted words go and come back, the inserted ones stay; `DATE` shows only with field codes.",
+        },
+        |app, fixtures| {
+            open(app, fixtures, "features", "Review draft.docx")?;
+            app.wait_until("the deleted words", LIMIT, |app| Ok(text_layer(app)?.contains("removed")))?;
+            cycle_more(app, "markup", "Off")?;
+            // The page is laid out anew without them
+            let is_clean = |text: &str| !text.is_empty() && !text.contains("removed");
+            app.wait_until("no deleted words", LIMIT, |app| Ok(is_clean(&text_layer(app)?)))?;
+            check(text_layer(app)?.contains("inserted"), "the inserted words stay")?;
+            cycle_more(app, "markup", "On")?;
+            app.wait_until("the deleted words again", LIMIT, |app| Ok(text_layer(app)?.contains("removed")))?;
+            // A field shows its result until its code is asked for
+            check(!text_layer(app)?.contains("DATE"), "a result at first")?;
+            cycle_more(app, "field-codes", "On")?;
+            app.wait_until("the code", LIMIT, |app| Ok(text_layer(app)?.contains("DATE")))?;
+            cycle_more(app, "field-codes", "Off")?;
+            let is_result = |text: &str| !text.is_empty() && !text.contains("DATE");
+            app.wait_until("the result again", LIMIT, |app| Ok(is_result(&text_layer(app)?)))
         },
     );
 }

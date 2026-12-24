@@ -8,7 +8,7 @@ use eframe::egui::{
     Align, Color32, CornerRadius, CursorIcon, EventFilter, Id, Key, Margin, Modifiers, Pos2, Rect, Response,
     ScrollArea, Sense, TextureHandle, Ui, Vec2, vec2,
 };
-use vd_contracts::{RectCss, RectPt, SizePt};
+use vd_contracts::{RectCss, RectPt, SizePt, TextRun};
 use vd_kernel::i18n::{Param, t};
 use vd_paged_view::layout::PagedLayout;
 use vd_viewer_model::viewport::{
@@ -321,10 +321,21 @@ pub struct PageView<'a> {
     /// The index in `hits` of the hit that the search stands on.
     pub current_hit: Option<usize>,
     pub links: &'a [PageLink],
+    /// The text of the page, for screen readers and the pointer. `None` until it was read.
+    pub text: Option<&'a [TextRun]>,
 }
 
-/// One page: its box, pixels, selection, search marks and links. Answers the index of a link that was activated.
-pub fn render_page(ui: &mut Ui, look: Look, at: &MountedPage, view: &PageView<'_>) -> Option<usize> {
+/// What the user did on a page.
+#[derive(Debug, Default)]
+pub struct PageShown {
+    /// The index of the link that was activated.
+    pub link: Option<usize>,
+    /// Clicks and drags on the text, which select it; a page without text has none.
+    pub text: Option<Response>,
+}
+
+/// One page: its box, pixels, text, selection, search marks and links.
+pub fn render_page(ui: &mut Ui, look: Look, at: &MountedPage, view: &PageView<'_>) -> PageShown {
     note(ui, at.rect, &TestId::from("page-frame"), Role::Group, &view.noun.name(at.index));
     paint_box(ui.painter(), at.rect, &Css::new(&[&VD_PAGEBOX]), look);
     if view.base.is_none() {
@@ -335,11 +346,46 @@ pub fn render_page(ui: &mut Ui, look: Look, at: &MountedPage, view: &PageView<'_
     ui.set_clip_rect(outside.intersect(at.rect));
     let pictures = page_pictures(ui, at, view);
     pictures.iter().for_each(|picture| paint_picture(ui.painter(), *picture, CornerRadius::ZERO));
+    let text = view.text.map(|runs| render_text_layer(ui, at, runs, view.css_per_pt));
     render_marks(ui, look, at, view, &pictures);
     // The links last, so that nothing takes their clicks
     let link = render_links(ui, look, at, view);
     ui.set_clip_rect(outside);
-    link
+    PageShown { link, text }
+}
+
+/// The text of a page. Its pixels are in the picture, so it is not drawn: the pointer selects it and a screen reader
+/// reads it, line by line.
+fn render_text_layer(ui: &mut Ui, at: &MountedPage, runs: &[TextRun], css_per_pt: f64) -> Response {
+    // Over the whole page: a drag may begin beside the text
+    let test_id = TestId::from("text-layer");
+    let layer = ui.interact(at.rect, id_of(ui, &test_id), text_sense(ui));
+    announce(ui, &layer, &test_id, Role::Group, "", true);
+    // Hundreds of nodes for each page, so only while somebody reads them
+    if ui.ctx().has_accesskit_node(layer.id) {
+        render_runs_for_reader(ui, at, runs, css_per_pt);
+    }
+    layer.on_hover_cursor(CursorIcon::Text)
+}
+
+/// A finger scrolls, as in a browser. No focus: Tab goes from link to link.
+fn text_sense(ui: &Ui) -> Sense {
+    let is_touch = ui.input(|input| input.any_touches());
+    if is_touch { Sense::CLICK } else { Sense::CLICK | Sense::DRAG }
+}
+
+fn render_runs_for_reader(ui: &mut Ui, at: &MountedPage, runs: &[TextRun], css_per_pt: f64) {
+    ui.push_id("runs", |ui| {
+        // In the order of the document
+        for (index, run) in runs.iter().enumerate() {
+            note_run(ui, on_screen(ui, at, run.rect, css_per_pt), index, &run.text);
+        }
+    });
+}
+
+fn note_run(ui: &Ui, place: Rect, index: usize, text: &str) {
+    let response = ui.interact(place, ui.scope_id().with(index), Sense::hover());
+    announce(ui, &response, &TestId::from("text-run"), Role::Label, text, true);
 }
 
 /// "Loading page 3…" in the middle of an empty page, in the danger colour when it could not be drawn.

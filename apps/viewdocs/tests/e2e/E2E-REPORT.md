@@ -5,8 +5,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 30 (30 pass, 0 fail)
-- v1.0 cases: 185 (13 ported, 172 not ported)
+- Cases in this app: 34 (34 pass, 0 fail)
+- v1.0 cases: 185 (17 ported, 168 not ported)
 
 ## Test cases
 
@@ -75,6 +75,15 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Expected output:** At a zoom of 6 or more there are 1 to 40 tiles, others after scrolling, and no picture of a whole page has a side of 5000 pixels.
 - **Latest result:** pass, 2026-12-24 (windows).
 
+#### [F-DESK-30] the outline shows three levels, collapses and expands, follows the page, and jumps to a heading
+
+- **Spec:** `02-word`
+- **Input:** `Style guide.docx` with nine headings on three levels.
+- **Flow:** 1) Open the outline tab. 2) Close and open "Introduction". 3) Click "Method", then "Appendix". 4) Back to the thumbnails.
+- **Purpose:** A long document is read by its headings.
+- **Expected output:** Nine rows, indented by level; six while the first is closed; the heading of the page is marked; the appendix is on the last page.
+- **Latest result:** pass, 2026-12-24 (windows).
+
 #### [F-DESK-31] pages in a document can differ in size: the landscape section has a wide page and a wide thumbnail
 
 - **Spec:** `02-word`
@@ -82,6 +91,33 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Open it and press End. 2) Measure the last page and its thumbnail. 3) Press Home and measure page 1.
 - **Purpose:** Each page keeps its own shape.
 - **Expected output:** The last page and its thumbnail are wider than high; page 1 is higher than wide.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-32] links: web and mail ask first, scripts and files are blocked with a message, internal links navigate
+
+- **Spec:** `02-word`
+- **Input:** The links on page 1 of `Style guide.docx`.
+- **Flow:** 1) Click the web link: cancel, then open. 2) Click the mail link and cancel. 3) Click the script link and the file link. 4) Click the link to the appendix.
+- **Purpose:** A document cannot start anything by itself, and the user sees where a link leads.
+- **Expected output:** Only the confirmed address reaches the system; blocked links show a message and no question; the last link changes the page.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-33] selecting text and copying it puts the document's text on the clipboard
+
+- **Spec:** `02-word`
+- **Input:** `Quarterly report.docx`.
+- **Flow:** 1) Drag the mouse over the line with "Paragraph 0". 2) Press Ctrl+C.
+- **Purpose:** Text can be taken out of a document that is drawn as a picture.
+- **Expected output:** The clipboard has the words of the line, and more than five runs are there for a screen reader.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-34] the review markup and field code switches change what the page shows
+
+- **Spec:** `02-word`
+- **Input:** `Review draft.docx` with an insertion, a deletion and a date field.
+- **Flow:** 1) Switch the markup off and on. 2) Switch the field codes on and off.
+- **Purpose:** A draft can be read as it will be, and a field as it is written.
+- **Expected output:** The deleted words go and come back, the inserted ones stay; `DATE` shows only with field codes.
 - **Latest result:** pass, 2026-12-24 (windows).
 
 #### [F-DESK-35] paper colours: white by default, dark and sepia on request; pages stay white when the app theme is dark
@@ -321,11 +357,11 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 27 | 02-word | [F-DESK-27] Match case narrows the results, no results is said in words, and closing clears the marks | not ported (P6-03) |
 | 28 | 02-word | [F-DESK-28] zoom: buttons, presets, fit modes, shortcuts and Ctrl+wheel; the limits hold | pass, 2026-12-24 (windows) |
 | 29 | 02-word | [F-DESK-29] at very high zoom the visible part of the page is drawn as sharp tiles over the base bitmap | pass, 2026-12-24 (windows) |
-| 30 | 02-word | [F-DESK-30] the outline shows three levels, collapses and expands, follows the page, and jumps to a heading | not ported (P6-02) |
+| 30 | 02-word | [F-DESK-30] the outline shows three levels, collapses and expands, follows the page, and jumps to a heading | pass, 2026-12-24 (windows) |
 | 31 | 02-word | [F-DESK-31] pages in a document can differ in size: the landscape section has a wide page and a wide thumbnail | pass, 2026-12-24 (windows) |
-| 32 | 02-word | [F-DESK-32] links: web and mail ask first, scripts and files are blocked with a message, internal links navigate | not ported (P6-02) |
-| 33 | 02-word | [F-DESK-33] selecting text and copying it puts the document's text on the clipboard | not ported (P6-02) |
-| 34 | 02-word | [F-DESK-34] the review markup and field code switches change what the page shows | not ported (P6-02) |
+| 32 | 02-word | [F-DESK-32] links: web and mail ask first, scripts and files are blocked with a message, internal links navigate | pass, 2026-12-24 (windows) |
+| 33 | 02-word | [F-DESK-33] selecting text and copying it puts the document's text on the clipboard | pass, 2026-12-24 (windows) |
+| 34 | 02-word | [F-DESK-34] the review markup and field code switches change what the page shows | pass, 2026-12-24 (windows) |
 | 35 | 02-word | [F-DESK-35] paper colours: white by default, dark and sepia on request; pages stay white when the app theme is dark | pass, 2026-12-24 (windows) |
 | 36 | 02-word | [F-DESK-36] page layout: single page shows one page at a time, two pages shows spreads, continuous scrolls | pass, 2026-12-24 (windows) |
 | 37 | 02-word | [F-DESK-37] the properties dialog shows the document's facts and closes with Escape or Done | pass, 2026-12-24 (windows) |

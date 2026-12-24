@@ -7,10 +7,11 @@ use vd_contracts::{DocId, OpenDocument, OpenDocuments};
 use vd_kernel::{CommandRequest, ReadView};
 use vd_ui_kit::Intents;
 use vd_ui_kit::widgets::{
-    DetailsEvent, DocumentDetails, Look, render_details_dialog, render_shortcuts_dialog, render_warnings_dialog,
+    Confirm, DetailsEvent, DocumentDetails, Look, render_confirm, render_details_dialog, render_shortcuts_dialog,
+    render_warnings_dialog,
 };
 
-use crate::{Answer, AnswerParams, Dialog, Dialogs, Panel, ShowPanel};
+use crate::{Answer, AnswerParams, Dialog, DialogAnswer, Dialogs, Panel, ShowPanel};
 
 /// What lies over the document now: a question comes before the panel that was open when it was asked.
 pub fn render_dialogs(ctx: &Context, look: Look, view: &ReadView, out: &mut Intents) {
@@ -22,10 +23,22 @@ pub fn render_dialogs(ctx: &Context, look: Look, view: &ReadView, out: &mut Inte
                 out.push(CommandRequest::of::<Answer>(AnswerParams { id: id.to_owned(), answer: None }));
             }
         }
+        (Some((id, Dialog::ExternalLink { url })), _) => render_link(ctx, look, id, url, out),
         // No panel either: it would hide that a question waits
         (Some(_), _) | (None, None) => {}
         (None, Some(Panel::Properties)) => render_properties(ctx, look, view, out),
         (None, Some(Panel::Shortcuts)) => render_shortcuts(ctx, look, out),
+    }
+}
+
+/// "Open this link?", with the whole address.
+fn render_link(ctx: &Context, look: Look, id: &str, url: &str, out: &mut Intents) {
+    // Cancel, Escape and a click beside it all say no
+    if let Some(is_wanted) = render_confirm(ctx, look, &Confirm::link(url.to_owned())) {
+        out.push(CommandRequest::of::<Answer>(AnswerParams {
+            id: id.to_owned(),
+            answer: Some(DialogAnswer::Yes(is_wanted)),
+        }));
     }
 }
 

@@ -53,7 +53,7 @@ pub use search_bar::{SearchBar, SearchBarEvent, render_search_bar};
 pub use sheet_tabs::{SheetStats, SheetTabs, render_sheet_list, render_sheet_tabs};
 pub use sidebar::{
     OutlineEvent, Sidebar, SidebarContent, SidebarTab, render_outline, render_outline_filter, render_sidebar,
-    render_sidebar_tabs, sidebar_width,
+    render_sidebar_tabs, render_sidebar_text, sidebar_width,
 };
 pub use slide_show::{SlideGrid, SlideShowEvent, render_show_bar, render_slide_grid};
 pub use states::{

@@ -3,13 +3,17 @@
 use eframe::egui::{Context, Ui, ViewportCommand};
 use vd_feature_documents::ui::{HomeEvent, Times, answer, home_vm, render_home};
 use vd_feature_interaction::ui::render_dialogs;
-use vd_feature_render::ui::{PageAsk, ShownPages, ShownThumbnails, ThumbnailsAsk};
-use vd_feature_view::View;
+use vd_feature_links::ui::{follow, page_links};
+use vd_feature_outline::ui::{OutlineUi, outline_vm, render_outline_panel};
+use vd_feature_render::ui::{PageAsk, PageOver, ShownPages, ShownThumbnails, ThumbnailsAsk};
+use vd_feature_selection::Copy;
+use vd_feature_selection::ui::{PagePlace, TextPointer, selection_on};
 use vd_feature_view::ui::{
     ChromeVm, PageSlot, PagedScreenVm, PagedUi, ScreenEvent, answer as answer_screen, chrome_vm, event_of_key,
     paged_screen_vm, render_document_screen, render_paged_screen,
 };
-use vd_kernel::ReadView;
+use vd_feature_view::{GoTo, GoToParams, View};
+use vd_kernel::{CommandRequest, ReadView};
 use vd_platform::{LogLevel, Platform};
 use vd_shell::{Root, toggle_full_screen};
 use vd_ui_kit::Intents;
@@ -25,6 +29,8 @@ pub struct Screen {
     pages: ShownPages,
     thumbnails: ShownThumbnails,
     paged: PagedUi,
+    outline: OutlineUi,
+    pointer: TextPointer,
     /// The width the screen was drawn for; a key comes after the drawing.
     size: Breakpoint,
     /// Clicks on the home screen, answered after the frame.
@@ -40,6 +46,8 @@ impl Screen {
             pages: ShownPages::default(),
             thumbnails: ShownThumbnails::default(),
             paged: PagedUi::default(),
+            outline: OutlineUi::default(),
+            pointer: TextPointer::default(),
             // The first frame tells the real one
             size: Breakpoint::Desktop,
             clicked: Vec::new(),
@@ -48,7 +56,8 @@ impl Screen {
 
     /// The screen comes from `view`, the pixels of pages and thumbnails from `render`; neither knows the other.
     fn render_document(&mut self, ui: &mut Ui, look: Look, view: &ReadView, vms: &DocumentVms, out: &mut Intents) {
-        let (thumbnails, pages) = (&mut self.thumbnails, &mut self.pages);
+        let (thumbnails, outline) = (&mut self.thumbnails, &mut self.outline);
+        let page_parts = PageParts { pages: &mut self.pages, pointer: &mut self.pointer };
         let (mut events, mut asked) = (Vec::new(), Intents::new());
         // The thumbnails need the shape of every page
         let sizes = view.document::<View>(vms.paged.doc).map(|shown| shown.sizes.clone()).unwrap_or_default();
@@ -61,9 +70,9 @@ impl Screen {
         // Each part is drawn by the feature that has its pixels
         let side = |ui: &mut Ui, tab: SidebarTab| match tab {
             SidebarTab::Thumbs => thumbnails.render_sidebar_thumbnails(ui, look, view, &ask, &mut asked),
-            SidebarTab::Outline => render_no_outline(),
+            SidebarTab::Outline => render_outline_side(ui, look, view, &vms.chrome, outline, &mut asked),
         };
-        let list = |ui: &mut Ui| render_pages(ui, look, view, &vms.paged, pages, out);
+        let list = |ui: &mut Ui| render_pages(ui, look, view, &vms.paged, page_parts, out);
         render_document_screen(ui, look, &vms.chrome, side, list, &mut events);
         out.append(&mut asked);
         // Only now: the parts above still borrow what an answer changes
@@ -85,24 +94,51 @@ struct DocumentVms {
     paged: PagedScreenVm,
 }
 
-fn render_pages(
-    ui: &mut Ui,
-    look: Look,
-    view: &ReadView,
-    vm: &PagedScreenVm,
-    pages: &mut ShownPages,
-    out: &mut Intents,
-) {
+/// What draws the pages and what follows the pointer over them.
+struct PageParts<'a> {
+    pages: &'a mut ShownPages,
+    pointer: &'a mut TextPointer,
+}
+
+fn render_pages(ui: &mut Ui, look: Look, view: &ReadView, vm: &PagedScreenVm, parts: PageParts<'_>, out: &mut Intents) {
+    let PageParts { pages, pointer } = parts;
+    // Text and links of the pages in view
+    let contents = view.document::<View>(vm.doc).map(|shown| shown.contents.clone()).unwrap_or_default();
+    let mut followed = None;
     // Called for each page that is on screen or near it
     let mut page = |ui: &mut Ui, slot: &PageSlot<'_>| {
         let PageSlot { doc, at, noun, css_per_pt, ref pictures } = *slot;
-        pages.render_shown_page(ui, look, view, &PageAsk { doc, at, noun, css_per_pt, items: pictures });
+        let content = contents.get(&at.index);
+        let links = content.map_or(&[][..], |content| &content.links);
+        // Each feature gives its layer, and `render` draws them in their order
+        let (selection, named) = (selection_on(view, doc, at.index), page_links(links));
+        let text = content.map(|content| &content.runs[..]);
+        let over = PageOver { selection: &selection, links: &named, text };
+        let shown =
+            pages.render_shown_page(ui, look, view, &PageAsk { doc, at, noun, css_per_pt, items: pictures, over });
+        // At most one link in a frame
+        followed = followed.take().or(shown.link.and_then(|index| follow(doc, links, index)));
+        pointer.see(PagePlace { page: at.index, rect: at.rect, css_per_pt }, shown.text.as_ref());
     };
     render_paged_screen(ui, look, vm, &mut page, out);
+    pointer.end_frame(ui, view, vm.doc, out);
+    out.extend(followed);
 }
 
-/// The outline comes with P6-02.
-fn render_no_outline() -> Option<u32> {
+/// The outline, worked out only while it is on screen. The page glides to the heading that was chosen.
+fn render_outline_side(
+    ui: &mut Ui,
+    look: Look,
+    view: &ReadView,
+    vm: &ChromeVm,
+    state: &mut OutlineUi,
+    out: &mut Intents,
+) -> Option<u32> {
+    let outline = outline_vm(view, state, vm.doc, vm.current);
+    let page = render_outline_panel(ui, look, &outline, state);
+    let go_to = page.map(|page| GoToParams { doc: vm.doc, page, offset_pt: None, is_smooth: true });
+    out.extend(go_to.map(CommandRequest::of::<GoTo>));
+    // Answered already, unlike a thumbnail, which jumps
     None
 }
 
@@ -140,6 +176,10 @@ impl Root for Screen {
         }
         // The other keys are for the document in front; the shell does full screen itself
         let Some(vm) = chrome_vm(view, &mut self.paged, self.size) else { return };
+        if command == Command::Copy {
+            out.push(CommandRequest::of::<Copy>(vm.doc));
+            return;
+        }
         if let Some(event) = event_of_key(command, &vm) {
             answer_screen(event, &vm, &mut self.paged, out);
         }

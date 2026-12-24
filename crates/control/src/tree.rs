@@ -38,6 +38,8 @@ pub(crate) fn nodes(state: &State) -> Value {
             // What it says
             "label": node.label(), "value": node.value(), "placeholder": node.placeholder(),
             "number": node.numeric_value(),
+            // Of a heading in a tree
+            "level": node.level(),
             // How it is
             "disabled": node.is_disabled(), "selected": node.is_selected(), "expanded": node.is_expanded(),
             "toggled": node.toggled().map(|toggled| toggled == accesskit::Toggled::True),

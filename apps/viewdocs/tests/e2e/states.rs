@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use vd_e2e_client::{App, Case, Fixtures, Launch, Result, Session, Suite, check};
-use xtask::visual::{STATES, State, states};
+use xtask::visual::{STATES, State, read_png, states, write_png};
 
 pub fn suites() -> Vec<Suite> {
     // Each state starts an app of its own
@@ -42,13 +42,22 @@ fn draw(session: &mut Session<'_>) -> Result {
                     app.launch(&Launch { is_dark: theme == "dark", ..Launch::default() })?;
                     reach(app, fixtures, state).map_err(|error| format!("{}.{theme}: {error}", state.id))?;
                     // The names are those of v1.0's pictures
-                    app.shot(&folder.join(format!("{}.{theme}.png", state.id)))?;
+                    take(app, state, &folder.join(format!("{}.{theme}.png", state.id)))?;
                 }
             }
             Ok(())
         },
     );
     Ok(())
+}
+
+/// A picture of the window, or of the one element that v1.0 took.
+fn take(app: &mut App, state: &State, path: &std::path::Path) -> Result {
+    app.shot(path)?;
+    let Some(id) = &state.element else { return Ok(()) };
+    let place = app.by_id(id)?.bounds().ok_or_else(|| format!("{id} has no place"))?;
+    // The window has one pixel for each point here
+    write_png(path, &read_png(path)?.part(place.map(|side| side.round() as u32)))
 }
 
 fn reach(app: &mut App, fixtures: &Fixtures, state: &State) -> Result {
@@ -59,7 +68,11 @@ fn reach(app: &mut App, fixtures: &Fixtures, state: &State) -> Result {
         match step.split_once(' ') {
             // The notice about fonts would lie over everything
             Some(("open", key)) => open(app, &fixtures.path(key)?).and_then(|()| app.dismiss_warnings())?,
-            Some(("click", id)) => app.click(id)?,
+            // "page-link 0" is the first of several
+            Some(("click", id)) => match id.split_once(' ') {
+                Some((id, nth)) => app.click_nth(id, nth.parse().map_err(|_| format!("no number in {step}"))?)?,
+                None => app.click(id)?,
+            },
             Some(("press", key)) => app.press(key)?,
             None if step == "home" => close_all(app)?,
             _ => return Err(format!("no step {step}")),

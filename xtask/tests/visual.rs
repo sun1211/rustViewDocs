@@ -81,12 +81,13 @@ fn visual_another_size_is_an_error_and_not_a_change() {
 
 #[test]
 fn visual_the_states_are_read_and_have_their_pictures() {
-    let text = "# note\n[[state]]\nid = \"a\"\nsize = [1280, 800]\nsteps = [\"open report\", \"home\"]\ndocument = [1, 2, 3, 4]\n";
+    let text = "# note\n[[state]]\nid = \"a\"\nsize = [1280, 800]\nsteps = [\"open report\", \"home\"]\ndocument = [1, 2, 3, 4]\nelement = \"b\"\n";
     let expected = State {
         id: "a".to_owned(),
         size: [1280, 800],
         steps: vec!["open report".to_owned(), "home".to_owned()],
         document: Some([1, 2, 3, 4]),
+        element: Some("b".to_owned()),
     };
     assert_eq!(states(text).unwrap(), [expected]);
     // A slip is found, not left out
@@ -100,7 +101,12 @@ fn visual_the_states_are_read_and_have_their_pictures() {
     assert!(real.iter().all(|state| state.themes(root).next() == Some("light")));
     for (state, theme) in real.iter().flat_map(|state| state.themes(root).map(move |theme| (state, theme))) {
         let picture = read_png(&root.join(BASELINES).join(format!("{}.{theme}.png", state.id))).unwrap();
-        assert_eq!([picture.width, picture.height], state.size, "{}", state.id);
+        // A dialog is smaller than its window
+        let is_right = match state.element {
+            Some(_) => picture.width < state.size[0] && picture.height < state.size[1],
+            None => [picture.width, picture.height] == state.size,
+        };
+        assert!(is_right, "{}: {} x {}", state.id, picture.width, picture.height);
     }
     // Both themes, but for the paper colours
     let count = |id: &str| real.iter().find(|state| state.id == id).unwrap().themes(root).count();
@@ -141,4 +147,16 @@ fn visual_takes_one_state_or_all() {
     let one = Options { state: Some("a".to_owned()), strict: true };
     assert_eq!(parse("--state a --strict").unwrap(), one);
     assert!(parse("--state").is_err() && parse("home-empty").is_err());
+}
+
+#[test]
+fn visual_a_part_of_a_picture_has_the_pixels_of_its_place() {
+    // Each pixel names its column and row
+    let pixels = (0..3u8).flat_map(|y| (0..4u8).flat_map(move |x| [x, y, 0, 255]));
+    let whole = Picture { width: 4, height: 3, rgba: pixels.collect() };
+    let part = whole.part([1, 1, 2, 1]);
+    assert_eq!((part.width, part.height, part.rgba), (2, 1, vec![1, 1, 0, 255, 2, 1, 0, 255]));
+    // Beyond the edge there is nothing
+    let corner = whole.part([3, 2, 5, 5]);
+    assert_eq!((corner.width, corner.height, corner.rgba), (1, 1, vec![3, 2, 0, 255]));
 }
