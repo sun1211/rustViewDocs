@@ -15,7 +15,7 @@ use vd_contracts::{Bitmap, PageLayoutMode, RectCss, RectPt, SizePt};
 use vd_paged_view::layout::{PagedLayout, PagedOptions, layout_pages};
 use vd_ui_kit::paged_list::{
     MountedPage, PageLink, PageNoun, PageTile, PageView, PagedList, PagedViewport, ScrollRequest, render_page,
-    render_paged_list, tiled_part,
+    render_paged_list, room_without_bars, tiled_part,
 };
 use vd_ui_kit::painter::{Picture, exact_rect, fit_rect, paint_picture, upload};
 use vd_ui_kit::theme::AppTheme;
@@ -717,7 +717,7 @@ fn a_request_for_a_place_scrolls_to_exactly_that_place() {
     let layout = layout_pages(&sizes, &options);
     for (nonce, top) in [(1, 5000.0), (2, 0.0), (3, 12_345.0)] {
         let mut harness = harness(vec2(900.0, 700.0), 1.0, 0.0, |ui, seen: &mut f64| {
-            let height = f64::from(ui.available_height());
+            let height = f64::from(room_without_bars(ui.available_size(), &layout).y);
             let request = ScrollRequest::to_top(&layout, top, height, nonce, false);
             let list = PagedList { document: "d", layout: &layout, request };
             *seen = render_paged_list(ui, LIGHT, &list, &mut |_, _| {}).view.y;
@@ -765,4 +765,28 @@ fn paged_the_arrow_keys_scroll_only_after_a_click_on_the_list() {
     h.key_press(Key::ArrowUp);
     h.run_steps(3);
     assert_eq!(shown(&h).view.y, 80.0);
+}
+
+#[test]
+fn paged_the_room_of_the_scroll_bar_is_kept_whether_it_shows_or_not() {
+    // The window has a margin of 8 points on each side
+    let (width, height) = (884.0, 684.0);
+    let room = |count: usize, zoom: f64| {
+        let options = PagedOptions {
+            zoom,
+            gap_css: 16.0,
+            viewport_width_css: width - 15.0,
+            mode: PageLayoutMode::Continuous,
+            current: None,
+            device_pixel_ratio: Some(1.0),
+        };
+        let mut h = list(count, LIGHT);
+        h.state_mut().layout = layout_pages(&vec![A4; count], &options);
+        h.run_steps(2);
+        (shown(&h).view.w, shown(&h).view.h)
+    };
+    // Many pages scroll, one small page does not: a fit to the width must not change between them
+    assert_eq!((room(20, 1.0), room(1, 0.2)), ((width - 15.0, height), (width - 15.0, height)));
+    // Pages that are wider than the room have a second bar below them
+    assert_eq!(room(20, 3.0), (width - 15.0, height - 15.0));
 }

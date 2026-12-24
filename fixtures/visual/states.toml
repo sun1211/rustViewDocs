@@ -1,5 +1,6 @@
 # The states that `cargo xtask visual` compares with v1.0 (README D8). Each has a light and a dark picture in `src/darwin`.
-# id: name of the pictures · size: of the window's content · steps: `open <fixture>` or `home` · document: left, top, width
+# id: name of the pictures · size: of the window's content · steps: `open <fixture>`, `home`,
+# `click <test id>` or `press <key>` · document: left, top, width
 # and height of the pages in pixels, which must be the same; everything else is chrome. A value stands on one line.
 
 [[state]]
@@ -16,3 +17,68 @@ steps = ["open report", "open text", "open budget", "open deck", "home"]
 id = "error-corrupt"
 size = [1280, 800]
 steps = ["open broken"]
+
+[[state]]
+id = "word-continuous"
+size = [1280, 800]
+steps = ["open report"]
+
+[[state]]
+id = "word-single"
+size = [1280, 800]
+steps = ["open guide", "click more-button", "click more-layout"]
+
+[[state]]
+id = "word-facing"
+size = [1280, 800]
+steps = ["open guide", "click more-button", "click more-layout", "click more-button", "click more-layout"]
+
+[[state]]
+id = "word-paper-dark"
+size = [1280, 800]
+steps = ["open guide", "click more-button", "click more-paper"]
+
+[[state]]
+id = "word-paper-sepia"
+size = [1280, 800]
+steps = ["open guide", "click more-button", "click more-paper", "click more-button", "click more-paper"]
+
+[[state]]
+id = "word-status-bar"
+size = [1280, 800]
+steps = ["open guide"]
+
+[[state]]
+id = "word-zoom-menu"
+size = [1280, 800]
+steps = ["open guide", "click zoom-level"]
+
+[[state]]
+id = "word-more-menu"
+size = [1280, 800]
+steps = ["open guide", "click more-button"]
+
+[[state]]
+id = "word-goto"
+size = [1280, 800]
+steps = ["open guide", "press ControlOrMeta+g"]
+
+[[state]]
+id = "tablet-word"
+size = [800, 1000]
+steps = ["open report"]
+
+[[state]]
+id = "tablet-word-drawer"
+size = [800, 1000]
+steps = ["open report", "click sidebar-toggle"]
+
+[[state]]
+id = "phone-word"
+size = [480, 800]
+steps = ["open report"]
+
+[[state]]
+id = "phone-more-menu"
+size = [480, 800]
+steps = ["open report", "click more-button"]

@@ -1102,6 +1102,8 @@ fn the_sidebar_stands_beside_the_page_or_over_it() {
     let h = body(Some(beside));
     assert_eq!(left(&h, "page"), room.left() + sidebar_width(&beside));
     assert!(!has(&h, "drawer-scrim"));
+    // The list in it keeps 8 points from the edge of the card, whose line is 1 wide
+    assert_eq!(left(&h, "side") - left(&h, "sidebar"), 9.0);
     // Over it the page keeps its place
     let h = body(Some(Sidebar { drawer: true, ..beside }));
     assert_eq!(left(&h, "page"), room.left());
@@ -1142,7 +1144,11 @@ fn go_to_over_the_page_has_the_focus_and_its_text_is_chosen() {
 
 #[test]
 fn the_window_sleeps_behind_a_dialog() {
-    let mut h = harness((), |ui, ()| nothing(render_shortcuts_dialog(ui.ctx(), LIGHT)));
+    // Both as the window does it in every frame
+    let mut h = harness((), |ui, ()| {
+        nothing(render_shortcuts_dialog(ui.ctx(), LIGHT));
+        give_focus_back(ui.ctx());
+    });
     // Long after it has opened
     h.run_steps(30);
     let delays: Vec<_> = h.output().viewport_output.values().map(|output| output.repaint_delay).collect();

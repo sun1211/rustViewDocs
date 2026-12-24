@@ -49,10 +49,18 @@ pub struct State {
     pub id: String,
     /// Of the content, in points.
     pub size: [u32; 2],
-    /// `open <fixture>` or `home`, in this order after the start.
+    /// `open <fixture>`, `home`, `click <test id>` or `press <key>`, in this order after the start.
     pub steps: Vec<String>,
     /// Left, top, width and height of the document, in pixels; without it everything is chrome.
     pub document: Option<[u32; 4]>,
+}
+
+impl State {
+    /// The themes that v1.0 has a picture of: the paper colours were only taken in the light one.
+    pub fn themes(&self, root: &Path) -> impl Iterator<Item = &'static str> {
+        let folder = root.join(BASELINES);
+        THEMES.into_iter().filter(move |theme| folder.join(format!("{}.{theme}.png", self.id)).is_file())
+    }
 }
 
 /// Reads the states. Only what the file uses of TOML: tables `[[state]]` and values that are written as in JSON.
