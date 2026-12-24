@@ -7,6 +7,8 @@ use vd_test_support::corpus::manifest;
 use vd_test_support::fixtures;
 use vd_test_support::images::{D5_LEVELS, compare_images, read_png};
 
+use crate::states::wait_drawn;
+
 pub fn suites() -> Vec<Suite> {
     // One app for all three: the third needs what the first has done
     vec![Suite {
@@ -96,7 +98,8 @@ fn skeleton(session: &mut Session<'_>) -> vd_e2e_client::Result {
             app.set_scale(SCALE)?;
             let document = app.state("documents")?["active"].clone();
             app.execute("view.zoom", json!({ "doc": document, "change": { "to": 1.0 } }))?;
-            app.settle()?;
+            // For a moment the page is the old picture, stretched
+            wait_drawn(app)?;
             // The place of the page in pixels; it lies on whole ones
             let [left, top, ..] = app.by_id("page-canvas")?.bounds().ok_or("no page")?;
             let [left, top] = [left * SCALE, top * SCALE];
@@ -113,7 +116,7 @@ fn skeleton(session: &mut Session<'_>) -> vd_e2e_client::Result {
             let size = [page.width.min(window.width - from[0]), page.height.min(list_bottom.min(window.height) - from[1])];
             check(size[0] == page.width && size[1] > 800, format!("only {size:?} of the page is in the list"))?;
             let difference = compare_images(&cut(&page, [0, 0], size), &cut(&window, from, size), D5_LEVELS);
-            check(difference.within_d5(), format!("{:.3} % of the pixels differ", difference.percent()))
+            check(difference.within_d5(), format!("{:.3} % of the pixels differ from {from:?} on, {size:?}", difference.percent()))
         },
     );
     session.test(

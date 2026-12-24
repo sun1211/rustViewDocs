@@ -5,7 +5,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 37 (36 pass, 1 fail)
+- Cases in this app: 37 (37 pass, 0 fail)
 - v1.0 cases: 185 (20 ported, 165 not ported)
 
 ## Test cases
@@ -349,7 +349,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Set 1.5 pixels per point and a zoom of 100 %, which is the scale of the oracle picture. 2) Wait for rest. 3) Take a picture of the window and cut the page out.
 - **Purpose:** What the engine draws reaches the screen unchanged: not stretched, not shifted, in the right colours.
 - **Expected output:** All of the page that is in the list has the pixels of the oracle, within the bar of the engine tests.
-- **Latest result:** FAIL: 0.346 % of the pixels differ, 2026-12-24 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 ## The cases of v1.0
 
