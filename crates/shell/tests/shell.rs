@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::os::OperatingSystem;
-use eframe::egui::{DroppedFile, Event, Id, Key, Modifiers, TextEdit, Ui, ViewportCommand, ViewportId, vec2};
+use eframe::egui::{
+    DroppedFile, Event, Id, Key, Modifiers, OutputCommand, TextEdit, Ui, ViewportCommand, ViewportId, vec2,
+};
 use egui_kittest::kittest::{Queryable, by};
 use egui_kittest::{Harness, Node};
 use serde_json::json;
@@ -576,6 +578,9 @@ fn a_click_in_the_menu_does_what_the_entry_says() {
     let mut app = App::new();
     app.click_menu("open");
     assert_eq!(app.ran(), [Command::Open]);
+    // Without a field it is the document that is copied
+    app.click_menu("edit.copy");
+    assert_eq!(app.ran(), [Command::Copy]);
     assert_eq!(app.click_menu("window.close"), [ViewportCommand::Close]);
     assert_eq!(app.click_menu("window.minimize"), [ViewportCommand::Minimized(true)]);
     assert_eq!(app.click_menu("fullscreen"), [ViewportCommand::Fullscreen(true)]);
@@ -607,6 +612,8 @@ fn the_edit_menu_works_in_the_field_with_the_focus() {
     app.window.run_steps(100);
     app.click_menu("edit.selectAll");
     app.click_menu("edit.copy");
+    let copied = OutputCommand::CopyText("some text".to_owned());
+    assert!(app.window.output().platform_output.commands.contains(&copied));
     // The copy of a field, not that of the document
     assert_eq!((app.ran(), app.text()), (Vec::new(), "some text".to_owned()));
     app.click_menu("edit.cut");
