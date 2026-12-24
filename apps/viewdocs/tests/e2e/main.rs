@@ -8,6 +8,7 @@ mod pages;
 mod pdf;
 mod search;
 mod sheet;
+mod shell;
 mod slides;
 mod states;
 mod tabs;
@@ -23,7 +24,7 @@ use vd_e2e_client::Runner;
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // In the order of the specs
-    let first = [harness::suites(), walking_skeleton::suites(), launches::suites()];
+    let first = [harness::suites(), walking_skeleton::suites(), shell::suites(), launches::suites()];
     let documents =
         [word::suites(), sheet::suites(), slides::suites(), pdf::suites(), vector::suites(), design::suites()];
     let mut suites =
