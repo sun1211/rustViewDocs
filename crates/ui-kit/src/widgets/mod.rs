@@ -26,6 +26,7 @@ mod slide_show;
 mod states;
 mod strips;
 mod top_bar;
+mod viewer_shell;
 mod zoom;
 
 use std::borrow::Cow;
@@ -63,6 +64,9 @@ pub use strips::{
     Banner, BannerEvent, NotesPanel, StatusBar, render_banner, render_notes, render_page_indicator, render_status_bar,
 };
 pub use top_bar::{TopBar, TopBarEvent, render_top_bar};
+pub use viewer_shell::{
+    BodyShown, render_go_to_over, render_page_indicator_over, render_viewer_body, render_viewer_shell,
+};
 pub use zoom::{ZOOM_PRESETS, Zoom, ZoomEvent, fit_choices, render_fit_dropdown, render_zoom, zoom_choices};
 
 use vd_kernel::i18n::{Param, t};
@@ -97,7 +101,7 @@ pub fn prepare_context(ctx: &eframe::egui::Context) {
 }
 
 /// The messages of the app for the helpers of `vd-viewer-model`, which know no catalog.
-fn translate(key: &str, args: &[(&str, Arg<'_>)]) -> String {
+pub fn translate(key: &str, args: &[(&str, Arg<'_>)]) -> String {
     // The same values in the form the catalog takes
     let params = args.iter().map(|(name, arg)| match arg {
         Arg::Int(number) => (*name, Param::Int(*number)),

@@ -2,6 +2,8 @@
 //! stretched, until the exact one is there.
 // Ported: $SRC packages/ui-dom/src/viewers/page-frame.tsx
 
+mod thumbnails;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -11,6 +13,8 @@ use vd_kernel::ReadView;
 use vd_ui_kit::paged_list::{MountedPage, PageNoun, PageTile, PageView, render_page};
 use vd_ui_kit::painter::upload;
 use vd_ui_kit::widgets::Look;
+
+pub use thumbnails::{ShownThumbnails, ThumbnailsAsk};
 
 use crate::Pictures;
 

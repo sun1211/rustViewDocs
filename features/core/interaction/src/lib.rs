@@ -2,6 +2,9 @@
 //! goes back as a command. No UI code runs here.
 // Ported: $SRC packages/core/src/services/viewer-dialogs.ts, packages/ui-dom/src/screens/viewer-app.tsx (panels)
 
+#[cfg(feature = "ui")]
+pub mod ui;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use vd_contracts::{Warning, WarningCode};

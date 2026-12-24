@@ -495,6 +495,12 @@ pub const NO_TINT: Color32 = Color32::WHITE;
 /// Ctrl+wheel: `egui`'s zoom per point of wheel travel. One notch is 40 points there and 100 CSS px in `$SRC`, which
 /// zooms by `exp(0.0025)` per px.
 pub const WHEEL_ZOOM_SPEED: f32 = 0.0025 * 100.0 / 40.0;
+/// How far one press of an arrow key scrolls the pages, as in Chromium.
+pub const ARROW_SCROLL: f32 = 40.0;
+/// The go-to popover stands so far below the upper edge of the body (its inline style in `$SRC` `bars.tsx`).
+pub const GOTO_TOP: f32 = 8.0;
+/// `.vd-pageind`: its distance from the lower edge of the page.
+pub const PAGE_INDICATOR_BOTTOM: f32 = 16.0;
 /// Icons inside text buttons, chips and rows: format icons and the button icons, the chevrons and closing crosses.
 pub const ICON_INLINE: f32 = 16.0;
 pub const ICON_SMALL: f32 = 14.0;

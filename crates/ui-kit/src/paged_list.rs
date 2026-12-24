@@ -5,7 +5,8 @@
 use eframe::egui::accesskit::Role;
 use eframe::egui::style::ScrollAnimation;
 use eframe::egui::{
-    Align, Color32, CornerRadius, CursorIcon, Id, Margin, Pos2, Rect, ScrollArea, Sense, TextureHandle, Ui, Vec2, vec2,
+    Align, Color32, CornerRadius, CursorIcon, EventFilter, Id, Key, Margin, Modifiers, Pos2, Rect, Response,
+    ScrollArea, Sense, TextureHandle, Ui, Vec2, vec2,
 };
 use vd_contracts::{RectCss, RectPt, SizePt};
 use vd_kernel::i18n::{Param, t};
@@ -16,8 +17,8 @@ use vd_viewer_model::viewport::{
 
 use crate::painter::{Picture, exact_rect, fit_rect, multiply_tint, paint_picture, paint_tinted, snap_to_pixel};
 use crate::style::app::{
-    NO_ZOOM, THIRDS, TILE_MARGIN, TILE_SCROLL_STEP, VD_OVERLAY_CUR, VD_OVERLAY_HIT, VD_PAGEBOX, VD_PAGEBOX_FAILED,
-    VD_PAGEBOX_PENDING, VD_TEXT_SELECTION,
+    ARROW_SCROLL, NO_ZOOM, THIRDS, TILE_MARGIN, TILE_SCROLL_STEP, VD_OVERLAY_CUR, VD_OVERLAY_HIT, VD_PAGEBOX,
+    VD_PAGEBOX_FAILED, VD_PAGEBOX_PENDING, VD_TEXT_SELECTION,
 };
 use crate::widgets::css::Css;
 use crate::widgets::draw::{
@@ -119,6 +120,24 @@ fn move_smoothly(ui: &Ui, view: Rect, top: Option<f64>) {
     ui.scroll_to_rect_animation(line, Some(Align::Min), ScrollAnimation::default());
 }
 
+/// How far the arrow keys move the pages in this frame. They do so while the list has the focus, which a click on it
+/// gives, as in a browser.
+fn arrow_scroll(ui: &Ui, viewport: &Response) -> Vec2 {
+    if ui.input(|input| input.pointer.any_pressed()) && ui.rect_contains_pointer(viewport.rect) {
+        viewport.request_focus();
+    }
+    if !viewport.has_focus() {
+        return Vec2::ZERO;
+    }
+    // Else `egui` would move the focus to another widget
+    let filter = EventFilter { vertical_arrows: true, horizontal_arrows: true, ..EventFilter::default() };
+    ui.memory_mut(|memory| memory.set_focus_lock_filter(viewport.id, filter));
+    // A key that is held down counts each time it repeats
+    let presses = |key: Key| ui.input_mut(|input| input.count_and_consume_key(Modifiers::NONE, key)) as f32;
+    let right = presses(Key::ArrowRight) - presses(Key::ArrowLeft);
+    vec2(right, presses(Key::ArrowDown) - presses(Key::ArrowUp)) * ARROW_SCROLL
+}
+
 /// The scrolling list over all the room there is. `page` draws one mounted page.
 pub fn render_paged_list(
     ui: &mut Ui,
@@ -134,15 +153,22 @@ pub fn render_paged_list(
     // It can have the focus, but the pages lie above it and get the clicks
     let viewport = ui.interact(outer, id, Sense::focusable_noninteractive());
     announce(ui, &viewport, &test_id, Role::ScrollView, "", true);
+    let by_keys = arrow_scroll(ui, &viewport);
     // The scroll area takes this spacing off the place that it moves to
     let spacing = std::mem::take(&mut ui.spacing_mut().item_spacing);
+    // Workaround: `egui` knows only the height of the frame before. In a document that has grown it would take the new place
+    // for one past the end, and the pages would glide back for seconds
+    let kinetic = ui.spacing().scroll.kinetic;
+    ui.spacing_mut().scroll.kinetic.rubber_band &= jump.is_none();
     let shown = scroll_area(id, jump).show_viewport(ui, |ui, view| {
         // Nothing in here is laid out: the content only has its size, and each page its place
         ui.set_min_size(vec2(list.layout.width_css as f32, list.layout.height_css as f32));
         move_smoothly(ui, view, smooth);
+        ui.scroll_with_delta_animation(-by_keys, ScrollAnimation::none());
         render_pages(ui, list.layout, outer.min, view, page)
     });
     ui.spacing_mut().item_spacing = spacing;
+    ui.spacing_mut().scroll.kinetic = kinetic;
     let (state, mounted, view) = shown.inner;
     // The room without the scroll bars
     let view = RectCss { w: f64::from(shown.inner_rect.width()), h: f64::from(shown.inner_rect.height()), ..view };

@@ -2,6 +2,8 @@
 //! `render` feature, so whoever joins the two hands them in.
 // Ported: $SRC packages/ui-dom/src/viewers/paged-viewer.tsx (what it tells the host)
 
+mod chrome;
+
 use std::sync::Arc;
 
 use eframe::egui::Ui;
@@ -13,8 +15,10 @@ use vd_ui_kit::Intents;
 use vd_ui_kit::paged_list::{MountedPage, PageNoun, PagedList, PagedViewport, ScrollRequest, render_paged_list};
 use vd_ui_kit::widgets::Look;
 
+pub use chrome::{ChromeVm, PagedUi, ScreenEvent, answer, chrome_vm, event_of_key, render_document_screen};
+
 use crate::look::Screen;
-use crate::{Scroll, View, Viewport, ViewportParams};
+use crate::{Scroll, View, Viewport, ViewportParams, Zoom, ZoomChange, ZoomParams};
 
 /// The list of pages of the active document.
 #[derive(Clone, Debug)]
@@ -97,4 +101,7 @@ pub fn render_paged_screen(
     let list = PagedList { document: &document, layout: &vm.layout, request };
     let shown = render_paged_list(ui, look, &list, &mut |ui, at| page(ui, &vm.slot(at)));
     out.extend(vm.report(&shown, f64::from(ui.pixels_per_point())));
+    // Ctrl+wheel or a pinch
+    let zoom = shown.zoom_by.map(|factor| ZoomParams { doc: vm.doc, change: ZoomChange::By(factor) });
+    out.extend(zoom.map(CommandRequest::of::<Zoom>));
 }
