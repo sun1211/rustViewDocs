@@ -130,6 +130,15 @@ fn the_first_frame_reports_the_viewport_and_the_pages_follow() {
 }
 
 #[test]
+fn before_the_pages_are_known_no_viewport_is_reported() {
+    // The sidebar comes with the pages, so the room of now is not the one they will have
+    let mut window = window(kernel(|| FakePaged::word(0).open()));
+    window.step();
+    assert!(state(&window).sizes.is_empty());
+    assert!(window.state().asked.is_empty());
+}
+
+#[test]
 fn another_size_of_the_window_is_reported() {
     let mut window = window(kernel(|| FakePaged::word(9).open()));
     rest(&mut window);
