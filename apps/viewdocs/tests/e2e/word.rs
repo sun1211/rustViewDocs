@@ -1,5 +1,5 @@
 //! Word documents: pages, thumbnails, navigation, zoom, tiles, layouts, paper, properties, the sidebar and its keys.
-// Ported: $SRC apps/desktop/e2e/specs/02-word.spec.mjs (cases 1–5, 9–20)
+// Ported: $SRC apps/desktop/e2e/specs/02-word.spec.mjs (cases 1–20)
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -24,6 +24,7 @@ fn word(session: &mut Session<'_>) -> Result {
     // In the order of v1.0, so each case finds what it expects
     reading(session);
     moving(session);
+    searching(session);
     zooming(session);
     // The cases after a zoom leave the document fitted to the width
     contents(session);
@@ -298,6 +299,114 @@ fn moving(session: &mut Session<'_>) {
             app.press("Escape")?;
             app.wait_gone("goto-popover")?;
             app.expect_page(5)
+        },
+    );
+}
+
+/// Types into the find bar, which it opens, and waits until the count says what is expected.
+fn search(app: &mut App, query: &str, count: &str) -> Result {
+    app.press("ControlOrMeta+f")?;
+    app.wait_for("search-bar")?;
+    // The field may still have the last query
+    app.click("search-input")?;
+    app.press("ControlOrMeta+a")?;
+    app.type_text(query)?;
+    wait_count(app, count)
+}
+
+fn wait_count(app: &mut App, count: &str) -> Result {
+    app.wait_until(&format!("the count \"{count}\""), LIMIT, |app| Ok(app.text_of("search-count")? == count))
+}
+
+/// How many marks are drawn: the one the reader is at, and the others.
+fn marks(app: &mut App) -> Result<(usize, usize)> {
+    Ok((app.count("search-hit-current")?, app.count("search-hit")?))
+}
+
+fn searching(session: &mut Session<'_>) {
+    session.test(
+        Case {
+            name: "[F-DESK-25] search marks every match, the current one in orange, steps with Enter and Shift+Enter and wraps",
+            input: "The report; the word \"lorem\", which is in each of its 120 paragraphs.",
+            flow: "1) Search for it. 2) Enter, Shift+Enter twice. 3) The buttons.",
+            purpose: "Going through the places of a word without leaving the keyboard.",
+            expected: "\"1 of 120\", one current mark in another colour and other marks; before the first comes the last.",
+        },
+        |app, _| {
+            app.press("Home")?;
+            search(app, "lorem", "1 of 120")?;
+            app.wait_for("search-hit-current")?;
+            // One is where the reader is, the others are plain
+            let (current, others) = marks(app)?;
+            check_eq(&current, &1, "current marks")?;
+            check(others >= 1, "no other marks on the page")?;
+            // Read from the picture: the two colours differ
+            let colour = |app: &mut App, id: &str| app.pixel_at(id, 1.0, 6.0);
+            let (orange, yellow) = (colour(app, "search-hit-current")?, colour(app, "search-hit")?);
+            check(orange != yellow && orange[1] < yellow[1], format!("{orange:?} beside {yellow:?}"))?;
+            // The keys of the field; the first goes back to the last
+            for (key, count) in [("Enter", "2"), ("Shift+Enter", "1"), ("Shift+Enter", "120")] {
+                app.press(key)?;
+                wait_count(app, &format!("{count} of 120"))?;
+            }
+            // The buttons do the same, and past the last comes the first
+            for (button, count) in [("search-next", "1"), ("search-next", "2"), ("search-previous", "1")] {
+                app.click(button)?;
+                wait_count(app, &format!("{count} of 120"))?;
+            }
+            Ok(())
+        },
+    );
+    session.test(
+        Case {
+            name: "[F-DESK-26] search scrolls to the page of the current match and marks it there",
+            input: "The report; \"Paragraph 119 \", which is on its last page only.",
+            flow: "Search for it from page 1.",
+            purpose: "A match is of use only where it can be seen.",
+            expected: "\"1 of 1\", the page box says 8 and the mark lies on page 8.",
+        },
+        |app, _| {
+            search(app, "Paragraph 119 ", "1 of 1")?;
+            // Its page was not drawn before
+            app.wait_for("search-hit-current")?;
+            app.expect_page(8)?;
+            // Inside the frame of the eighth page
+            let [_, y, _, height] = bounds(&app.by_id("search-hit-current")?)?;
+            let frames = frames(app)?;
+            let [_, top, _, page] = *frames.get(&8).ok_or("page 8 is not drawn")?;
+            check(top <= y && y + height <= top + page, format!("a mark at {y}, page 8 at {top} to {}", top + page))
+        },
+    );
+    session.test(
+        Case {
+            name: "[F-DESK-27] Match case narrows the results, no results is said in words, and closing clears the marks",
+            input: "The report, which has \"lorem\" only in small letters.",
+            flow: "1) Search for \"LOREM\". 2) Match case on and off. 3) Escape. 4) Open the bar again.",
+            purpose: "Nothing found must be said, not shown by a colour alone, and a closed search leaves nothing behind.",
+            expected: "120 matches, then \"No results\" and no mark, then 120 again; after Escape no mark and no query.",
+        },
+        |app, _| {
+            search(app, "LOREM", "1 of 120")?;
+            app.click("search-match-case")?;
+            wait_count(app, "No results")?;
+            check_eq(&marks(app)?, &(0, 0), "marks without results")?;
+            // All of them are back
+            app.click("search-match-case")?;
+            wait_count(app, "1 of 120")?;
+            app.wait_for("search-hit-current")?;
+            // Escape in the field
+            app.click("search-input")?;
+            app.press("Escape")?;
+            app.wait_gone("search-bar")?;
+            app.wait_gone("search-hit-current")?;
+            check_eq(&marks(app)?, &(0, 0), "marks after closing")?;
+            // Afresh
+            app.press("ControlOrMeta+f")?;
+            app.wait_for("search-bar")?;
+            let query = app.by_id("search-input")?.value().to_owned();
+            check_eq(&query, &String::new(), "query when opened again")?;
+            app.press("Escape")?;
+            app.wait_gone("search-bar")
         },
     );
 }

@@ -5,8 +5,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 34 (34 pass, 0 fail)
-- v1.0 cases: 185 (17 ported, 168 not ported)
+- Cases in this app: 37 (37 pass, 0 fail)
+- v1.0 cases: 185 (20 ported, 165 not ported)
 
 ## Test cases
 
@@ -55,6 +55,33 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Ctrl+G. 2) Type 999 and Enter. 3) Type 5 and Enter. 4) Ctrl+G and Escape.
 - **Purpose:** Going to a page without the mouse.
 - **Expected output:** After 999 the popover stays and its field is empty. 5 closes it and shows page 5. Escape closes it and the page stays.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-25] search marks every match, the current one in orange, steps with Enter and Shift+Enter and wraps
+
+- **Spec:** `02-word`
+- **Input:** The report; the word "lorem", which is in each of its 120 paragraphs.
+- **Flow:** 1) Search for it. 2) Enter, Shift+Enter twice. 3) The buttons.
+- **Purpose:** Going through the places of a word without leaving the keyboard.
+- **Expected output:** "1 of 120", one current mark in another colour and other marks; before the first comes the last.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-26] search scrolls to the page of the current match and marks it there
+
+- **Spec:** `02-word`
+- **Input:** The report; "Paragraph 119 ", which is on its last page only.
+- **Flow:** Search for it from page 1.
+- **Purpose:** A match is of use only where it can be seen.
+- **Expected output:** "1 of 1", the page box says 8 and the mark lies on page 8.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-27] Match case narrows the results, no results is said in words, and closing clears the marks
+
+- **Spec:** `02-word`
+- **Input:** The report, which has "lorem" only in small letters.
+- **Flow:** 1) Search for "LOREM". 2) Match case on and off. 3) Escape. 4) Open the bar again.
+- **Purpose:** Nothing found must be said, not shown by a colour alone, and a closed search leaves nothing behind.
+- **Expected output:** 120 matches, then "No results" and no mark, then 120 again; after Escape no mark and no query.
 - **Latest result:** pass, 2026-12-24 (windows).
 
 #### [F-DESK-28] zoom: buttons, presets, fit modes, shortcuts and Ctrl+wheel; the limits hold
@@ -352,9 +379,9 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 22 | 02-word | [F-DESK-22] only the pages near the viewport exist as elements, however long the document is | pass, 2026-12-24 (windows) |
 | 23 | 02-word | [F-DESK-23] thumbnails jump to their page and the page box, buttons and keys navigate | pass, 2026-12-24 (windows) |
 | 24 | 02-word | [F-DESK-24] Go to (Ctrl+G) opens a popover, jumps to a page, and shakes on a wrong number | pass, 2026-12-24 (windows) |
-| 25 | 02-word | [F-DESK-25] search marks every match, the current one in orange, steps with Enter and Shift+Enter and wraps | not ported (P6-03) |
-| 26 | 02-word | [F-DESK-26] search scrolls to the page of the current match and marks it there | not ported (P6-03) |
-| 27 | 02-word | [F-DESK-27] Match case narrows the results, no results is said in words, and closing clears the marks | not ported (P6-03) |
+| 25 | 02-word | [F-DESK-25] search marks every match, the current one in orange, steps with Enter and Shift+Enter and wraps | pass, 2026-12-24 (windows) |
+| 26 | 02-word | [F-DESK-26] search scrolls to the page of the current match and marks it there | pass, 2026-12-24 (windows) |
+| 27 | 02-word | [F-DESK-27] Match case narrows the results, no results is said in words, and closing clears the marks | pass, 2026-12-24 (windows) |
 | 28 | 02-word | [F-DESK-28] zoom: buttons, presets, fit modes, shortcuts and Ctrl+wheel; the limits hold | pass, 2026-12-24 (windows) |
 | 29 | 02-word | [F-DESK-29] at very high zoom the visible part of the page is drawn as sharp tiles over the base bitmap | pass, 2026-12-24 (windows) |
 | 30 | 02-word | [F-DESK-30] the outline shows three levels, collapses and expands, follows the page, and jumps to a heading | pass, 2026-12-24 (windows) |

@@ -339,6 +339,18 @@ fn f_ui_10_the_search_bar_shows_the_count_no_results_and_the_sheet() {
 }
 
 #[test]
+fn bars_below_one_another_are_apart_by_their_margins_alone() {
+    let h = harness(Vec::new(), |ui, out| {
+        render_search_bar(ui, LIGHT, &search(), out);
+        // Ids of its own, as for another bar
+        ui.push_id("second", |ui| render_search_bar(ui, LIGHT, &search(), out));
+    });
+    let bars = all(&h, "search-bar");
+    // `.vd-search`: margin 8px 8px 0
+    assert!((bars[1].rect().top() - bars[0].rect().bottom() - 8.0).abs() < 0.01, "{:?}", bars[1].rect());
+}
+
+#[test]
 fn the_search_bar_reports_steps_case_words_and_closing() {
     let mut h = find(search());
     for id in ["search-next", "search-previous", "search-match-case", "search-close"] {

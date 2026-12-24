@@ -1,6 +1,6 @@
 # The states that `cargo xtask visual` compares with v1.0 (README D8). Each has a light and a dark picture in `src/darwin`.
 # id: name of the pictures · size: of the window's content · steps: `open <fixture>`, `home`,
-# `click <test id>` or `press <key>` · document: left, top, width
+# `click <test id>` or `press <key>` or `type <text>` · document: left, top, width
 # and height of the pages in pixels, which must be the same; everything else is chrome · element: the test id of the
 # dialog that the picture shows alone. A value stands on one line.
 
@@ -94,3 +94,8 @@ id = "dialog-link"
 size = [1280, 800]
 steps = ["open guide", "click page-link 0"]
 element = "link-modal"
+
+[[state]]
+id = "word-search"
+size = [1280, 800]
+steps = ["open guide", "press ControlOrMeta+f", "type Purpose"]
