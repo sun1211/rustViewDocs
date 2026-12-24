@@ -7,6 +7,7 @@ mod launches;
 mod pages;
 mod pdf;
 mod sheet;
+mod slides;
 mod states;
 mod vector;
 mod walking_skeleton;
@@ -21,7 +22,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // In the order of the specs
     let first = [harness::suites(), walking_skeleton::suites(), launches::suites()];
-    let documents = [word::suites(), sheet::suites(), pdf::suites(), vector::suites(), design::suites()];
+    let documents =
+        [word::suites(), sheet::suites(), slides::suites(), pdf::suites(), vector::suites(), design::suites()];
     let mut suites = first.into_iter().chain(documents).flatten().collect::<Vec<_>>();
     // The measurements of `cargo xtask resource` and `visual` run only by their names
     for measuring in [closed::suites(), states::suites()].into_iter().flatten() {

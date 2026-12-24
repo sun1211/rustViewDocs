@@ -153,3 +153,34 @@ steps = ["open budget"]
 id = "phone-sheet"
 size = [480, 800]
 steps = ["open budget"]
+
+[[state]]
+id = "slides-deck"
+size = [1280, 800]
+steps = ["open deck"]
+
+[[state]]
+id = "slides-notes"
+size = [1280, 800]
+steps = ["open deck", "press n"]
+
+[[state]]
+id = "slides-grid"
+size = [1280, 800]
+steps = ["open deck", "press g"]
+
+# v1.0 has a light one only: the stage is black in both themes
+[[state]]
+id = "slides-show"
+size = [1280, 800]
+steps = ["open deck", "press F5"]
+
+[[state]]
+id = "tablet-slides"
+size = [800, 1000]
+steps = ["open deck"]
+
+[[state]]
+id = "phone-slides"
+size = [480, 800]
+steps = ["open deck"]
