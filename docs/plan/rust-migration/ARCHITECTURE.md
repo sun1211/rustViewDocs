@@ -637,7 +637,7 @@ Same protocol shape as ShareX §7.13: localhost TCP, one JSON object per line, e
 | `ui.clickId`, `ui.dblClickId`, `ui.drag`, `ui.key`, `ui.text`, `ui.wheel`, `ui.hover` | inject input |
 | `ui.dropFiles`, `ui.dragOver`, `ui.dragLeave` | file drag and drop (replaces the Chrome DevTools drops of `$SRC`) |
 | `ui.screenshot`, `ui.pixelAt`, `ui.resize`, `ui.setScale` | pixels (replaces `pixelAt` / `canvasColour`), window size, device pixel ratio for 1×/2×/1.5× runs |
-| `platform.fake.*` | answer the file picker (`VIEWDOCS_E2E_PICK`), read the clipboard and launched URLs, the full-screen wishes of the show (`platform.fake.fullScreen`; recorded, not carried out), trigger power events, set the system theme |
+| `platform.fake.*` | answer the file picker (`VIEWDOCS_E2E_PICK`), read the clipboard and launched URLs, the full-screen wishes of the show (`platform.fake.fullScreen`; recorded, not carried out), read the menu and choose an entry of it (`platform.fake.menu`, `platform.fake.menuClick`), trigger power events, set the system theme |
 | `engine.kill` | crash the engine process |
 | `app.metrics`, `app.quit` | frames, textures, engine stats (`stats-result` of `$SRC`), count of render requests, restart count, RSS; quit |
 

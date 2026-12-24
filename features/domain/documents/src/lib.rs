@@ -18,7 +18,7 @@ use std::sync::{Arc, OnceLock};
 use vd_contracts::{DocId, EngineRestarted, ErrorDescription, OpenDocuments, OpenLimits, Origin};
 use vd_kernel::{CommandRequest, Feature, Inbox, InstallError, Installer};
 
-pub use opening::{CancelOpen, DismissFailure, MAX_PASSWORD_ATTEMPTS, Open, OpenParams, Retry};
+pub use opening::{Announce, CancelOpen, DismissFailure, MAX_PASSWORD_ATTEMPTS, Open, OpenParams, Retry};
 pub use paths::openable_paths;
 pub use tabs::{Activate, Close, CloseAll, DismissChange, Refresh, RefreshParams, Reload};
 
@@ -60,6 +60,8 @@ struct Private {
     sources: BTreeMap<DocId, Source>,
     /// The file `documents.retry` opens.
     retry: Option<String>,
+    /// The files of the newest failures that were told in a card, for its button "Try again".
+    announced: BTreeMap<u64, String>,
     changes: FileChanges,
 }
 
@@ -114,6 +116,7 @@ impl Feature for DocumentsFeature {
             attempts: Attempts::default(),
             sources: BTreeMap::new(),
             retry: None,
+            announced: BTreeMap::new(),
             changes: self.changes.clone(),
         })?;
         // Opening

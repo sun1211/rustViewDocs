@@ -3,8 +3,9 @@
 
 use eframe::egui::Ui;
 use serde_json::{Value, json};
-use vd_contracts::{CivilDateTime, DocumentKind, ErrorDescription, RecentFile, RecentFiles};
+use vd_contracts::{CivilDateTime, DocumentKind, ErrorDescription, OpenDocuments, RecentFile, RecentFiles};
 use vd_formats::extensions_for;
+use vd_kernel::i18n::t;
 use vd_kernel::{CommandRequest, ReadView};
 use vd_platform::{Dialogs, PickRequest};
 use vd_ui_kit::Intents;
@@ -14,7 +15,7 @@ use vd_ui_kit::widgets::{
 
 pub use tabs::{TabsVm, is_changed, render_changed_banner, render_tabs, tabs_vm};
 
-use crate::{DismissFailure, Open, OpenParams, OpenState, Retry};
+use crate::{Announce, DismissFailure, Open, OpenParams, OpenState, Retry};
 
 mod tabs;
 
@@ -61,12 +62,13 @@ pub enum HomeEvent {
     Failure(ErrorStateEvent),
 }
 
-pub fn render_home(ui: &mut Ui, look: Look, vm: &HomeVm, times: Times<'_>, out: &mut Vec<HomeEvent>) {
+/// `over` is true while files are dragged over the window.
+pub fn render_home(ui: &mut Ui, look: Look, vm: &HomeVm, times: Times<'_>, over: bool, out: &mut Vec<HomeEvent>) {
     // Exactly one of the three
     match vm {
         HomeVm::Opening => render_skeleton(ui, look),
         HomeVm::Failed { error, can_retry } => render_failure(ui, look, error, *can_retry, out),
-        HomeVm::Empty { recents } => render_empty(ui, look, recents, times, out),
+        HomeVm::Empty { recents } => render_empty(ui, look, recents, times, over, out),
     }
 }
 
@@ -74,12 +76,38 @@ fn render_failure(ui: &mut Ui, look: Look, error: &ErrorDescription, can_retry: 
     out.extend(render_error_state(ui, look, error, can_retry).map(HomeEvent::Failure));
 }
 
-fn render_empty(ui: &mut Ui, look: Look, recents: &[RecentFile], times: Times<'_>, out: &mut Vec<HomeEvent>) {
-    // Dropped files come with the full shell
-    let state = EmptyState { recents, over: false, now: times.now, to_local: times.to_local };
+fn render_empty(
+    ui: &mut Ui,
+    look: Look,
+    recents: &[RecentFile],
+    times: Times<'_>,
+    over: bool,
+    out: &mut Vec<HomeEvent>,
+) {
+    let state = EmptyState { recents, over, now: times.now, to_local: times.to_local };
+    // Its clicks are those of the home screen
     let mut events = Vec::new();
     render_empty_state(ui, look, &state, &mut events);
     out.extend(events.into_iter().map(HomeEvent::Home));
+}
+
+/// A file that failed beside an open document is told in a card, and the document stays on screen.
+#[must_use]
+pub fn announce(view: &ReadView) -> Option<CommandRequest> {
+    let has_failed = view.slice::<OpenState>().is_some_and(|state| state.failure.is_some());
+    let has_documents = view.slice::<OpenDocuments>().is_some_and(|documents| !documents.list.is_empty());
+    // At home the failure fills the window
+    (has_failed && has_documents).then(|| CommandRequest::of::<Announce>(()))
+}
+
+/// The title of the window: the name of the document in front and that of the app.
+#[must_use]
+pub fn window_title(view: &ReadView) -> String {
+    let app = t("ui.app-name", &[]);
+    let documents = view.slice::<OpenDocuments>();
+    let active = documents.and_then(|documents| documents.get(documents.active?));
+    // Only the app at home
+    active.map_or_else(|| app.clone(), |document| format!("{} – {app}", document.name))
 }
 
 /// Turns a click into commands. "Open" waits for the file picker, so this is called after the frame is drawn.

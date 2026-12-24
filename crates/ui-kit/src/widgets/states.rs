@@ -3,7 +3,9 @@
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::text::{LayoutJob, TextWrapping};
-use eframe::egui::{Align, Id, Margin, Rect, Response, ScrollArea, Sense, Ui, Vec2, pos2, vec2};
+use eframe::egui::{
+    Align, Context, Id, LayerId, Margin, Order, Rect, Response, ScrollArea, Sense, Ui, UiBuilder, Vec2, pos2, vec2,
+};
 use vd_contracts::{CivilDateTime, DocumentKind, ErrorDescription, ErrorParam, RecentFile};
 use vd_kernel::i18n::{Param, t};
 use vd_viewer_model::format::{describe_error_params, describe_recents, format_kind_label};
@@ -22,8 +24,8 @@ use crate::icons::{IconName, kind_icon, paint};
 use crate::style::app::{ICON_INLINE, SKELETON_SHAPE, VD_RECENT_FILTER, VD_SKELETON, VD_STATE_DETAIL};
 use crate::style::{
     VD_BTN, VD_DROP, VD_DROP_IS_OVER, VD_FORMATS, VD_FORMATS_SPAN, VD_ICON, VD_RECENT, VD_RECENT_BUTTON,
-    VD_RECENT_BUTTON_HOVER, VD_RECENT_H5, VD_RECENT_ICON, VD_RECENT_SMALL, VD_SKEL_I, VD_SKEL_I_H, VD_SKEL_I_S,
-    VD_STATE, VD_STATE_ACTIONS, VD_STATE_ICON, VD_STATE_ICON_ICON, VD_STATE_ICON_IS_ERROR, VD_STATE_TEXT,
+    VD_RECENT_BUTTON_HOVER, VD_RECENT_H5, VD_RECENT_ICON, VD_RECENT_SMALL, VD_SCRIM, VD_SKEL_I, VD_SKEL_I_H,
+    VD_SKEL_I_S, VD_STATE, VD_STATE_ACTIONS, VD_STATE_ICON, VD_STATE_ICON_ICON, VD_STATE_ICON_IS_ERROR, VD_STATE_TEXT,
     VD_STATE_TITLE,
 };
 
@@ -156,6 +158,31 @@ fn render_drop_zone(ui: &mut Ui, look: Look, over: bool) -> bool {
     let zone = note(ui, shown.response.rect, &TestId::from("drop-zone"), Role::Group, "");
     describe(ui, zone.id, |node| node.set_selected(over));
     shown.inner
+}
+
+/// The veil over an open document while files are dragged over the window. It takes no pointer: the drop is for the app.
+pub fn render_drop_veil(ctx: &Context, look: Look) {
+    let layer = LayerId::new(Order::Foreground, Id::unique("drop-veil"));
+    let window = ctx.content_rect();
+    let mut ui = Ui::new(ctx.clone(), layer.id, UiBuilder::new().layer_id(layer).max_rect(window));
+    // The document stays visible below it
+    ui.painter().rect_filled(window, 0.0, Css::new(&[&VD_SCRIM]).fill(look));
+    // The dashed box of the home screen, in the middle
+    let css = Css::new(&[&VD_DROP, &VD_DROP_IS_OVER]);
+    let title = Css::new(&[&VD_STATE_TITLE]);
+    let icon = Css::new(&[&VD_STATE_ICON]);
+    let height = css.inset().sum().y + icon.height() + css.gap() + title.font().line;
+    let place = Rect::from_center_size(window.center(), vec2(css.width_in(window.width()), height));
+    let mut child = ui.new_child(UiBuilder::new().max_rect(place));
+    panel(&mut child, &css, look, place.width(), |ui| {
+        ui.with_layout(eframe::egui::Layout::top_down(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, css.gap());
+            render_state_icon(ui, look, IconName::Upload, false);
+            render_centred(ui, look, &title, &t("ui.empty.drop-hint", &[]), "state-title");
+        });
+    });
+    // What happens on letting go, for a screen reader too
+    note(&ui, window, &TestId::from("drop-veil"), Role::Group, &t("ui.empty.drop-hint", &[]));
 }
 
 /// The formats with their icons.

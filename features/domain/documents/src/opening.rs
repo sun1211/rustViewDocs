@@ -7,8 +7,10 @@ use std::time::Duration;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use vd_contracts::{
-    DocId, DocumentOpened, EngineError, OpenDocument, OpenDocuments, Origin, RecentFile, Secret, ViewSettings,
+    DocId, DocumentOpened, EngineError, ErrorDescription, ErrorParam, OpenDocument, OpenDocuments, Origin, RecentFile,
+    Secret, ViewSettings,
 };
+use vd_kernel::i18n::{Param, t};
 use vd_kernel::{
     Command, CommandError, CommandMeta, CommandRequest, Ctx, InstallError, Installer, JobEnv, JobKey, JobSpec, Origins,
     Pool,
@@ -494,6 +496,65 @@ pub(crate) fn cancel_all(ctx: &mut Ctx<'_>) -> Result<(), CommandError> {
     ids.into_iter().try_for_each(|id| cancel(ctx, id))
 }
 
+/// Cards that can be on screen at the same time, each with a file to try again.
+const MAX_ANNOUNCED: usize = 4;
+
+/// Tells the last failure in a card and takes it away. For when a document is open: a message, not a screen.
+pub struct Announce;
+
+impl Command for Announce {
+    const ID: &'static str = "documents.announceFailure";
+    type Params = ();
+    type Output = ();
+
+    fn run(ctx: &mut Ctx<'_>, (): ()) -> Result<(), CommandError> {
+        let Some(failure) = ctx.slice_mut::<OpenState>()?.failure.take() else { return Ok(()) };
+        let private = ctx.slice_mut::<Private>()?;
+        // The card has the number of the failure, never the path
+        let action = private.retry.take().map(|path| {
+            private.announced.insert(failure.number, path);
+            json!({ "label": t("ui.error.retry", &[]), "command": RetryAnnounced::ID, "params": failure.number })
+        });
+        // The oldest card has left the screen by then
+        while private.announced.len() > MAX_ANNOUNCED {
+            private.announced.pop_first();
+        }
+        let card = json!({
+            "message": message_of(&failure.error), "level": "error", "title": t("ui.error.title", &[]), "action": action,
+        });
+        ctx.enqueue(CommandRequest::named("notifications.show", card));
+        Ok(())
+    }
+}
+
+/// The words of an error.
+fn message_of(error: &ErrorDescription) -> String {
+    // The catalog takes numbers as they are and texts by reference
+    let param = |value| match value {
+        &ErrorParam::Number(number) => Param::Int(i64::try_from(number).unwrap_or(i64::MAX)),
+        ErrorParam::Text(text) => Param::Text(text),
+    };
+    let params: Vec<_> = error.params.iter().map(|(name, value)| (*name, param(value))).collect();
+    t(&error.key, &params)
+}
+
+/// The button of such a card: opens its file again.
+struct RetryAnnounced;
+
+impl Command for RetryAnnounced {
+    const ID: &'static str = "documents.retryAnnounced";
+    type Params = u64;
+    type Output = ();
+
+    fn run(ctx: &mut Ctx<'_>, number: u64) -> Result<(), CommandError> {
+        // Once: the card closes with its button
+        match ctx.slice_mut::<Private>()?.announced.remove(&number) {
+            Some(path) => begin(ctx, vec![path], None),
+            None => Ok(()),
+        }
+    }
+}
+
 /// Tries the file that failed again.
 pub struct Retry;
 
@@ -532,6 +593,8 @@ pub(crate) fn install(installer: &mut Installer) -> Result<(), InstallError> {
     installer.command::<Open>()?;
     installer.command::<CancelOpen>()?;
     installer.command::<Retry>()?;
+    installer.command::<Announce>()?;
+    installer.command::<RetryAnnounced>()?;
     installer.command::<DismissFailure>()?;
     // The steps in between
     installer.command::<Looked>()?;
