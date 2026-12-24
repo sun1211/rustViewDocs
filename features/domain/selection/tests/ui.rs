@@ -64,6 +64,7 @@ fn window() -> Window {
     let mut k = builder.feature(NotificationsFeature).feature(SelectionFeature).build().unwrap();
     k.run(CommandRequest::of::<Open>(OpenParams { paths: vec!["/a.docx".into()] })).unwrap();
     let doc = k.kernel.read().slice::<OpenDocuments>().unwrap().active.unwrap();
+    // Both pages are in view at first
     let screen = Screen { k, doc, pointer: TextPointer::default(), pages: vec![0, 1], asked: 0, link: None };
     let mut window = Harness::builder().with_size(vec2(500.0, 460.0)).with_step_dt(0.02).build_ui_state(draw, screen);
     window.run_steps(2);
@@ -82,6 +83,7 @@ fn draw(ui: &mut Ui, screen: &mut Screen) {
     // Over the first two characters of page 0
     let link = PageLink { rect: RectPt { x: 72.0, y: 40.0, w: 12.0, h: 12.0 }, name: "page".into() };
     let mut out = Vec::new();
+    // As the list calls it for each page
     for &page in &screen.pages {
         let (rect, selection) = (rect_of(page), selection_on(&view, screen.doc, page));
         let shown = PageView {
@@ -105,6 +107,7 @@ fn draw(ui: &mut Ui, screen: &mut Screen) {
     screen.pointer.end_frame(ui, &view, screen.doc, &mut out);
     // The view is let go before the state changes
     drop(view);
+    // As the shell does it after the frame
     for request in out {
         screen.asked += 1;
         assert!(screen.k.run(request).unwrap()[0].result.is_ok());
@@ -130,6 +133,7 @@ fn drag(window: &mut Window, from: Pos2, to: Pos2) {
 
 fn selected(window: &Window) -> Option<(Pos, Pos)> {
     let screen = window.state();
+    // Cells are of sheets
     match screen.k.kernel.read().document::<Selected>(screen.doc).unwrap().selection {
         Some(Selection::Text { anchor, focus }) => Some((anchor, focus)),
         _ => None,
@@ -173,6 +177,7 @@ fn a_pointer_that_rests_or_whose_button_is_up_asks_nothing() {
     // Else the window would be drawn for ever
     window.run_steps(5);
     assert_eq!(window.state().asked, asked);
+    // Up: the pointer moves on and the selection stays
     button(&mut window, character(0, 3), false);
     move_to(&mut window, character(0, 6));
     assert_eq!((window.state().asked, selected(&window)), (asked, Some((pos(0, 0), pos(0, 3)))));
@@ -181,6 +186,7 @@ fn a_pointer_that_rests_or_whose_button_is_up_asks_nothing() {
 #[test]
 fn a_click_on_the_page_selects_nothing_any_more() {
     let mut window = window();
+    // The end of a drag is no click
     drag(&mut window, character(0, 0), character(0, 3));
     button(&mut window, character(0, 3), false);
     assert!(selected(&window).is_some());
@@ -195,6 +201,7 @@ fn a_click_on_the_page_selects_nothing_any_more() {
 #[test]
 fn a_link_over_the_text_takes_the_click_and_leaves_the_drag() {
     let mut window = window();
+    // In the middle of the link
     let link = rect_of(0).min + vec2(150.0, 90.0);
     move_to(&mut window, link);
     button(&mut window, link, true);

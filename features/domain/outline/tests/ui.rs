@@ -62,6 +62,7 @@ fn window(open: fn() -> EngineDocument) -> Window {
     let doc = k.kernel.read().slice::<OpenDocuments>().unwrap().active.unwrap();
     let panel = Panel { k, doc, ui: OutlineUi::default(), current: 0, chosen: None };
     let fonts = vd_ui_kit::fonts::definitions(vd_ui_kit::fonts::bundled_inter());
+    // A sidebar without a window
     let mut window = Harness::builder()
         .with_size(vec2(240.0, 400.0))
         .with_context_setup(move |ctx| ctx.set_fonts(fonts))
@@ -148,6 +149,7 @@ fn another_document_starts_with_every_heading_and_no_filter() {
     let mut window = window(design);
     click(&mut window, "outline-toggle", 0);
     filter(&mut window, "home");
+    // Its places say nothing about the headings of another one
     let first = window.state().doc;
     window.state_mut().doc = DocId(99);
     assert_eq!(window.state_mut().vm().filter, "");
