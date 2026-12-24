@@ -74,6 +74,10 @@ struct Pending {
 pub enum Panel {
     Properties,
     Shortcuts,
+    /// The search over commands, files and text; its own feature draws it.
+    Palette,
+    /// The same, over the text of the open documents only.
+    PaletteContent,
 }
 
 /// The waiting dialogs, first in, first out, and the open panel.

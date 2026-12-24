@@ -8,7 +8,13 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+ui = ["dep:eframe", "dep:vd-ui-kit", "dep:serde_json"]
+
 [dependencies]
+eframe = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+vd-ui-kit = { path = "../../../crates/ui-kit", optional = true }
 vd-contracts = { path = "../../../crates/contracts" }
 vd-kernel = { path = "../../../crates/kernel" }
 vd-search = { path = "../../../libs/search" }
@@ -16,11 +22,12 @@ serde.workspace = true
 vd-viewer-model = { path = "../../../libs/viewer-model" }
 
 [dev-dependencies]
+egui_kittest = { workspace = true, features = ["wgpu"] }
 vd-feature-documents = { path = "../documents" }
 vd-feature-interaction = { path = "../../core/interaction" }
 vd-feature-notifications = { path = "../../core/notifications" }
 vd-feature-recents = { path = "../../core/recents" }
-vd-feature-find = { path = "../find" }
+vd-feature-find = { path = "../find", features = ["ui"] }
 vd-feature-selection = { path = "../selection" }
 vd-feature-settings = { path = "../../core/settings" }
 vd-feature-sheet = { path = "../sheet" }

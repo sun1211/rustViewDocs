@@ -356,10 +356,10 @@ fn row_control(ui: &Ui, rect: Rect, row: &PaletteRow, place: &Place) -> eframe::
     let response = control(ui, rect, &TestId::from("palette-row"), Role::ListBoxOption, &row.title, true);
     describe(ui, response.id, |node| {
         node.set_selected(place.active);
-        // The place and the excerpt after the name
-        let excerpt = row.snippet.as_ref().map(|snippet| snippet.text.as_str());
-        let parts = [row.detail.as_deref(), excerpt];
-        node.set_description(parts.into_iter().flatten().collect::<Vec<_>>().join(", "));
+        // The place, the excerpt and what found it, after the name
+        let excerpt = row.snippet.iter().map(|snippet| snippet.text.clone());
+        let how = (!row.signals.is_empty()).then(|| signals_text(row));
+        node.set_description(row.detail.iter().cloned().chain(excerpt).chain(how).collect::<Vec<_>>().join(", "));
     });
     // The caller draws it
     response

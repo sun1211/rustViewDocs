@@ -1,15 +1,17 @@
 //! What fills the window: the active document, or the home screen while none is open.
 
 use eframe::egui::{Context, Ui, ViewportCommand};
-use vd_contracts::{DocumentKind, PictureList};
+use vd_contracts::{DocumentKind, OpenDocuments, PictureList};
 use vd_feature_documents::ui::{
     HomeEvent, Times, answer, home_vm, is_changed, render_changed_banner, render_home, render_tabs, tabs_vm,
 };
-use vd_feature_find::ui::{FindVm, cell_hits, find_vm, hits_on, render_find_bar, request_of};
+use vd_feature_find::ui::{FindVm, cell_hits, find_vm, hits_on, missing_word, render_find_bar, request_of};
 use vd_feature_interaction::ui::render_dialogs;
+use vd_feature_interaction::{Dialogs, Panel, ShowPanel};
 use vd_feature_links::ui::{follow, page_links};
 use vd_feature_outline::ui::{OutlineUi, outline_vm, render_outline_panel};
 use vd_feature_render::ui::{PageAsk, PageOver, ShownPages, ShownThumbnails, ThumbnailsAsk};
+use vd_feature_search::ui::{PaletteUi, other_spellings, palette_vm, render_palette_panel};
 use vd_feature_selection::Copy;
 use vd_feature_selection::ui::{PagePlace, TextPointer, selection_on};
 use vd_feature_sheet::ui::{
@@ -30,6 +32,7 @@ use vd_ui_kit::theme::Breakpoint;
 use vd_ui_kit::widgets::{EmptyStateEvent, Look, SidebarTab};
 use vd_viewer_model::keys::Command;
 use vd_viewer_model::more_items::MoreAction;
+use vd_viewer_model::palette::PaletteMode;
 use vd_viewer_model::screen_commands::PagedAction;
 
 /// Joins the screens of the features.
@@ -49,6 +52,9 @@ pub struct Screen {
     size: Breakpoint,
     /// Clicks on the home screen, answered after the frame.
     clicked: Vec<HomeEvent>,
+    palette: PaletteUi,
+    /// Commands chosen in the palette, for the shell.
+    chosen: Vec<Command>,
 }
 
 impl Screen {
@@ -68,6 +74,9 @@ impl Screen {
             // The first frame tells the real one
             size: Breakpoint::Desktop,
             clicked: Vec::new(),
+            // Closed, and nothing chosen
+            palette: PaletteUi::default(),
+            chosen: Vec::new(),
         }
     }
 
@@ -92,7 +101,7 @@ impl Screen {
         let is_changed = is_changed(view, vms.paged.doc);
         let search = |ui: &mut Ui| {
             is_changed.then(|| render_changed_banner(ui, look, vms.paged.doc, is_phone, &mut found));
-            vms.find.iter().for_each(|find| render_find_bar(ui, look, find, is_phone, &mut found));
+            vms.find.iter().for_each(|find| render_find(ui, look, view, find, is_phone, &mut found));
         };
         // Each part is drawn by the feature that has its pixels
         let side = |ui: &mut Ui, tab: SidebarTab| match tab {
@@ -119,7 +128,7 @@ impl Screen {
         let is_changed = is_changed(view, vm.doc);
         let search = |ui: &mut Ui| {
             is_changed.then(|| render_changed_banner(ui, look, vm.doc, is_phone, &mut found));
-            find.iter().for_each(|find| render_find_bar(ui, look, find, is_phone, &mut found));
+            find.iter().for_each(|find| render_find(ui, look, view, find, is_phone, &mut found));
         };
         let marks = |sheet: u32| Marks { hits: hits.cells_on(sheet), current: hits.current_on(sheet) };
         let parts = SheetParts { view, marks: &marks };
@@ -154,6 +163,7 @@ impl Screen {
             (None, Some(vms)) => self.render_document(ui, look, view, &vms, out),
             (None, None) => self.render_home_screen(ui, look, view),
         }
+        self.render_palette(ui.ctx(), look, view, out);
         render_dialogs(ui.ctx(), look, view, out);
         // Pages and thumbnails that scrolled away are let go
         self.pages.end_frame(ui.ctx().cumulative_frame_nr());
@@ -164,12 +174,50 @@ impl Screen {
         close.into_iter().for_each(|command| ui.ctx().send_viewport_cmd(command));
     }
 
+    /// The palette over everything but a question, which waits for its answer first.
+    fn render_palette(&mut self, ctx: &Context, look: Look, view: &ReadView, out: &mut Intents) {
+        let dialogs = view.slice::<Dialogs>();
+        self.chosen.extend(self.palette.follow(dialogs.and_then(palette_of), out));
+        let vm = palette_vm(view, &self.palette).filter(|_| dialogs.is_none_or(|dialogs| dialogs.current().is_none()));
+        // Nothing while it is closed
+        vm.iter().for_each(|vm| render_palette_panel(ctx, look, vm, &mut self.palette, out));
+    }
+
     fn render_home_screen(&mut self, ui: &mut Ui, look: Look, view: &ReadView) {
         let clock = &self.platform.clock;
         // Recent files say "Today" or "Yesterday"
         let times = Times { now: clock.local(), to_local: &|at_ms| clock.local_at(at_ms) };
         render_home(ui, look, &home_vm(view), times, &mut self.clicked);
     }
+}
+
+/// Which palette is open.
+fn palette_of(dialogs: &Dialogs) -> Option<PaletteMode> {
+    match dialogs.panel? {
+        Panel::Palette => Some(PaletteMode::All),
+        Panel::PaletteContent => Some(PaletteMode::Content),
+        // Drawn by `interaction`
+        Panel::Properties | Panel::Shortcuts => None,
+    }
+}
+
+/// The palette that a key opens; `None` for every other key.
+fn palette_for(command: Command, view: &ReadView) -> Option<Panel> {
+    let has_documents = view.slice::<OpenDocuments>().is_some_and(|documents| !documents.list.is_empty());
+    // Its own shortcut closes it: the field sees that key first
+    match command {
+        Command::Palette => Some(Panel::Palette),
+        // With no document there is no text to search
+        Command::SearchAll if has_documents => Some(Panel::PaletteContent),
+        Command::SearchAll => Some(Panel::Palette),
+        _ => None,
+    }
+}
+
+/// The find bar; when nothing was found, with other spellings from the index of `search`.
+fn render_find(ui: &mut Ui, look: Look, view: &ReadView, vm: &FindVm, is_phone: bool, out: &mut Intents) {
+    let words = other_spellings(view, vm.doc, missing_word(view, vm.doc), out);
+    render_find_bar(ui, look, vm, is_phone, &words, out);
 }
 
 /// What the screen of a document is drawn from.
@@ -366,6 +414,11 @@ impl Root for Screen {
         if show_vm(view).is_some() {
             return;
         }
+        // Also over the home screen
+        if let Some(palette) = palette_for(command, view) {
+            out.push(CommandRequest::of::<ShowPanel>(Some(palette)));
+            return;
+        }
         // The other keys are for the document in front; the shell does full screen itself
         let Some((vm, _)) = chrome_of(view, &mut self.paged, self.size) else { return };
         if command == Command::Copy {
@@ -382,6 +435,10 @@ impl Root for Screen {
             let left = answer_screen(event, &vm, &mut self.paged, out);
             out.extend(left.and_then(|action| request_of(action, vm.doc)));
         }
+    }
+
+    fn take_commands(&mut self) -> Vec<Command> {
+        std::mem::take(&mut self.chosen)
     }
 
     fn after_frame(&mut self, out: &mut Intents) {

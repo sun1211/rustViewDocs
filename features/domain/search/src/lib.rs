@@ -8,6 +8,8 @@
 mod ask;
 mod index;
 mod reading;
+#[cfg(feature = "ui")]
+pub mod ui;
 
 use std::sync::Arc;
 use std::time::Duration;
