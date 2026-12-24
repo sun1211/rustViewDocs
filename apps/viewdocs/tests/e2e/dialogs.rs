@@ -152,7 +152,8 @@ fn attempts(session: &mut Session<'_>) {
             flow: "1) Open it, Cancel. 2) Open it, Escape. 3) Open it and answer wrongly until nobody asks any more. 4) \
                    \"Choose another file\", cancelled.",
             purpose: "The user may change their mind, and guessing ends.",
-            expected: "No document and no error after the first two. After five answers the error says that the password is \
+            expected: "No document and no error after the first two. After four wrong \
+                       answers (the first of the five attempts had no password) the error says that the password is \
                        incorrect. Then the home screen.",
         },
         |app, fixtures| {
@@ -175,11 +176,16 @@ fn attempts(session: &mut Session<'_>) {
                 asked += 1;
                 app.type_text(&format!("wrong {asked}"))?;
                 app.press("Enter")?;
+                // Another dialog takes the place of the one before: it says "wrong", and an empty field cannot be sent
+                app.wait_until("an answer", LIMIT, |app| {
+                    let is_new = app.count("password-wrong")? > 0 && app.by_id("password-open")?.is("disabled");
+                    Ok(is_new || app.count("error-state")? > 0)
+                })?;
                 app.settle()?;
-                app.wait_until("an answer", LIMIT, |app| Ok(app.count("error-state")? + app.count("password-wrong")? > 0))?;
             }
-            check_eq(&asked, &5, "questions")?;
-            // The sixth question never comes
+            // The first of the five attempts was the one without a password
+            check_eq(&asked, &4, "questions")?;
+            // The fifth question never comes
             app.wait_text("error-detail", "password is incorrect")?;
             // The picker is cancelled
             app.call("platform.fake.pick", &Value::Null)?;
