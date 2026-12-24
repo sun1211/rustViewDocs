@@ -137,7 +137,7 @@ impl<R: Root> Shell<R> {
         // Some keys mean something only in slides
         let documents = view.slice::<OpenDocuments>();
         let active = documents.and_then(|documents| documents.get(documents.active?));
-        // One by one: two presses in one frame are two commands
+        // In order; each is about the state that was drawn, so a second Escape cannot close what nobody has seen
         for press in pressed(ctx, field, active.map(|document| document.kind), modals::is_open(view)) {
             match press {
                 Pressed::Command(command) => self.answer_command(ctx, command, view, out),

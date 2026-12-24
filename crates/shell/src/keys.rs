@@ -57,7 +57,7 @@ fn pressed_by(event: &Event, context: &KeyContext) -> Option<Pressed> {
     if key == Key::M && with.command_only() {
         return Some(Pressed::Minimize);
     }
-    let name = dom_name(key, with.shift);
+    let name = dom_name(key);
     // On macOS `ctrl` is the control key; elsewhere there is no Cmd
     let press = KeyPress {
         key: &name,
@@ -70,15 +70,14 @@ fn pressed_by(event: &Event, context: &KeyContext) -> Option<Pressed> {
 }
 
 /// The name the keymap knows, which is that of a browser.
-fn dom_name(key: Key, is_shifted: bool) -> String {
+fn dom_name(key: Key) -> String {
     // Signs by themselves, arrows by their long name
     match key {
         Key::Minus => "-".to_owned(),
         Key::Plus => "+".to_owned(),
         Key::Equals => "=".to_owned(),
         Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp => format!("Arrow{}", key.name()),
-        // A letter is written as it would be typed; the other names are alike
-        _ if key.name().len() == 1 && !is_shifted => key.name().to_lowercase(),
+        // The other names are alike, and the keymap takes a letter in both cases
         _ => key.name().to_owned(),
     }
 }
