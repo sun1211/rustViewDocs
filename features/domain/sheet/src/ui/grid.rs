@@ -123,6 +123,16 @@ impl Pointed<'_> {
             && (self.response.is_pointer_button_down_on() || self.response.clicked())
     }
 
+    /// Whether the button went down with Shift. The event says it: a fast click has let go of the key in the same frame.
+    fn is_extending(ui: &Ui) -> bool {
+        // Any press counts: there is one button that selects
+        let is_press = |event: &Event| match event {
+            Event::PointerButton { pressed, modifiers, .. } => *pressed && modifiers.shift,
+            _ => false,
+        };
+        ui.input(|input| input.events.iter().any(is_press))
+    }
+
     /// The pointer moved while the button that was pressed here is still down.
     fn is_dragged(&self, ui: &Ui) -> bool {
         self.response.is_pointer_button_down_on() && ui.input(|input| input.pointer.is_moving())
@@ -249,9 +259,8 @@ impl GridUi {
     fn follow_input(&mut self, ui: &Ui, vm: &SheetScreenVm, cells: &SheetView, at: &Pointed<'_>, out: &mut Intents) {
         let mut selection = cells.selection;
         // 1. A press selects at once, with Shift as far as the cell
-        let is_extending = ui.input(|input| input.modifiers.shift);
         if let Some(cell) = at.cell(ui).filter(|_| at.is_pressed(ui)) {
-            selection = if is_extending { extend_selection(&selection, cell) } else { select_cell(cell) };
+            selection = if Pointed::is_extending(ui) { extend_selection(&selection, cell) } else { select_cell(cell) };
             self.drag = Some((cells.sheet, cells.reveal.number));
             let links = &at.data.objects.links;
             let link = links.iter().find(|link| (link.row, link.col) == (cell.row, cell.col));

@@ -55,7 +55,8 @@ pub(super) fn bar<R>(
     // The box first, the parts lie on it
     paint_box(ui.painter(), rect, css, look);
     note(ui, rect, &TestId::from(node.test_id.to_owned()), node.role, node.name);
-    let mut parts = ui.new_child(row_in(rect - css.inset()));
+    // Under its own name: what it measures must not meet another bar
+    let mut parts = ui.new_child(row_in(rect - css.inset()).id_salt(node.test_id));
     parts.spacing_mut().item_spacing = vec2(css.gap(), 0.0);
     (content(&mut parts), rect)
 }

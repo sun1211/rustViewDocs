@@ -111,6 +111,8 @@ pub(super) fn render_field(ui: &mut Ui, look: Look, field: &Field<'_>, text: &mu
     describe(ui, id, |node| {
         node.set_author_id(field.test_id.as_str());
         node.set_label(field.name);
+        // Said while the field is empty, like the hint that is seen
+        node.set_placeholder(field.hint);
     });
     if focused && field.kind != FieldKind::Bare {
         render_field_focus(ui, look, rect, &css);
