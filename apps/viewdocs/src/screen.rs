@@ -1,7 +1,7 @@
 //! What fills the window: the active document, or the home screen while none is open.
 
 use eframe::egui::{Context, Ui, ViewportCommand};
-use vd_contracts::{DocumentKind, OpenDocuments, PictureList};
+use vd_contracts::{DocumentKind, EngineStatus, OpenDocuments, PictureList};
 use vd_feature_documents::ui::{
     HomeEvent, Times, announce, answer, home_vm, is_changed, render_changed_banner, render_home, render_tabs, tabs_vm,
     window_title,
@@ -30,15 +30,18 @@ use vd_platform::{LogLevel, Platform};
 use vd_shell::{Root, toggle_full_screen};
 use vd_ui_kit::Intents;
 use vd_ui_kit::theme::Breakpoint;
-use vd_ui_kit::widgets::{EmptyStateEvent, Look, SidebarTab, render_drop_veil};
+use vd_ui_kit::widgets::{EmptyStateEvent, Look, SidebarTab, render_drop_veil, render_engine_stopped};
 use vd_viewer_model::keys::Command;
 use vd_viewer_model::more_items::MoreAction;
 use vd_viewer_model::palette::PaletteMode;
 use vd_viewer_model::screen_commands::PagedAction;
 
+use crate::restart::Restart;
+
 /// Joins the screens of the features.
 pub struct Screen {
     platform: Platform,
+    restart: Restart,
     smoke_exit: bool,
     pages: ShownPages,
     thumbnails: ShownThumbnails,
@@ -61,9 +64,10 @@ pub struct Screen {
 }
 
 impl Screen {
-    pub(crate) fn new(platform: Platform, smoke_exit: bool) -> Self {
+    pub(crate) fn new(platform: Platform, restart: Restart, smoke_exit: bool) -> Self {
         Self {
             platform,
+            restart,
             smoke_exit,
             // Nothing is shown yet
             pages: ShownPages::default(),
@@ -191,6 +195,18 @@ impl Screen {
         vm.iter().for_each(|vm| render_palette_panel(ctx, look, vm, &mut self.palette, out));
     }
 
+    /// The engine was given up on: the only way on is a new run of the app.
+    fn render_stopped(&mut self, ui: &mut Ui, look: Look) {
+        let is_asked = render_engine_stopped(ui, look);
+        is_asked.then(|| self.start_again(ui.ctx()));
+    }
+
+    /// Ends this run as the close button does; another one follows it.
+    fn start_again(&self, ctx: &Context) {
+        self.restart.ask();
+        ctx.send_viewport_cmd(ViewportCommand::Close);
+    }
+
     /// The title follows the document in front.
     fn follow_title(&mut self, ctx: &Context, view: &ReadView) {
         let title = window_title(view);
@@ -207,6 +223,10 @@ impl Screen {
         let times = Times { now: clock.local(), to_local: &|at_ms| clock.local_at(at_ms) };
         render_home(ui, look, &home_vm(view), times, is_dragged_over(ui.ctx()), &mut self.clicked);
     }
+}
+
+fn is_stopped(view: &ReadView) -> bool {
+    view.slice::<EngineStatus>() == Some(&EngineStatus::Stopped)
 }
 
 /// Files are dragged over the window; a text that is dragged is none.
@@ -426,14 +446,20 @@ impl Root for Screen {
         // Told in every frame, whatever is on the screen
         self.follow_title(ui.ctx(), view);
         out.extend(announce(view));
-        // The show lies over everything, whatever tab is in front
-        match show_vm(view) {
-            Some(show) => render_show(ui, look, &show, &mut self.show, out),
-            None => self.render_screens(ui, look, view, out),
+        match (is_stopped(view), show_vm(view)) {
+            // No engine will come any more, so nothing else can be done
+            (true, _) => self.render_stopped(ui, look),
+            // The show lies over everything, whatever tab is in front
+            (false, Some(show)) => render_show(ui, look, &show, &mut self.show, out),
+            (false, None) => self.render_screens(ui, look, view, out),
         }
     }
 
     fn run(&mut self, command: Command, view: &ReadView, out: &mut Intents) {
+        // Its one button is all there is
+        if is_stopped(view) {
+            return;
+        }
         // The file picker keeps the frame waiting, so it is answered after it
         if command == Command::Open {
             self.clicked.push(HomeEvent::Home(EmptyStateEvent::Open));

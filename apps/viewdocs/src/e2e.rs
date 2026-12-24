@@ -288,6 +288,8 @@ fn state(view: &ReadView) -> Value {
             "active": documents.active.map(|id| id.0),
             "opening": opening.map_or(0, |state| state.opening.len()),
             "hasFailed": opening.is_some_and(|state| state.failure.is_some()),
+            // Another number for each failure
+            "failure": opening.and_then(|state| state.failure.as_ref()).map(|failure| failure.number),
         }),
     );
     // Where the slide show is; no key while none runs

@@ -28,6 +28,7 @@ use vd_shell::{Shell, ShellParts, waker};
 use vd_ui_kit::fonts;
 
 use crate::launches::Launches;
+use crate::restart::Restart;
 use crate::screen::Screen;
 
 /// Why the app cannot start.
@@ -42,6 +43,8 @@ pub struct Setup {
     pub files: Vec<String>,
     /// The files of later launches.
     pub launches: Launches,
+    /// Set when the user wants the app to start again.
+    pub restart: Restart,
     /// Closes the window after the first frame.
     pub smoke_exit: bool,
     pub limits: OpenLimits,
@@ -53,8 +56,17 @@ impl Setup {
     /// With the limits of the desktop, the same for everyone.
     #[must_use]
     pub fn new(files: Vec<String>, smoke_exit: bool) -> Self {
+        // A computer reads larger files than a phone
         let limits = limits_for(LimitsProfile::Desktop);
-        Self { files, launches: Launches::default(), smoke_exit, limits, hidden_delay: HIDDEN_DELAY }
+        // What a test run changes afterwards
+        Self {
+            files,
+            launches: Launches::default(),
+            restart: Restart::default(),
+            smoke_exit,
+            limits,
+            hidden_delay: HIDDEN_DELAY,
+        }
     }
 }
 
@@ -120,7 +132,7 @@ pub(crate) fn assemble(ctx: &Context, platform: Platform, setup: Setup) -> Resul
         open.send((request, Origin::Launch)).ok();
     }
     setup.launches.report_to(ctx, open);
-    let root = Screen::new(platform.clone(), setup.smoke_exit);
+    let root = Screen::new(platform.clone(), setup.restart, setup.smoke_exit);
     Ok((Shell::new(ctx, ShellParts { kernel, platform, root, when_ready }), engine))
 }
 

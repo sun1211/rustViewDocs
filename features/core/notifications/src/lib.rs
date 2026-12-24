@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use vd_contracts::EngineRestarted;
+use vd_kernel::i18n::t;
 use vd_kernel::{Command, CommandError, CommandRequest, Ctx, Feature, InstallError, Installer};
 use vd_viewer_model::notifications::{
     NotificationInput, NotificationItem, NotificationLevel, dismiss_notification, push_notification,
@@ -180,6 +182,16 @@ impl Feature for NotificationsFeature {
         installer.command::<Show>()?;
         installer.command::<Dismiss>()?;
         installer.command::<Act>()?;
-        installer.command::<Hold>()
+        installer.command::<Hold>()?;
+        // The documents are gone, so the user has to know why; the first start says nothing
+        installer.on(|_view, _event: &EngineRestarted, out| {
+            out.push(CommandRequest::of::<Show>(ShowParams {
+                message: t("ui.engine.restarted", &[]),
+                level: NotificationLevel::Info,
+                title: None,
+                action: None,
+            }));
+        });
+        Ok(())
     }
 }

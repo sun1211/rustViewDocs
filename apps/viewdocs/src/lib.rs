@@ -5,12 +5,14 @@ mod app;
 pub mod e2e;
 pub mod engine_host;
 mod launches;
+mod restart;
 mod screen;
 
 use std::path::{Path, PathBuf};
 
 pub use app::{App, Error, build};
 use launches::Launches;
+pub use restart::Restart;
 use vd_platform::native::NativeConfig;
 use vd_platform::{Paths, Platform};
 
@@ -36,6 +38,10 @@ pub fn native_platform(data_override: Option<PathBuf>) -> vd_platform::Result<Pl
 
 /// Opens the window and returns when it is closed.
 pub fn run(args: Vec<String>) -> Result<(), Error> {
+    // Before anything of the old run is looked for
+    if args.iter().any(|arg| arg == restart::RESTARTED_ARG) {
+        restart::wait_for_end(std::io::stdin());
+    }
     let platform = native_platform(std::env::var_os("VIEWDOCS_DATA_DIR").map(PathBuf::from))?;
     // What is no option is a file to open
     let (options, files): (Vec<_>, Vec<_>) = args.into_iter().partition(|arg| arg.starts_with("--"));
@@ -47,6 +53,7 @@ pub fn run(args: Vec<String>) -> Result<(), Error> {
     let media = (!smoke_exit).then(|| platform.media.clone());
     media.iter().for_each(|media| drop(media.clear()));
     let setup = app::Setup { launches, ..app::Setup::new(files, smoke_exit) };
+    let restart = setup.restart.clone();
     // Built when the window is there: the kernel wakes that window
     let create = move |cc: &eframe::CreationContext<'_>| -> Result<Box<dyn eframe::App>, Error> {
         #[cfg(feature = "e2e")]
@@ -57,5 +64,7 @@ pub fn run(args: Vec<String>) -> Result<(), Error> {
     let result = eframe::run_native("ViewDocs", vd_shell::window_options(), Box::new(create));
     // What a player still holds goes at the next start
     media.iter().for_each(|media| drop(media.clear()));
-    Ok(result?)
+    result?;
+    // Last: the new run goes on when this process has ended
+    if restart.is_asked() { restart::start_again() } else { Ok(()) }
 }

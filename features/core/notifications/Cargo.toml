@@ -9,6 +9,7 @@ publish = false
 workspace = true
 
 [dependencies]
+vd-contracts = { path = "../../../crates/contracts" }
 vd-kernel = { path = "../../../crates/kernel" }
 vd-viewer-model = { path = "../../../libs/viewer-model" }
 serde.workspace = true
