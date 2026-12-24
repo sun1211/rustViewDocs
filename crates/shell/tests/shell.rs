@@ -21,8 +21,8 @@ use vd_feature_recents::RecentsFeature;
 use vd_feature_settings::SettingsFeature;
 use vd_formats::{LimitsProfile, limits_for};
 use vd_kernel::{
-    Command as KernelCommand, CommandError, CommandRequest, Ctx, Feature, Inbox, InstallError, Installer, Kernel,
-    KernelParts, ReadView,
+    Command as KernelCommand, CommandError, CommandRequest, Ctx, Effect, Feature, Inbox, InstallError, Installer,
+    Kernel, KernelParts, ReadView,
 };
 use vd_platform::fake::FakePlatform;
 use vd_platform::{MenuItem, MenuListener, MenuModel, NativeMenu, Platform};
@@ -50,6 +50,20 @@ impl KernelCommand for Ready {
 
     fn run(ctx: &mut Ctx<'_>, (): ()) -> Result<(), CommandError> {
         *ctx.slice_mut::<EngineStatus>()? = EngineStatus::Ready;
+        Ok(())
+    }
+}
+
+/// Asks for the screen, as the slide show does.
+struct Wish;
+
+impl KernelCommand for Wish {
+    const ID: &'static str = "test.wish";
+    type Params = bool;
+    type Output = ();
+
+    fn run(ctx: &mut Ctx<'_>, is_on: bool) -> Result<(), CommandError> {
+        ctx.effect(Effect::FullScreen(is_on));
         Ok(())
     }
 }
@@ -82,6 +96,7 @@ impl Feature for Engine {
         installer.slice(EngineStatus::default())?;
         installer.slice(Notes::default())?;
         installer.command::<Noted>()?;
+        installer.command::<Wish>()?;
         installer.command::<Ready>()
     }
 }
@@ -726,4 +741,34 @@ fn what_a_key_and_a_click_ask_for_names_who_asked() {
     app.click_menu("open");
     app.window.step();
     assert_eq!(app.read().slice::<Notes>().unwrap().0, [Origin::Shortcut, Origin::Menu]);
+}
+
+#[test]
+fn a_command_can_take_the_whole_screen_and_give_it_back() {
+    let mut app = App::new();
+    // The start and the end of a show
+    for is_on in [true, false] {
+        app.inbox.post(CommandRequest::of::<Wish>(is_on), Origin::Watcher);
+        app.window.step();
+        assert_eq!(app.told(), [ViewportCommand::Fullscreen(is_on)]);
+        // Once
+        app.window.step();
+        assert_eq!(app.told(), []);
+    }
+}
+
+#[test]
+fn f11_is_for_the_screen_of_slides_and_for_the_window_otherwise() {
+    let mut app = App::new();
+    app.open(&["/a/deck.pptx"]);
+    app.window.run_steps(3);
+    app.frame_with(&[(Modifiers::NONE, Key::F11)]);
+    // The screen starts the show, which then asks for the window
+    assert_eq!((app.ran(), app.told()), (vec![Command::Fullscreen], vec![]));
+    // Pages leave it to the window
+    let mut app = App::new();
+    app.open(&["/a/text.docx"]);
+    app.window.run_steps(3);
+    app.frame_with(&[(Modifiers::NONE, Key::F11)]);
+    assert_eq!((app.ran(), app.told()), (vec![], vec![ViewportCommand::Fullscreen(true)]));
 }

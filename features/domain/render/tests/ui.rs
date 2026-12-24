@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use eframe::egui::{Rect, pos2, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::{Queryable, by};
+use egui_kittest::kittest::{NodeT, Queryable, by};
 use vd_contracts::{
     DocId, EngineCapabilities, EngineError, KindCapabilities, OpenDocuments, PictureItem, PictureList, RectPt, SizePt,
 };
@@ -173,14 +173,14 @@ fn sidebar() -> Harness<'static, Side> {
     let (k, doc) = app();
     // A window as wide as the sidebar, high enough for all three
     let sizes = vec![SizePt { w: 595.0, h: 842.0 }; 3];
-    let state = Side { k, shown: ShownThumbnails::default(), is_open: true, plans: 0 };
+    let state = Side { k, shown: ShownThumbnails::new(PictureList::Sidebar), is_open: true, plans: 0 };
     let fonts = vd_ui_kit::fonts::definitions(vd_ui_kit::fonts::bundled_inter());
     let window = Harness::builder().with_size(vec2(240.0, 700.0));
     window.with_context_setup(move |ctx| ctx.set_fonts(fonts)).build_ui_state(
         move |ui, side: &mut Side| {
             let mut out = Vec::new();
             // The document stays open the whole time
-            let ask = ThumbnailsAsk { doc, noun: PageNoun::Page, sizes: &sizes, current: 0 };
+            let ask = ThumbnailsAsk { doc, noun: PageNoun::Page, sizes: &sizes, current: 0, hidden: &[] };
             if side.is_open {
                 side.shown.render_sidebar_thumbnails(ui, LOOK, &side.k.kernel.read(), &ask, &mut out);
             }
@@ -213,4 +213,41 @@ fn the_sidebar_asks_once_for_its_thumbnails_and_gives_them_up_when_it_closes() {
     h.state_mut().is_open = true;
     h.run_steps(5);
     assert_eq!(h.state().plans, 3);
+}
+
+#[test]
+fn the_grid_and_the_sidebar_each_get_their_pictures() {
+    let (k, doc) = app();
+    let sizes = vec![SizePt { w: 595.0, h: 842.0 }; 3];
+    let lists = [PictureList::Sidebar, PictureList::Grid].map(ShownThumbnails::new);
+    let fonts = vd_ui_kit::fonts::definitions(vd_ui_kit::fonts::bundled_inter());
+    let builder = Harness::builder().with_size(vec2(900.0, 1200.0));
+    let mut window = builder.with_context_setup(move |ctx| ctx.set_fonts(fonts)).build_ui_state(
+        move |ui, (k, [side, grid], asked): &mut (TestKernel, [ShownThumbnails; 2], usize)| {
+            let (view, mut out) = (k.kernel.read(), Vec::new());
+            // Two lists of the same slides, one beside the other
+            let ask = ThumbnailsAsk { doc, noun: PageNoun::Slide, sizes: &sizes, current: 0, hidden: &[true] };
+            ui.columns(2, |columns| {
+                side.render_sidebar_thumbnails(&mut columns[0], LOOK, &view, &ask, &mut out);
+                grid.render_grid(&mut columns[1], LOOK, &view, &ask, &mut out);
+            });
+            side.end_frame(&mut out);
+            grid.end_frame(&mut out);
+            // As the shell does it after the frame
+            *asked += out.len();
+            out.into_iter().for_each(|request| drop(k.run(request).unwrap()));
+        },
+        (k, lists, 0),
+    );
+    window.run_steps(5);
+    // What the show leaves out is marked for a screen reader too, in both
+    for id in ["thumbnail", "slide-grid-item"] {
+        let items = window.query_all(by().predicate(|node| node.author_id() == Some(id)));
+        let marked: Vec<_> = items.map(|item| item.accesskit_node().data().description().is_some()).collect();
+        assert_eq!(marked, [true, false, false], "{id}");
+    }
+    // Each asked once, and neither took the place of the other: two of three pages can be drawn, in two sizes
+    window.state_mut().0.advance(Duration::from_secs(1)).unwrap();
+    let drawn = window.state().0.kernel.read().slice::<Pictures>().unwrap().count();
+    assert_eq!((window.state().2, drawn), (2, 4));
 }
