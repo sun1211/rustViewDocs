@@ -355,11 +355,14 @@ fn search_button(is_search_open: bool) -> Vec<ScreenEvent> {
     let k = kernel(|| FakePaged::word(1).open());
     let mut vm = chrome_vm(&k.kernel.read(), &mut PagedUi::default(), Breakpoint::Desktop).unwrap();
     vm.is_search_open = is_search_open;
-    let mut window = Harness::builder().with_size(vec2(900.0, 300.0)).build_ui_state(
+    let fonts = vd_ui_kit::fonts::definitions(vd_ui_kit::fonts::bundled_inter());
+    let builder = Harness::builder().with_size(vec2(900.0, 300.0));
+    let mut window = builder.with_context_setup(move |ctx| ctx.set_fonts(fonts)).build_ui_state(
         // Only the bar matters here
         move |ui, out| render_document_screen(ui, LOOK, &vm, |_| (), |_, _| None, |_| (), out),
         Vec::new(),
     );
+    // The bar measures itself in the first frame
     window.run_steps(2);
     window.get(by().predicate(|node| node.author_id() == Some("search-toggle"))).click();
     window.run_steps(3);
@@ -374,6 +377,7 @@ fn an_open_search_is_closed_by_its_button_and_by_escape() {
     let k = kernel(|| FakePaged::word(1).open());
     let mut vm = chrome_vm(&k.kernel.read(), &mut PagedUi::default(), Breakpoint::Desktop).unwrap();
     assert_eq!(event_of_key(Command::Escape, &vm), None);
+    // With it, the key and the button do the same
     vm.is_search_open = true;
     assert_eq!(event_of_key(Command::Escape, &vm), Some(ScreenEvent::Do(PagedAction::CloseSearch)));
 }

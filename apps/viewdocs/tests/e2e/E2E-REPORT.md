@@ -5,7 +5,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 37 (37 pass, 0 fail)
+- Cases in this app: 37 (36 pass, 1 fail)
 - v1.0 cases: 185 (20 ported, 165 not ported)
 
 ## Test cases
@@ -201,7 +201,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Script a cancelled picker and click Open. 2) Script the file and click Open. 3) Wait for rest.
 - **Purpose:** A real picker would wait for a person.
 - **Expected output:** Nothing opens after the cancelled picker. Then the page shows, the engine has drawn it, and the state names the document without its folder.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 #### changes the size and the scale of the window
 
@@ -210,7 +210,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Resize to 900 by 700. 2) Set the scale to 1.5. 3) Set both back.
 - **Purpose:** Layouts for small windows and sharp pages on every screen are tested with this.
 - **Expected output:** The app has the size in points both times, the scale it was given, and the page in the middle.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 #### comes to rest and then draws nothing
 
@@ -219,7 +219,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Wait until the engine is ready and the app has settled. 2) Read the number of frames twice.
 - **Purpose:** Tests wait for rest instead of waiting for time; looking must not wake the app.
 - **Expected output:** The second number is the first one, and the app says that it is settled.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 #### drops two files
 
@@ -228,7 +228,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Hold both files over the window. 2) Take them away. 3) Drop both.
 - **Purpose:** Opening by drag and drop is tested with this.
 - **Expected output:** The app sees 2 files over the window, then none. It got both, by their whole paths, and only from the drop.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 #### finds the home screen by its test ids
 
@@ -237,7 +237,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Start the app. 2) Read the window and the elements of the home screen.
 - **Purpose:** Every other test finds what it needs by the test ids of v1.0.
 - **Expected output:** The content is 1280 by 828 points. There is one `empty-state` and one enabled `open-file-button` with a place in the window; an id that does not exist is found 0 times.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 #### kills the engine and sees it start again
 
@@ -246,7 +246,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Read the metrics. 2) Kill the engine process. 3) Wait until the engine is ready again.
 - **Purpose:** What the app does after a crash is tested with this.
 - **Expected output:** One more engine has started, and it uses memory.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 #### moves the mouse, turns the wheel and drags
 
@@ -255,7 +255,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Hover the Open button. 2) Turn the wheel by 120 over it. 3) Drag by 40, 30 points.
 - **Purpose:** Scrolling, zooming with the wheel and selecting text are tested with these.
 - **Expected output:** The app got the wheel movement, a press, the pointer on its way, and a release 40 and 30 points away from the press.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 #### presses a key, a key with modifiers, and types
 
@@ -264,7 +264,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Press Tab. 2) Press Ctrl/Cmd+Shift+F. 3) Press A. 4) Type `Hallo ß`.
 - **Purpose:** Keys and text take the way of a real keyboard through the app.
 - **Expected output:** An element has the focus after Tab. The app got the F key with the command and shift keys, the letter of the A key, and the text as one piece.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 #### quits and starts again with the same data folder
 
@@ -273,7 +273,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Quit. 2) Start with the same data folder. 3) Start with a new one.
 - **Purpose:** What the app remembers is tested with this.
 - **Expected output:** The program ends with exit code 0. The recent file is there in the same folder, and not in a new one.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 #### reads a pixel and takes a picture of the window
 
@@ -282,7 +282,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Wait for rest. 2) Read a pixel in the margin of the page. 3) Take a picture of the window.
 - **Purpose:** Colours and whole pictures are compared with those of v1.0.
 - **Expected output:** The margin is white. The picture is a PNG file of 1280 by 828 pixels times the scale.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 #### runs a command and lists all of them
 
@@ -291,7 +291,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) List the commands. 2) Close the document with `documents.close`. 3) Run a command that is not there.
 - **Purpose:** Menu items are driven this way.
 - **Expected output:** The list has `documents.close`; the home screen shows again; the unknown command is refused.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 #### starts engines that die at once
 
@@ -300,7 +300,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Start the app. 2) Wait until it gives up on the engine.
 - **Purpose:** The screen for an engine that cannot start is tested with this.
 - **Expected output:** The engine is started 4 times (3 restarts in a minute), then it is stopped.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 #### takes limits, the picker's answer and the theme of the system from its start
 
@@ -309,7 +309,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Read the settings. 2) Click Open without scripting an answer. 3) Read the state.
 - **Purpose:** Limits are tested with small files, and a first start with both themes.
 - **Expected output:** The saved theme is dark. The file is refused, and the home screen says so.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 ### `launches`
 
@@ -320,7 +320,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Start the app. 2) Start the program again with the file. 3) Wait for it to end.
 - **Purpose:** Opening a file in Explorer while the app runs must not start a second app.
 - **Expected output:** The second launch ends without an error, and the first window shows the page of the file.
-- **Latest result:** pass, 2026-12-23 (windows).
+- **Latest result:** pass, 2026-12-24 (windows).
 
 ### `walking_skeleton`
 
@@ -348,8 +348,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Input:** `Notes.txt`, open; the oracle picture `0@2.png` of v1.0.
 - **Flow:** 1) Set 1.5 pixels per point and a zoom of 100 %, which is the scale of the oracle picture. 2) Wait for rest. 3) Take a picture of the window and cut the page out.
 - **Purpose:** What the engine draws reaches the screen unchanged: not stretched, not shifted, in the right colours.
-- **Expected output:** All of the page that is in the window has the pixels of the oracle, within the bar of the engine tests.
-- **Latest result:** pass, 2026-12-24 (windows).
+- **Expected output:** All of the page that is in the list has the pixels of the oracle, within the bar of the engine tests.
+- **Latest result:** FAIL: 0.346 % of the pixels differ, 2026-12-24 (windows).
 
 ## The cases of v1.0
 

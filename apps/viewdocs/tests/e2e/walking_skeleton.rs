@@ -77,6 +77,8 @@ fn skeleton(session: &mut Session<'_>) -> vd_e2e_client::Result {
             // The button and the scripted picker, as a user does it
             app.open_file(&fixtures.path("text")?)?;
             app.wait_for("page-canvas")?;
+            // The notice about a replaced font lies over the page
+            app.dismiss_warnings()?;
             check_eq(&app.count("empty-state")?, &0, "empty-state")
         },
     );
@@ -87,7 +89,7 @@ fn skeleton(session: &mut Session<'_>) -> vd_e2e_client::Result {
             flow: "1) Set 1.5 pixels per point and a zoom of 100 %, which is the scale of the oracle picture. 2) Wait for \
                    rest. 3) Take a picture of the window and cut the page out.",
             purpose: "What the engine draws reaches the screen unchanged: not stretched, not shifted, in the right colours.",
-            expected: "All of the page that is in the window has the pixels of the oracle, within the bar of the engine tests.",
+            expected: "All of the page that is in the list has the pixels of the oracle, within the bar of the engine tests.",
         },
         |app, _| {
             // Both together make one pixel of the window one pixel of the picture
@@ -99,14 +101,17 @@ fn skeleton(session: &mut Session<'_>) -> vd_e2e_client::Result {
             let [left, top, ..] = app.by_id("page-canvas")?.bounds().ok_or("no page")?;
             let [left, top] = [left * SCALE, top * SCALE];
             check((left.round() - left).abs() + (top.round() - top).abs() < 0.02, format!("page at {left}, {top}"))?;
+            // The status bar lies below the list, over the rest of the page
+            let [_, list_top, _, list_height] = app.by_id("paged-viewport")?.bounds().ok_or("no list")?;
+            let list_bottom = ((list_top + list_height) * SCALE).floor() as u32;
             // From the graphics card, so all of the way is in it
             app.shot(&pictures)?;
             let window = read_png(&pictures).map_err(|error| error.to_string())?;
             let page = expected_page()?;
-            // The page is longer than the window
+            // The page is longer than the list
             let from = [left.round() as u32, top.round() as u32];
-            let size = [page.width.min(window.width - from[0]), page.height.min(window.height - from[1])];
-            check(size[0] == page.width && size[1] > 800, format!("only {size:?} of the page is in the window"))?;
+            let size = [page.width.min(window.width - from[0]), page.height.min(list_bottom.min(window.height) - from[1])];
+            check(size[0] == page.width && size[1] > 800, format!("only {size:?} of the page is in the list"))?;
             let difference = compare_images(&cut(&page, [0, 0], size), &cut(&window, from, size), D5_LEVELS);
             check(difference.within_d5(), format!("{:.3} % of the pixels differ", difference.percent()))
         },
