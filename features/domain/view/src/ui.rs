@@ -33,6 +33,8 @@ pub struct PagedScreenVm {
     pub pictures: Arc<Vec<PictureItem>>,
     /// The viewport as it was reported last.
     reported: Screen,
+    /// The sizes of the pages are known.
+    has_pages: bool,
 }
 
 /// The active document; `None` when none is open.
@@ -52,6 +54,7 @@ pub fn paged_screen_vm(view: &ReadView) -> Option<PagedScreenVm> {
         scroll: shown.scroll,
         pictures: shown.pictures.clone(),
         reported: shown.own.screen,
+        has_pages: !shown.sizes.is_empty(),
     })
 }
 
@@ -80,6 +83,10 @@ impl PagedScreenVm {
 
     /// The command that tells what is shown now; `None` when that was told already.
     fn report(&self, shown: &PagedViewport, pixel_ratio: f64) -> Option<CommandRequest> {
+        // The sidebar comes with the pages and narrows the list: told before, every first page would be drawn twice
+        if !self.has_pages {
+            return None;
+        }
         let view = shown.view;
         let screen = Screen { width: view.w, height: view.h, left: view.x, top: view.y, pixel_ratio };
         // A list that is told the same again would be drawn for ever
