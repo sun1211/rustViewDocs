@@ -2,17 +2,18 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use eframe::egui::{Rect, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{Queryable, by};
 use vd_contracts::{
-    DocId, EngineCapabilities, EngineError, KindCapabilities, OpenDocuments, PictureItem, PictureList, RectPt,
+    DocId, EngineCapabilities, EngineError, KindCapabilities, OpenDocuments, PictureItem, PictureList, RectPt, SizePt,
 };
 use vd_feature_documents::{DocumentsFeature, Open, OpenParams};
 use vd_feature_interaction::InteractionFeature;
 use vd_feature_recents::RecentsFeature;
-use vd_feature_render::ui::{PageAsk, ShownPages};
+use vd_feature_render::ui::{PageAsk, ShownPages, ShownThumbnails, ThumbnailsAsk};
 use vd_feature_render::{Pictures, Plan, PlanParams, RenderFeature};
 use vd_feature_settings::SettingsFeature;
 use vd_formats::{LimitsProfile, limits_for};
@@ -158,4 +159,58 @@ fn a_shown_page_is_a_texture_and_the_app_keeps_no_bytes_of_it() {
     let documents = view.slice::<OpenDocuments>().unwrap();
     let picture = view.slice::<Pictures>().unwrap().get(documents.get(doc).unwrap(), &items[0]).unwrap();
     assert!(picture.show(|_| Some(0_u8)).is_none());
+}
+
+/// The sidebar of the app, whether it is open, and how often it asked for pictures.
+struct Side {
+    k: TestKernel,
+    shown: ShownThumbnails,
+    is_open: bool,
+    plans: usize,
+}
+
+fn sidebar() -> Harness<'static, Side> {
+    let (k, doc) = app();
+    // A window as wide as the sidebar, high enough for all three
+    let sizes = vec![SizePt { w: 595.0, h: 842.0 }; 3];
+    let state = Side { k, shown: ShownThumbnails::default(), is_open: true, plans: 0 };
+    let fonts = vd_ui_kit::fonts::definitions(vd_ui_kit::fonts::bundled_inter());
+    let window = Harness::builder().with_size(vec2(240.0, 700.0));
+    window.with_context_setup(move |ctx| ctx.set_fonts(fonts)).build_ui_state(
+        move |ui, side: &mut Side| {
+            let mut out = Vec::new();
+            // The document stays open the whole time
+            let ask = ThumbnailsAsk { doc, noun: PageNoun::Page, sizes: &sizes, current: 0 };
+            if side.is_open {
+                side.shown.render_sidebar_thumbnails(ui, LOOK, &side.k.kernel.read(), &ask, &mut out);
+            }
+            side.shown.end_frame(&mut out);
+            // As the shell does it after the frame
+            for request in out {
+                assert_eq!(request.id(), "render.plan");
+                side.plans += 1;
+                side.k.run(request).unwrap();
+            }
+        },
+        state,
+    )
+}
+
+#[test]
+fn the_sidebar_asks_once_for_its_thumbnails_and_gives_them_up_when_it_closes() {
+    let mut h = sidebar();
+    h.run_steps(5);
+    // Thumbnails wait until nothing else is drawn; a second is far longer
+    h.state_mut().k.advance(Duration::from_secs(1)).unwrap();
+    // One plan, though many frames were drawn; the second of the three pages cannot be drawn
+    let drawn = h.state().k.kernel.read().slice::<Pictures>().unwrap().count();
+    assert_eq!((h.state().plans, drawn), (1, 2));
+    // Closed: told once
+    h.state_mut().is_open = false;
+    h.run_steps(5);
+    assert_eq!(h.state().plans, 2);
+    // Open again: asked for again
+    h.state_mut().is_open = true;
+    h.run_steps(5);
+    assert_eq!(h.state().plans, 3);
 }

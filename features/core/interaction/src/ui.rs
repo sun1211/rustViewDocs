@@ -1,0 +1,83 @@
+//! The dialogs over the document: the oldest question, and the open panel. Closing one is an answer as well.
+// Ported: $SRC packages/ui-dom/src/screens/viewer-app.tsx (`renderDialog`, `renderPanel`)
+
+use eframe::egui::Context;
+use serde_json::json;
+use vd_contracts::{DocId, OpenDocument, OpenDocuments};
+use vd_kernel::{CommandRequest, ReadView};
+use vd_ui_kit::Intents;
+use vd_ui_kit::widgets::{
+    DetailsEvent, DocumentDetails, Look, render_details_dialog, render_shortcuts_dialog, render_warnings_dialog,
+};
+
+use crate::{Answer, AnswerParams, Dialog, Dialogs, Panel, ShowPanel};
+
+/// What lies over the document now: a question comes before the panel that was open when it was asked.
+pub fn render_dialogs(ctx: &Context, look: Look, view: &ReadView, out: &mut Intents) {
+    let Some(dialogs) = view.slice::<Dialogs>() else { return };
+    // One at a time. The questions without a window here come with the steps that ask them
+    match (dialogs.current(), dialogs.panel) {
+        (Some((id, Dialog::Warnings { warnings, missing_fonts, .. })), _) => {
+            if render_warnings_dialog(ctx, look, warnings, missing_fonts.len()) {
+                out.push(CommandRequest::of::<Answer>(AnswerParams { id: id.to_owned(), answer: None }));
+            }
+        }
+        // No panel either: it would hide that a question waits
+        (Some(_), _) | (None, None) => {}
+        (None, Some(Panel::Properties)) => render_properties(ctx, look, view, out),
+        (None, Some(Panel::Shortcuts)) => render_shortcuts(ctx, look, out),
+    }
+}
+
+fn close_panel() -> CommandRequest {
+    CommandRequest::of::<ShowPanel>(None)
+}
+
+fn render_shortcuts(ctx: &Context, look: Look, out: &mut Intents) {
+    if render_shortcuts_dialog(ctx, look) {
+        out.push(close_panel());
+    }
+}
+
+fn details<'a>(document: &'a OpenDocument, others: &'a [(String, String)]) -> DocumentDetails<'a> {
+    // What the reader found; the dialog leaves out what is not there
+    DocumentDetails {
+        name: &document.name,
+        kind: document.kind,
+        source_format: &document.info.source_format,
+        bytes: document.size_bytes,
+        count: document.count,
+        // What the author wrote into the file
+        title: document.info.title.as_deref(),
+        author: document.info.author.as_deref(),
+        encrypted: document.info.encrypted,
+        others,
+    }
+}
+
+/// The facts of the active document, and the other open files.
+fn render_properties(ctx: &Context, look: Look, view: &ReadView, out: &mut Intents) {
+    let documents = view.slice::<OpenDocuments>();
+    let active = documents.and_then(|documents| documents.get(documents.active?));
+    // The document closed under the dialog
+    let (Some(documents), Some(document)) = (documents, active) else { return out.push(close_panel()) };
+    // For the list of files that can be shown instead
+    let others = documents.list.iter().filter(|other| other.id != document.id);
+    let others: Vec<_> = others.map(|other| (other.id.0.to_string(), other.name.clone())).collect();
+    let event = render_details_dialog(ctx, look, &details(document, &others));
+    out.extend(event.into_iter().flat_map(|event| answer_details(&event, document.id)));
+}
+
+/// Every answer puts the dialog away.
+fn answer_details(event: &DetailsEvent, doc: DocId) -> Vec<CommandRequest> {
+    // The documents belong to another feature, which is reached by the names of its commands
+    let other = match event {
+        DetailsEvent::Done => None,
+        DetailsEvent::CloseFile => Some(CommandRequest::named("documents.close", json!(doc))),
+        // A text that is no id only closes the dialog
+        DetailsEvent::Activate(id) => {
+            id.parse().ok().map(|id| CommandRequest::named("documents.activate", json!(DocId(id))))
+        }
+    };
+    [close_panel()].into_iter().chain(other).collect()
+}

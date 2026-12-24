@@ -495,6 +495,25 @@ pub const NO_TINT: Color32 = Color32::WHITE;
 /// Ctrl+wheel: `egui`'s zoom per point of wheel travel. One notch is 40 points there and 100 CSS px in `$SRC`, which
 /// zooms by `exp(0.0025)` per px.
 pub const WHEEL_ZOOM_SPEED: f32 = 0.0025 * 100.0 / 40.0;
+/// How far one press of an arrow key scrolls the pages, as in Chromium.
+pub const ARROW_SCROLL: f32 = 40.0;
+/// `scrollbar-gutter: stable`: the room of a scroll bar, which is there whether it shows or not, so that a fit to the width
+/// does not change it. The bar in it, its distance from the edge and its colours are those of the pictures of v1.0.
+pub const SCROLL_GUTTER: f32 = 15.0;
+pub const SCROLL_BAR: f32 = 8.0;
+pub const SCROLL_BAR_EDGE: f32 = 3.0;
+/// The bar is fully there and has no track, whether the pointer is near it or not.
+pub const SCROLL_BAR_OPACITY: f32 = 1.0;
+pub const SCROLL_TRACK_OPACITY: f32 = 0.0;
+/// Two widths closer than this are the same: one is reckoned in f64, the other comes from the window.
+pub const SAME_WIDTH: f32 = 0.5;
+pub const SCROLL_BAR_REST: Color32 = Color32::from_gray(193);
+pub const SCROLL_BAR_HOVER: Color32 = Color32::from_gray(168);
+pub const SCROLL_BAR_PRESSED: Color32 = Color32::from_gray(120);
+/// The go-to popover stands so far below the upper edge of the body (its inline style in `$SRC` `bars.tsx`).
+pub const GOTO_TOP: f32 = 8.0;
+/// `.vd-pageind`: its distance from the lower edge of the page.
+pub const PAGE_INDICATOR_BOTTOM: f32 = 16.0;
 /// Icons inside text buttons, chips and rows: format icons and the button icons, the chevrons and closing crosses.
 pub const ICON_INLINE: f32 = 16.0;
 pub const ICON_SMALL: f32 = 14.0;

@@ -138,6 +138,10 @@ pub(super) fn render_field_focus(ui: &Ui, look: Look, rect: Rect, css: &Css) {
 
 /// Gives a field that was not shown in the last frame the focus, with its text selected.
 pub(super) fn focus_when_opened(ui: &Ui, id: Id, text: &str) {
+    // The first pass of a layer only measures it, and nothing in it can have the focus yet
+    if !ui.is_enabled() {
+        return;
+    }
     let shown = id.with("shown-in-pass");
     let now = ui.ctx().cumulative_pass_nr();
     let before = ui.data_mut(|data| {

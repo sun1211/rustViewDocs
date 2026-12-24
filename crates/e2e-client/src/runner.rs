@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-use crate::{App, Fixtures, Launch, Result, check};
+use crate::{App, Fixtures, Launch, Result, check, texts_of};
 
 /// What a test is about, for `E2E-REPORT.md`. The name carries the id `[F-DESK-nn]`.
 #[derive(Clone, Copy, Debug)]
@@ -31,7 +31,8 @@ pub struct Suite {
 /// The arguments of a run.
 struct Options {
     spec: Option<String>,
-    grep: Option<String>,
+    /// A test runs when its name has one of these in it; all run without any.
+    grep: Vec<String>,
     repeat: usize,
     scale: f64,
     /// Where results and pictures of failures go.
@@ -43,6 +44,8 @@ pub struct Runner {
     program: PathBuf,
     options: Options,
     results: Vec<Value>,
+    /// Whether `--grep` has named a test that ran.
+    has_match: bool,
 }
 
 /// One suite while it runs.
@@ -57,12 +60,12 @@ impl Runner {
     /// `args` are `--spec`, `--grep`, `--repeat`, `--scale` and `--out`, each followed by its value.
     pub fn new(program: &Path, args: &[String]) -> Result<Self> {
         // One round of everything at the usual scale
-        let mut options = Options { spec: None, grep: None, repeat: 1, scale: 1.0, out: std::env::temp_dir() };
+        let mut options = Options { spec: None, grep: Vec::new(), repeat: 1, scale: 1.0, out: std::env::temp_dir() };
         for pair in args.chunks(2) {
             let [name, value] = pair else { return Err(format!("{} needs a value", pair.join(" "))) };
             match name.as_str() {
                 "--spec" => options.spec = Some(value.clone()),
-                "--grep" => options.grep = Some(value.to_lowercase()),
+                "--grep" => options.grep = texts_of(value),
                 "--repeat" => options.repeat = value.parse().map_err(|_| format!("--repeat {value}"))?,
                 "--scale" => options.scale = value.parse().map_err(|_| format!("--scale {value}"))?,
                 "--out" => options.out = PathBuf::from(value),
@@ -71,7 +74,7 @@ impl Runner {
         }
         // The folder may be new
         std::fs::create_dir_all(&options.out).map_err(|error| error.to_string())?;
-        Ok(Self { program: program.to_path_buf(), options, results: Vec::new() })
+        Ok(Self { program: program.to_path_buf(), options, results: Vec::new(), has_match: false })
     }
 
     /// Runs the chosen suites, writes `results.json`, and answers whether every test passed.
@@ -105,7 +108,7 @@ impl Runner {
     fn summarize(&self, good: usize) -> Result<bool> {
         // A run without tests proves nothing
         let (all, failed) = (self.results.len(), self.failed());
-        check(all > 0, "no test has this name")?;
+        check(all > 0 && self.has_match, "no test has this name")?;
         println!("\n{}/{all} passed", all - failed);
         for result in self.results.iter().filter(|result| !result["error"].is_null()) {
             println!("  - {}", result["name"].as_str().unwrap_or_default());
@@ -150,14 +153,22 @@ impl Session<'_> {
     /// Runs one test. A failure is recorded and the next test runs.
     pub fn test(&mut self, case: Case, body: impl FnOnce(&mut App, &Fixtures) -> Result) {
         // Left out tests are not in the results at all
-        let grep = self.runner.options.grep.as_deref();
-        if grep.is_none_or(|grep| case.name.to_lowercase().contains(grep)) {
+        if self.is_chosen(&case) {
             self.run(case, body);
         }
     }
 
+    fn is_chosen(&mut self, case: &Case) -> bool {
+        let (name, grep) = (case.name.to_lowercase(), &self.runner.options.grep);
+        let is_chosen = grep.is_empty() || grep.iter().any(|text| name.contains(text));
+        // A pattern that names nothing must not pass
+        self.runner.has_match |= is_chosen;
+        is_chosen
+    }
+
     /// A test that the following ones build on (it opens their document), so `--grep` never leaves it out.
     pub fn setup(&mut self, case: Case, body: impl FnOnce(&mut App, &Fixtures) -> Result) {
+        self.is_chosen(&case);
         self.run(case, body);
     }
 

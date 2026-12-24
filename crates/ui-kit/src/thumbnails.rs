@@ -11,11 +11,11 @@ use vd_paged_view::coordinates::plan_bitmap;
 use vd_viewer_model::virtual_list::{build_offsets, visible_items};
 
 use crate::icons::{IconName, paint};
-use crate::paged_list::PageNoun;
+use crate::paged_list::{PageNoun, show_bars_in_gutter};
 use crate::painter::{Picture, fit_rect, paint_picture};
 use crate::style::app::{
-    MIN_PAGE_WIDTH_PT, THUMB_GAP, THUMB_HIDDEN_ICON, THUMB_HIDDEN_INSET, THUMB_LIST_PADDING, THUMB_PAGE_WIDTH,
-    THUMB_SLIDE_WIDTH, VD_THUMB_CANVAS,
+    MIN_PAGE_WIDTH_PT, SCROLL_GUTTER, THUMB_GAP, THUMB_HIDDEN_ICON, THUMB_HIDDEN_INSET, THUMB_LIST_PADDING,
+    THUMB_PAGE_WIDTH, THUMB_SLIDE_WIDTH, VD_THUMB_CANVAS,
 };
 use crate::style::{VD_THUMB, VD_THUMB_HOVER, VD_THUMB_IMG, VD_THUMB_IS_ACTIVE, VD_THUMB_IS_ACTIVE_THUMB_IMG};
 use crate::theme::ColorToken;
@@ -117,6 +117,11 @@ fn scroll_area(id: Id, jump: Option<f32>) -> ScrollArea {
     }
 }
 
+/// The room for the scroll bar of a list: none while everything is in view.
+fn gutter_of(content: f32, view: f32) -> f32 {
+    if content > view { SCROLL_GUTTER } else { 0.0 }
+}
+
 /// The scrolling column over all the room there is. `texture` gives the bitmap of a page once it is there.
 pub fn render_thumbnails<'t>(
     ui: &mut Ui,
@@ -133,12 +138,16 @@ pub fn render_thumbnails<'t>(
         list.sizes.iter().map(|size| f64::from(picture_size(*size, picture_width(list.noun)).y + chrome)).collect();
     let offsets = build_offsets(&heights, f64::from(THUMB_GAP));
     let jump = follow(ui, id, list, &offsets, outer.height());
+    let total = offsets.last().copied().unwrap_or_default() as f32;
+    // The thumbnails move aside for the scroll bar when there is one
+    let gutter = gutter_of(total + THUMB_LIST_PADDING * 2.0, outer.height());
+    let style = ui.style().clone();
+    show_bars_in_gutter(ui);
     let shown = scroll_area(id, jump).show_viewport(ui, |ui, view| {
-        let total = offsets.last().copied().unwrap_or_default() as f32;
         ui.set_min_size(vec2(ui.available_width(), total + THUMB_LIST_PADDING * 2.0));
         let range = visible_items(&offsets, f64::from(view.min.y), f64::from(view.height()), OVERSCAN);
-        let column =
-            Rect::from_x_y_ranges(ui.max_rect().x_range(), outer.y_range()).shrink2(vec2(THUMB_LIST_PADDING, 0.0));
+        let whole = Rect::from_x_y_ranges(ui.max_rect().x_range(), outer.y_range());
+        let column = whole.with_max_x(whole.right() - gutter).shrink2(vec2(THUMB_LIST_PADDING, 0.0));
         let mut out = ThumbnailsShown::default();
         // An empty list has the range 0..=-1, and nothing is drawn
         for index in range.first..=range.last {
@@ -150,6 +159,7 @@ pub fn render_thumbnails<'t>(
         }
         out
     });
+    ui.set_style(style);
     // Where it stands now is what "in view" means when the page changes next
     let now =
         Followed { current: list.current, total: offsets.last().copied().unwrap_or_default(), height: outer.height() };

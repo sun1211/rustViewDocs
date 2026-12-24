@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use xtask::visual::{
-    BASELINES, Options, Picture, STATES, State, THEMES, check, compare, over, read_png, sheet, states, write_png,
+    BASELINES, Options, Picture, STATES, State, check, compare, over, read_png, sheet, states, write_png,
 };
 
 /// A white picture with a block of another colour.
@@ -93,14 +93,18 @@ fn visual_the_states_are_read_and_have_their_pictures() {
     for bad in ["id = \"a\"", "[[state]]\nsize = [1]", "[[state]]\nmask = 1", "[[state]]\nid"] {
         assert!(states(bad).is_err(), "{bad}");
     }
-    // The real file: every state has both pictures, in its size
+    // The real file: every state has a picture, in its size
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let real = states(&std::fs::read_to_string(root.join(STATES)).unwrap()).unwrap();
     assert!(real.iter().any(|state| state.id == "home-empty"));
-    for (state, theme) in real.iter().flat_map(|state| THEMES.map(|theme| (state, theme))) {
+    assert!(real.iter().all(|state| state.themes(root).next() == Some("light")));
+    for (state, theme) in real.iter().flat_map(|state| state.themes(root).map(move |theme| (state, theme))) {
         let picture = read_png(&root.join(BASELINES).join(format!("{}.{theme}.png", state.id))).unwrap();
         assert_eq!([picture.width, picture.height], state.size, "{}", state.id);
     }
+    // Both themes, but for the paper colours
+    let count = |id: &str| real.iter().find(|state| state.id == id).unwrap().themes(root).count();
+    assert_eq!((count("word-continuous"), count("word-paper-dark")), (2, 1));
     // All of v1.0
     assert_eq!(std::fs::read_dir(root.join(BASELINES)).unwrap().count(), 85);
 }

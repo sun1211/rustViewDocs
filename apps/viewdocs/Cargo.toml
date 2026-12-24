@@ -18,7 +18,7 @@ vd-engine = { path = "../../engine/engine" }
 vd-feature-documents = { path = "../../features/domain/documents", features = ["ui"] }
 vd-feature-engine = { path = "../../features/domain/engine" }
 vd-feature-find = { path = "../../features/domain/find" }
-vd-feature-interaction = { path = "../../features/core/interaction" }
+vd-feature-interaction = { path = "../../features/core/interaction", features = ["ui"] }
 vd-feature-links = { path = "../../features/domain/links" }
 vd-feature-notifications = { path = "../../features/core/notifications" }
 vd-feature-outline = { path = "../../features/domain/outline" }

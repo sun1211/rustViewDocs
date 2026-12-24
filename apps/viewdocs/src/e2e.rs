@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use eframe::egui::{Context, Theme, Ui};
 use serde_json::{Map, Value, json};
-use vd_contracts::{AppTheme, EngineStatus, OpenDocument, OpenDocuments, ViewSettings};
+use vd_contracts::{AppTheme, EngineStatus, OpenDocument, OpenDocuments, PictureItem, ViewSettings};
 use vd_control::{Control, Host, Recorded, Reply};
 use vd_feature_documents::OpenState;
 use vd_feature_engine::RemoteEngine;
@@ -263,6 +263,15 @@ fn state(view: &ReadView) -> Value {
 
 fn document_state(view: &ReadView, document: &OpenDocument) -> Value {
     let shown = view.document::<View>(document.id);
+    // The longest side of a picture of a whole page, in pixels
+    let side = |view: &View, item: &PictureItem| {
+        let size = view.sizes.get(usize::try_from(item.index).ok()?)?;
+        Some(size.w.max(size.h) * item.scale)
+    };
+    let largest = shown.map(|view| {
+        let whole = view.pictures.iter().filter(|item| item.area.is_none());
+        whole.filter_map(|item| side(view, item)).fold(0.0, f64::max)
+    });
     // What the top bar shows
     json!({
         "id": document.id.0,
@@ -273,6 +282,7 @@ fn document_state(view: &ReadView, document: &OpenDocument) -> Value {
         "page": shown.map(|view| view.current),
         "zoom": shown.map(|view| view.zoom),
         "sheet": shown.map(|view| view.sheet),
+        "largestPicture": largest,
     })
 }
 

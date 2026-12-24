@@ -190,7 +190,8 @@ impl<R: Root> Shell<R> {
     }
 }
 
-fn toggle_full_screen(ctx: &Context) {
+/// Full screen, or back to the window.
+pub fn toggle_full_screen(ctx: &Context) {
     ctx.send_viewport_cmd(ViewportCommand::Fullscreen(!menu::is_full_screen(ctx)));
 }
 

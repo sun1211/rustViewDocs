@@ -1,13 +1,18 @@
 //! Draws the states of `fixtures/visual/states.toml` for `cargo xtask visual`, which compares the pictures with v1.0.
 
+use std::time::{Duration, Instant};
+
 use serde_json::{Value, json};
 use vd_e2e_client::{App, Case, Fixtures, Launch, Result, Session, Suite, check};
-use xtask::visual::{STATES, State, THEMES, states};
+use xtask::visual::{STATES, State, states};
 
 pub fn suites() -> Vec<Suite> {
     // Each state starts an app of its own
     vec![Suite { spec: "states", name: "Pictures of states", launch: |_| Ok(Launch::default()), body: draw }]
 }
+
+/// Longer than each pause that the app makes before it draws.
+const STILL: Duration = Duration::from_millis(500);
 
 /// Where the pictures go, and the one state to draw (empty: all). Set by `cargo xtask visual`.
 pub const FOLDER: &str = "VIEWDOCS_VISUAL_OUT";
@@ -26,13 +31,13 @@ fn draw(session: &mut Session<'_>) -> Result {
             let folder = std::path::PathBuf::from(std::env::var_os(FOLDER).ok_or("run `cargo xtask visual`")?);
             let only = std::env::var(ONLY).unwrap_or_default();
             // From the workspace, like the corpus
-            let file = vd_test_support::fixtures().join("..").join(STATES);
-            let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
+            let root = vd_test_support::fixtures().join("..");
+            let text = std::fs::read_to_string(root.join(STATES)).map_err(|error| error.to_string())?;
             let chosen: Vec<State> = states(&text)?.into_iter().filter(|s| only.is_empty() || s.id == only).collect();
             check(!chosen.is_empty(), format!("no state {only}"))?;
             for state in &chosen {
                 // Light first, as v1.0
-                for theme in THEMES {
+                for theme in state.themes(&root) {
                     // A new install takes the theme of the system
                     app.launch(&Launch { is_dark: theme == "dark", ..Launch::default() })?;
                     reach(app, fixtures, state).map_err(|error| format!("{}.{theme}: {error}", state.id))?;
@@ -48,18 +53,36 @@ fn draw(session: &mut Session<'_>) -> Result {
 
 fn reach(app: &mut App, fixtures: &Fixtures, state: &State) -> Result {
     app.resize(f64::from(state.size[0]), f64::from(state.size[1]))?;
-    app.wait_until("the engine", std::time::Duration::from_secs(20), |app| Ok(app.state("engine")? == json!("Ready")))?;
+    app.wait_until("the engine", Duration::from_secs(20), |app| Ok(app.state("engine")? == json!("Ready")))?;
     // Then what a user would have done
     for step in &state.steps {
         match step.split_once(' ') {
-            Some(("open", key)) => open(app, &fixtures.path(key)?)?,
+            // The notice about fonts would lie over everything
+            Some(("open", key)) => open(app, &fixtures.path(key)?).and_then(|()| app.dismiss_warnings())?,
+            Some(("click", id)) => app.click(id)?,
+            Some(("press", key)) => app.press(key)?,
             None if step == "home" => close_all(app)?,
             _ => return Err(format!("no step {step}")),
         }
     }
     // The mouse where v1.0 parked it: nothing is hovered
     app.move_mouse(1.0, 1.0)?;
-    app.settle()
+    wait_drawn(app)
+}
+
+/// Waits until the last picture is there: sharp pages and thumbnails begin a moment after a change, when nothing runs.
+fn wait_drawn(app: &mut App) -> Result {
+    let mut last = (Value::Null, Instant::now());
+    // Asking for numbers draws nothing, so looking does not disturb it
+    app.wait_until("the last picture", Duration::from_secs(20), |app| {
+        app.settle()?;
+        let renders = app.metrics()?["renders"].clone();
+        // Another one was asked for since the last look
+        if renders != last.0 {
+            last = (renders, Instant::now());
+        }
+        Ok(last.1.elapsed() > STILL)
+    })
 }
 
 /// Opens a file without the button, which is only on the home screen, and waits until it shows or has failed.

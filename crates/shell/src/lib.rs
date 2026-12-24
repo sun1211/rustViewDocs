@@ -7,5 +7,5 @@ mod menu;
 mod modals;
 mod window;
 
-pub use frame_loop::{Root, Shell, ShellParts, waker};
+pub use frame_loop::{Root, Shell, ShellParts, toggle_full_screen, waker};
 pub use window::window_options;

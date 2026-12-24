@@ -1065,3 +1065,102 @@ fn an_opening_tab_turns_and_stands_still_with_reduced_motion() {
     };
     assert!(turns(false) && !turns(true));
 }
+
+// The places of a document screen
+
+/// What the body answered last, and whether a click beside the drawer was ever told.
+type Body = (Option<BodyShown<()>>, bool);
+
+fn body(sidebar: Option<Sidebar>) -> Harness<'static, Body> {
+    harness((None, false), move |ui, (last, dismissed)| {
+        let status = StatusBar { left: "Page 1 of 8", mode: None, zoom: None };
+        // The page and the sidebar tell their room by a node
+        let mark = |ui: &mut Ui, id: &'static str| {
+            let button = Button { test_id: TestId::from(id), label: id.to_owned(), primary: false, enabled: true };
+            render_button(ui, LIGHT, &button);
+        };
+        let shown = render_viewer_shell(ui, LIGHT, Some(&status), |ui| {
+            render_viewer_body(ui, LIGHT, sidebar.as_ref(), |ui| mark(ui, "side"), |ui| mark(ui, "page"))
+        });
+        // A click is told in one frame only
+        *dismissed |= shown.dismissed;
+        *last = Some(shown);
+    })
+}
+
+#[test]
+fn the_sidebar_stands_beside_the_page_or_over_it() {
+    let left = |h: &Harness<'_, Body>, id: &str| get(h, id).rect().left();
+    let alone = body(None);
+    // Alone the page has the whole width, and the bar stands at the lower edge
+    let room = alone.state().0.unwrap().room;
+    assert_eq!(left(&alone, "page"), room.left());
+    assert!(!has(&alone, "sidebar"));
+    assert!(get(&alone, "status-bar").rect().top() >= room.bottom());
+    // Beside it the page starts where the sidebar ends
+    let beside = Sidebar { tab: Some(SidebarTab::Thumbs), drawer: false };
+    let h = body(Some(beside));
+    assert_eq!(left(&h, "page"), room.left() + sidebar_width(&beside));
+    assert!(!has(&h, "drawer-scrim"));
+    // The list in it keeps 8 points from the edge of the card, whose line is 1 wide
+    assert_eq!(left(&h, "side") - left(&h, "sidebar"), 9.0);
+    // Over it the page keeps its place
+    let h = body(Some(Sidebar { drawer: true, ..beside }));
+    assert_eq!(left(&h, "page"), room.left());
+    assert!(has(&h, "side"));
+}
+
+#[test]
+fn a_click_beside_the_drawer_closes_it_and_one_inside_does_not() {
+    let mut h = body(Some(Sidebar { tab: Some(SidebarTab::Thumbs), drawer: true }));
+    // On the sidebar itself
+    click(&mut h, "side");
+    assert!(!h.state().1);
+    // The dark part at the right
+    let at = pos2(850.0, 300.0);
+    h.hover_at(at);
+    h.drag_at(at);
+    h.drop_at(at);
+    h.run_steps(3);
+    assert!(h.state().1);
+}
+
+#[test]
+fn go_to_over_the_page_has_the_focus_and_its_text_is_chosen() {
+    let room = Rect::from_min_size(pos2(0.0, 60.0), vec2(900.0, 600.0));
+    let mut h = harness(Vec::new(), move |ui, out| {
+        let go_to = GoTo { noun: GoToNoun::Page, initial: "2", accepts: &|text| text == "5" };
+        out.extend(render_go_to_over(ui.ctx(), LIGHT, room, &go_to));
+    });
+    assert!(get(&h, "goto-input").is_focused());
+    // In the middle, at the top
+    let popover = get(&h, "goto-popover").rect();
+    assert!((popover.center().x - 450.0).abs() < 1.0 && popover.top() < 80.0, "{popover:?}");
+    // Typing replaces the present page
+    get(&h, "goto-input").type_text("5");
+    press(&mut h, Key::Enter);
+    assert_eq!(*h.state(), [GoToEvent::Submit("5".into())]);
+}
+
+#[test]
+fn the_window_sleeps_behind_a_dialog() {
+    // Both as the window does it in every frame
+    let mut h = harness((), |ui, ()| {
+        nothing(render_shortcuts_dialog(ui.ctx(), LIGHT));
+        give_focus_back(ui.ctx());
+    });
+    // Long after it has opened
+    h.run_steps(30);
+    let delays: Vec<_> = h.output().viewport_output.values().map(|output| output.repaint_delay).collect();
+    assert!(delays.iter().all(|delay| *delay == std::time::Duration::MAX), "{delays:?}");
+}
+
+#[test]
+fn a_menu_item_announces_its_present_value() {
+    let items = more(DocumentKind::Word);
+    let paper = items.iter().find(|item| item.id == "paper").unwrap().value.clone();
+    let h = still(move |ui| render_more_menu(ui, LIGHT, &items, &mut Vec::new()));
+    let node = get(&h, "more-paper").accesskit_node();
+    // The name stays the name of the setting
+    assert_eq!((node.value(), node.label().is_some()), (paper, true));
+}

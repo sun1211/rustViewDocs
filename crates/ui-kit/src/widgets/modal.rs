@@ -42,8 +42,12 @@ fn focus_to_return() -> Id {
 pub fn give_focus_back(ctx: &Context) {
     let now = ctx.cumulative_pass_nr();
     let Some((shown, before)) = ctx.data(|data| data.get_temp::<(u64, Option<Id>)>(focus_to_return())) else { return };
-    // Still open, or closed in this frame: `egui` takes the focus from all behind a dialog for one frame longer
-    if shown + 1 >= now {
+    // Still open: the window may sleep. Whatever closes the dialog wakes it
+    if shown >= now {
+        return;
+    }
+    // Just closed: `egui` takes the focus from all behind a dialog for one frame longer
+    if shown + 1 == now {
         repaint(ctx, Reason::Changed);
         return;
     }

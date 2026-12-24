@@ -12,7 +12,21 @@ fn bounds(node: &accesskit::Node) -> Option<Rect> {
     Some(Rect::from_min_max(at(rect.x0, rect.y0), at(rect.x1, rect.y1)))
 }
 
-/// All nodes, parents before children as `egui` lists them.
+/// All nodes from top to bottom, and from left to right in one line. `egui` lists them in any order, and a test that asks for
+/// the third thumbnail means the third that a reader sees.
+fn in_reading_order(state: &State) -> Vec<&(accesskit::NodeId, accesskit::Node)> {
+    let mut nodes: Vec<_> = state.nodes.iter().collect();
+    // One without a place comes last
+    let place = |node: &accesskit::Node| bounds(node).map_or((f32::MAX, f32::MAX), |rect| (rect.min.y, rect.min.x));
+    // Stable, so elements in the same place keep the order of `egui`
+    nodes.sort_by(|(_, a), (_, b)| {
+        let (a, b) = (place(a), place(b));
+        a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1))
+    });
+    nodes
+}
+
+/// All nodes in reading order.
 pub(crate) fn nodes(state: &State) -> Value {
     let one = |(id, node): &(accesskit::NodeId, accesskit::Node)| {
         // Only the numbers; the reader puts the tree together
@@ -32,12 +46,12 @@ pub(crate) fn nodes(state: &State) -> Value {
             "children": children,
         })
     };
-    Value::Array(state.nodes.iter().map(one).collect())
+    Value::Array(in_reading_order(state).into_iter().map(one).collect())
 }
 
 /// The rectangle of the `nth` element with this test id.
 pub(crate) fn find(state: &State, id: &str, nth: usize) -> Result<Rect, String> {
-    let mut with_id = state.nodes.iter().filter(|(_, node)| node.author_id() == Some(id));
+    let mut with_id = in_reading_order(state).into_iter().filter(|(_, node)| node.author_id() == Some(id));
     let (_, node) = with_id.nth(nth).ok_or_else(|| format!("no element {id}"))?;
     // An element without a place cannot be clicked
     bounds(node).ok_or_else(|| format!("{id} has no place"))

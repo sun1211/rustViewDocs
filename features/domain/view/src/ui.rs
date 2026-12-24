@@ -2,6 +2,8 @@
 //! `render` feature, so whoever joins the two hands them in.
 // Ported: $SRC packages/ui-dom/src/viewers/paged-viewer.tsx (what it tells the host)
 
+mod chrome;
+
 use std::sync::Arc;
 
 use eframe::egui::Ui;
@@ -10,11 +12,15 @@ use vd_kernel::{CommandRequest, ReadView};
 use vd_paged_view::layout::PagedLayout;
 use vd_paged_view::zoom::CSS_PER_PT;
 use vd_ui_kit::Intents;
-use vd_ui_kit::paged_list::{MountedPage, PageNoun, PagedList, PagedViewport, ScrollRequest, render_paged_list};
+use vd_ui_kit::paged_list::{
+    MountedPage, PageNoun, PagedList, PagedViewport, ScrollRequest, render_paged_list, room_without_bars,
+};
 use vd_ui_kit::widgets::Look;
 
+pub use chrome::{ChromeVm, PagedUi, ScreenEvent, answer, chrome_vm, event_of_key, render_document_screen};
+
 use crate::look::Screen;
-use crate::{Scroll, View, Viewport, ViewportParams};
+use crate::{Scroll, View, Viewport, ViewportParams, Zoom, ZoomChange, ZoomParams};
 
 /// The list of pages of the active document.
 #[derive(Clone, Debug)]
@@ -27,6 +33,8 @@ pub struct PagedScreenVm {
     pub pictures: Arc<Vec<PictureItem>>,
     /// The viewport as it was reported last.
     reported: Screen,
+    /// The sizes of the pages are known.
+    has_pages: bool,
 }
 
 /// The active document; `None` when none is open.
@@ -46,6 +54,7 @@ pub fn paged_screen_vm(view: &ReadView) -> Option<PagedScreenVm> {
         scroll: shown.scroll,
         pictures: shown.pictures.clone(),
         reported: shown.own.screen,
+        has_pages: !shown.sizes.is_empty(),
     })
 }
 
@@ -74,6 +83,10 @@ impl PagedScreenVm {
 
     /// The command that tells what is shown now; `None` when that was told already.
     fn report(&self, shown: &PagedViewport, pixel_ratio: f64) -> Option<CommandRequest> {
+        // The sidebar comes with the pages and narrows the list: told before, every first page would be drawn twice
+        if !self.has_pages {
+            return None;
+        }
         let view = shown.view;
         let screen = Screen { width: view.w, height: view.h, left: view.x, top: view.y, pixel_ratio };
         // A list that is told the same again would be drawn for ever
@@ -93,8 +106,11 @@ pub fn render_paged_screen(
 ) {
     // The id keeps the scroll places of two documents apart
     let document = vm.doc.0.to_string();
-    let request = vm.request(f64::from(ui.available_height()));
+    let request = vm.request(f64::from(room_without_bars(ui.available_size(), &vm.layout).y));
     let list = PagedList { document: &document, layout: &vm.layout, request };
     let shown = render_paged_list(ui, look, &list, &mut |ui, at| page(ui, &vm.slot(at)));
     out.extend(vm.report(&shown, f64::from(ui.pixels_per_point())));
+    // Ctrl+wheel or a pinch
+    let zoom = shown.zoom_by.map(|factor| ZoomParams { doc: vm.doc, change: ZoomChange::By(factor) });
+    out.extend(zoom.map(CommandRequest::of::<Zoom>));
 }

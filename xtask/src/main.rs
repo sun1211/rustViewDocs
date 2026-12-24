@@ -153,7 +153,7 @@ fn run_fuzz() -> Result<(), String> {
     report("fuzz", runs.len(), "targets", &findings)
 }
 
-/// The end-to-end tests (`[--spec name] [--grep text] [--repeat n] [--scale factor]`), then their report.
+/// The end-to-end tests (`[--spec name] [--grep pattern] [--repeat n] [--scale factor]`), then their report.
 fn run_e2e() -> Result<(), String> {
     let out = root().join("target/e2e");
     let folder = out.to_string_lossy().into_owned();
@@ -264,7 +264,7 @@ fn run_visual() -> Result<(), String> {
     measure("states", &folder, &env, 1)?;
     let (mut lines, mut over) = (Vec::new(), Vec::new());
     for state in visual::states(&text)?.iter().filter(|state| only.is_empty() || state.id == only) {
-        for theme in visual::THEMES {
+        for theme in state.themes(&root()) {
             let (line, masks) = visual::check(&root(), &folder, state, theme)?;
             // Said at once, and kept for the sheet
             println!("{line}");

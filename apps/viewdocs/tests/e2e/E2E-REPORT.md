@@ -5,10 +5,129 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 17 (17 pass, 0 fail)
-- v1.0 cases: 185 (0 ported, 185 not ported)
+- Cases in this app: 30 (30 pass, 0 fail)
+- v1.0 cases: 185 (13 ported, 172 not ported)
 
 ## Test cases
+
+### `02-word`
+
+#### [F-DESK-20] opens a Word document with real page pixels, the pager, the status bar and the thumbnails
+
+- **Spec:** `02-word`
+- **Input:** `Quarterly report.docx` (8 pages).
+- **Flow:** 1) Open the file. 2) Look at the bars, the pixels of the page and the thumbnails.
+- **Purpose:** What a reader sees first: a page with text and where they are in the document.
+- **Expected output:** The name with "View only", page 1 of 8, "Continuous", "Fit width", more than 500 dark pixels on the page, and thumbnail 1 as the current one.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-21] scrolling moves the page box and the current thumbnail, and the visible page is mounted
+
+- **Spec:** `02-word`
+- **Input:** `Quarterly report.docx`, open.
+- **Flow:** 1) Turn the wheel to the middle of the document. 2) Look at the page box, the thumbnails and the page. 3) Scroll back.
+- **Purpose:** The page box and the thumbnails follow the reader.
+- **Expected output:** The page box shows 4 or more, the thumbnail of the same number is the current one, and that page has its picture. At the top it is page 1 again.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-22] only the pages near the viewport exist as elements, however long the document is
+
+- **Spec:** `02-word`
+- **Input:** `Long report.docx` (more than 60 pages).
+- **Flow:** 1) Open it. 2) Look at the start, the middle and the end. 3) Go home.
+- **Purpose:** A long document must not cost more than a short one.
+- **Expected output:** 1 to 9 pages and at most 24 thumbnails are drawn, wherever the reader is.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-23] thumbnails jump to their page and the page box, buttons and keys navigate
+
+- **Spec:** `02-word`
+- **Input:** `Quarterly report.docx` (8 pages).
+- **Flow:** 1) Click thumbnail 3. 2) Type 6, go on and back. 3) Type 999 and abc. 4) Click the page, then press Home, End, Page Up, Page Down twice.
+- **Purpose:** Every way to another page.
+- **Expected output:** Pages 3, 6, 7, 6; a wrong number changes nothing; the keys show 1, 8, 7, 8, 8.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-24] Go to (Ctrl+G) opens a popover, jumps to a page, and shakes on a wrong number
+
+- **Spec:** `02-word`
+- **Input:** `Quarterly report.docx`, open; the numbers 999 and 5.
+- **Flow:** 1) Ctrl+G. 2) Type 999 and Enter. 3) Type 5 and Enter. 4) Ctrl+G and Escape.
+- **Purpose:** Going to a page without the mouse.
+- **Expected output:** After 999 the popover stays and its field is empty. 5 closes it and shows page 5. Escape closes it and the page stays.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-28] zoom: buttons, presets, fit modes, shortcuts and Ctrl+wheel; the limits hold
+
+- **Spec:** `02-word`
+- **Input:** `Quarterly report.docx`, open and fitted to the width.
+- **Flow:** 1) Zoom in and out with the buttons. 2) Choose 150 %. 3) Ctrl+0, Ctrl+1, Ctrl+2. 4) Actual size from the Fit menu. 5) Ctrl+wheel. 6) Ctrl+= 20 times, Ctrl+- 30 times.
+- **Purpose:** Every way to change the zoom.
+- **Expected output:** Each step changes the zoom as it says; the fit of a whole page is smaller than that of the width; the zoom stays between 10 % and 800 %.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-29] at very high zoom the visible part of the page is drawn as sharp tiles over the base bitmap
+
+- **Spec:** `02-word`
+- **Input:** `Quarterly report.docx`, open.
+- **Flow:** 1) Ctrl+= 12 times. 2) Count the tiles. 3) Scroll 3000 points down inside the page.
+- **Purpose:** Sharp text at any zoom without a picture of a size that no memory holds.
+- **Expected output:** At a zoom of 6 or more there are 1 to 40 tiles, others after scrolling, and no picture of a whole page has a side of 5000 pixels.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-31] pages in a document can differ in size: the landscape section has a wide page and a wide thumbnail
+
+- **Spec:** `02-word`
+- **Input:** `Style guide.docx`, whose last section is landscape.
+- **Flow:** 1) Open it and press End. 2) Measure the last page and its thumbnail. 3) Press Home and measure page 1.
+- **Purpose:** Each page keeps its own shape.
+- **Expected output:** The last page and its thumbnail are wider than high; page 1 is higher than wide.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-35] paper colours: white by default, dark and sepia on request; pages stay white when the app theme is dark
+
+- **Spec:** `02-word`
+- **Input:** `Style guide.docx`, open.
+- **Flow:** 1) Choose Paper three times: Dark, Sepia, White. 2) Choose the dark theme and the light one again.
+- **Purpose:** The paper is a choice of its own; a dark app does not darken a document.
+- **Expected output:** White, dark, yellowish and white paper; with the dark theme the page is still white.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-36] page layout: single page shows one page at a time, two pages shows spreads, continuous scrolls
+
+- **Spec:** `02-word`
+- **Input:** `Quarterly report.docx`, on page 3.
+- **Flow:** 1) Choose Layout: Single page, and go to the next page. 2) Two pages. 3) Continuous.
+- **Purpose:** Three ways to read, and the reader stays where they are.
+- **Expected output:** One page, 3 and then 4. Then two pages in one row, both whole in the window. Then one page in each row. The status bar names the layout.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-37] the properties dialog shows the document's facts and closes with Escape or Done
+
+- **Spec:** `02-word`
+- **Input:** `Quarterly report.docx`, open.
+- **Flow:** 1) Click the file name. 2) Escape. 3) Click it again and choose Done.
+- **Purpose:** What the file is, without another program.
+- **Expected output:** Name, DOCX, a size in KB and 8 pages; no word of a password. Both ways close it.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-38] the sidebar toggles with F4 and the button, and the status bar can be hidden
+
+- **Spec:** `02-word`
+- **Input:** `Quarterly report.docx`, open and fitted to the width.
+- **Flow:** 1) F4. 2) The button. 3) F4 twice. 4) Status bar off and on in the More menu.
+- **Purpose:** More room for the page.
+- **Expected output:** The sidebar goes and comes back, the button shows its state, and the page is larger without it. The status bar goes and comes back.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-39] arrow keys scroll the focused page list natively
+
+- **Spec:** `02-word`
+- **Input:** `Quarterly report.docx`, open.
+- **Flow:** 1) Press Home and click the list. 2) Press the down arrow five times. 3) Go home.
+- **Purpose:** Reading on by a few lines.
+- **Expected output:** The list has scrolled down.
+- **Latest result:** pass, 2026-12-24 (windows).
 
 ### `harness`
 
@@ -192,26 +311,26 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 17 | 01-shell | [F-DESK-17] a document passed on the command line opens at startup | not ported (P7-01) |
 | 18 | 01-shell | [F-DESK-18] a file above the soft limit asks first: Cancel opens nothing, Open anyway opens it | not ported (P7-02) |
 | 19 | 01-shell | [F-DESK-19] a file above the hard limit is refused with the limit in the message | not ported (P7-02) |
-| 20 | 02-word | [F-DESK-20] opens a Word document with real page pixels, the pager, the status bar and the thumbnails | not ported (P6-01) |
-| 21 | 02-word | [F-DESK-21] scrolling moves the page box and the current thumbnail, and the visible page is mounted | not ported (P6-01) |
-| 22 | 02-word | [F-DESK-22] only the pages near the viewport exist as elements, however long the document is | not ported (P6-01) |
-| 23 | 02-word | [F-DESK-23] thumbnails jump to their page and the page box, buttons and keys navigate | not ported (P6-01) |
-| 24 | 02-word | [F-DESK-24] Go to (Ctrl+G) opens a popover, jumps to a page, and shakes on a wrong number | not ported (P6-01) |
+| 20 | 02-word | [F-DESK-20] opens a Word document with real page pixels, the pager, the status bar and the thumbnails | pass, 2026-12-24 (windows) |
+| 21 | 02-word | [F-DESK-21] scrolling moves the page box and the current thumbnail, and the visible page is mounted | pass, 2026-12-24 (windows) |
+| 22 | 02-word | [F-DESK-22] only the pages near the viewport exist as elements, however long the document is | pass, 2026-12-24 (windows) |
+| 23 | 02-word | [F-DESK-23] thumbnails jump to their page and the page box, buttons and keys navigate | pass, 2026-12-24 (windows) |
+| 24 | 02-word | [F-DESK-24] Go to (Ctrl+G) opens a popover, jumps to a page, and shakes on a wrong number | pass, 2026-12-24 (windows) |
 | 25 | 02-word | [F-DESK-25] search marks every match, the current one in orange, steps with Enter and Shift+Enter and wraps | not ported (P6-03) |
 | 26 | 02-word | [F-DESK-26] search scrolls to the page of the current match and marks it there | not ported (P6-03) |
 | 27 | 02-word | [F-DESK-27] Match case narrows the results, no results is said in words, and closing clears the marks | not ported (P6-03) |
-| 28 | 02-word | [F-DESK-28] zoom: buttons, presets, fit modes, shortcuts and Ctrl+wheel; the limits hold | not ported (P6-01) |
-| 29 | 02-word | [F-DESK-29] at very high zoom the visible part of the page is drawn as sharp tiles over the base bitmap | not ported (P6-01) |
+| 28 | 02-word | [F-DESK-28] zoom: buttons, presets, fit modes, shortcuts and Ctrl+wheel; the limits hold | pass, 2026-12-24 (windows) |
+| 29 | 02-word | [F-DESK-29] at very high zoom the visible part of the page is drawn as sharp tiles over the base bitmap | pass, 2026-12-24 (windows) |
 | 30 | 02-word | [F-DESK-30] the outline shows three levels, collapses and expands, follows the page, and jumps to a heading | not ported (P6-02) |
-| 31 | 02-word | [F-DESK-31] pages in a document can differ in size: the landscape section has a wide page and a wide thumbnail | not ported (P6-01) |
+| 31 | 02-word | [F-DESK-31] pages in a document can differ in size: the landscape section has a wide page and a wide thumbnail | pass, 2026-12-24 (windows) |
 | 32 | 02-word | [F-DESK-32] links: web and mail ask first, scripts and files are blocked with a message, internal links navigate | not ported (P6-02) |
 | 33 | 02-word | [F-DESK-33] selecting text and copying it puts the document's text on the clipboard | not ported (P6-02) |
 | 34 | 02-word | [F-DESK-34] the review markup and field code switches change what the page shows | not ported (P6-02) |
-| 35 | 02-word | [F-DESK-35] paper colours: white by default, dark and sepia on request; pages stay white when the app theme is dark | not ported (P6-01) |
-| 36 | 02-word | [F-DESK-36] page layout: single page shows one page at a time, two pages shows spreads, continuous scrolls | not ported (P6-01) |
-| 37 | 02-word | [F-DESK-37] the properties dialog shows the document's facts and closes with Escape or Done | not ported (P6-01) |
-| 38 | 02-word | [F-DESK-38] the sidebar toggles with F4 and the button, and the status bar can be hidden | not ported (P6-01) |
-| 39 | 02-word | [F-DESK-39] arrow keys scroll the focused page list natively | not ported (P6-01) |
+| 35 | 02-word | [F-DESK-35] paper colours: white by default, dark and sepia on request; pages stay white when the app theme is dark | pass, 2026-12-24 (windows) |
+| 36 | 02-word | [F-DESK-36] page layout: single page shows one page at a time, two pages shows spreads, continuous scrolls | pass, 2026-12-24 (windows) |
+| 37 | 02-word | [F-DESK-37] the properties dialog shows the document's facts and closes with Escape or Done | pass, 2026-12-24 (windows) |
+| 38 | 02-word | [F-DESK-38] the sidebar toggles with F4 and the button, and the status bar can be hidden | pass, 2026-12-24 (windows) |
+| 39 | 02-word | [F-DESK-39] arrow keys scroll the focused page list natively | pass, 2026-12-24 (windows) |
 | 40 | 03-sheet | [F-DESK-45] opens a workbook: the grid is painted with a frozen header, headings, formats, cell bar, tabs and no pager | not ported (P6-05) |
 | 41 | 03-sheet | [F-DESK-46] selecting cells: click, shift+click and drag update the address, the formula and the quick stats | not ported (P6-05) |
 | 42 | 03-sheet | [F-DESK-47] arrow keys, Page keys, Home and End move the selection inside the used area; Shift extends | not ported (P6-05) |

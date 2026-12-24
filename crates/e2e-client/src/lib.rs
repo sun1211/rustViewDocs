@@ -5,12 +5,14 @@
 mod app;
 mod connection;
 mod fixtures;
+mod grep;
 mod helpers;
 mod node;
 mod runner;
 
 pub use app::{App, Launch};
 pub use fixtures::Fixtures;
+pub use grep::texts_of;
 pub use node::Node;
 pub use runner::{Case, Runner, Session, Suite};
 

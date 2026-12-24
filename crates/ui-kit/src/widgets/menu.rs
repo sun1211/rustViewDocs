@@ -137,6 +137,13 @@ fn describe_checked(ui: &Ui, response: &Response, checked: Option<bool>) {
     }
 }
 
+/// Tells the present value of a setting, which is only drawn otherwise.
+fn describe_value(ui: &Ui, response: &Response, tail: &Tail<'_>) {
+    if let Tail::Hint(value) = tail {
+        describe(ui, response.id, |node| node.set_value(*value));
+    }
+}
+
 /// Draws a row over the whole width of the menu.
 fn render_row(ui: &mut Ui, look: Look, item: &Row<'_>) -> Response {
     let resting = Css::new(&[&VD_MENU_ITEM]);
@@ -145,6 +152,7 @@ fn render_row(ui: &mut Ui, look: Look, item: &Row<'_>) -> Response {
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     let response = control(ui, rect, &item.test_id, item.role, item.label, true);
     describe_checked(ui, &response, item.checked);
+    describe_value(ui, &response, &item.tail);
     let css = resting.when(response.hovered(), &VD_MENU_ITEM_HOVER);
     paint_box(ui.painter(), rect, &css, look);
     let row = rect - css.inset();
