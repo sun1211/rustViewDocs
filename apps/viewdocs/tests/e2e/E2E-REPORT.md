@@ -5,8 +5,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 116 (116 pass, 0 fail)
-- v1.0 cases: 185 (99 ported, 86 not ported)
+- Cases in this app: 124 (124 pass, 0 fail)
+- v1.0 cases: 185 (107 ported, 78 not ported)
 
 ## Test cases
 
@@ -915,6 +915,80 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Expected output:** Bar, strip, + and tooltip are inside the window; the active tab is seen whole.
 - **Latest result:** pass, 2026-12-24 (windows).
 
+### `15-search`
+
+#### [F-DESK-184] Ctrl/⌘ K opens the palette with a short list of commands, narrows it as you type, runs one with Enter and closes with Escape
+
+- **Spec:** `15-search`
+- **Input:** The report, fitted to the width.
+- **Flow:** 1) Ctrl+K. 2) Type "zoom in", Enter. 3) Ctrl+K twice, then once and Escape. 4) Ctrl+K and Down.
+- **Purpose:** Every command is found by its name.
+- **Expected output:** The field has the focus; the document is enlarged and the palette is gone; each way closes it and the document stays on page 1; Down moves the highlight.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-185] Ctrl/⌘ Shift+F finds text in every open document: pages, slide notes and sheet cells, with excerpts, places and badges, typos included
+
+- **Spec:** `15-search`
+- **Input:** The report, the budget and the deck.
+- **Flow:** 1) Ctrl+Shift+F, "incididunt". 2) "customer", "dollars". 3) "incididnt". 4) The first word with kind:xlsx, then kind:nonsense. 5) Escape.
+- **Purpose:** A text is found without knowing in which file it stands.
+- **Expected output:** Pages of the report with the word marked in the excerpt; slide 1, notes; Notes, A2; the typo is found as a similar word; nothing in workbooks, and the unknown filter is named; three tabs as before.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-186] choosing a hit opens its document at the place with the find bar on the matched word: a note's slide, a sheet's cell, a Word page
+
+- **Spec:** `15-search`
+- **Input:** The report, the budget and the deck.
+- **Flow:** 1) Search "dollars", Enter. 2) "customer", Enter. 3) "labore", click a hit on page 4 or later.
+- **Purpose:** From the hit straight to its place.
+- **Expected output:** The Notes sheet with A2 and "1 of 1 in Notes"; the deck on slide 1; the report on the page of the hit with the find bar on the word; three tabs.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-187] the find bar offers the document's own words when nothing was found, and clicking one runs the corrected search
+
+- **Spec:** `15-search`
+- **Input:** The report.
+- **Flow:** 1) Ctrl+F, "incididnt". 2) Click the word that is offered.
+- **Purpose:** A typing error is no dead end.
+- **Expected output:** "No results" and "Did you mean" with incididunt; after the click its matches are counted and the offer is gone.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-188] the outline filter keeps the matching headings and their parents, forgives typos, and says when none match
+
+- **Spec:** `15-search`
+- **Input:** The style guide.
+- **Flow:** 1) Outline, filter "summary". 2) "discusion", click the heading. 3) "zzzzzz". 4) Clear it.
+- **Purpose:** A heading of a long document is found by its name.
+- **Expected output:** Results and below it Summary; Discussion, and its page; a note; all headings again.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-189] the home screen filters the remembered files by name, typos included, once more are remembered than listed
+
+- **Spec:** `15-search`
+- **Input:** Seven files, opened one after the other.
+- **Flow:** 1) Go home. 2) Filter "quartrly". 3) "zzzz". 4) "manual", click it.
+- **Purpose:** Older files are reached without the file picker.
+- **Expected output:** Five are listed; the oldest one is found; a note; the manual opens.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-190] the palette is a panel near the top with a field and grouped rows, in the light and the dark theme
+
+- **Spec:** `15-search`
+- **Input:** The report, the budget and the deck in a window of 1280 by 800.
+- **Flow:** In each theme: 1) Ctrl+K, measure the panel. 2) Type "customer". 3) Escape.
+- **Purpose:** It looks the same whatever is behind it.
+- **Expected output:** In the middle and in the upper part, with commands, documents and recent files, then hits; the panel is light or dark. The pictures are those of `cargo xtask visual`.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-191] at phone width the palette fits the window and its rows stay readable
+
+- **Spec:** `15-search`
+- **Input:** The report in a window of 480 by 800.
+- **Flow:** 1) Ctrl+K. 2) Measure the panel and the rows. 3) Escape, and the window as before.
+- **Purpose:** A narrow window has the palette as well.
+- **Expected output:** Nothing of the panel is outside; rows are listed inside it.
+- **Latest result:** pass, 2026-12-24 (windows).
+
 ### `harness`
 
 #### answers the file picker and opens the file with a click
@@ -1249,14 +1323,14 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 169 | 14-sharpness | [F-DESK-181] thumbnails and the slide grid are shown pixel for pixel at [1, 2]x | not ported (P7-06) |
 | 170 | 14-sharpness | [F-DESK-182] the sheet grid and the slide show are shown pixel for pixel at [1, 2]x | not ported (P7-06) |
 | 171 | 14-sharpness | [F-DESK-183] text on a page is crisp at [1, 2]x: most of its ink is dark pixels, not soft grey ones | not ported (P7-06) |
-| 172 | 15-search | [F-DESK-184] Ctrl/⌘ K opens the palette with a short list of commands, narrows it as you type, runs one with Enter and closes with Escape | not ported (P6-08) |
-| 173 | 15-search | [F-DESK-185] Ctrl/⌘ Shift+F finds text in every open document: pages, slide notes and sheet cells, with excerpts, places and badges, typos included | not ported (P6-08) |
-| 174 | 15-search | [F-DESK-186] choosing a hit opens its document at the place with the find bar on the matched word: a note's slide, a sheet's cell, a Word page | not ported (P6-08) |
-| 175 | 15-search | [F-DESK-187] the find bar offers the document's own words when nothing was found, and clicking one runs the corrected search | not ported (P6-08) |
-| 176 | 15-search | [F-DESK-188] the outline filter keeps the matching headings and their parents, forgives typos, and says when none match | not ported (P6-08) |
-| 177 | 15-search | [F-DESK-189] the home screen filters the remembered files by name, typos included, once more are remembered than listed | not ported (P6-08) |
-| 178 | 15-search | [F-DESK-190] the palette is a panel near the top with a field and grouped rows, in the light and the dark theme | not ported (P6-08) |
-| 179 | 15-search | [F-DESK-191] at phone width the palette fits the window and its rows stay readable | not ported (P6-08) |
+| 172 | 15-search | [F-DESK-184] Ctrl/⌘ K opens the palette with a short list of commands, narrows it as you type, runs one with Enter and closes with Escape | pass, 2026-12-24 (windows) |
+| 173 | 15-search | [F-DESK-185] Ctrl/⌘ Shift+F finds text in every open document: pages, slide notes and sheet cells, with excerpts, places and badges, typos included | pass, 2026-12-24 (windows) |
+| 174 | 15-search | [F-DESK-186] choosing a hit opens its document at the place with the find bar on the matched word: a note's slide, a sheet's cell, a Word page | pass, 2026-12-24 (windows) |
+| 175 | 15-search | [F-DESK-187] the find bar offers the document's own words when nothing was found, and clicking one runs the corrected search | pass, 2026-12-24 (windows) |
+| 176 | 15-search | [F-DESK-188] the outline filter keeps the matching headings and their parents, forgives typos, and says when none match | pass, 2026-12-24 (windows) |
+| 177 | 15-search | [F-DESK-189] the home screen filters the remembered files by name, typos included, once more are remembered than listed | pass, 2026-12-24 (windows) |
+| 178 | 15-search | [F-DESK-190] the palette is a panel near the top with a field and grouped rows, in the light and the dark theme | pass, 2026-12-24 (windows) |
+| 179 | 15-search | [F-DESK-191] at phone width the palette fits the window and its rows stay readable | pass, 2026-12-24 (windows) |
 | 180 | 16-memory | [F-DESK-192] hidden for a while, the app releases its caches and keeps the pages on screen; shown again, the page is intact and is not rendered again | not ported (P7-07) |
 | 181 | 16-memory | [F-DESK-192] a page scrolled to after the release is rendered again, and the engine decodes its picture again | not ported (P7-07) |
 | 182 | 16-memory | [F-DESK-194] when the engine process dies the window reloads and says the viewer restarted, and documents open again | not ported (P7-02) |
