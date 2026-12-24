@@ -46,12 +46,23 @@ fn ramp(x: u32, y: u32) -> [u8; 4] {
 }
 
 fn harness<'a, S: 'a>(size: Vec2, scale: f32, state: S, app: impl FnMut(&mut Ui, &mut S) + 'a) -> Harness<'a, S> {
+    harness_with(0.02, size, scale, state, app)
+}
+
+/// With another time between two frames, in seconds.
+fn harness_with<'a, S: 'a>(
+    step_dt: f32,
+    size: Vec2,
+    scale: f32,
+    state: S,
+    app: impl FnMut(&mut Ui, &mut S) + 'a,
+) -> Harness<'a, S> {
     let fonts = vd_ui_kit::fonts::definitions(vd_ui_kit::fonts::bundled_inter());
     // No window: the frames come when a test asks for them
     let mut harness = Harness::builder()
         .with_size(size)
         .with_pixels_per_point(scale)
-        .with_step_dt(0.02)
+        .with_step_dt(step_dt)
         .with_context_setup(move |ctx| ctx.set_fonts(fonts))
         .build_ui_state(app, state);
     // The fonts are there from the second frame on
@@ -198,9 +209,13 @@ fn list(count: usize, look: Look) -> Harness<'static, Pages> {
 
 /// The same on a display of another scale.
 fn list_at(count: usize, look: Look, scale: f32) -> Harness<'static, Pages> {
+    list_with(0.02, count, look, scale)
+}
+
+fn list_with(step_dt: f32, count: usize, look: Look, scale: f32) -> Harness<'static, Pages> {
     // Nothing is asked for at first
     let pages = Pages { layout: layout(count, 1.0), request: None, shown: None, drawn: Vec::new() };
-    harness(vec2(900.0, 700.0), scale, pages, move |ui, pages| {
+    harness_with(step_dt, vec2(900.0, 700.0), scale, pages, move |ui, pages| {
         pages.drawn.clear();
         let list = PagedList { document: "doc", layout: &pages.layout, request: pages.request };
         pages.shown = Some(render_paged_list(ui, look, &list, &mut |_, page| pages.drawn.push(*page)));
@@ -319,18 +334,26 @@ fn paged_a_smooth_request_moves_there_and_jumps_with_reduced_motion() {
 }
 
 #[test]
-fn paged_a_new_scroll_ends_a_glide_that_is_on_its_way() {
+fn paged_a_new_scroll_ends_a_glide_in_every_frame_of_it() {
     // The new one jumps, or glides as well
-    for is_smooth in [false, true] {
-        let mut h = list(100, LIGHT);
-        go(&mut h, 20, 1, None, true);
-        h.run_steps(3);
-        let middle = shown(&h).view.y;
-        assert!(middle > 0.0 && middle < h.state().layout.pages[20].rect.y - 17.0, "{middle}");
-        go(&mut h, 2, 2, None, is_smooth);
-        h.run_steps(40);
+    for (is_smooth, frames) in [false, true]
+        .into_iter()
+        .flat_map(|is_smooth| [0, 5, 20].into_iter().chain(40..50).map(move |n| (is_smooth, n)))
+    {
+        // So many frames that a short glide has one less than a pixel before its end
+        let mut h = list_with(1.0 / 160.0, 100, LIGHT, 1.0);
+        go(&mut h, 0, 1, Some(500.0), true);
+        // Before it moves, on its way, one frame before its end, and at rest
+        h.run_steps(frames);
+        go(&mut h, 20, 2, None, is_smooth);
+        h.run_steps(100);
         // Not where the first one led
-        assert_eq!(shown(&h).view.y, h.state().layout.pages[2].rect.y - 16.0, "smooth: {is_smooth}");
+        let target = h.state().layout.pages[20].rect.y - 16.0;
+        assert!(
+            (shown(&h).view.y - target).abs() < 0.5,
+            "{} after {frames} frames, smooth: {is_smooth}",
+            shown(&h).view.y
+        );
     }
 }
 
