@@ -66,7 +66,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P5-06 | Control channel, `e2e-client`, `xtask e2e`, fixtures, E2E report | win | M | P5-05, P0-05, P0-06 | A17.4 | CLOSED 3ea8e74 |
 | P5-07 | Walking skeleton: home → open → exact page → restart → recent | win | M | P5-06 | A7.3 A9.2 A9.3 | CLOSED ca59887 |
 | P5-09 | Resource harness and early visual check | win | M | P5-07, P0-08 | A16 A17.1 | CLOSED 3dc93af |
-| P5-08 | Full shell: menu bar, shortcuts, modals, drops, full screen, breakpoints | win | L | P5-09, P5-03, P9-01, P4-12 | A7.3 A14 A9.6 B:shell R:widget | IN-PROGRESS |
+| P5-08 | Full shell: menu bar, shortcuts, modals, drops, full screen, breakpoints | win | L | P5-09, P5-03, P9-01, P4-12 | A7.3 A14 A9.6 B:shell R:widget | CLOSED 2d8ceab |
 | P6-01 | Paged screen (Word): pager, thumbnails, zoom, tiles, layouts, paper, properties | win | M | P5-08, P2-04 | A7.3 A9.3 B:view,render R:ui | TODO |
 | P6-02 | Outline, links, text selection + copy, markup and field codes | win | M | P6-01, P4-13 | A7.3 A9.5 B:outline,links,selection R:ui | TODO |
 | P6-03 | Find bar | win | M | P6-01 | A7.3 B:find R:ui | TODO |
