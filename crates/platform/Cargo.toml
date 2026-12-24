@@ -24,7 +24,7 @@ tracing.workspace = true
 nix.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-# `GetLocalTime`: std knows no time zone
+# The local time, and the services of `src/native/windows`
 windows.workspace = true
 
 [lints]
@@ -34,6 +34,10 @@ workspace = true
 # The contract suites need the fakes, which no release build has
 vd-platform = { path = ".", features = ["fake"] }
 syn.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+# Tests of the clipboard and the dialog run away from those of the user
+windows = { workspace = true, features = ["Win32_System_Console", "Win32_System_StationsAndDesktops"] }
 
 # A stand-in engine host and parent process for the child-process tests; never part of a release
 [[bin]]

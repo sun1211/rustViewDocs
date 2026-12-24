@@ -15,13 +15,13 @@ const MAX_DEPTH: u32 = 4;
 /// `$SRC`: the walk stops once this many families were found.
 const MAX_FAMILIES: usize = 5000;
 
-/// Per-OS font folders as data (`$SRC` `SYSTEM_FONT_DIRS`); `os` is `std::env::consts::OS`.
+/// Per-OS font folders as data (`$SRC` `SYSTEM_FONT_DIRS`, and on Windows the fonts one user installed); `os` is `std::env::consts::OS`.
 #[must_use]
 pub fn system_font_dirs(os: &str) -> &'static [&'static str] {
     // An OS without a list has no system fonts
     match os {
         "macos" => &["/System/Library/Fonts", "/Library/Fonts", "~/Library/Fonts"],
-        "windows" => &["C:\\Windows\\Fonts"],
+        "windows" => &["C:\\Windows\\Fonts", "~/AppData/Local/Microsoft/Windows/Fonts"],
         "linux" => &["/usr/share/fonts", "/usr/local/share/fonts", "~/.fonts", "~/.local/share/fonts"],
         _ => &[],
     }

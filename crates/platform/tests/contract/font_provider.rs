@@ -141,10 +141,10 @@ fn the_walk_stops_below_depth_four_and_the_first_folder_wins() {
 }
 
 #[test]
-fn each_os_has_the_font_folders_of_src() {
+fn each_os_has_the_font_folders_of_src_and_windows_those_of_the_user() {
     // `$SRC` `SYSTEM_FONT_DIRS`: darwin, win32, linux
     assert_eq!(system_font_dirs("macos"), ["/System/Library/Fonts", "/Library/Fonts", "~/Library/Fonts"]);
-    assert_eq!(system_font_dirs("windows"), ["C:\\Windows\\Fonts"]);
+    assert_eq!(system_font_dirs("windows"), ["C:\\Windows\\Fonts", "~/AppData/Local/Microsoft/Windows/Fonts"]);
     let linux = ["/usr/share/fonts", "/usr/local/share/fonts", "~/.fonts", "~/.local/share/fonts"];
     assert_eq!(system_font_dirs("linux"), linux);
 }

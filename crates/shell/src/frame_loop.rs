@@ -2,6 +2,7 @@
 //! draw one state, run what the screen asked for, and sleep. An idle app draws no frame.
 
 use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 
 use eframe::egui::{Context, Frame, Theme, Ui};
 use serde_json::json;
@@ -33,8 +34,9 @@ pub struct ShellParts<R> {
     /// The clock of the kernel, which its timers count by.
     pub clock: Arc<dyn Clock>,
     pub root: R,
-    /// Runs once the engine is ready: the files of the command line (§9.1 step 9).
-    pub when_ready: Vec<CommandRequest>,
+    /// Runs once the engine is ready: the files of this launch and of later ones (§9.1 step 9). Whoever sends wakes
+    /// the app.
+    pub when_ready: Receiver<CommandRequest>,
 }
 
 /// The app as `eframe` runs it.
@@ -87,11 +89,9 @@ impl<R: Root> Shell<R> {
         // A failed command has changed nothing, and the kernel has logged it
         self.parts.kernel.pump();
         let is_ready = self.read().slice::<EngineStatus>() == Some(&EngineStatus::Ready);
-        if is_ready && !self.parts.when_ready.is_empty() {
-            // Files that were asked for before the engine could open them
-            for request in std::mem::take(&mut self.parts.when_ready) {
-                self.dispatch(request, Origin::Launch);
-            }
+        // Files that were asked for before the engine could open them, one by one
+        while is_ready && let Ok(request) = self.parts.when_ready.try_recv() {
+            self.dispatch(request, Origin::Launch);
             repaint(ctx, Reason::Changed);
         }
     }

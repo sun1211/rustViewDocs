@@ -1,6 +1,7 @@
 //! Puts the app together: the kernel with every feature, the engine process and the shell.
 
 use std::sync::Arc;
+use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use eframe::egui::Context;
@@ -26,6 +27,7 @@ use vd_platform::{LogLevel, Platform};
 use vd_shell::{Shell, ShellParts, waker};
 use vd_ui_kit::fonts;
 
+use crate::launches::Launches;
 use crate::screen::Screen;
 
 /// Why the app cannot start.
@@ -38,6 +40,8 @@ pub type App = Shell<Screen>;
 pub struct Setup {
     /// Opened when the engine is ready.
     pub files: Vec<String>,
+    /// The files of later launches.
+    pub launches: Launches,
     /// Closes the window after the first frame.
     pub smoke_exit: bool,
     pub limits: OpenLimits,
@@ -49,7 +53,8 @@ impl Setup {
     /// With the limits of the desktop, the same for everyone.
     #[must_use]
     pub fn new(files: Vec<String>, smoke_exit: bool) -> Self {
-        Self { files, smoke_exit, limits: limits_for(LimitsProfile::Desktop), hidden_delay: HIDDEN_DELAY }
+        let limits = limits_for(LimitsProfile::Desktop);
+        Self { files, launches: Launches::default(), smoke_exit, limits, hidden_delay: HIDDEN_DELAY }
     }
 }
 
@@ -108,13 +113,20 @@ pub(crate) fn assemble(ctx: &Context, platform: Platform, setup: Setup) -> Resul
     // Settings and engine start side by side, and the window does not wait for either
     kernel.inbox().post(CommandRequest::of::<vd_feature_settings::Load>(()), Origin::Launch);
     kernel.inbox().post(CommandRequest::of::<vd_feature_engine::Start>(()), Origin::Launch);
-    let when_ready = open_files(setup.files).into_iter().collect();
+    // The files of this launch, then those of later ones
+    let (open, when_ready) = channel();
+    if let Some(request) = open_files(setup.files) {
+        // The other end is held here, so this cannot fail
+        open.send(request).ok();
+    }
+    setup.launches.report_to(ctx, open);
     let clock = platform.clock.clone();
     let root = Screen::new(platform, setup.smoke_exit);
     Ok((Shell::new(ctx, ShellParts { kernel, clock, root, when_ready }), engine))
 }
 
-fn open_files(paths: Vec<String>) -> Option<CommandRequest> {
+/// The command that opens `paths`.
+pub(crate) fn open_files(paths: Vec<String>) -> Option<CommandRequest> {
     // Without files the home screen stays
     (!paths.is_empty()).then(|| CommandRequest::of::<Open>(OpenParams { paths }))
 }

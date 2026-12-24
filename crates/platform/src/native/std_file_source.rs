@@ -93,13 +93,23 @@ impl FileSource for StdFileSource {
                 send.send(()).ok();
             }
         });
-        let path = PathBuf::from(&file.id);
+        let path = watchable(Path::new(&file.id));
         // `$SRC`: a file that cannot be watched is quietly silent
         let watcher = watcher.ok().and_then(|mut w| w.watch(&path, RecursiveMode::NonRecursive).ok().map(|()| w));
         let flag = Arc::clone(&is_stopped);
         std::thread::spawn(move || debounce(&receive, &flag, &listener));
         WatchHandle::new(Watch { _watcher: watcher, is_stopped })
     }
+}
+
+/// `notify` opens the folder itself, without the help that `std::fs` gives long paths on Windows.
+fn watchable(path: &Path) -> PathBuf {
+    /// Windows' own limit for a folder, in characters.
+    const MAX_FOLDER: usize = 248;
+    let is_long = cfg!(windows) && path.as_os_str().len() >= MAX_FOLDER;
+    // The full form has no limit; a path that has none is watched as it is
+    let full = if is_long { path.canonicalize().ok() } else { None };
+    full.unwrap_or_else(|| path.to_path_buf())
 }
 
 /// Calls `listener` once, `DEBOUNCE` after the last event of a burst; ends when the watcher is gone.

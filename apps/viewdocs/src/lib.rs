@@ -4,11 +4,13 @@ mod app;
 #[cfg(feature = "e2e")]
 pub mod e2e;
 pub mod engine_host;
+mod launches;
 mod screen;
 
 use std::path::{Path, PathBuf};
 
 pub use app::{App, Error, build};
+use launches::Launches;
 use vd_platform::native::NativeConfig;
 use vd_platform::{Paths, Platform};
 
@@ -38,12 +40,16 @@ pub fn run(args: Vec<String>) -> Result<(), Error> {
     // What is no option is a file to open
     let (options, files): (Vec<_>, Vec<_>) = args.into_iter().partition(|arg| arg.starts_with("--"));
     let smoke_exit = options.iter().any(|option| option == SMOKE_EXIT_ARG);
+    // A running app opens the files instead. The smoke test is about this program and no other
+    let launches = if smoke_exit { Some(Launches::default()) } else { Launches::of(&platform, &files) };
+    let Some(launches) = launches else { return Ok(()) };
+    let setup = app::Setup { launches, ..app::Setup::new(files, smoke_exit) };
     // Built when the window is there: the kernel wakes that window
     let create = move |cc: &eframe::CreationContext<'_>| -> Result<Box<dyn eframe::App>, Error> {
         #[cfg(feature = "e2e")]
-        return Ok(Box::new(e2e::build(&cc.egui_ctx, platform, app::Setup::new(files, smoke_exit))?));
+        return Ok(Box::new(e2e::build(&cc.egui_ctx, platform, setup)?));
         #[cfg(not(feature = "e2e"))]
-        Ok(Box::new(build(&cc.egui_ctx, platform, files, smoke_exit)?))
+        Ok(Box::new(app::assemble(&cc.egui_ctx, platform, setup)?.0))
     };
     Ok(eframe::run_native("ViewDocs", vd_shell::window_options(), Box::new(create))?)
 }
