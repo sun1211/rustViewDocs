@@ -7,7 +7,9 @@ use std::sync::Arc;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{Queryable, by};
 use vd_contracts::{EngineCapabilities, KindCapabilities, OpenDocuments};
-use vd_feature_documents::ui::{HomeEvent, HomeVm, Times, answer, home_vm, render_home};
+use vd_feature_documents::ui::{
+    HomeEvent, HomeVm, Times, answer, home_vm, is_changed, render_changed_banner, render_home, render_tabs, tabs_vm,
+};
 use vd_feature_documents::{DocumentsFeature, Open, OpenParams};
 use vd_feature_interaction::InteractionFeature;
 use vd_feature_recents::RecentsFeature;
@@ -25,9 +27,14 @@ const LOOK: Look = Look { theme: AppTheme::Light, reduced_motion: false };
 
 /// The features of an open, with one file that opens.
 fn app() -> TestKernel {
+    // As if it was chosen in the picker
     let platform = FakePlatform::default();
     let file = std::fs::read(vd_test_support::fixtures().join("corpus/word/a-ab5c44b9.docx")).unwrap();
     platform.files.add("/secret/a.docx", "a.docx", &file);
+    app_on(platform)
+}
+
+fn app_on(platform: FakePlatform) -> TestKernel {
     // Word files only
     let word = KindCapabilities { formats: vec!["docx".into()], ..KindCapabilities::default() };
     let capabilities = EngineCapabilities { word, ..EngineCapabilities::default() };
@@ -36,8 +43,13 @@ fn app() -> TestKernel {
     let engine = engine.with_open(|_, _| Ok(FakePaged::word(1).open()));
     let limits = limits_for(LimitsProfile::Desktop);
     let builder = TestKernelBuilder::default().platform(platform).engine(Arc::new(engine));
-    let builder = builder.feature(DocumentsFeature::new(limits)).feature(InteractionFeature);
-    builder.feature(SettingsFeature).feature(RecentsFeature).build().unwrap()
+    let documents = DocumentsFeature::new(limits);
+    let changes = documents.changes();
+    let builder = builder.feature(documents).feature(InteractionFeature);
+    let k = builder.feature(SettingsFeature).feature(RecentsFeature).build().unwrap();
+    // Else no change of a file is heard of
+    changes.report_to(k.kernel.inbox());
+    k
 }
 
 fn vm(k: &TestKernel) -> HomeVm {
@@ -164,4 +176,115 @@ fn each_state_is_drawn_with_its_buttons() {
     k.run(open("/secret/bad.docx")).unwrap();
     assert_eq!(drawn(vm(&k), "error-retry"), [HomeEvent::Failure(ErrorStateEvent::Retry)]);
     assert_eq!(drawn(vm(&k), "error-choose"), [HomeEvent::Failure(ErrorStateEvent::Choose)]);
+}
+
+// The strip of tabs and the banner
+
+/// Two documents, drawn as the app draws the strip and the banner; the commands are run after the frame.
+struct Tabs {
+    k: TestKernel,
+    adds: usize,
+}
+
+fn two_tabs() -> Harness<'static, Tabs> {
+    let platform = FakePlatform::default();
+    let file = std::fs::read(vd_test_support::fixtures().join("corpus/word/a-ab5c44b9.docx")).unwrap();
+    for name in ["a.docx", "b.docx"] {
+        platform.files.add(&format!("/secret/{name}"), name, &file);
+    }
+    let mut k = app_on(platform);
+    // The second one is in front
+    for path in ["/secret/a.docx", "/secret/b.docx"] {
+        assert!(k.run(open(path)).unwrap()[0].result.is_ok());
+    }
+    // A text without its font cannot be measured
+    let fonts = vd_ui_kit::fonts::definitions(vd_ui_kit::fonts::bundled_inter());
+    let builder = Harness::builder().with_context_setup(move |ctx| ctx.set_fonts(fonts));
+    let mut window = builder.build_ui_state(
+        |ui, state: &mut Tabs| {
+            let mut out = Vec::new();
+            let view = state.k.kernel.read();
+            let Some(vm) = tabs_vm(&view) else { return };
+            state.adds += usize::from(render_tabs(ui, LOOK, &vm, false, &mut out));
+            // The banner is that of the document in front
+            let doc = view.slice::<OpenDocuments>().unwrap().active.unwrap();
+            is_changed(&view, doc).then(|| render_changed_banner(ui, LOOK, doc, false, &mut out));
+            drop(view);
+            out.into_iter().for_each(|request| assert!(state.k.run(request).unwrap()[0].result.is_ok()));
+        },
+        Tabs { k, adds: 0 },
+    );
+    // The strip measures itself in the first frames
+    window.run_steps(3);
+    window
+}
+
+fn click_nth(window: &mut Harness<'_, Tabs>, id: &str, nth: usize) {
+    // A real click, at the middle
+    let at = window.get_all(by().predicate(|node| node.author_id() == Some(id))).nth(nth).unwrap().rect().center();
+    window.hover_at(at);
+    window.drag_at(at);
+    window.drop_at(at);
+    window.run_steps(3);
+}
+
+/// The name of each tab, whether it is the active one and whether its file has changed.
+fn strip(window: &Harness<'_, Tabs>) -> Vec<(String, bool, bool)> {
+    let vm = tabs_vm(&window.state().k.kernel.read());
+    let tabs = vm.map(|vm| vm.tabs).unwrap_or_default();
+    tabs.into_iter().map(|tab| (tab.name, tab.active, tab.changed)).collect()
+}
+
+fn tab(name: &str, active: bool, changed: bool) -> (String, bool, bool) {
+    (name.to_owned(), active, changed)
+}
+
+#[test]
+fn a_tab_shows_its_document_its_cross_closes_it_and_plus_is_left_for_the_window() {
+    let mut window = two_tabs();
+    assert_eq!(strip(&window), [tab("a.docx", false, false), tab("b.docx", true, false)]);
+    click_nth(&mut window, "doc-tab-select", 0);
+    assert_eq!(strip(&window), [tab("a.docx", true, false), tab("b.docx", false, false)]);
+    // The file picker belongs to the window
+    click_nth(&mut window, "tab-add", 0);
+    assert_eq!((window.state().adds, strip(&window).len()), (1, 2));
+    // The cross of the other one, then the last: no strip at home
+    click_nth(&mut window, "doc-tab-close", 1);
+    assert_eq!(strip(&window), [tab("a.docx", true, false)]);
+    click_nth(&mut window, "doc-tab-close", 0);
+    assert!(tabs_vm(&window.state().k.kernel.read()).is_none());
+}
+
+#[test]
+fn a_changed_file_has_a_dot_and_its_banner_reloads_it_or_goes_away() {
+    let mut window = two_tabs();
+    let banners = |window: &Harness<'_, Tabs>| {
+        window.query_all(by().predicate(|node| node.author_id() == Some("banner"))).count()
+    };
+    // A document that was read again goes to the end of the strip
+    for (button, place) in [("banner-dismiss", 0), ("banner-action", 1)] {
+        // In the background: a dot, and no banner above the other document
+        click_nth(&mut window, "doc-tab-select", 1);
+        window.state().k.platform.files.touch("/secret/a.docx");
+        window.state_mut().k.settle().unwrap();
+        window.run_steps(3);
+        assert_eq!((strip(&window)[0].2, banners(&window)), (true, 0), "{button}");
+        // In front it can be answered
+        click_nth(&mut window, "doc-tab-select", 0);
+        assert_eq!(banners(&window), 1, "{button}");
+        click_nth(&mut window, button, 0);
+        // Neither a dot nor a banner is left
+        assert_eq!((strip(&window)[place].clone(), banners(&window)), (tab("a.docx", true, false), 0), "{button}");
+        assert_eq!(strip(&window).len(), 2);
+    }
+}
+
+#[test]
+fn a_file_that_is_still_opening_has_a_name_in_the_strip_and_no_tab() {
+    let mut k = two_tabs().into_state().k;
+    // Not settled: the file is still being looked at
+    k.kernel.inbox().post(open("/secret/a.docx"), vd_contracts::Origin::Ui);
+    k.kernel.pump();
+    let vm = tabs_vm(&k.kernel.read()).unwrap();
+    assert_eq!((vm.tabs.len(), vm.opening), (2, vec!["a.docx".to_owned()]));
 }

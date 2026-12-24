@@ -952,6 +952,20 @@ fn the_arrows_walk_the_tabs_and_the_focus_follows() {
 }
 
 #[test]
+fn the_arrows_go_on_from_the_tab_that_was_clicked() {
+    let mut h = strip((0..3).map(|id| tab(id, 0, false)).collect(), &[], 900.0);
+    // One in the background, and the active one itself
+    for at in [1, 1] {
+        all(&h, "doc-tab-select")[at].click();
+        h.run_steps(3);
+        assert!(get_active(&h).is_focused());
+    }
+    // From there to its neighbour
+    press(&mut h, Key::ArrowRight);
+    assert_eq!(h.state().events.last(), Some(&DocumentTabsEvent::Activate("d2".into())));
+}
+
+#[test]
 fn the_tabs_share_the_strip_until_their_smallest_width() {
     let width =
         |count: usize| tab_rects(&strip((0..count).map(|id| tab(id, 0, false)).collect(), &[], 900.0))[0].width();

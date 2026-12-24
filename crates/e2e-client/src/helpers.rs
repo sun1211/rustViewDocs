@@ -69,6 +69,11 @@ impl App {
         self.input("ui.clickId", &json!({ "id": id, "nth": nth }))
     }
 
+    /// Clicks the `nth` element with the middle button.
+    pub fn click_middle(&mut self, id: &str, nth: usize) -> Result {
+        self.input("ui.clickId", &json!({ "id": id, "nth": nth, "button": "middle" }))
+    }
+
     /// Clicks inside an element, in points from its top left corner. `held` names modifiers (`Shift`).
     pub fn click_at(&mut self, id: &str, x: f64, y: f64, held: Option<&str>) -> Result {
         self.input("ui.clickId", &json!({ "id": id, "x": x, "y": y, "held": held }))
