@@ -42,11 +42,13 @@ fn command(id: &str, label: &str, accelerator: Option<&str>) -> MenuItem {
 
 /// The File and Help menus of a small app.
 fn model() -> MenuModel {
+    // With a key, a line, and an entry without a key
     let file = vec![
         command("documents.open", "Open…", Some("CmdOrCtrl+O")),
         MenuItem::Separator,
         command("app.quit", "Quit", None),
     ];
+    // A label with the sign that Windows takes for an underline
     let help = vec![command("help", "Tips & Tricks", Some("F1"))];
     MenuModel { menus: vec![Menu { label: "File".into(), items: file }, Menu { label: "Help".into(), items: help }] }
 }
@@ -57,6 +59,7 @@ fn texts(menu: HMENU) -> Vec<String> {
     unsafe {
         (0..GetMenuItemCount(Some(menu)))
             .map(|index| {
+                // Longer than any label of these tests
                 let mut text = [0; 100];
                 let length = GetMenuStringW(menu, u32::try_from(index).unwrap(), Some(&mut text), MF_BYPOSITION);
                 String::from_utf16(&text[..usize::try_from(length).unwrap()]).unwrap()
@@ -157,6 +160,7 @@ fn own_clipboard() -> Option<File> {
         SetProcessWindowStation(station).unwrap();
     }
     enter(own_desktop());
+    // A look before the test, so a failure later is one of our code
     if Held::new().is_none() {
         println!("SKIPPED, nothing was checked: the clipboard without a screen is already open");
         return None;
@@ -180,6 +184,7 @@ fn clipboard_text() -> String {
     let _open = Held::new().unwrap();
     // SAFETY: the text belongs to the clipboard, which stays open while it is copied
     unsafe {
+        // Up to the zero that ends it
         let memory = HGLOBAL(GetClipboardData(u32::from(CF_UNICODETEXT.0)).unwrap().0);
         let text = PWSTR(GlobalLock(memory).cast()).to_string().unwrap();
         GlobalUnlock(memory).ok();
@@ -190,6 +195,7 @@ fn clipboard_text() -> String {
 #[test]
 fn the_clipboard_holds_the_last_text_written() {
     let Some(_turn) = own_clipboard() else { return };
+    // Line breaks, other scripts, a pair of surrogates, and nothing at all
     for text in ["first", "Zeile 1\r\nZeile 2\t年度 😀", ""] {
         WindowsClipboard.write_text(text).unwrap();
         assert_eq!(clipboard_text(), text);
@@ -201,12 +207,14 @@ fn held_clipboard() -> (Sender<()>, JoinHandle<()>) {
     let (send, is_held) = channel();
     let (done, wait) = channel::<()>();
     let desktop = own_desktop().0 as usize;
+    // A window belongs to a thread, so another thread is another holder
     let other = std::thread::spawn(move || {
         enter(HDESK(desktop as *mut _));
         let _held = Held::new().unwrap();
         send.send(()).unwrap();
         wait.recv().ok();
     });
+    // Only now is the clipboard surely taken
     is_held.recv().unwrap();
     (done, other)
 }
@@ -216,6 +224,7 @@ fn a_clipboard_that_another_program_holds_is_an_error_and_not_a_hang() {
     let Some(_turn) = own_clipboard() else { return };
     WindowsClipboard.write_text("before").unwrap();
     let (done, other) = held_clipboard();
+    // Held for the whole call
     assert!(matches!(WindowsClipboard.write_text("after"), Err(EngineError::Engine { .. })));
     // Free again: the text of before is still there, and the next one arrives
     done.send(()).unwrap();
@@ -234,6 +243,7 @@ fn a_clipboard_that_is_held_for_a_moment_is_waited_for() {
         std::thread::sleep(Duration::from_millis(60));
         done.send(()).unwrap();
     });
+    // Starts while it is held, and ends after that
     WindowsClipboard.write_text("patient").unwrap();
     release.join().unwrap();
     other.join().unwrap();
@@ -262,6 +272,7 @@ fn picked(multiple: bool, act: impl FnOnce(HWND)) -> Option<Vec<PathBuf>> {
     let address = desktop.0 as usize;
     enter(desktop);
     let (send, answer) = channel();
+    // The call blocks until the dialog is closed
     std::thread::spawn(move || {
         enter(HDESK(address as *mut _));
         let request = PickRequest { extensions: vec!["docx".into(), "pdf".into()], multiple };

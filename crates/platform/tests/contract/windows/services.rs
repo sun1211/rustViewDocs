@@ -102,6 +102,7 @@ fn idle_time_is_that_of_windows_in_seconds() {
 /// The first launch with a data folder, and what later ones hand to it.
 fn first(instance: &PipeSingleInstance) -> Receiver<Vec<String>> {
     let (send, received) = channel();
+    // Its own file must not show up among those it hears of
     let role = instance.acquire(&["own.pdf".into()], Box::new(move |args| send.send(args).unwrap()));
     assert_eq!(role, Ok(InstanceRole::Primary));
     received
@@ -131,6 +132,7 @@ fn a_later_launch_hands_its_arguments_to_the_first() {
 fn the_same_folder_in_other_letters_is_the_same_app_and_another_folder_is_not() {
     let (dir, other) = (TempDir::new(), TempDir::new());
     let received = first(&PipeSingleInstance::new(dir.path()));
+    // Windows takes both spellings for one folder
     let shouted = dir.path().to_string_lossy().to_uppercase();
     is_secondary(&PipeSingleInstance::new(shouted.as_ref()), &["x".into()]);
     assert_eq!(received.recv_timeout(WAIT), Ok(vec!["x".to_owned()]));
@@ -148,6 +150,7 @@ fn many_launches_at_once_are_all_heard_and_none_becomes_a_second_app() {
             scope.spawn(move || is_secondary(&PipeSingleInstance::new(path), &[index.to_string()]));
         }
     });
+    // Any order, but each exactly once
     let mut heard: Vec<u32> = (0..40).map(|_| received.recv_timeout(WAIT).unwrap()[0].parse().unwrap()).collect();
     heard.sort_unstable();
     assert_eq!(heard, (0..40).collect::<Vec<_>>());
@@ -181,6 +184,7 @@ fn a_launch_that_the_first_app_never_hears_gives_up() {
     is_hanging.recv_timeout(WAIT).unwrap();
     // The one end that is still free takes one more; after that there is none
     is_secondary(&instance, &[]);
+    // In a thread, so that one that waits for ever fails this test instead of stopping it
     let (answer, answered) = channel();
     std::thread::spawn(move || answer.send(instance.acquire(&[], Box::new(|_| {}))));
     assert!(answered.recv_timeout(WAIT).unwrap().is_err());

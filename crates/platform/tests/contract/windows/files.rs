@@ -24,6 +24,7 @@ fn read(file: &OpenedFile) -> Vec<u8> {
 
 fn watch(file: &OpenedFile) -> (WatchHandle, Receiver<()>) {
     let (send, changes) = channel();
+    // A test that has ended listens no more
     let listener = Box::new(move || {
         send.send(()).ok();
     });
@@ -58,6 +59,7 @@ fn each_save_by_a_rename_is_seen() {
         let new = dir.path().join("~report.tmp");
         std::fs::write(&new, text).unwrap();
         std::fs::rename(&new, &path).unwrap();
+        // Told once, and the new bytes are there by then
         changes.recv_timeout(WAIT).unwrap();
         assert_eq!(read(&file), text.as_bytes());
     }
@@ -67,10 +69,12 @@ fn each_save_by_a_rename_is_seen() {
 /// A folder whose path is longer than the 260 characters of old programs, with letters of three scripts.
 fn long_folder(dir: &TempDir) -> PathBuf {
     let mut folder = dir.path().to_path_buf();
+    // No single name may be longer than 255
     for _ in 0..4 {
         folder.push(format!("Übersicht 文档 {}", "x".repeat(70)));
     }
     std::fs::create_dir_all(&folder).unwrap();
+    // Else the test would prove nothing
     assert!(folder.as_os_str().len() > 300);
     folder
 }

@@ -30,6 +30,7 @@ fn launch_again(app: &App, files: &[&Path]) -> vd_e2e_client::Result {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+    // Ten seconds are over; it must not outlive the test
     child.kill().ok();
     child.wait().ok();
     Err("the second launch did not end".to_owned())
@@ -49,6 +50,7 @@ fn later_launches(session: &mut Session<'_>) -> vd_e2e_client::Result {
             // Perhaps before the engine is ready: the file then waits for it
             launch_again(app, &[&fixtures.path("text")?])?;
             app.wait_for("page-canvas")?;
+            // It is the file of the second launch
             let documents = app.state("documents")?;
             check(documents.to_string().contains("Notes.txt"), format!("open: {documents}"))?;
             // One without a file only shows the window

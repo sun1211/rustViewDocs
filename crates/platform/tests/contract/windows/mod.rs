@@ -15,9 +15,11 @@ const WAIT: Duration = Duration::from_secs(20);
 fn wait_for<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + WAIT;
     loop {
+        // Looked at least once, however slow the computer is
         if let Some(answer) = found() {
             return answer;
         }
+        // The delay only spares the processor
         assert!(Instant::now() < deadline, "no {what}");
         std::thread::sleep(Duration::from_millis(10));
     }
