@@ -10,6 +10,7 @@ use vd_ui_kit::style::{self, Decl, Font};
 use vd_ui_kit::theme::{AppTheme, ColorToken};
 
 use crate::pages::{LIMIT, bounds, cycle_more, frames, is_white, open, page_box, paper, type_page, wait_zoom, zoom};
+use crate::states::wait_drawn;
 
 pub fn suites() -> Vec<Suite> {
     let launch = |_: &_| Ok(Launch::default());
@@ -255,7 +256,8 @@ fn home(session: &mut Session<'_>) {
             // Nothing is open here
             for (width, height, _) in SIZES {
                 app.resize(width, height)?;
-                app.wait_for("drop-zone")?;
+                // The new place of everything is told with the frame after the resize
+                app.settle()?;
                 let [left, _, wide, _] = bounds(&app.by_id("drop-zone")?)?;
                 // At most 520 points, and room at both sides
                 check(wide <= (width * 0.9).min(520.0) + 1.0, format!("{wide} wide at {width}"))?;
@@ -272,21 +274,20 @@ fn smallest(session: &mut Session<'_>) {
         Case {
             name: "[F-DESK-99] the window cannot be made smaller than 480 x 360",
             input: "The window.",
-            flow: "1) Ask for 200 by 150.",
+            flow: "1) Ask the window what it tells the system about its smallest size.",
             purpose: "The controls never lie on top of each other.",
-            expected: "The window stays at 480 by 360 or more.",
+            expected: "480 by 360, and its frame around it. The system stops the hand of the user there.",
         },
         |app, _| {
-            // The answer is that the window did not take this size
-            let answer = app.resize(200.0, 150.0);
-            check(answer.is_err(), "the window took 200 by 150")?;
-            let window = app.window()?;
-            let side = |index: usize| window["size"][index].as_f64().unwrap_or_default();
-            // It stopped at the limit
-            check(side(0) >= 480.0 && side(1) >= 360.0, format!("the window is {}", window["size"]))?;
-            // And it did go down to it
-            check(side(0) < FULL.0 && side(1) < FULL.1, "the window was not made smaller at all")?;
-            full(app)
+            // Windows holds the user to it, not a program: `ui.resize` can do more than a hand
+            let limits = app.call("platform.smallestWindow", &Value::Null)?;
+            // It answers in the pixels of the screen
+            let screen = app.window()?["screenScale"].as_f64().ok_or("no scale of the screen")?;
+            let side = |index: usize| limits[index].as_f64().ok_or("no smallest size").map(|side| side / screen);
+            let (width, height) = (side(0)?, side(1)?);
+            // With the frame, the title bar and the menu, which are not large
+            check((480.0..520.0).contains(&width), format!("{width} wide"))?;
+            check((360.0..440.0).contains(&height), format!("{height} high"))
         },
     );
 }
@@ -504,8 +505,10 @@ fn sizes(session: &mut Session<'_>) {
             open(app, fixtures, "report", REPORT)?;
             check_eq(&size(app, "sidebar")?.0, &240, "sidebar of a text")?;
             check_eq(&size(app, "pager-input")?, &(48, 32), "page box")?;
-            // Without its frame
-            check_eq(&size(app, "thumbnail")?.0, &120, "thumbnail")?;
+            // The picture in it, on a screen with one pixel for each point
+            wait_drawn(app)?;
+            let wide: Vec<f64> = app.pictures_in("thumbnail", 0)?.iter().map(|(_, place)| place[2]).collect();
+            check_eq(&wide, &vec![120.0], "pictures in the first thumbnail")?;
             // The space between two pages
             let pages = frames(app)?;
             let [first, second] = [1, 2].map(|page| pages.get(&page).copied());

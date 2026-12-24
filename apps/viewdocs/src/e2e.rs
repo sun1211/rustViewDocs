@@ -207,6 +207,7 @@ impl Host for Turn<'_> {
                 services.theme.reduce_motion(params["reduced"] == json!(true));
                 Value::Null
             }
+            "platform.smallestWindow" => smallest_window(),
             // These two can fail
             "engine.kill" => return Some(services.engines.kill()),
             "app.metrics" => services.metrics(&self.app.read()),
@@ -402,4 +403,15 @@ impl LogSink for WatchedLog {
 /// A lock that a panic elsewhere does not take away.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the system is told about the smallest size, in device pixels; `null` where nobody can be asked.
+#[cfg(windows)]
+fn smallest_window() -> Value {
+    json!(vd_platform::native::smallest_window())
+}
+
+#[cfg(not(windows))]
+fn smallest_window() -> Value {
+    Value::Null
 }

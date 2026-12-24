@@ -6,7 +6,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use eframe::egui::{
-    self, Event, FullOutput, HoveredFile, OutputCommand, RawInput, Theme, ViewportCommand, ViewportId, accesskit,
+    self, Event, FullOutput, HoveredFile, OutputCommand, Pos2, RawInput, Rect, Shape, Theme, ViewportCommand,
+    ViewportId, accesskit,
 };
 
 /// How much input is remembered.
@@ -30,6 +31,8 @@ pub(crate) struct State {
     pub pixels_per_point: f32,
     /// The size of the window's content, in points.
     pub size: [f32; 2],
+    /// The bitmaps that the last frame drew whole.
+    pub pictures: Vec<Drawn>,
     pub title: String,
     /// The input that the last frames gave to the app, newest last: proof that it arrived.
     pub received: VecDeque<String>,
@@ -162,9 +165,33 @@ impl egui::Plugin for Plugin {
         let root = output.viewport_output.get(&ViewportId::ROOT);
         state.repaint_delay = root.map_or(Duration::MAX, |viewport| viewport.repaint_delay);
         state.pixels_per_point = ctx.pixels_per_point();
+        state.pictures.clear();
+        output.shapes.iter().for_each(|clipped| find_pictures(ctx, &clipped.shape, &mut state.pictures));
         state.frames += 1;
         drop(state);
         self.0.changed.notify_all();
+    }
+}
+
+/// A bitmap on the screen: its own size in pixels, and its place in points.
+pub(crate) struct Drawn {
+    pub size: [usize; 2],
+    pub place: Rect,
+}
+
+/// Collects the bitmaps of a shape. A part of one, such as the text under a mark, is left out: it lies on the whole.
+fn find_pictures(ctx: &egui::Context, shape: &Shape, found: &mut Vec<Drawn>) {
+    match shape {
+        Shape::Vec(shapes) => shapes.iter().for_each(|shape| find_pictures(ctx, shape, found)),
+        Shape::Rect(rect) => {
+            let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+            let brush = rect.brush.as_ref().filter(|brush| brush.uv == whole);
+            // The size of a texture that is gone is not known
+            let size = brush.and_then(|brush| Some(ctx.tex_manager().read().meta(brush.fill_texture_id)?.size));
+            found.extend(size.map(|size| Drawn { size, place: rect.rect }));
+        }
+        // Text and lines
+        _ => {}
     }
 }
 

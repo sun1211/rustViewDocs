@@ -199,6 +199,16 @@ id = "slides-grid"
 size = [1280, 800]
 steps = ["open deck", "press g"]
 
+[[state]]
+id = "tablet-home"
+size = [800, 1000]
+steps = ["open report", "home"]
+
+[[state]]
+id = "phone-home"
+size = [480, 800]
+steps = ["open report", "open budget", "open deck", "home"]
+
 # v1.0 has a light one only: the stage is black in both themes
 [[state]]
 id = "slides-show"

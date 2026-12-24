@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{ColorImage, Context, Event, Modifiers, PointerButton, Pos2, ViewportCommand, vec2};
 use serde_json::{Value, json};
 
-use crate::plugin::{Shared, State};
+use crate::plugin::{Drawn, Shared, State};
 use crate::{Asked, Reply, input, lock, tree};
 
 /// The longest wait for a frame, an answer of the app or a new window size.
@@ -94,6 +94,7 @@ impl Server {
             // Pixels and the window
             "ui.pixelAt" => self.pixel(params),
             "ui.screenshot" => self.png(),
+            "ui.pictures" => Ok(self.pictures()),
             "ui.resize" => self.resize(number(params, "width")?, number(params, "height")?),
             "ui.setScale" => self.set_scale(number(params, "scale")?),
             // The app as a whole
@@ -245,6 +246,8 @@ impl Server {
             "hovering": state.hovering,
             "size": state.size,
             "scale": state.pixels_per_point,
+            // That of the screen, by which the system measures
+            "screenScale": self.ctx.native_pixels_per_point(),
         })
     }
 
@@ -294,6 +297,20 @@ impl Server {
         // Without the alpha: a window has none
         let colour = image.pixels.get(y * width + x).ok_or("outside the window")?;
         Ok(json!([colour.r(), colour.g(), colour.b()]))
+    }
+
+    /// The bitmaps on the screen: their size, and left, top, width and height of their place, all in device pixels.
+    fn pictures(&self) -> Value {
+        let state = self.shared.lock();
+        // Points become pixels
+        let scale = f64::from(state.pixels_per_point);
+        let one = |drawn: &Drawn| {
+            let place = drawn.place;
+            let place = [place.left(), place.top(), place.width(), place.height()].map(|at| f64::from(at) * scale);
+            json!({ "size": drawn.size, "place": place })
+        };
+        // Of the last frame
+        state.pictures.iter().map(one).collect()
     }
 
     /// A PNG file as hexadecimal text: the test saves it, this process writes no file.
