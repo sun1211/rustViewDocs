@@ -120,6 +120,7 @@ fn f_ui_11_go_to_closes_on_a_valid_target_and_shakes_and_clears_on_a_wrong_one()
     // Still open, empty and marked
     assert_eq!(*h.state(), []);
     assert_eq!(get(&h, "goto-input").value().unwrap_or_default(), "");
+    assert_eq!(get(&h, "goto-input").accesskit_node().placeholder(), Some("B7 or Sheet2!A1"));
     assert!(shows(&h, LIGHT, ColorToken::Danger));
     get(&h, "goto-input").type_text("B7");
     press(&mut h, Key::Enter);

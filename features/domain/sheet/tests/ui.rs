@@ -660,6 +660,26 @@ fn the_keys_move_the_active_cell_and_the_grid_follows() {
 }
 
 #[test]
+fn a_fast_shift_click_extends_although_shift_is_already_up() {
+    let mut window = window(&labels());
+    click(&mut window, (3, 2), Modifiers::NONE);
+    // Down, up and the key let go, all in one frame
+    let pos = point(&window, 1, 1);
+    let button = |pressed| Event::PointerButton {
+        pos,
+        button: eframe::egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::SHIFT,
+    };
+    // The pointer is there before
+    window.hover_at(pos);
+    window.step();
+    window.input_mut().events.extend([button(true), button(false), Event::ModifiersChanged(Modifiers::NONE)]);
+    window.run_steps(2);
+    assert_eq!(selected(&window), ((3, 2), [1, 1, 3, 2]));
+}
+
+#[test]
 fn two_keys_in_one_frame_both_count() {
     let mut window = window(&labels());
     click(&mut window, (0, 0), Modifiers::NONE);
