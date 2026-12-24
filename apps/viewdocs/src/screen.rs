@@ -2,6 +2,7 @@
 
 use eframe::egui::{Context, Ui, ViewportCommand};
 use vd_feature_documents::ui::{HomeEvent, Times, answer, home_vm, render_home};
+use vd_feature_find::ui::{FindVm, find_vm, hits_on, render_find_bar, request_of};
 use vd_feature_interaction::ui::render_dialogs;
 use vd_feature_links::ui::{follow, page_links};
 use vd_feature_outline::ui::{OutlineUi, outline_vm, render_outline_panel};
@@ -67,13 +68,20 @@ impl Screen {
             sizes: sizes.as_slice(),
             current: vms.chrome.current,
         };
+        // The find bar, when it is open
+        let is_phone = vms.chrome.size == Breakpoint::Phone;
+        let mut found = Intents::new();
+        let search = |ui: &mut Ui| {
+            vms.find.iter().for_each(|find| render_find_bar(ui, look, find, is_phone, &mut found));
+        };
         // Each part is drawn by the feature that has its pixels
         let side = |ui: &mut Ui, tab: SidebarTab| match tab {
             SidebarTab::Thumbs => thumbnails.render_sidebar_thumbnails(ui, look, view, &ask, &mut asked),
             SidebarTab::Outline => render_outline_side(ui, look, view, &vms.chrome, outline, &mut asked),
         };
         let list = |ui: &mut Ui| render_pages(ui, look, view, &vms.paged, page_parts, out);
-        render_document_screen(ui, look, &vms.chrome, side, list, &mut events);
+        render_document_screen(ui, look, &vms.chrome, search, side, list, &mut events);
+        out.append(&mut found);
         out.append(&mut asked);
         // Only now: the parts above still borrow what an answer changes
         for event in events {
@@ -92,6 +100,17 @@ impl Screen {
 struct DocumentVms {
     chrome: ChromeVm,
     paged: PagedScreenVm,
+    /// `None` while the find bar is closed.
+    find: Option<FindVm>,
+}
+
+/// What stands around the pages; `view` does not know whether the find bar is open.
+fn chrome_of(view: &ReadView, paged: &mut PagedUi, size: Breakpoint) -> Option<(ChromeVm, Option<FindVm>)> {
+    let mut chrome = chrome_vm(view, paged, size)?;
+    // The button in the bar and Escape depend on it
+    let find = find_vm(view, chrome.doc);
+    chrome.is_search_open = find.is_some();
+    Some((chrome, find))
 }
 
 /// What draws the pages and what follows the pointer over them.
@@ -112,8 +131,10 @@ fn render_pages(ui: &mut Ui, look: Look, view: &ReadView, vm: &PagedScreenVm, pa
         let links = content.map_or(&[][..], |content| &content.links);
         // Each feature gives its layer, and `render` draws them in their order
         let (selection, named) = (selection_on(view, doc, at.index), page_links(links));
+        let hits = hits_on(view, doc, at.index);
         let text = content.map(|content| &content.runs[..]);
-        let over = PageOver { selection: &selection, links: &named, text };
+        let over =
+            PageOver { selection: &selection, hits: &hits.rects, current_hit: hits.current, links: &named, text };
         let shown =
             pages.render_shown_page(ui, look, view, &PageAsk { doc, at, noun, css_per_pt, items: pictures, over });
         // At most one link in a frame
@@ -144,17 +165,19 @@ fn render_outline_side(
 
 /// What the screen of the document cannot do itself.
 fn answer_event(ctx: &Context, event: ScreenEvent, vm: &ChromeVm, paged: &mut PagedUi, out: &mut Intents) {
-    // The search bar comes with P6-03
-    if answer_screen(event, vm, paged, out) == Some(PagedAction::Fullscreen) {
+    let Some(action) = answer_screen(event, vm, paged, out) else { return };
+    // Of the window, and of the search
+    if action == PagedAction::Fullscreen {
         toggle_full_screen(ctx);
     }
+    out.extend(request_of(action, vm.doc));
 }
 
 impl Root for Screen {
     fn render_root(&mut self, ui: &mut Ui, look: Look, size: Breakpoint, view: &ReadView, out: &mut Intents) {
         self.size = size;
-        let chrome = chrome_vm(view, &mut self.paged, size);
-        let vms = chrome.zip(paged_screen_vm(view)).map(|(chrome, paged)| DocumentVms { chrome, paged });
+        let chrome = chrome_of(view, &mut self.paged, size);
+        let vms = chrome.zip(paged_screen_vm(view)).map(|((chrome, find), paged)| DocumentVms { chrome, paged, find });
         match vms {
             Some(vms) => self.render_document(ui, look, view, &vms, out),
             None => self.render_home_screen(ui, look, view),
@@ -175,13 +198,14 @@ impl Root for Screen {
             return;
         }
         // The other keys are for the document in front; the shell does full screen itself
-        let Some(vm) = chrome_vm(view, &mut self.paged, self.size) else { return };
+        let Some((vm, _)) = chrome_of(view, &mut self.paged, self.size) else { return };
         if command == Command::Copy {
             out.push(CommandRequest::of::<Copy>(vm.doc));
             return;
         }
         if let Some(event) = event_of_key(command, &vm) {
-            answer_screen(event, &vm, &mut self.paged, out);
+            let left = answer_screen(event, &vm, &mut self.paged, out);
+            out.extend(left.and_then(|action| request_of(action, vm.doc)));
         }
     }
 

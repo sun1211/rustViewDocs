@@ -22,6 +22,9 @@ use crate::Pictures;
 #[derive(Clone, Copy, Default)]
 pub struct PageOver<'a> {
     pub selection: &'a [RectPt],
+    pub hits: &'a [RectPt],
+    /// The place in `hits` of the one the search stands on.
+    pub current_hit: Option<usize>,
     pub links: &'a [PageLink],
     /// `None` until it was read.
     pub text: Option<&'a [TextRun]>,
@@ -96,9 +99,9 @@ impl ShownPages {
             failed,
             tiles: &tiles,
             selection: ask.over.selection,
-            // The search comes with P6-03
-            hits: &[],
-            current_hit: None,
+            // What the other features gave
+            hits: ask.over.hits,
+            current_hit: ask.over.current_hit,
             links: ask.over.links,
             text: ask.over.text,
         };
