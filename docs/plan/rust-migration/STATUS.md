@@ -72,7 +72,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P6-03 | Find bar | win | M | P6-01 | A7.3 B:find R:ui | CLOSED 96bc840 |
 | P6-04 | PDF, vector and design screens | win | M | P6-02, P6-03, P3-04, P3-07 | A7.3 B:view R:ui | CLOSED 5db4c52 |
 | P6-05 | Sheet screen + grid painter | win | M | P6-03, P2-08 | A7.3 A9.4 B:sheet R:ui | CLOSED 93d0016 |
-| P6-06 | Slides screen, slide grid, notes, slide show, media | win | M | P6-03, P4-13 | A7.3 A9.5 B:slide-show R:ui | TODO |
+| P6-06 | Slides screen, slide grid, notes, slide show, media | win | M | P6-03, P4-13 | A7.3 A9.5 B:slide-show R:ui | IN-PROGRESS |
 | P6-07 | Document tabs | win | M | P6-04, P6-05, P6-06 | A7.3 B:documents R:ui | TODO |
 | P6-08 | Search palette, outline filter, home filter | win | M | P6-07, P4-14 | A7.3 B:search R:ui | TODO |
 | P7-01 | Home, open, drops, routing, title, recents, menu, launch arguments, single instance | win | M | P6-08, P2-05 | A9.1 A9.2 B:documents,recents R:ui | TODO |
