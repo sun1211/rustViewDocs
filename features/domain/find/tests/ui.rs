@@ -1,14 +1,15 @@
 //! The find bar with the real kernel: typing, stepping, its marks on the pages, and the keys of the screen.
 #![allow(clippy::unwrap_used)]
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use eframe::egui::{Event, Key, Modifiers, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable, by};
-use vd_contracts::{DocId, EngineCapabilities, KindCapabilities, OpenDocuments};
+use vd_contracts::{DocId, EngineCapabilities, EngineDocument, KindCapabilities, OpenDocuments, SheetVisibility};
 use vd_feature_documents::{DocumentsFeature, Open as OpenFile, OpenParams};
-use vd_feature_find::ui::{FindVm, PageHits, find_vm, hits_on, render_find_bar, request_of};
+use vd_feature_find::ui::{FindVm, PageHits, cell_hits, find_vm, hits_on, render_find_bar, request_of};
 use vd_feature_find::{FindFeature, TYPING_PAUSE};
 use vd_feature_interaction::InteractionFeature;
 use vd_feature_notifications::NotificationsFeature;
@@ -20,7 +21,7 @@ use vd_feature_view::{View, ViewFeature, Viewport, ViewportParams};
 use vd_formats::{LimitsProfile, limits_for};
 use vd_kernel::CommandRequest;
 use vd_platform::fake::FakePlatform;
-use vd_test_support::documents::FakePaged;
+use vd_test_support::documents::{FakePaged, FakeSheet};
 use vd_test_support::kernel::{FakeEngine, TestKernel, TestKernelBuilder};
 use vd_ui_kit::Intents;
 use vd_ui_kit::theme::AppTheme;
@@ -59,6 +60,10 @@ type Window = Harness<'static, Screen>;
 
 /// Three pages with the texts "page 0", "page 1" and "page 2", and no find bar yet.
 fn window() -> Window {
+    window_of(|| FakePaged::word(3).open())
+}
+
+fn window_of(open: impl Fn() -> EngineDocument + Send + Sync + 'static) -> Window {
     let platform = FakePlatform::default();
     let file = std::fs::read(vd_test_support::fixtures().join("corpus/word/a-ab5c44b9.docx")).unwrap();
     platform.files.add("/a.docx", "a.docx", &file);
@@ -66,7 +71,7 @@ fn window() -> Window {
     let word = KindCapabilities { formats: vec!["docx".into()], ..KindCapabilities::default() };
     let capabilities = EngineCapabilities { word, ..EngineCapabilities::default() };
     let engine = FakeEngine::default().with_capabilities(capabilities);
-    let engine = engine.with_open(|_, _| Ok(FakePaged::word(3).open()));
+    let engine = engine.with_open(move |_, _| Ok(open()));
     // What an open needs, what shows a hit, and the feature under test
     let limits = limits_for(LimitsProfile::Desktop);
     let builder = TestKernelBuilder::default().platform(platform).engine(Arc::new(engine));
@@ -200,4 +205,29 @@ fn the_keys_of_the_screen_work_without_the_field() {
     assert_eq!(window.state().vm(), None);
     // What is not about the search is somebody else's
     assert!(request_of(PagedAction::ZoomIn, window.state().doc).is_none());
+}
+
+#[test]
+fn a_workbook_marks_cells_and_the_bar_names_the_sheet() {
+    let sheets: [(&str, SheetVisibility, &[&[&str]]); 2] = [
+        ("Sales", SheetVisibility::Visible, &[&["figures", ""], &["", "more figures"]]),
+        ("Notes", SheetVisibility::Visible, &[&["old", "figures"]]),
+    ];
+    let mut window = window_of(move || FakeSheet::scripted(&sheets).open());
+    window.state_mut().act(PagedAction::OpenSearch);
+    window.run_steps(3);
+    type_text(&mut window, "figures");
+    let hits = |window: &Window| cell_hits(&window.state().k.kernel.read(), window.state().doc);
+    // Every hit of the sheet, and the one the reader is at
+    assert_eq!(count(&window), "1 of 3 in Sales");
+    assert_eq!(hits(&window).cells_on(0), &BTreeSet::from([(0, 0), (1, 1)]));
+    assert_eq!((hits(&window).current_on(0), hits(&window).current_on(1)), (Some((0, 0)), None));
+    // The last one is on the other sheet
+    window.key_press_modifiers(Modifiers::SHIFT, Key::Enter);
+    window.run_steps(3);
+    assert_eq!(count(&window), "3 of 3 in Notes");
+    assert_eq!((hits(&window).current_on(0), hits(&window).current_on(1)), (None, Some((0, 1))));
+    // A closed bar leaves no marks
+    window.state_mut().act(PagedAction::CloseSearch);
+    assert!(hits(&window).cells_on(0).is_empty() && hits(&window).current_on(1).is_none());
 }

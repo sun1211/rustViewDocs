@@ -649,10 +649,20 @@ pub struct FakeSheet {
     pub sized: Arc<Mutex<Vec<u32>>>,
     /// The charts and pictures that were drawn, and their scales.
     pub pictures: Arc<Mutex<Vec<(SheetPicture, f64)>>>,
+    /// A sheet that looks as the test wants: styles, merges, rules.
+    pub drawn: Option<DrawnSheet>,
     /// None of them can be drawn.
     pub is_picture_damaged: bool,
     on_window: Option<OnWindow>,
     on_recalc: Option<OnRecalc>,
+}
+
+/// How one sheet looks.
+#[derive(Clone)]
+pub struct DrawnSheet {
+    pub geometry: SheetGeometry,
+    pub styles: Vec<StyleRecord>,
+    pub cell: Arc<dyn Fn(u32, u32) -> Option<CellView> + Send + Sync>,
 }
 
 impl Default for FakeSheet {
@@ -678,6 +688,7 @@ impl Default for FakeSheet {
             sized: Arc::default(),
             pictures: Arc::default(),
             is_picture_damaged: false,
+            drawn: None,
             // No script until a test sets one
             on_window: None,
             on_recalc: None,
@@ -769,6 +780,9 @@ impl SheetHandle for FakeSheet {
     }
 
     fn styles(&self) -> Vec<StyleRecord> {
+        if let Some(drawn) = &self.drawn {
+            return drawn.styles.clone();
+        }
         // The one style of every cell
         let font = CellFont {
             name: "Carlito".into(),
@@ -787,6 +801,9 @@ impl SheetHandle for FakeSheet {
 
     fn geometry(&self, sheet: u32) -> Result<SheetGeometry, EngineError> {
         lock(&self.sized).push(sheet);
+        if let Some(drawn) = &self.drawn {
+            return Ok(drawn.geometry.clone());
+        }
         if self.is_damaged && sheet > 0 {
             *lock(&self.warnings) = vec![Warning { code: WarningCode::SheetSkipped, count: 1 + sheet }];
         }
@@ -822,6 +839,12 @@ impl SheetHandle for FakeSheet {
         // The script first: it may block or fail
         if let Some(run) = &self.on_window {
             run(sheet, range)?;
+        }
+        // Every cell of the sheet comes from the test
+        if let Some(drawn) = &self.drawn {
+            let cols = move |row| (range.first_col..=range.last_col).map(move |col| (row, col));
+            let places = (range.first_row..=range.last_row).flat_map(cols);
+            return Ok(places.filter_map(|(row, col)| (drawn.cell)(row, col)).collect());
         }
         let cell = |row, col, text, numeric| CellView {
             row,
@@ -880,6 +903,7 @@ impl SheetHandle for FakeSheet {
         scale: f64,
         _cancel: &CancelToken,
     ) -> Result<Bitmap, EngineError> {
+        // For the test to count
         lock(&self.pictures).push((picture, scale));
         if self.is_picture_damaged {
             return Err(EngineError::OutOfMemory);

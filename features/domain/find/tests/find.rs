@@ -1,7 +1,7 @@
 //! `find` with the real kernel, `documents`, `view` and `sheet`: typing, stepping, limits and hits nobody can see.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -257,6 +257,8 @@ fn hits_are_grouped_by_page() {
     // Places in the list, so that the current hit can be told from the others
     let found = Found::new(vec![paged(2, "a"), cell, paged(2, "c"), paged(0, "d")]);
     assert_eq!(found.by_page, BTreeMap::from([(0, vec![3]), (2, vec![0, 2])]));
+    // Cells are grouped by their sheet
+    assert_eq!(found.cells, BTreeMap::from([(0, BTreeSet::from([(0, 0)]))]));
 }
 
 #[test]

@@ -922,6 +922,7 @@ fn each_argument_out_of_range_is_refused_alone() {
     let at = |page| Pos { page, run: 0, offset: 0 };
     let rects = |from, to| Call::SelectionRects { from: at(from), to: at(to) };
     let text = |from, to| Call::Text { range: Some((at(from), at(to))) };
+    // A drawing on a sheet
     let chart = |sheet, at, scale| Call::SheetPicture { sheet, picture: SheetPicture::Chart(at), scale };
     let is_valid = |call: Call| validate(&Request::Call { doc: 1, call }).is_ok();
     // Everything in range, at its largest

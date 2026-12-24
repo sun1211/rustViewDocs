@@ -758,3 +758,14 @@ fn reduced_motion_keeps_a_wrong_value_in_its_place() {
         h.step();
     }
 }
+
+#[test]
+fn a_bar_of_the_grid_takes_room_only_where_something_does_not_fit() {
+    let outer = vec2(300.0, 200.0);
+    let room = |width, height| vd_ui_kit::grid_area::grid_room(outer, vec2(width, height));
+    assert_eq!(room(300.0, 200.0), outer);
+    // One bar of 15 px at the side, or below
+    assert_eq!((room(200.0, 201.0), room(301.0, 100.0)), (vec2(285.0, 200.0), vec2(300.0, 185.0)));
+    // It fits without the other bar, and no longer with it
+    assert_eq!((room(290.0, 201.0), room(301.0, 190.0)), (vec2(285.0, 185.0), vec2(285.0, 185.0)));
+}

@@ -14,7 +14,7 @@ use vd_feature_recents::RecentsFeature;
 use vd_feature_render::RenderFeature;
 use vd_feature_settings::SettingsFeature;
 use vd_feature_view::ui::{
-    ChromeVm, PagedScreenVm, PagedUi, ScreenEvent, answer, chrome_vm, event_of_key, paged_screen_vm,
+    ChromeVm, PagedScreenVm, PagedUi, ScreenEvent, answer, choose, chrome_vm, event_of_key, paged_screen_vm,
     render_document_screen, render_paged_screen,
 };
 use vd_feature_view::{GoTo, GoToParams, View, ViewFeature, Zoom, ZoomChange, ZoomParams};
@@ -331,6 +331,9 @@ fn the_more_menu_changes_the_preferences_and_the_document() {
     assert_eq!(bars.vm().status, Some(["Page 1 of 9".to_owned(), "Single page".to_owned()]));
     bars.act(ScreenEvent::More(MoreAction::Status(false)));
     assert_eq!(bars.vm().status, None);
+    // A preference of sheets, saved like the others
+    bars.act(ScreenEvent::More(MoreAction::Gridlines(false)));
+    assert!(!bars.settings().show_gridlines);
     // The dialogs belong to another feature
     bars.act(ScreenEvent::More(MoreAction::Properties));
     assert_eq!(bars.k.kernel.read().slice::<Dialogs>().unwrap().panel, Some(Panel::Properties));
@@ -380,4 +383,12 @@ fn an_open_search_is_closed_by_its_button_and_by_escape() {
     // With it, the key and the button do the same
     vm.is_search_open = true;
     assert_eq!(event_of_key(Command::Escape, &vm), Some(ScreenEvent::Do(PagedAction::CloseSearch)));
+}
+
+#[test]
+fn recalculate_asks_the_sheet_feature_by_name() {
+    let (doc, mut out) = (Bars::new(Breakpoint::Desktop).vm().doc, Vec::new());
+    choose(MoreAction::Recalc, doc, &mut out);
+    // Nobody here knows the command, so only its name is looked at
+    assert_eq!(out.iter().map(CommandRequest::id).collect::<Vec<_>>(), ["sheet.recalc"]);
 }

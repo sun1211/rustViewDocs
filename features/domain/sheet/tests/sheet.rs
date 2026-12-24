@@ -707,6 +707,7 @@ fn a_picture_that_cannot_be_drawn_is_left_out_and_not_asked_for_again() {
     book.objects.charts = vec![SheetChart { rect, title: None, drawing }];
     book.is_picture_damaged = true;
     let mut app = App::new(&book);
+    // The same screen twice
     look_at(&mut app, 0, 1.0);
     look_at(&mut app, 0, 1.0);
     // The chart and the picture, once each
