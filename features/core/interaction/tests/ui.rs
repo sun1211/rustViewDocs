@@ -2,19 +2,49 @@
 #![allow(clippy::unwrap_used)]
 
 use egui_kittest::Harness;
-use egui_kittest::kittest::{Queryable, by};
+use egui_kittest::kittest::{NodeT, Queryable, by};
 use serde_json::{Value, json};
 use vd_feature_interaction::ui::render_dialogs;
 use vd_feature_interaction::{Dialogs, InteractionFeature, Panel, ShowPanel};
-use vd_kernel::CommandRequest;
+use vd_kernel::{Command, CommandError, CommandRequest, Ctx, Feature, InstallError, Installer};
 use vd_test_support::kernel::{TestKernel, TestKernelBuilder};
 use vd_ui_kit::theme::AppTheme;
 use vd_ui_kit::widgets::Look;
 
 const LOOK: Look = Look { theme: AppTheme::Light, reduced_motion: false };
 
+/// Keeps the answers to the questions about links.
+struct Asker;
+
+#[derive(Clone, Default)]
+struct Answers(Vec<Value>);
+
+struct Answered;
+
+impl Command for Answered {
+    const ID: &'static str = "asker.answered";
+    type Params = Value;
+    type Output = ();
+
+    fn run(ctx: &mut Ctx<'_>, params: Value) -> Result<(), CommandError> {
+        ctx.slice_mut::<Answers>()?.0.push(params);
+        Ok(())
+    }
+}
+
+impl Feature for Asker {
+    fn id(&self) -> &'static str {
+        "asker"
+    }
+
+    fn install(&self, installer: &mut Installer) -> Result<(), InstallError> {
+        installer.slice(Answers::default())?;
+        installer.command::<Answered>()
+    }
+}
+
 fn window() -> Harness<'static, TestKernel> {
-    let k = TestKernelBuilder::default().feature(InteractionFeature).build().unwrap();
+    let k = TestKernelBuilder::default().feature(InteractionFeature).feature(Asker).build().unwrap();
     // The dialogs use the weights of the app
     let fonts = vd_ui_kit::fonts::definitions(vd_ui_kit::fonts::bundled_inter());
     // The commands run after the frame, as in the shell
@@ -56,6 +86,31 @@ fn a_question_comes_before_the_open_panel_and_its_button_answers_it() {
     assert!(h.state().kernel.read().slice::<Dialogs>().unwrap().current().is_none());
     // The panel is still open
     assert!(has(&h, "shortcuts-modal"));
+}
+
+/// Asks about an address, clicks a button, and tells what the asker is told.
+fn answers_about_a_link(button: &'static str) -> Vec<Value> {
+    let mut h = window();
+    // The answer goes to a command that a test can see
+    let reply = json!({ "command": "asker.answered" });
+    let dialog = json!({ "kind": "external-link", "url": "https://example.com/a?b=c" });
+    let request = CommandRequest::named("interaction.ask", json!({ "dialog": dialog, "reply": reply }));
+    h.state_mut().run(request).unwrap();
+    h.run_steps(3);
+    // The whole address, so the user can judge it
+    let url = h.get(by().predicate(|node| node.author_id() == Some("link-url")));
+    assert_eq!(url.accesskit_node().value().as_deref(), Some("https://example.com/a?b=c"));
+    h.get(by().predicate(move |node| node.author_id() == Some(button))).click();
+    h.run_steps(3);
+    assert!(!has(&h, "link-modal"));
+    h.state().kernel.read().slice::<Answers>().unwrap().0.clone()
+}
+
+#[test]
+fn the_question_about_a_link_shows_its_address_and_tells_the_answer() {
+    assert_eq!(answers_about_a_link("link-open"), [json!({ "answer": true })]);
+    // Told as well, or whoever asked would wait
+    assert_eq!(answers_about_a_link("link-cancel"), [json!({ "answer": false })]);
 }
 
 #[test]

@@ -11,11 +11,11 @@ use eframe::egui::{
 };
 use egui_kittest::kittest::{NodeT, Queryable, by};
 use egui_kittest::{Harness, Node};
-use vd_contracts::{Bitmap, PageLayoutMode, RectCss, RectPt, SizePt};
+use vd_contracts::{Bitmap, PageLayoutMode, RectCss, RectPt, SizePt, TextRun};
 use vd_paged_view::layout::{PagedLayout, PagedOptions, layout_pages};
 use vd_ui_kit::paged_list::{
-    MountedPage, PageLink, PageNoun, PageTile, PageView, PagedList, PagedViewport, ScrollRequest, render_page,
-    render_paged_list, room_without_bars, tiled_part,
+    MountedPage, PageLink, PageNoun, PageShown, PageTile, PageView, PagedList, PagedViewport, ScrollRequest,
+    render_page, render_paged_list, room_without_bars, tiled_part,
 };
 use vd_ui_kit::painter::{Picture, exact_rect, fit_rect, paint_picture, upload};
 use vd_ui_kit::theme::AppTheme;
@@ -368,11 +368,11 @@ fn paged_a_list_at_rest_asks_for_no_frame() {
 }
 
 /// One page of 90 x 60 points at 96 dpi: 120 x 80 pixels at (20, 20) of the window.
-fn page<'a>(view: impl Fn(&mut Ui, &MountedPage) -> Option<usize> + 'a) -> Harness<'a, Option<usize>> {
+fn page<'a>(view: impl Fn(&mut Ui, &MountedPage) -> PageShown + 'a) -> Harness<'a, Option<usize>> {
     // Page 3, wholly in view
     harness(vec2(200.0, 150.0), 1.0, None, move |ui, activated| {
         let rect = Rect::from_min_size(pos2(20.0, 20.0), vec2(120.0, 80.0));
-        *activated = activated.or(view(ui, &MountedPage { index: 2, rect, visible: true }));
+        *activated = activated.or(view(ui, &MountedPage { index: 2, rect, visible: true }).link);
     })
 }
 
@@ -386,6 +386,7 @@ const EMPTY: PageView<'static> = PageView {
     hits: &[],
     current_hit: None,
     links: &[],
+    text: None,
 };
 
 #[test]
@@ -489,6 +490,33 @@ fn paged_tiles_lie_pixel_by_pixel_over_the_stretched_page() {
     assert_eq!(screen.get_pixel(31, 31).0, [200, 200, 200, 255]);
     assert_eq!(screen.get_pixel(30 + 88, 30 + 58).0, [200, 200, 200, 255]);
     assert_eq!((all(&h, "page-canvas").len(), all(&h, "page-tile").len()), (1, 1));
+}
+
+#[test]
+fn paged_the_text_is_there_to_read_and_takes_no_focus() {
+    let run = |y: f64, text: &str| {
+        let rect = RectPt { x: 7.5, y, w: 45.0, h: 15.0 };
+        TextRun { rect, text: text.to_owned(), edges_pt: Vec::new(), turn: None }
+    };
+    let runs = [run(7.5, "First line"), run(30.0, "second line")];
+    let link = PageLink { rect: RectPt { x: 60.0, y: 7.5, w: 15.0, h: 15.0 }, name: "page".into() };
+    let mut h = page(move |ui, at| {
+        render_page(ui, LIGHT, at, &PageView { text: Some(&runs), links: std::slice::from_ref(&link), ..EMPTY })
+    });
+    // Line by line, each at its place
+    let nodes = all(&h, "text-run");
+    assert_eq!(
+        nodes.iter().filter_map(|run| run.accesskit_node().value()).collect::<Vec<_>>(),
+        ["First line", "second line"]
+    );
+    assert_eq!(nodes[1].rect(), Rect::from_min_size(pos2(30.0, 60.0), vec2(60.0, 20.0)));
+    // Not drawn: the picture of the page has the letters already
+    let is_text = |clipped: &eframe::egui::epaint::ClippedShape| matches!(&clipped.shape, eframe::egui::Shape::Text(text) if text.galley.text().contains("line"));
+    assert!(!h.output().shapes.iter().any(is_text));
+    // Tab goes to the link at once
+    h.key_press(Key::Tab);
+    h.run_steps(2);
+    assert!(all(&h, "page-link")[0].accesskit_node().is_focused());
 }
 
 #[test]

@@ -13,7 +13,7 @@ use vd_contracts::{
 use vd_feature_documents::{DocumentsFeature, Open, OpenParams};
 use vd_feature_interaction::InteractionFeature;
 use vd_feature_recents::RecentsFeature;
-use vd_feature_render::ui::{PageAsk, ShownPages, ShownThumbnails, ThumbnailsAsk};
+use vd_feature_render::ui::{PageAsk, PageOver, ShownPages, ShownThumbnails, ThumbnailsAsk};
 use vd_feature_render::{Pictures, Plan, PlanParams, RenderFeature};
 use vd_feature_settings::SettingsFeature;
 use vd_formats::{LimitsProfile, limits_for};
@@ -71,7 +71,7 @@ fn mounted(index: u32) -> MountedPage {
 }
 
 fn ask<'a>(doc: DocId, at: &'a MountedPage, items: &'a [PictureItem]) -> PageAsk<'a> {
-    PageAsk { doc, at, noun: PageNoun::Page, css_per_pt: 1.0, items }
+    PageAsk { doc, at, noun: PageNoun::Page, css_per_pt: 1.0, items, over: PageOver::default() }
 }
 
 #[test]
