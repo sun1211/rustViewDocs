@@ -511,6 +511,8 @@ pub const SCROLL_BAR_OPACITY: f32 = 1.0;
 pub const SCROLL_TRACK_OPACITY: f32 = 0.0;
 /// Two widths closer than this are the same: one is reckoned in f64, the other comes from the window.
 pub const SAME_WIDTH: f32 = 0.5;
+/// A glide this near its end is over, in CSS px. Less than the 1.0 of `egui`, which must not go on unnoticed.
+pub const GLIDE_END: f64 = 0.5;
 pub const SCROLL_BAR_REST: Color32 = Color32::from_gray(193);
 pub const SCROLL_BAR_HOVER: Color32 = Color32::from_gray(168);
 pub const SCROLL_BAR_PRESSED: Color32 = Color32::from_gray(120);

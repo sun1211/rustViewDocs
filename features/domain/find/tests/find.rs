@@ -114,7 +114,9 @@ impl App {
     /// The UI shows the document in a window of 800 × 600.
     fn look(&mut self) {
         let (width, height) = (800.0, 600.0);
-        let viewport = ViewportParams { doc: self.doc, width, height, left: 0.0, top: 0.0, pixel_ratio: 1.0 };
+        // Nothing was scrolled yet
+        let viewport =
+            ViewportParams { doc: self.doc, width, height, left: 0.0, top: 0.0, pixel_ratio: 1.0, scroll: 0 };
         self.run(CommandRequest::of::<Viewport>(viewport)).unwrap();
     }
 }

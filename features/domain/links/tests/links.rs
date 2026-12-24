@@ -118,7 +118,8 @@ impl App {
     }
 
     fn scroll(&mut self, top: f64) {
-        let params = ViewportParams { doc: self.doc, width: 800.0, height: 600.0, left: 0.0, top, pixel_ratio: 1.0 };
+        let params =
+            ViewportParams { doc: self.doc, width: 800.0, height: 600.0, left: 0.0, top, pixel_ratio: 1.0, scroll: 0 };
         self.run(CommandRequest::of::<Viewport>(params)).unwrap();
     }
 

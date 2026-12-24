@@ -14,8 +14,7 @@ use vd_kernel::{
     Pool,
 };
 use vd_paged_view::handles::{page_count_of, page_size_of};
-use vd_paged_view::zoom::CSS_PER_PT;
-use vd_viewer_model::viewport::{mounted_pages, scroll_target_for};
+use vd_viewer_model::viewport::mounted_pages;
 
 use crate::look::{Screen, is_within};
 use crate::{PageContent, View};
@@ -81,12 +80,12 @@ pub(crate) fn go_to(view: &mut View, page: u32, offset_pt: Option<f64>, is_smoot
     if view.mode == vd_contracts::PageLayoutMode::Single {
         return;
     }
-    let height = view.own.screen.height;
-    // The page knows points, the scroll position the zoom
-    let offset_css = offset_pt.map(|points| points * view.zoom * CSS_PER_PT);
-    if let Some(top) = scroll_target_for(&view.layout, view.current, height, offset_css) {
-        view.scroll_to(top, is_smooth);
+    // "Fit page" fits this page now. The place is one in the new layout: the zoom changing later would undo the scroll
+    view.own.glide = None;
+    if view.is_ready() {
+        view.refit();
     }
+    view.show_place(offset_pt, is_smooth);
 }
 
 /// Asks for the pictures and the text of what is on screen. The pictures every time: `render` forgets the lists of a
@@ -133,6 +132,8 @@ pub struct ViewportParams {
     pub top: f64,
     /// Device pixels per CSS px.
     pub pixel_ratio: f64,
+    /// The number of the last scroll that the UI has answered.
+    pub scroll: u64,
 }
 
 pub struct Viewport;
@@ -143,12 +144,14 @@ impl Command for Viewport {
     type Output = ();
 
     fn run(ctx: &mut Ctx<'_>, params: ViewportParams) -> Result<(), CommandError> {
-        let ViewportParams { doc, width, height, left, top, pixel_ratio } = params;
+        let ViewportParams { doc, width, height, left, top, pixel_ratio, scroll } = params;
         // A window without a size, or on no screen, has nothing to show; numbers that are none must not reach the maths
         let length = |value: f64| if value.is_finite() { value.max(0.0) } else { 0.0 };
         let pixel_ratio = if pixel_ratio.is_finite() && pixel_ratio > 0.0 { pixel_ratio } else { 1.0 };
-        ctx.document_mut::<View>(doc)?.own.screen =
+        // What the UI measured, made safe
+        let screen =
             Screen { width: length(width), height: length(height), left: length(left), top: length(top), pixel_ratio };
+        ctx.document_mut::<View>(doc)?.see(screen, scroll);
         show(ctx, doc)
     }
 }

@@ -30,7 +30,8 @@ pub struct Suite {
 
 /// The arguments of a run.
 struct Options {
-    spec: Option<String>,
+    /// A suite runs when its spec has one of these in it; all run without any.
+    specs: Vec<String>,
     /// A test runs when its name has one of these in it; all run without any.
     grep: Vec<String>,
     repeat: usize,
@@ -57,14 +58,16 @@ pub struct Session<'a> {
 }
 
 impl Runner {
-    /// `args` are `--spec`, `--grep`, `--repeat`, `--scale` and `--out`, each followed by its value.
+    /// `args` are `--spec`, `--grep`, `--repeat`, `--scale` and `--out`, each followed by its value. `--spec` may come
+    /// more than once.
     pub fn new(program: &Path, args: &[String]) -> Result<Self> {
         // One round of everything at the usual scale
-        let mut options = Options { spec: None, grep: Vec::new(), repeat: 1, scale: 1.0, out: std::env::temp_dir() };
+        let mut options =
+            Options { specs: Vec::new(), grep: Vec::new(), repeat: 1, scale: 1.0, out: std::env::temp_dir() };
         for pair in args.chunks(2) {
             let [name, value] = pair else { return Err(format!("{} needs a value", pair.join(" "))) };
             match name.as_str() {
-                "--spec" => options.spec = Some(value.clone()),
+                "--spec" => options.specs.push(value.clone()),
                 "--grep" => options.grep = texts_of(value),
                 "--repeat" => options.repeat = value.parse().map_err(|_| format!("--repeat {value}"))?,
                 "--scale" => options.scale = value.parse().map_err(|_| format!("--scale {value}"))?,
@@ -82,9 +85,13 @@ impl Runner {
         let work = std::env::temp_dir().join(format!("viewdocs-e2e-{}", std::process::id()));
         let fixtures = Fixtures::prepare(&work.join("documents"))?;
         // By a part of the name, as in v1.0
-        let spec = self.options.spec.clone().unwrap_or_default();
-        let chosen: Vec<&Suite> = suites.iter().filter(|suite| suite.spec.contains(&spec)).collect();
-        check(!chosen.is_empty(), format!("no spec {spec}"))?;
+        let specs = &self.options.specs;
+        for spec in specs {
+            // A misspelt one must not pass as run
+            check(suites.iter().any(|suite| suite.spec.contains(spec)), format!("no spec {spec}"))?;
+        }
+        let is_chosen = |suite: &&Suite| specs.is_empty() || specs.iter().any(|spec| suite.spec.contains(spec));
+        let chosen: Vec<&Suite> = suites.iter().filter(is_chosen).collect();
         // Rounds that passed as a whole
         let mut good = 0;
         for round in 1..=self.options.repeat {

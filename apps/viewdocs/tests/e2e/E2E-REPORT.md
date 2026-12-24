@@ -5,8 +5,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 37 (37 pass, 0 fail)
-- v1.0 cases: 185 (20 ported, 165 not ported)
+- Cases in this app: 80 (80 pass, 0 fail)
+- v1.0 cases: 185 (63 ported, 122 not ported)
 
 ## Test cases
 
@@ -190,6 +190,399 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Press Home and click the list. 2) Press the down arrow five times. 3) Go home.
 - **Purpose:** Reading on by a few lines.
 - **Expected output:** The list has scrolled down.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+### `10-pdf`
+
+#### [F-PDF-01] [F-PDF-07] opens a PDF with real page pixels, the pager, the status bar and the thumbnails
+
+- **Spec:** `10-pdf`
+- **Input:** `Field manual.pdf` with five pages; a red square on page 1.
+- **Flow:** 1) Open it. 2) Look at the bars, the thumbnails and the pixels of page 1.
+- **Purpose:** A PDF is read like any other document.
+- **Expected output:** Page 1 of 5, "Continuous", "Fit width", five thumbnails; letters, a red square and white paper.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-03] a PDF with a wrong cross-reference table is repaired: it opens, with a notice
+
+- **Spec:** `10-pdf`
+- **Input:** `Repaired.pdf`, whose table of places points nowhere.
+- **Flow:** Open it, read the notice and close it.
+- **Purpose:** A file with a small fault can still be read, and the reader knows about it.
+- **Expected output:** "repaired for viewing", and a page with letters.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-05] a protected PDF asks for the password, reports a wrong one in words, and opens with the right one without keeping it
+
+- **Spec:** `10-pdf`
+- **Input:** `Secret.pdf`, whose password is "ViewDocs1".
+- **Flow:** 1) Open it. 2) A wrong password, then the right one. 3) Open it again and cancel.
+- **Purpose:** Protected files open, and the password stays with the user.
+- **Expected output:** "Incorrect password. Try again.", then the page. The password is neither in the window nor in the settings. Cancel opens nothing and is no error.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-06] pages can differ in size: the landscape page is wide and so is its thumbnail
+
+- **Spec:** `10-pdf`
+- **Input:** The manual, whose fourth page is landscape.
+- **Flow:** 1) Go to page 4 and measure it, its neighbour and the thumbnails. 2) Click thumbnail 1.
+- **Purpose:** Each page keeps its own shape.
+- **Expected output:** Page 4 and its thumbnail are wider than high, the others higher than wide.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-17] Match case narrows the results and no results is said in words
+
+- **Spec:** `10-pdf`
+- **Input:** The manual, which has "torque" only in small letters.
+- **Flow:** Search for "TORQUE"; Match case on and off; Escape.
+- **Purpose:** Nothing found must be said.
+- **Expected output:** 20 matches, "No results" without a mark, and 20 again.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-17] search marks every match, steps with Enter and Shift+Enter, wraps, and finds a word on a later page
+
+- **Spec:** `10-pdf`
+- **Input:** "torque", four times on each of the five pages; "Reference", only on page 4.
+- **Flow:** 1) Search and step with the keys. 2) The button for the next. 3) The other word. 4) Escape.
+- **Purpose:** A manual is read by its words.
+- **Expected output:** 20 matches with one current; before the first comes the last. The other word leads to page 4. Closing takes the marks away.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-17] selecting text and copying it puts the page's text on the clipboard
+
+- **Spec:** `10-pdf`
+- **Input:** The first line of the body on page 1.
+- **Flow:** 1) Drag the mouse over the line. 2) Press Ctrl+C.
+- **Purpose:** Text can be taken out of a PDF.
+- **Expected output:** The clipboard has the line; page 1 has ten runs of text or more.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-18] links: web and mail ask first, scripts and files are blocked, a named destination navigates, a script action is no link
+
+- **Spec:** `10-pdf`
+- **Input:** The six link annotations of page 1, one of them with a script action.
+- **Flow:** 1) The web link: cancel, then open. 2) The mail link: cancel. 3) The script and the file link. 4) The link to the appendix.
+- **Purpose:** A PDF cannot start anything by itself.
+- **Expected output:** Five links. Only the confirmed address reaches the system; blocked ones show a message; the last one leads to page 5 without a question.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-18] the bookmark outline shows two levels, collapses, follows the page, and jumps through explicit and named destinations
+
+- **Spec:** `10-pdf`
+- **Input:** The four bookmarks of the manual.
+- **Flow:** 1) Open the outline tab. 2) Close and open "Introduction". 3) Click "Procedures", then "Appendix".
+- **Purpose:** Bookmarks are the headings of a PDF.
+- **Expected output:** Four rows, "Scope" below "Introduction"; pages 3 and 5, and the mark follows.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-19] at very high zoom the visible part of the page is drawn as sharp tiles over the base bitmap
+
+- **Spec:** `10-pdf`
+- **Input:** The manual, on page 1.
+- **Flow:** 1) Ctrl+= 12 times. 2) Count the tiles. 3) Ctrl+1.
+- **Purpose:** Sharp text at any zoom without a picture of a size that no memory holds.
+- **Expected output:** At a zoom of 6 or more there are 1 to 40 tiles, and no picture of a page has a side of 5000 pixels.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-19] page layout: single page shows one page at a time, two pages shows spreads, continuous scrolls
+
+- **Spec:** `10-pdf`
+- **Input:** The manual, on page 3.
+- **Flow:** 1) Layout: Single page, and the next page. 2) Two pages. 3) Continuous.
+- **Purpose:** Three ways to read, also when pages differ in size.
+- **Expected output:** Page 3, then the landscape page 4 alone. Then two pages in one row, both whole in the window. Then one page in each row.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-19] paper colours: white by default, dark and sepia on request
+
+- **Spec:** `10-pdf`
+- **Input:** The manual, on page 1.
+- **Flow:** Choose Paper three times: Dark, Sepia, White.
+- **Purpose:** Reading at night.
+- **Expected output:** White, dark, yellowish and white paper.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-19] thumbnails jump to their page; the pager, Go to and the keys navigate
+
+- **Spec:** `10-pdf`
+- **Input:** The manual, on page 1.
+- **Flow:** 1) Thumbnail 3, next, previous. 2) Type 5. 3) Go to 2, then 99. 4) End and Home.
+- **Purpose:** Every way to another page.
+- **Expected output:** Each leads to its page and the status bar follows; there is no page 99, so nothing moves.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-20] a damaged PDF shows one clear message and a good file clears it; a PDF under a .docx name opens by its content
+
+- **Spec:** `10-pdf`
+- **Input:** `Broken.pdf`, a header with nothing behind it; `Actually a PDF.docx`.
+- **Flow:** 1) Open the first. 2) Open the second.
+- **Purpose:** What is in a file counts, not its name.
+- **Expected output:** "This file can't be opened." with a detail; then one page with letters and no message.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-21] the More menu of a PDF has layout and paper but no review markup or field codes; properties lists the facts
+
+- **Spec:** `10-pdf`
+- **Input:** The manual, open.
+- **Flow:** 1) Open the More menu. 2) Click the file name. 3) Escape.
+- **Purpose:** Only what a PDF has.
+- **Expected output:** Six items. Name, PDF, a size in KB, five pages, the title and the author.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-PDF-21] the home screen lists PDF among the formats, and a recent PDF reopens from it
+
+- **Spec:** `10-pdf`
+- **Input:** The home screen, after the manual was read.
+- **Flow:** Click the manual in the list of recent files.
+- **Purpose:** Going on with what was read before.
+- **Expected output:** "PDF" among the formats; the manual opens with its five pages.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+### `11-vector`
+
+#### [F-VEC-01] [F-VEC-03] [F-VEC-04] [F-VEC-05] [F-VEC-07] opens a VectorCraft document with one page per artboard, real pixels, the pager and the thumbnails
+
+- **Spec:** `11-vector`
+- **Input:** `Field poster.vectorcraft` with three artboards; the first has a sky from navy to yellow and a red disc.
+- **Flow:** 1) Open it. 2) Look at the bars, the thumbnails and the pixels of page 1.
+- **Purpose:** A poster is read like any other document.
+- **Expected output:** Page 1 of 3, "Fit page", three thumbnails; navy above, yellow below, red in the middle.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-VEC-01] a compressed document and one under the old .drawcraft name open
+
+- **Spec:** `11-vector`
+- **Input:** `Packed art.vectorcraft` and `Old art.drawcraft`, each with one artboard.
+- **Flow:** Open one after the other.
+- **Purpose:** Older files stay readable.
+- **Expected output:** A red square with white letters; a blue square.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-VEC-03] artboards can differ in size: the second is wide and so is its thumbnail
+
+- **Spec:** `11-vector`
+- **Input:** The poster: an upright, a wide and a square artboard.
+- **Flow:** Go to page 2 and measure it and the thumbnails.
+- **Purpose:** Each artboard keeps its own shape.
+- **Expected output:** Page 2 is wider than high; the thumbnails are upright, wide and square.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-VEC-08] [F-VEC-09] [F-VEC-10] [F-VEC-16] clip groups, blend modes, outer glow and text are drawn on the first artboard
+
+- **Spec:** `11-vector`
+- **Input:** Artboard "Front".
+- **Flow:** Read pixels inside and outside the clip, on the overlap, beside the glowing square and on the text.
+- **Purpose:** What the engine draws reaches the window.
+- **Expected output:** Green only inside the circle; yellow over cyan is green; a magenta glow; white letters.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-VEC-11] [F-VEC-12] [F-VEC-13] [F-VEC-14] live blend, radial repeat, envelope warp and an embedded image are drawn on the second artboard
+
+- **Spec:** `11-vector`
+- **Input:** Artboard "Back".
+- **Flow:** Read pixels of the repeat, the bent bar, the blend and the image.
+- **Purpose:** What the engine draws reaches the window.
+- **Expected output:** Copies around an empty centre; the bar up at the left and down at the right; purple between red and blue; the four pixels of the image.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-VEC-17] search marks every match across artboards, steps, wraps, and finds a word on a later artboard
+
+- **Spec:** `11-vector`
+- **Input:** "torque", three times on artboard 1; "Reference", only on artboard 3.
+- **Flow:** 1) Search and step. 2) The other word. 3) In capitals with Match case. 4) Escape.
+- **Purpose:** Words on a poster are found as well.
+- **Expected output:** Three matches with one current, over both ends; page 3; "No results"; no mark after closing.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-VEC-17] selecting text and copying it puts the artboard's text on the clipboard
+
+- **Spec:** `11-vector`
+- **Input:** The heading of artboard 1.
+- **Flow:** 1) Drag the mouse over it. 2) Press Ctrl+C.
+- **Purpose:** Text can be taken out of a poster.
+- **Expected output:** The clipboard has the heading.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-VEC-18] the outline lists the artboards by name, follows the page and jumps to one
+
+- **Spec:** `11-vector`
+- **Input:** The poster, on page 1.
+- **Flow:** 1) Open the outline tab. 2) Click "Notes", then "Front".
+- **Purpose:** Artboards have names.
+- **Expected output:** "Front", "Back", "Notes"; pages 3 and 1.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-VEC-19] paper colours: dark and sepia on request, white again after
+
+- **Spec:** `11-vector`
+- **Input:** Artboard "Notes", which is mostly paper.
+- **Flow:** Choose Paper three times: Dark, Sepia, White.
+- **Purpose:** Reading at night.
+- **Expected output:** Its corner is white, dark, yellowish and white.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-VEC-19] thumbnails jump to their artboard; the pager, Go to and the keys navigate
+
+- **Spec:** `11-vector`
+- **Input:** The poster, on page 2.
+- **Flow:** 1) Thumbnail 3, previous. 2) Go to 1, then 99.
+- **Purpose:** Every way to another artboard.
+- **Expected output:** Each leads to its page; there is no page 99, so nothing moves.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-VEC-20] damaged and too-new documents show one clear message, and a VectorCraft file under a .docx name opens by its content
+
+- **Spec:** `11-vector`
+- **Input:** `Broken.vectorcraft`, `Newer.vectorcraft`, `Actually vector.docx`.
+- **Flow:** Open one after the other.
+- **Purpose:** What is in a file counts, and the reader is told why one does not open.
+- **Expected output:** "This file can't be opened." twice; then a red page and no message.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-VEC-21] the More menu of a VectorCraft document has layout and paper but no review markup or field codes; properties lists the facts
+
+- **Spec:** `11-vector`
+- **Input:** The poster, open.
+- **Flow:** 1) Open the More menu. 2) Click the file name. 3) Escape.
+- **Purpose:** Only what a poster has.
+- **Expected output:** Six items. Name, VECTORCRAFT, a size in KB, three pages and the title.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-VEC-21] the home screen lists VectorCraft among the formats, and a recent document reopens from it
+
+- **Spec:** `11-vector`
+- **Input:** The home screen, after the poster was read.
+- **Flow:** Click the poster in the list of recent files.
+- **Purpose:** Going on with what was read before.
+- **Expected output:** "VectorCraft" among the formats; the poster opens with its three artboards.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+### `12-design`
+
+#### [F-FIG-01] [F-FIG-03] opens a FigCraft document with one page per screen, the pager, the status bar and the thumbnails
+
+- **Spec:** `12-design`
+- **Input:** `Trail app.figcraft` with three screens on two document pages.
+- **Flow:** 1) Open it. 2) Look at the bars, the thumbnails and the pixels of page 1.
+- **Purpose:** A design is read like any other document.
+- **Expected output:** Page 1 of 3, "Fit page", three thumbnails; a dark ground with white letters.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-FIG-01] a bare document.json opens like the archive
+
+- **Spec:** `12-design`
+- **Input:** `Bare design.figcraft`, one red screen without an archive around it.
+- **Flow:** Open it.
+- **Purpose:** Both ways a design is saved.
+- **Expected output:** One red page.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-FIG-03] screens can differ in size: the first is wide and so is its thumbnail
+
+- **Spec:** `12-design`
+- **Input:** The app: a wide screen and two upright ones.
+- **Flow:** Measure page 1 and the thumbnails.
+- **Purpose:** Each screen keeps its own shape.
+- **Expected output:** Page 1 is wider than high; the thumbnails are wide, upright and upright.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-FIG-04] [F-FIG-05] [F-FIG-06] [F-FIG-07] [F-FIG-09] [F-FIG-10] [F-FIG-11] gradient, rounded card with its shadow, donut, inside stroke, boolean, background blur and text are drawn on Home
+
+- **Spec:** `12-design`
+- **Input:** Screen "Home".
+- **Flow:** Go to page 2 and read pixels of each shape.
+- **Purpose:** What the engine draws reaches the window.
+- **Expected output:** Navy above and yellow below; a white card without its corner and with a shadow; a ring with a hole; a black edge; the overlap cut away; stripes blurred under the panel; white letters.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-FIG-12] instances draw their stored children and the second screen shows its own colours
+
+- **Spec:** `12-design`
+- **Input:** Screen "Detail" with an instance of a component.
+- **Flow:** Go to page 3 and read pixels of the ground, the instance and its child.
+- **Purpose:** What the engine draws reaches the window.
+- **Expected output:** Light grey, blue and yellow.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-FIG-13] search marks every match across screens, steps, wraps, and finds a word on a later screen
+
+- **Spec:** `12-design`
+- **Input:** "trail", twice on Home and once on Detail; "Reference", only on the first screen.
+- **Flow:** 1) Search and step. 2) The other word, from page 3. 3) In capitals with Match case. 4) Escape.
+- **Purpose:** Words in a design are found as well.
+- **Expected output:** Three matches with one current, over both ends; page 1; "No results"; no mark after closing.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-FIG-13] selecting text and copying it puts the screen's text on the clipboard
+
+- **Spec:** `12-design`
+- **Input:** The heading of Home.
+- **Flow:** 1) Drag the mouse over it. 2) Press Ctrl+C.
+- **Purpose:** Text can be taken out of a design.
+- **Expected output:** The clipboard has the heading.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-FIG-14] the outline lists the document pages with their screens, follows the page and jumps to one
+
+- **Spec:** `12-design`
+- **Input:** The app, on page 2.
+- **Flow:** 1) Open the outline tab. 2) Click "Detail", then "Home".
+- **Purpose:** Screens have names, and belong to a page of the design.
+- **Expected output:** "Specs" with "Wide", "App" with "Home" and "Detail"; pages 3 and 2.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-FIG-15] paper colours: dark and sepia on request, white again after
+
+- **Spec:** `12-design`
+- **Input:** Screen "Detail", whose own ground is light grey.
+- **Flow:** Choose Paper three times: Dark, Sepia, White.
+- **Purpose:** Reading at night.
+- **Expected output:** Its corner is light, dark, yellowish and light.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-FIG-15] thumbnails jump to their screen; the pager, Go to and the keys navigate
+
+- **Spec:** `12-design`
+- **Input:** The app, on page 1.
+- **Flow:** 1) Thumbnail 3, previous. 2) Go to 1, then 99.
+- **Purpose:** Every way to another screen.
+- **Expected output:** Each leads to its page; there is no page 99, so nothing moves.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-FIG-16] damaged and too-new documents show one clear message, and a FigCraft file under a .docx name opens by its content
+
+- **Spec:** `12-design`
+- **Input:** `Broken.figcraft`, `Newer.figcraft`, `Actually a design.docx`.
+- **Flow:** Open one after the other.
+- **Purpose:** What is in a file counts, and the reader is told why one does not open.
+- **Expected output:** "This file can't be opened." twice; then a red page and no message.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-FIG-17] the More menu of a FigCraft document has layout and paper but no review markup or field codes; properties lists the facts
+
+- **Spec:** `12-design`
+- **Input:** The app, open.
+- **Flow:** 1) Open the More menu. 2) Click the file name. 3) Escape.
+- **Purpose:** Only what a design has.
+- **Expected output:** Six items. Name, FIGCRAFT, a size in KB, three pages and the title.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-FIG-17] the home screen lists Figma among the formats, and a recent document reopens from it
+
+- **Spec:** `12-design`
+- **Input:** The home screen, after the app was read.
+- **Flow:** Click the app in the list of recent files.
+- **Purpose:** Going on with what was read before.
+- **Expected output:** "Figma" among the formats; the app opens with its three screens.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-FIG-18] [F-FIG-19] [F-FIG-20] [F-FIG-21] opens a Figma .fig: screens, stored outlines, a component override and property, stored text and search
+
+- **Spec:** `12-design`
+- **Input:** `Wallet screens.fig` with a screen and a component.
+- **Flow:** 1) Open it and read pixels of both pages. 2) Search for "hello".
+- **Purpose:** Files of Figma itself are read as well.
+- **Expected output:** Two pages: red, blue instead of green, a hidden square, black letters; the component is green. One match.
 - **Latest result:** pass, 2026-12-24 (windows).
 
 ### `harness`
@@ -473,49 +866,49 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 116 | 09-performance | [F-DESK-162] scrolling through the whole document never blocks a frame for long, and memory stays bounded | not ported (P7-07) |
 | 117 | 09-performance | [F-DESK-163] search over the whole long document answers within 3 seconds | not ported (P7-07) |
 | 118 | 09-performance | [F-DESK-164] a normal Word document shows its first page within 1.5 seconds of the request, and before any thumbnail | not ported (P7-07) |
-| 119 | 10-pdf | [F-PDF-01] [F-PDF-07] opens a PDF with real page pixels, the pager, the status bar and the thumbnails | not ported (P6-04) |
-| 120 | 10-pdf | [F-PDF-06] pages can differ in size: the landscape page is wide and so is its thumbnail | not ported (P6-04) |
-| 121 | 10-pdf | [F-PDF-19] thumbnails jump to their page; the pager, Go to and the keys navigate | not ported (P6-04) |
-| 122 | 10-pdf | [F-PDF-17] search marks every match, steps with Enter and Shift+Enter, wraps, and finds a word on a later page | not ported (P6-04) |
-| 123 | 10-pdf | [F-PDF-17] Match case narrows the results and no results is said in words | not ported (P6-04) |
-| 124 | 10-pdf | [F-PDF-17] selecting text and copying it puts the page's text on the clipboard | not ported (P6-04) |
-| 125 | 10-pdf | [F-PDF-18] the bookmark outline shows two levels, collapses, follows the page, and jumps through explicit and named destinations | not ported (P6-04) |
-| 126 | 10-pdf | [F-PDF-18] links: web and mail ask first, scripts and files are blocked, a named destination navigates, a script action is no link | not ported (P6-04) |
-| 127 | 10-pdf | [F-PDF-19] at very high zoom the visible part of the page is drawn as sharp tiles over the base bitmap | not ported (P6-04) |
-| 128 | 10-pdf | [F-PDF-19] paper colours: white by default, dark and sepia on request | not ported (P6-04) |
-| 129 | 10-pdf | [F-PDF-19] page layout: single page shows one page at a time, two pages shows spreads, continuous scrolls | not ported (P6-04) |
-| 130 | 10-pdf | [F-PDF-21] the More menu of a PDF has layout and paper but no review markup or field codes; properties lists the facts | not ported (P6-04) |
-| 131 | 10-pdf | [F-PDF-05] a protected PDF asks for the password, reports a wrong one in words, and opens with the right one without keeping it | not ported (P6-04) |
-| 132 | 10-pdf | [F-PDF-03] a PDF with a wrong cross-reference table is repaired: it opens, with a notice | not ported (P6-04) |
-| 133 | 10-pdf | [F-PDF-20] a damaged PDF shows one clear message and a good file clears it; a PDF under a .docx name opens by its content | not ported (P6-04) |
-| 134 | 10-pdf | [F-PDF-21] the home screen lists PDF among the formats, and a recent PDF reopens from it | not ported (P6-04) |
-| 135 | 11-vector | [F-VEC-01] [F-VEC-03] [F-VEC-04] [F-VEC-05] [F-VEC-07] opens a VectorCraft document with one page per artboard, real pixels, the pager and the thumbnails | not ported (P6-04) |
-| 136 | 11-vector | [F-VEC-08] [F-VEC-09] [F-VEC-10] [F-VEC-16] clip groups, blend modes, outer glow and text are drawn on the first artboard | not ported (P6-04) |
-| 137 | 11-vector | [F-VEC-03] artboards can differ in size: the second is wide and so is its thumbnail | not ported (P6-04) |
-| 138 | 11-vector | [F-VEC-11] [F-VEC-12] [F-VEC-13] [F-VEC-14] live blend, radial repeat, envelope warp and an embedded image are drawn on the second artboard | not ported (P6-04) |
-| 139 | 11-vector | [F-VEC-19] thumbnails jump to their artboard; the pager, Go to and the keys navigate | not ported (P6-04) |
-| 140 | 11-vector | [F-VEC-17] search marks every match across artboards, steps, wraps, and finds a word on a later artboard | not ported (P6-04) |
-| 141 | 11-vector | [F-VEC-17] selecting text and copying it puts the artboard's text on the clipboard | not ported (P6-04) |
-| 142 | 11-vector | [F-VEC-18] the outline lists the artboards by name, follows the page and jumps to one | not ported (P6-04) |
-| 143 | 11-vector | [F-VEC-19] paper colours: dark and sepia on request, white again after | not ported (P6-04) |
-| 144 | 11-vector | [F-VEC-21] the More menu of a VectorCraft document has layout and paper but no review markup or field codes; properties lists the facts | not ported (P6-04) |
-| 145 | 11-vector | [F-VEC-01] a compressed document and one under the old .drawcraft name open | not ported (P6-04) |
-| 146 | 11-vector | [F-VEC-20] damaged and too-new documents show one clear message, and a VectorCraft file under a .docx name opens by its content | not ported (P6-04) |
-| 147 | 11-vector | [F-VEC-21] the home screen lists VectorCraft among the formats, and a recent document reopens from it | not ported (P6-04) |
-| 148 | 12-design | [F-FIG-01] [F-FIG-03] opens a FigCraft document with one page per screen, the pager, the status bar and the thumbnails | not ported (P6-04) |
-| 149 | 12-design | [F-FIG-04] [F-FIG-05] [F-FIG-06] [F-FIG-07] [F-FIG-09] [F-FIG-10] [F-FIG-11] gradient, rounded card with its shadow, donut, inside stroke, boolean, background blur and text are drawn on Home | not ported (P6-04) |
-| 150 | 12-design | [F-FIG-03] screens can differ in size: the first is wide and so is its thumbnail | not ported (P6-04) |
-| 151 | 12-design | [F-FIG-12] instances draw their stored children and the second screen shows its own colours | not ported (P6-04) |
-| 152 | 12-design | [F-FIG-15] thumbnails jump to their screen; the pager, Go to and the keys navigate | not ported (P6-04) |
-| 153 | 12-design | [F-FIG-13] search marks every match across screens, steps, wraps, and finds a word on a later screen | not ported (P6-04) |
-| 154 | 12-design | [F-FIG-13] selecting text and copying it puts the screen's text on the clipboard | not ported (P6-04) |
-| 155 | 12-design | [F-FIG-14] the outline lists the document pages with their screens, follows the page and jumps to one | not ported (P6-04) |
-| 156 | 12-design | [F-FIG-15] paper colours: dark and sepia on request, white again after | not ported (P6-04) |
-| 157 | 12-design | [F-FIG-17] the More menu of a FigCraft document has layout and paper but no review markup or field codes; properties lists the facts | not ported (P6-04) |
-| 158 | 12-design | [F-FIG-01] a bare document.json opens like the archive | not ported (P6-04) |
-| 159 | 12-design | [F-FIG-16] damaged and too-new documents show one clear message, and a FigCraft file under a .docx name opens by its content | not ported (P6-04) |
-| 160 | 12-design | [F-FIG-17] the home screen lists Figma among the formats, and a recent document reopens from it | not ported (P6-04) |
-| 161 | 12-design | [F-FIG-18] [F-FIG-19] [F-FIG-20] [F-FIG-21] opens a Figma .fig: screens, stored outlines, a component override and property, stored text and search | not ported (P6-04) |
+| 119 | 10-pdf | [F-PDF-01] [F-PDF-07] opens a PDF with real page pixels, the pager, the status bar and the thumbnails | pass, 2026-12-24 (windows) |
+| 120 | 10-pdf | [F-PDF-06] pages can differ in size: the landscape page is wide and so is its thumbnail | pass, 2026-12-24 (windows) |
+| 121 | 10-pdf | [F-PDF-19] thumbnails jump to their page; the pager, Go to and the keys navigate | pass, 2026-12-24 (windows) |
+| 122 | 10-pdf | [F-PDF-17] search marks every match, steps with Enter and Shift+Enter, wraps, and finds a word on a later page | pass, 2026-12-24 (windows) |
+| 123 | 10-pdf | [F-PDF-17] Match case narrows the results and no results is said in words | pass, 2026-12-24 (windows) |
+| 124 | 10-pdf | [F-PDF-17] selecting text and copying it puts the page's text on the clipboard | pass, 2026-12-24 (windows) |
+| 125 | 10-pdf | [F-PDF-18] the bookmark outline shows two levels, collapses, follows the page, and jumps through explicit and named destinations | pass, 2026-12-24 (windows) |
+| 126 | 10-pdf | [F-PDF-18] links: web and mail ask first, scripts and files are blocked, a named destination navigates, a script action is no link | pass, 2026-12-24 (windows) |
+| 127 | 10-pdf | [F-PDF-19] at very high zoom the visible part of the page is drawn as sharp tiles over the base bitmap | pass, 2026-12-24 (windows) |
+| 128 | 10-pdf | [F-PDF-19] paper colours: white by default, dark and sepia on request | pass, 2026-12-24 (windows) |
+| 129 | 10-pdf | [F-PDF-19] page layout: single page shows one page at a time, two pages shows spreads, continuous scrolls | pass, 2026-12-24 (windows) |
+| 130 | 10-pdf | [F-PDF-21] the More menu of a PDF has layout and paper but no review markup or field codes; properties lists the facts | pass, 2026-12-24 (windows) |
+| 131 | 10-pdf | [F-PDF-05] a protected PDF asks for the password, reports a wrong one in words, and opens with the right one without keeping it | pass, 2026-12-24 (windows) |
+| 132 | 10-pdf | [F-PDF-03] a PDF with a wrong cross-reference table is repaired: it opens, with a notice | pass, 2026-12-24 (windows) |
+| 133 | 10-pdf | [F-PDF-20] a damaged PDF shows one clear message and a good file clears it; a PDF under a .docx name opens by its content | pass, 2026-12-24 (windows) |
+| 134 | 10-pdf | [F-PDF-21] the home screen lists PDF among the formats, and a recent PDF reopens from it | pass, 2026-12-24 (windows) |
+| 135 | 11-vector | [F-VEC-01] [F-VEC-03] [F-VEC-04] [F-VEC-05] [F-VEC-07] opens a VectorCraft document with one page per artboard, real pixels, the pager and the thumbnails | pass, 2026-12-24 (windows) |
+| 136 | 11-vector | [F-VEC-08] [F-VEC-09] [F-VEC-10] [F-VEC-16] clip groups, blend modes, outer glow and text are drawn on the first artboard | pass, 2026-12-24 (windows) |
+| 137 | 11-vector | [F-VEC-03] artboards can differ in size: the second is wide and so is its thumbnail | pass, 2026-12-24 (windows) |
+| 138 | 11-vector | [F-VEC-11] [F-VEC-12] [F-VEC-13] [F-VEC-14] live blend, radial repeat, envelope warp and an embedded image are drawn on the second artboard | pass, 2026-12-24 (windows) |
+| 139 | 11-vector | [F-VEC-19] thumbnails jump to their artboard; the pager, Go to and the keys navigate | pass, 2026-12-24 (windows) |
+| 140 | 11-vector | [F-VEC-17] search marks every match across artboards, steps, wraps, and finds a word on a later artboard | pass, 2026-12-24 (windows) |
+| 141 | 11-vector | [F-VEC-17] selecting text and copying it puts the artboard's text on the clipboard | pass, 2026-12-24 (windows) |
+| 142 | 11-vector | [F-VEC-18] the outline lists the artboards by name, follows the page and jumps to one | pass, 2026-12-24 (windows) |
+| 143 | 11-vector | [F-VEC-19] paper colours: dark and sepia on request, white again after | pass, 2026-12-24 (windows) |
+| 144 | 11-vector | [F-VEC-21] the More menu of a VectorCraft document has layout and paper but no review markup or field codes; properties lists the facts | pass, 2026-12-24 (windows) |
+| 145 | 11-vector | [F-VEC-01] a compressed document and one under the old .drawcraft name open | pass, 2026-12-24 (windows) |
+| 146 | 11-vector | [F-VEC-20] damaged and too-new documents show one clear message, and a VectorCraft file under a .docx name opens by its content | pass, 2026-12-24 (windows) |
+| 147 | 11-vector | [F-VEC-21] the home screen lists VectorCraft among the formats, and a recent document reopens from it | pass, 2026-12-24 (windows) |
+| 148 | 12-design | [F-FIG-01] [F-FIG-03] opens a FigCraft document with one page per screen, the pager, the status bar and the thumbnails | pass, 2026-12-24 (windows) |
+| 149 | 12-design | [F-FIG-04] [F-FIG-05] [F-FIG-06] [F-FIG-07] [F-FIG-09] [F-FIG-10] [F-FIG-11] gradient, rounded card with its shadow, donut, inside stroke, boolean, background blur and text are drawn on Home | pass, 2026-12-24 (windows) |
+| 150 | 12-design | [F-FIG-03] screens can differ in size: the first is wide and so is its thumbnail | pass, 2026-12-24 (windows) |
+| 151 | 12-design | [F-FIG-12] instances draw their stored children and the second screen shows its own colours | pass, 2026-12-24 (windows) |
+| 152 | 12-design | [F-FIG-15] thumbnails jump to their screen; the pager, Go to and the keys navigate | pass, 2026-12-24 (windows) |
+| 153 | 12-design | [F-FIG-13] search marks every match across screens, steps, wraps, and finds a word on a later screen | pass, 2026-12-24 (windows) |
+| 154 | 12-design | [F-FIG-13] selecting text and copying it puts the screen's text on the clipboard | pass, 2026-12-24 (windows) |
+| 155 | 12-design | [F-FIG-14] the outline lists the document pages with their screens, follows the page and jumps to one | pass, 2026-12-24 (windows) |
+| 156 | 12-design | [F-FIG-15] paper colours: dark and sepia on request, white again after | pass, 2026-12-24 (windows) |
+| 157 | 12-design | [F-FIG-17] the More menu of a FigCraft document has layout and paper but no review markup or field codes; properties lists the facts | pass, 2026-12-24 (windows) |
+| 158 | 12-design | [F-FIG-01] a bare document.json opens like the archive | pass, 2026-12-24 (windows) |
+| 159 | 12-design | [F-FIG-16] damaged and too-new documents show one clear message, and a FigCraft file under a .docx name opens by its content | pass, 2026-12-24 (windows) |
+| 160 | 12-design | [F-FIG-17] the home screen lists Figma among the formats, and a recent document reopens from it | pass, 2026-12-24 (windows) |
+| 161 | 12-design | [F-FIG-18] [F-FIG-19] [F-FIG-20] [F-FIG-21] opens a Figma .fig: screens, stored outlines, a component override and property, stored text and search | pass, 2026-12-24 (windows) |
 | 162 | 13-tabs | [F-DESK-170] each open file is a tab in a 48 px strip above the top bar: format icon, name, the active one marked, the full name as tooltip | not ported (P6-07) |
 | 163 | 13-tabs | [F-DESK-171] a click, the arrow keys in the strip and Ctrl/⌘ Tab switch documents; stepping wraps around both ends | not ported (P6-07) |
 | 164 | 13-tabs | [F-DESK-172] the + after the last tab and Ctrl/⌘ T show the file picker, and each chosen file becomes a new tab | not ported (P6-07) |

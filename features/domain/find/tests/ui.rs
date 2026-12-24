@@ -77,8 +77,10 @@ fn window() -> Window {
     k.run(CommandRequest::of::<OpenFile>(OpenParams { paths: vec!["/a.docx".into()] })).unwrap();
     let doc = k.kernel.read().slice::<OpenDocuments>().unwrap().active.unwrap();
     // Where the pages are, or there is nothing to scroll
-    let viewport = ViewportParams { doc, width: 800.0, height: 600.0, left: 0.0, top: 0.0, pixel_ratio: 1.0 };
+    let viewport =
+        ViewportParams { doc, width: 800.0, height: 600.0, left: 0.0, top: 0.0, pixel_ratio: 1.0, scroll: 0 };
     k.run(CommandRequest::of::<Viewport>(viewport)).unwrap();
+    // The bar uses the weights of the app
     let fonts = vd_ui_kit::fonts::definitions(vd_ui_kit::fonts::bundled_inter());
     let mut window = Harness::builder()
         .with_size(vec2(900.0, 100.0))

@@ -99,3 +99,21 @@ element = "link-modal"
 id = "word-search"
 size = [1280, 800]
 steps = ["open guide", "press ControlOrMeta+f", "type Purpose"]
+
+# The question for a password: over the window, alone, and after a wrong one
+[[state]]
+id = "dialog-password-scrim"
+size = [1280, 800]
+steps = ["open secret"]
+
+[[state]]
+id = "dialog-password"
+size = [1280, 800]
+steps = ["open secret"]
+element = "password-modal"
+
+[[state]]
+id = "dialog-password-wrong"
+size = [1280, 800]
+steps = ["open secret", "type not the password", "press Enter"]
+element = "password-modal"

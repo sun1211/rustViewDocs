@@ -1,24 +1,23 @@
 //! Word documents: pages, thumbnails, navigation, zoom, tiles, layouts, paper, properties, the sidebar and its keys.
 // Ported: $SRC apps/desktop/e2e/specs/02-word.spec.mjs (cases 1–20)
 
-use std::collections::BTreeMap;
 use std::time::Duration;
 
-use vd_e2e_client::{App, Case, Fixtures, Launch, Node, Result, Session, Suite, check, check_eq};
-use vd_test_support::images::read_png;
+use vd_e2e_client::{App, Case, Launch, Node, Result, Session, Suite, check, check_eq};
+
+use crate::pages::{
+    LIMIT, THUMBNAIL_FRAME, THUMBNAIL_WIDTH, VIEWPORT, bounds, click_named, cycle_more, frames, is_white, marks,
+    number_in, open, page_box, paper, pixels_of, search, shown, text_layer, type_page, wait_count, wait_heading,
+    wait_rows, wait_zoom, zoom,
+};
 
 pub fn suites() -> Vec<Suite> {
     // One app: each case goes on where the one before ended, as in v1.0
     vec![Suite { spec: "02-word", name: "Word", launch: |_| Ok(Launch::default()), body: word }]
 }
 
-const LIMIT: Duration = Duration::from_secs(10);
 /// Between two pages, in points.
 const GAP: f64 = 16.0;
-/// `.vd-thumb`: the width of the picture, and what the space and the number add to its height.
-const THUMBNAIL_WIDTH: f64 = 120.0;
-const THUMBNAIL_FRAME: f64 = 6.0 + 4.0 + 16.0 + 6.0;
-const VIEWPORT: &str = "paged-viewport";
 
 fn word(session: &mut Session<'_>) -> Result {
     // In the order of v1.0, so each case finds what it expects
@@ -33,44 +32,6 @@ fn word(session: &mut Session<'_>) -> Result {
     Ok(())
 }
 
-// What a case reads
-
-/// One value of the active document.
-fn shown(app: &mut App, key: &str) -> Result<f64> {
-    let documents = app.state("documents")?;
-    let list = documents["list"].as_array().cloned().unwrap_or_default();
-    // The state lists all open documents
-    let active = list.iter().find(|document| document["id"] == documents["active"]);
-    active.and_then(|document| document[key].as_f64()).ok_or_else(|| format!("no {key}"))
-}
-
-fn zoom(app: &mut App) -> Result<f64> {
-    // A fit follows the size of the window a frame or two later
-    app.settle()?;
-    shown(app, "zoom")
-}
-
-fn wait_zoom(app: &mut App, what: &str, is_so: impl Fn(f64) -> bool) -> Result {
-    app.wait_until(what, LIMIT, |app| Ok(is_so(shown(app, "zoom")?)))
-}
-
-fn bounds(node: &Node) -> Result<[f64; 4]> {
-    node.bounds().ok_or_else(|| "an element without a place".to_owned())
-}
-
-/// The page number in a name such as "Page 3".
-fn number_in(node: &Node) -> usize {
-    let digits: String = node.label().chars().filter(char::is_ascii_digit).collect();
-    digits.parse().unwrap_or(0)
-}
-
-/// The drawn pages by their number, with left, top, width and height.
-fn frames(app: &mut App) -> Result<BTreeMap<usize, [f64; 4]>> {
-    app.settle()?;
-    let nodes = app.all_by_id("page-frame")?;
-    nodes.iter().map(|node| Ok((number_in(node), bounds(node)?))).collect()
-}
-
 /// How far the list is scrolled, reckoned from the place of a page. Only for pages of one size below one another.
 fn scroll_top(app: &mut App) -> Result<f64> {
     let [_, top, ..] = bounds(&app.by_id(VIEWPORT)?)?;
@@ -78,68 +39,6 @@ fn scroll_top(app: &mut App) -> Result<f64> {
     let frames = frames(app)?;
     let (number, [_, page, _, height]) = frames.first_key_value().ok_or("no page")?;
     Ok(top + (*number as f64 - 1.0) * (height + GAP) - page)
-}
-
-fn page_box(app: &mut App) -> Result<usize> {
-    let value = app.by_id("pager-input")?.value().to_owned();
-    value.parse().map_err(|_| format!("the page box says {value}"))
-}
-
-/// The pixels of the window inside an element, red, green, blue and alpha.
-fn pixels_of(app: &mut App, id: &str) -> Result<Vec<[u8; 4]>> {
-    let [left, top, width, height] = bounds(&app.by_id(id)?)?;
-    // Elements are placed in points, the picture is in pixels
-    let scale = app.window()?["scale"].as_f64().ok_or("no scale")?;
-    let path = std::env::temp_dir().join(format!("viewdocs-word-{}.png", std::process::id()));
-    app.shot(&path)?;
-    let window = read_png(&path).map_err(|error| error.to_string())?;
-    std::fs::remove_file(&path).ok();
-    // Only what is inside the window
-    let line = |from: f64, size: f64, end: u32| {
-        let clamp = |at: f64| (at * scale).round().clamp(0.0, f64::from(end)) as usize;
-        clamp(from)..clamp(from + size)
-    };
-    let (columns, rows) = (line(left, width, window.width), line(top, height, window.height));
-    let at = |x: usize, y: usize| (y * window.width as usize + x) * 4;
-    let pixel = |x, y| <[u8; 4]>::try_from(&window.rgba[at(x, y)..at(x, y) + 4]).unwrap_or_default();
-    Ok(rows.flat_map(|y| columns.clone().map(move |x| (x, y))).map(|(x, y)| pixel(x, y)).collect())
-}
-
-/// The colour of the paper, near the corner of the page and away from any text.
-fn paper(app: &mut App) -> Result<[u8; 3]> {
-    app.pixel_at("page-canvas", 8.0, 8.0)
-}
-
-fn is_white(colour: [u8; 3]) -> bool {
-    colour.iter().all(|value| *value > 245)
-}
-
-// What a case does
-
-/// Types over what stands in the page box.
-fn type_page(app: &mut App, text: &str) -> Result {
-    app.click("pager-input")?;
-    // The old number is replaced, not added to
-    app.press("ControlOrMeta+a")?;
-    app.type_text(text)?;
-    app.press("Enter")
-}
-
-/// Chooses an item of the More menu, which changes its value, and waits until the menu shows the new one.
-fn cycle_more(app: &mut App, item: &str, value: &str) -> Result {
-    let id = format!("more-{item}");
-    // A choice closes the menu
-    app.click("more-button")?;
-    app.click(&id)?;
-    app.click("more-button")?;
-    // The menu closes with each choice, so it is opened again to see the value
-    app.wait_text(&id, value)?;
-    app.press("Escape")?;
-    app.wait_gone(&id)
-}
-
-fn open(app: &mut App, fixtures: &Fixtures, key: &str, name: &str) -> Result {
-    app.open_and_wait(&fixtures.path(key)?, name, "page-canvas")
 }
 
 const REPORT: &str = "Quarterly report.docx";
@@ -301,26 +200,6 @@ fn moving(session: &mut Session<'_>) {
             app.expect_page(5)
         },
     );
-}
-
-/// Types into the find bar, which it opens, and waits until the count says what is expected.
-fn search(app: &mut App, query: &str, count: &str) -> Result {
-    app.press("ControlOrMeta+f")?;
-    app.wait_for("search-bar")?;
-    // The field may still have the last query
-    app.click("search-input")?;
-    app.press("ControlOrMeta+a")?;
-    app.type_text(query)?;
-    wait_count(app, count)
-}
-
-fn wait_count(app: &mut App, count: &str) -> Result {
-    app.wait_until(&format!("the count \"{count}\""), LIMIT, |app| Ok(app.text_of("search-count")? == count))
-}
-
-/// How many marks are drawn: the one the reader is at, and the others.
-fn marks(app: &mut App) -> Result<(usize, usize)> {
-    Ok((app.count("search-hit-current")?, app.count("search-hit")?))
 }
 
 fn searching(session: &mut Session<'_>) {
@@ -507,30 +386,6 @@ fn zooming(session: &mut Session<'_>) {
 /// The headings of `Style guide.docx` in their order.
 const HEADINGS: [&str; 9] =
     ["Introduction", "Purpose", "Scope", "Limits", "Method", "Results", "Summary", "Discussion", "Appendix"];
-
-/// The texts of the pages in view, one after the other.
-fn text_layer(app: &mut App) -> Result<String> {
-    Ok(app.all_by_id("text-run")?.iter().map(Node::value).collect())
-}
-
-/// Clicks the heading or link that is called `name`.
-fn click_named(app: &mut App, id: &str, name: &str) -> Result {
-    let nodes = app.all_by_id(id)?;
-    let nth = nodes.iter().position(|node| node.label() == name).ok_or_else(|| format!("no {id} {name}"))?;
-    app.click_nth(id, nth)
-}
-
-fn wait_heading(app: &mut App, name: &str) -> Result {
-    app.wait_until(&format!("the heading {name}"), LIMIT, |app| {
-        // The heading of the page being read
-        Ok(app.all_by_id("outline-row")?.iter().any(|row| row.is("selected") && row.label() == name))
-    })
-}
-
-/// Waits for a number of rows in the outline.
-fn wait_rows(app: &mut App, count: usize) -> Result {
-    app.wait_until(&format!("{count} headings"), LIMIT, |app| Ok(app.count("outline-row")? == count))
-}
 
 /// Outline, links and text: what stands in the document.
 fn contents(session: &mut Session<'_>) {

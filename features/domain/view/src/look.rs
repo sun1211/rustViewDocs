@@ -9,9 +9,11 @@ use vd_paged_view::plan::{RenderPlanInput, plan_pages};
 use vd_paged_view::tiles::{needs_tiles, plan_tiles};
 use vd_paged_view::zoom::CSS_PER_PT;
 use vd_viewer_model::fit::{FitMode, fit_reference_page, zoom_for_fit};
-use vd_viewer_model::viewport::{PAGE_BUFFER, anchored_scroll_top, compute_viewport_state, mounted_pages};
+use vd_viewer_model::viewport::{
+    PAGE_BUFFER, anchored_scroll_top, compute_viewport_state, mounted_pages, scroll_target_for,
+};
 
-use crate::View;
+use crate::{Glide, Scroll, View};
 
 /// Space between pages and around them (`$SRC` tokens `PAGE_GAP`).
 pub const PAGE_GAP_CSS: f64 = 16.0;
@@ -65,6 +67,38 @@ impl View {
     }
 
     fn look_once(&mut self) {
+        self.refit();
+        // The pages on screen. One page at a time stays the current one wherever it is scrolled
+        let is_single = self.mode == PageLayoutMode::Single;
+        let state = compute_viewport_state(&self.layout, self.own.screen.top, self.own.screen.height);
+        self.visible = state.visible;
+        if self.own.glide.is_some() && state.current == Some(self.current) {
+            self.own.glide = None;
+        }
+        // The pages a glide passes do not count: each could have another zoom, and a new layout stops the glide
+        if let Some(current) = state.current.filter(|_| !is_single && self.own.glide.is_none()) {
+            self.current = current;
+        }
+    }
+
+    /// Takes in what the UI shows after it has answered the scroll of this number.
+    pub(crate) fn see(&mut self, screen: Screen, scroll: u64) {
+        // Drawn before the last scroll was asked for: only its size counts, or the old place would undo that scroll
+        if scroll != self.scroll.number {
+            let Screen { left, top, .. } = self.own.screen;
+            self.own.screen = Screen { left, top, ..screen };
+            return;
+        }
+        // Whoever scrolls away from where a glide leads has stopped it
+        self.own.glide = self.own.glide.and_then(|glide| {
+            let distance = (glide.to - screen.top).abs();
+            (distance <= glide.nearest).then_some(Glide { nearest: distance, ..glide })
+        });
+        self.own.screen = screen;
+    }
+
+    /// Works out the zoom for the current page and the layout for that zoom.
+    pub(crate) fn refit(&mut self) {
         let Screen { width, height, pixel_ratio, .. } = self.own.screen;
         // 1. The zoom
         let gap = if self.mode == PageLayoutMode::Facing { PAGE_GAP_CSS } else { 0.0 };
@@ -80,15 +114,10 @@ impl View {
             pixel_ratio,
             current: is_single.then_some(self.current),
         };
+        // Compared as a whole, the sizes by their pointer first
         if self.own.inputs.as_ref() != Some(&inputs) {
             self.lay_out(&inputs);
             self.own.inputs = Some(inputs);
-        }
-        // 3. The pages on screen. One page at a time stays the current one wherever it is scrolled
-        let state = compute_viewport_state(&self.layout, self.own.screen.top, height);
-        self.visible = state.visible;
-        if let Some(current) = state.current.filter(|_| !is_single) {
-            self.current = current;
         }
     }
 
@@ -106,20 +135,46 @@ impl View {
         // The same part of the document stays in view when the content grows or shrinks
         let (old, new) = (self.layout.height_css, layout.height_css);
         if old > 0.0 && old.to_bits() != new.to_bits() {
-            self.scroll_to(anchored_scroll_top(self.own.screen.top, old, new), false);
+            let glide = self.own.glide;
+            self.scroll_to(anchored_scroll_top(self.own.screen.top, old, new));
+            self.layout = Arc::new(layout);
+            // Laid out on the way: a wide page has brought a scroll bar, or the window changed. The glide goes on from here
+            if let Some(Glide { offset_pt, .. }) = glide {
+                self.show_place(offset_pt, true);
+            }
+            return;
         }
         self.layout = Arc::new(layout);
     }
 
-    /// Tells the UI to scroll, and goes on as if it had.
-    pub(crate) fn scroll_to(&mut self, top_css: f64, is_smooth: bool) {
-        self.scroll.number += 1;
-        self.scroll.top_css = top_css;
-        self.scroll.is_smooth = is_smooth;
-        // A glide passes the pages on its way, and the UI reports them
-        if !is_smooth {
-            self.own.screen.top = top_css;
+    /// Scrolls to the top of the current page, or to a point below it.
+    pub(crate) fn show_place(&mut self, offset_pt: Option<f64>, is_smooth: bool) {
+        // The page knows points, the scroll position the zoom
+        let offset_css = offset_pt.map(|points| points * self.zoom * CSS_PER_PT);
+        let target = scroll_target_for(&self.layout, self.current, self.own.screen.height, offset_css);
+        // A page without a place cannot be scrolled to
+        let Some(top_css) = target else { return };
+        if is_smooth {
+            self.glide_to(top_css, offset_pt);
+        } else {
+            self.scroll_to(top_css);
         }
+    }
+
+    /// Tells the UI to scroll, and goes on as if it had. A glide is over with it.
+    fn scroll_to(&mut self, top_css: f64) {
+        // Each number is answered once
+        let number = self.scroll.number + 1;
+        self.scroll = Scroll { number, top_css, is_smooth: false };
+        self.own.screen.top = top_css;
+        self.own.glide = None;
+    }
+
+    /// Tells the UI to glide to a place, which it then reports how far it has come to.
+    fn glide_to(&mut self, top_css: f64, offset_pt: Option<f64>) {
+        let number = self.scroll.number + 1;
+        self.scroll = Scroll { number, top_css, is_smooth: true };
+        self.own.glide = Some(Glide { to: top_css, offset_pt, nearest: f64::INFINITY });
     }
 
     /// Device pixels per point at the zoom of now.
