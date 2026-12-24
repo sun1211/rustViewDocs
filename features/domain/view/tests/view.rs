@@ -523,6 +523,16 @@ fn a_glide_goes_on_to_the_new_place_of_its_page_when_the_window_changes() {
 }
 
 #[test]
+fn a_glide_that_has_arrived_does_not_start_again_with_a_new_layout() {
+    let mut app = gliding();
+    app.look(app.view().scroll.top_css);
+    // The window gets lower: the same part stays in view, as after any other scroll
+    let lower = ViewportParams { height: 580.0, ..app.viewport(app.view().scroll.top_css) };
+    app.run(CommandRequest::of::<Viewport>(lower)).unwrap();
+    assert!(!app.view().scroll.is_smooth);
+}
+
+#[test]
 fn scrolling_away_stops_a_glide_but_a_frame_from_before_it_does_not() {
     let mut app = gliding();
     let aimed = app.view();
@@ -549,6 +559,8 @@ fn a_frame_from_before_a_jump_does_not_undo_it() {
     let late = app.viewport(second + 10.0);
     app.go_to(2);
     let aimed = app.view();
+    // At its top in the layout that fits it
+    assert_eq!(aimed.scroll.top_css, aimed.layout.pages[2].rect.y - 16.0);
     app.run(CommandRequest::of::<Viewport>(late)).unwrap();
     let view = app.view();
     assert_eq!((view.current, view.zoom, view.scroll), (2, aimed.zoom, aimed.scroll));
