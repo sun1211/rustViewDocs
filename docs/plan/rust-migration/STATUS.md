@@ -68,7 +68,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P5-09 | Resource harness and early visual check | win | M | P5-07, P0-08 | A16 A17.1 | CLOSED 3dc93af |
 | P5-08 | Full shell: menu bar, shortcuts, modals, drops, full screen, breakpoints | win | L | P5-09, P5-03, P9-01, P4-12 | A7.3 A14 A9.6 B:shell R:widget | CLOSED 2d8ceab |
 | P6-01 | Paged screen (Word): pager, thumbnails, zoom, tiles, layouts, paper, properties | win | M | P5-08, P2-04 | A7.3 A9.3 B:view,render R:ui | CLOSED a67bbe3 |
-| P6-02 | Outline, links, text selection + copy, markup and field codes | win | M | P6-01, P4-13 | A7.3 A9.5 B:outline,links,selection R:ui | IN-PROGRESS |
+| P6-02 | Outline, links, text selection + copy, markup and field codes | win | M | P6-01, P4-13 | A7.3 A9.5 B:outline,links,selection R:ui | CLOSED bc4b3ff |
 | P6-03 | Find bar | win | M | P6-01 | A7.3 B:find R:ui | TODO |
 | P6-04 | PDF, vector and design screens | win | M | P6-02, P6-03, P3-04, P3-07 | A7.3 B:view R:ui | TODO |
 | P6-05 | Sheet screen + grid painter | win | M | P6-03, P2-08 | A7.3 A9.4 B:sheet R:ui | TODO |
