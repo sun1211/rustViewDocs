@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use eframe::egui::vec2;
+use eframe::egui::{Key, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{Queryable, by};
 use vd_contracts::{EngineCapabilities, EngineDocument, KindCapabilities, PageLayoutMode, PaperTheme, ViewSettings};
@@ -287,6 +287,26 @@ fn keys_move_through_the_pages_and_stop_at_both_ends() {
         rest(&mut window);
         assert_eq!(state(&window).current, page, "{key:?}");
     }
+}
+
+#[test]
+fn an_arrow_after_a_click_scrolls_pages_and_is_left_for_the_window_on_slides() {
+    let is_left = |k: TestKernel| {
+        let mut window = window(k);
+        rest(&mut window);
+        // The click gives the list the focus
+        let at = pos2(400.0, 300.0);
+        window.hover_at(at);
+        window.drag_at(at);
+        window.drop_at(at);
+        window.run_steps(2);
+        window.key_down(Key::ArrowDown);
+        window.step();
+        window.ctx.input(|input| input.key_pressed(Key::ArrowDown))
+    };
+    assert!(!is_left(kernel(|| FakePaged::word(9).open())));
+    // The window goes to the next slide with it
+    assert!(is_left(kernel(|| FakeSlides::new(5, &[], &[]).open())));
 }
 
 #[test]

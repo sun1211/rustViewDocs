@@ -55,6 +55,8 @@ pub struct PagedList<'a> {
     pub document: &'a str,
     pub layout: &'a PagedLayout,
     pub request: Option<ScrollRequest>,
+    /// The arrow keys scroll. For slides they are left for the window, which goes to another slide.
+    pub arrows_scroll: bool,
 }
 
 /// A page near the viewport and its place on the screen.
@@ -167,7 +169,7 @@ fn move_smoothly(ui: &Ui, view: Rect, top: Option<f64>) {
 
 /// How far the arrow keys move the pages in this frame. They do so while the list has the focus, which a click on it
 /// gives, as in a browser.
-fn arrow_scroll(ui: &Ui, viewport: &Response) -> Vec2 {
+fn arrow_scroll(ui: &Ui, viewport: &Response, is_on: bool) -> Vec2 {
     if ui.input(|input| input.pointer.any_pressed()) && ui.rect_contains_pointer(viewport.rect) {
         viewport.request_focus();
     }
@@ -177,6 +179,9 @@ fn arrow_scroll(ui: &Ui, viewport: &Response) -> Vec2 {
     // Else `egui` would move the focus to another widget
     let filter = EventFilter { vertical_arrows: true, horizontal_arrows: true, ..EventFilter::default() };
     ui.memory_mut(|memory| memory.set_focus_lock_filter(viewport.id, filter));
+    if !is_on {
+        return Vec2::ZERO;
+    }
     // A key that is held down counts each time it repeats
     let presses = |key: Key| ui.input_mut(|input| input.count_and_consume_key(Modifiers::NONE, key)) as f32;
     let right = presses(Key::ArrowRight) - presses(Key::ArrowLeft);
@@ -199,7 +204,7 @@ pub fn render_paged_list(
     // It can have the focus, but the pages lie above it and get the clicks
     let viewport = ui.interact(outer, id, Sense::focusable_noninteractive());
     announce(ui, &viewport, &test_id, Role::ScrollView, "", true);
-    let by_keys = arrow_scroll(ui, &viewport);
+    let by_keys = arrow_scroll(ui, &viewport, list.arrows_scroll);
     // The scroll area takes this spacing off the place that it moves to
     let spacing = std::mem::take(&mut ui.spacing_mut().item_spacing);
     // Workaround: `egui` knows only the height of the frame before. In a document that has grown it would take the new place

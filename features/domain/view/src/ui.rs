@@ -109,7 +109,9 @@ pub fn render_paged_screen(
     // The id keeps the scroll places of two documents apart
     let document = vm.doc.0.to_string();
     let request = vm.request(f64::from(room_without_bars(ui.available_size(), &vm.layout).y));
-    let list = PagedList { document: &document, layout: &vm.layout, request };
+    // As in `$SRC`, the arrows go from slide to slide
+    let arrows_scroll = vm.noun == PageNoun::Page;
+    let list = PagedList { document: &document, layout: &vm.layout, request, arrows_scroll };
     let shown = render_paged_list(ui, look, &list, &mut |ui, at| page(ui, &vm.slot(at)));
     out.extend(vm.report(&shown, f64::from(ui.pixels_per_point())));
     // Ctrl+wheel or a pinch
