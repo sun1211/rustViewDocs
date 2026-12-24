@@ -452,15 +452,17 @@ fn problems(session: &mut Session<'_>) {
             input: "`Broken.docx`, `Empty.docx`, `Old deck.ppt` and `Notes.txt`.",
             flow: "1) Open the first three in turn. 2) Try the last one again. 3) Open the notes.",
             purpose: "The reader learns what is wrong and what helps.",
-            expected: "The same headline each time; damaged for the first two, the old format and what to do for the third, \
-                       also when tried again. The notes take the message away.",
+            expected: "The same headline each time; for the first two that this is no file of its type, for the third the old \
+                       format and what to do, also when tried again. The notes take the message away.",
         },
         |app, fixtures| {
             let old = "old binary";
+            // Neither holds a document, so the ending is all there is to name
+            let foreign = "This file type can't be opened (docx).";
             // The message of the file before looks the same, so its number is compared
             let number = |app: &mut App| Ok::<_, String>(app.state("documents")?["failure"].as_u64());
             let mut last = None;
-            for (key, says) in [("broken", "damaged"), ("empty", "damaged"), ("legacy", old)] {
+            for (key, says) in [("broken", foreign), ("empty", foreign), ("legacy", old)] {
                 app.open_file(&fixtures.path(key)?)?;
                 app.wait_until(&format!("the failure of {key}"), LIMIT, |app| {
                     Ok(number(app)?.is_some_and(|number| Some(number) != last))
