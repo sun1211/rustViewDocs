@@ -190,7 +190,7 @@ Port from: `apps/desktop/e2e/{long-soak,startup}.mjs`, `lib/visual.mjs` · Targe
 
 ## Phase gate
 
-- [ ] `plan.py cases` of P5-01…P5-09 all ported and passing (32).
+- [x] `plan.py cases` of P5-01…P5-09 all ported and passing (32).
 - [ ] R0, R4, start and size within the hard gates of ARCHITECTURE §16.3.
 - [ ] `walking_skeleton` 20/20 on `mac-primary` (run record in `results/P5-07.md`).
 - [ ] CI on 3 OSes (README Q2).

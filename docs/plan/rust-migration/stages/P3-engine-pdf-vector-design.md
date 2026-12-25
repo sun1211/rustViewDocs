@@ -165,7 +165,7 @@ Port from: `apps/desktop/e2e/{bench-engine,digest-engine,bench-images}.mjs` · T
 
 ## Phase gate
 
-- [ ] `plan.py cases` of P1, P2 and P3 all ported: every `packages/engine-ts/test` case except the 2 that test the
+- [x] `plan.py cases` of P1, P2 and P3 all ported: every `packages/engine-ts/test` case except the 2 that test the
   TypeScript fixture builder.
-- [ ] `cargo xtask oracle` green for every corpus file; engine phases ≤ `$SRC`; `vd-dev` works.
+- [x] `cargo xtask oracle` green for every corpus file; engine phases ≤ `$SRC`; `vd-dev` works.
 - [ ] CI on 3 OSes (README Q2), including `cargo xtask oracle` (the maths source must not depend on the OS).

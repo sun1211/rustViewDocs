@@ -133,7 +133,7 @@ Port from: `apps/desktop/src/main/main.ts` (`watchPower`), `packages/react/src/u
 
 ## Phase gate
 
-- [ ] `plan.py cases` of P7-01…P7-07 all ported; with P6, 173 of the 185 `$SRC` E2E cases are green (12 visual ones
+- [x] `plan.py cases` of P7-01…P7-07 all ported; with P6, 173 of the 185 `$SRC` E2E cases are green (12 visual ones
   left).
-- [ ] `cargo xtask trace` misses no desktop-scope id except `F-DESK-140…151`.
+- [x] `cargo xtask trace` misses no desktop-scope id except `F-DESK-140…151`.
 - [ ] CI on 3 OSes (README Q2).

@@ -171,6 +171,6 @@ Port from: `src/sheet/{cf,shapes,metafile-draw}.ts`, `src/sheet/formula/*` · Ta
 
 ## Phase gate
 
-- [ ] `plan.py cases` of P2-01…P2-08 all ported and passing (261).
-- [ ] `oracle_text`, `oracle_word`, `oracle_slides`, `oracle_sheet` pass for every Office corpus file.
+- [x] `plan.py cases` of P2-01…P2-08 all ported and passing (261).
+- [x] `oracle_text`, `oracle_word`, `oracle_slides`, `oracle_sheet` pass for every Office corpus file.
 - [ ] CI on 3 OSes (README Q2).
