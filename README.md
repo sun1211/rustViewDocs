@@ -14,23 +14,26 @@
 </p>
 
 <p align="center">
-  <a href="#features">Features</a> · <a href="#resource-use">Resource use</a> · <a href="#clone-and-build">Build it</a> · <a href="#test-and-check">Test it</a> · <a href="#status">Status</a>
+  <a href="#features">Features</a> · <a href="#resource-use">Resource use</a> · <a href="#clone-and-build">Build it</a> · <a href="#first-start">First start</a> · <a href="#status">Status</a>
 </p>
 
-ViewDocs opens documents to **read** them. It draws the pages itself: no Office, no browser and no internet connection is
-needed. This branch (`rust_migrate`) rebuilds the Electron desktop app v1.0 as one native Rust program of 35 MB with its fonts.
+ViewDocs is a desktop app that opens documents to **read** them. It draws the pages itself, so it needs no Office and no internet connection. This
+branch rebuilds the earlier Electron version (v1.0) as one native Rust program of 35 MB with its fonts, without a built-in browser.
 
 > [!IMPORTANT]
-> **There is no release yet; you build it yourself.** It is tested on Windows. On macOS it runs, but the **Open file** button,
-> copying, opening links and the menu bar do not work yet: open files [from the command line](#clone-and-build) there.
-> Linux is not tested.
+> **There is no release yet, and it is tested on Windows only.** You build it yourself. On macOS it runs, but the **Open file** button, copying, opening
+> links and the menu bar do not work yet: open files [from the command line](#clone-and-build) there. Linux is not tested.
+
+<p align="center">
+  <img src="docs/images/flow.png" alt="1. Open a file. 2. Read the pages. 3. Find a word. 4. Show the slides." width="900">
+</p>
 
 ## Features
 
 ### Six kinds of documents
 
 <p align="center">
-  <img src="docs/images/kinds.png" alt="The same window with a Word document, an Excel workbook, a PowerPoint presentation, a PDF, a VectorCraft drawing and a FigCraft design" width="900">
+  <img src="docs/images/kinds.png" alt="Six ViewDocs windows: a Word report, an Excel budget with charts, a PowerPoint chart, a PDF field guide, a VectorCraft poster and a FigCraft app design" width="900">
 </p>
 
 | | Kind | File endings |
@@ -47,17 +50,16 @@ Files over 512 MB are refused; over 100 MB the app asks first.
 ### Find and read
 
 <p align="center">
-  <img src="docs/images/search.png" alt="The search over all open documents: the word customer is found in the notes of a slide" width="900">
+  <img src="docs/images/search.png" alt="The search over all open documents: the word volunteers is found in slides, notes, a report and a workbook" width="900">
 </p>
 
-| | What | How |
+| | View | What it does |
 |---|---|---|
-| <img src="docs/images/icons/search.svg" width="20" height="20" alt=""> | **Search** | in one document, or in the text of all open ones, with commands and recent files in the same place |
-| <img src="docs/images/icons/list.svg" width="20" height="20" alt=""> | **Outline and thumbnails** | jump to a heading or a page |
-| <img src="docs/images/icons/layout.svg" width="20" height="20" alt=""> | **Page layout** | continuous, one page or two pages; white, dark or sepia paper |
-| <img src="docs/images/icons/sheet.svg" width="20" height="20" alt=""> | **Sheets** | the value and the formula of a cell; sum, average and count of a selection |
-| <img src="docs/images/icons/play.svg" width="20" height="20" alt=""> | **Slide show** | with transitions, notes and an overview of all slides; sound and video open in the player of the system (Windows) |
-| <img src="docs/images/icons/theme.svg" width="20" height="20" alt=""> | **Light and dark** | one click in the **⋯** menu |
+| <img src="docs/images/icons/search.svg" width="20" height="20" alt=""> | **Search** | In one document, or in the text of all open ones; commands and recent files are in the same place |
+| <img src="docs/images/icons/list.svg" width="20" height="20" alt=""> | **Outline and thumbnails** | Jump to a heading or a page |
+| <img src="docs/images/icons/layout.svg" width="20" height="20" alt=""> | **Page layout** | Continuous, one page or two pages; white, dark or sepia paper |
+| <img src="docs/images/icons/sheet.svg" width="20" height="20" alt=""> | **Sheets** | The value and the formula of a cell; sum, average and count of a selection |
+| <img src="docs/images/icons/play.svg" width="20" height="20" alt=""> | **Slide show** | With transitions, notes and an overview of all slides; sound and video open in the player of the system (Windows) |
 
 <details>
 <summary><b>Keyboard shortcuts</b></summary>
@@ -83,20 +85,22 @@ On a Mac, <kbd>⌘</kbd> works like <kbd>Ctrl</kbd>.
   <img src="docs/images/safety.png" alt="View only, two processes, nothing in a document runs, and links ask first" width="900">
 </p>
 
-The window and the engine that reads documents are separate processes. A broken document can only stop the engine, and the app
-starts it again. The engine gets the bytes of a file, never its path. File names, contents and passwords stay out of the log.
+**Your files are protected:** the app has no way to save or change a document. A separate process reads the files; if a broken one stops it, the app starts it
+again. File names, contents and passwords stay out of the log.
 
-### Light and dark
+### Make it yours
 
 <p align="center">
   <img src="docs/images/themes.png" alt="A Word document with its outline, half in the light look and half in the dark look" width="900">
 </p>
 
+Light and dark look, white, dark or sepia paper, and several documents open at once, each in its own tab.
+
 <details>
 <summary><b>More screenshots</b></summary>
 <br>
 
-Click a picture to enlarge it.
+The real app with made-up sample documents. Click a picture to enlarge it.
 
 <table>
   <tr>
@@ -108,14 +112,14 @@ Click a picture to enlarge it.
     <td width="50%" valign="top"><b>All slides</b><br><a href="docs/images/slide-grid.png"><img src="docs/images/slide-grid.png" alt="The overview of all slides"></a></td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><b>PDF</b><br><a href="docs/images/pdf.png"><img src="docs/images/pdf.png" alt="A PDF with thumbnails"></a></td>
-    <td width="50%"></td>
+    <td width="50%" valign="top"><b>PDF</b><br><a href="docs/images/pdf.png"><img src="docs/images/pdf.png" alt="A PDF with two pages side by side"></a></td>
+    <td width="50%" valign="top"><b>Design</b><br><a href="docs/images/design.png"><img src="docs/images/design.png" alt="A FigCraft design with three phone screens"></a></td>
   </tr>
 </table>
 
 </details>
 
-<sub>The windows are the real Rust app on macOS with the test documents of this repository.</sub>
+<sub>The four steps are drawings; the windows are the real Rust app, run on Linux for these pictures, with made-up sample documents.</sub>
 
 ## Resource use
 
@@ -164,75 +168,7 @@ cargo xtask bench --quick   # a first look, about 1.5 minutes after the build
 cargo xtask bench           # the full measurement, 10 to 20 minutes
 ```
 
-It prints each number at once and writes all of them to `target/bench/report.md`, with the system and the commit.
-
-<details>
-<summary><b>How to measure well, and what the numbers mean</b></summary>
-<br>
-
-`--quick` makes one short run of each measurement, without the long memory test: not for a decision. `--strict` makes the command
-fail when a number is over its limit.
-
-### Before you measure
-
-What goes wrong most often is the PC, not the app:
-
-1. **Keep the screen unlocked.** A locked PC draws no windows, and the long memory test fails with `timeout: a frame`.
-2. **Plug the laptop in** and close heavy programs. A processor that slows down makes every number worse.
-3. **Do not build or test** at the same time.
-4. **Do not compare numbers of different days.** Measure the old and the new version one after the other. On the PC this
-   was written on, the CPU use of the same program at rest was measured between 0.15 % and 0.8 %.
-
-### What is measured
-
-**Engine:** the time in milliseconds of each step from the file to the first page, for five documents in
-[`fixtures/perf/engine`](fixtures/perf/engine). Each number is the median of 5 runs (3 with `--quick`).
-
-| Step | Meaning |
-|---|---|
-| `boot` | read the fonts, and make them known to the engine |
-| `open` | read the file, find out what it is, lay out all pages |
-| `sizes` | the size of every page |
-| `render`, `render2` | draw the first and the second page for a sharp screen at 150 % zoom |
-| `content` | the text and links of the first page, for selecting and clicking |
-| `thumb` | the small picture in the sidebar |
-| `geometry`, `window` | Excel only: rows and columns, then the cells of one screen |
-
-`SLOWER` means slower than v1.0. The numbers of v1.0 are in `fixtures/perf/win-ref.json` (Windows) and
-`mac-primary.json` (macOS). They belong to **one certain PC**: on another one, compare two versions of the app instead.
-
-**App:** the real program and its engine process together.
-
-| Line | Meaning | Limit |
-|---|---|---:|
-| start to the home screen, and closed again | a whole start and end, median of at least 10 | 0.42 s |
-| R0 home, idle: memory / CPU | the home screen, 15 s after the start | 131 MB / 0.07 % |
-| R1 one document, idle: memory / CPU | a Word file of 4 pages is open | 234 MB / 0.07 % |
-| R2 reading, two documents: memory | two documents are open and read | 346 MB |
-| R3 load, four documents: memory | four documents are open at once | 964 MB |
-| R4 all closed, minus R0: memory | what is left after 18 documents were read and closed; high means a leak | 60 MB |
-| size on disk | the program and its fonts | 262.9 MB |
-
-- `OVER` means over the limit, which is what v1.0 needed on a Mac.
-- **CPU** is the share of one core while nobody touches the app: 30 s long, 10 s with `--quick`. It is a small number, so
-  it varies a lot; look at the lowest and the highest run too.
-- **Memory** on Windows is the private part, which the Task Manager shows as "Memory". The "working set" of other tools
-  also counts what Windows shares between programs, and is about 100 MB more.
-- Near a limit the full measurement adds 7 runs by itself, which is why its time varies.
-
-### Only a part of it
-
-```sh
-cargo xtask perf --engine --repeat 9           # only the engine; fails when a step is slower than v1.0
-cargo xtask resource start size                # only these: start, idle-home, idle-doc, closed, size
-cargo xtask resource idle-doc --runs 5 --idle 60
-cargo xtask perf --app                         # only the app: opening, scrolling, zooming in a real window
-cargo xtask soak --minutes 120                 # two hours of use: does memory keep growing? Leave the computer alone
-cargo run --release -p vd-dev -- bench <folder>   # your own documents
-cargo run --release -p vd-dev -- digest <folder>  # one hash per document: the same before and after a change = same output
-```
-
-</details>
+The results are in `target/bench/report.md`. Before you compare numbers, read [how to measure well](docs/measuring.md).
 
 ## Requirements
 
@@ -250,73 +186,58 @@ The first build downloads its libraries, so it needs an internet connection and 
 ```sh
 git clone -b rust_migrate https://github.com/sun1211/viewdocs.git
 cd viewdocs
-cargo run --release -p viewdocs                           # the home screen
-cargo run --release -p viewdocs -- "/path/to/report.docx" # opens a file
+cargo build --release -p viewdocs
+./target/release/viewdocs
 ```
 
-The first build takes several minutes, later ones seconds. The program is then `target/release/viewdocs`.
+There is no installer yet; the program runs from the build folder. The first build takes several minutes. On Windows the program is
+`.\target\release\viewdocs.exe`.
 
-**Your settings:** a release build uses your real `ViewDocs` data folder, the same one as v1.0. To try things out without touching
-it, leave out `--release` and choose another folder; only such a build looks at this variable.
+| Other ways to start | Command |
+|---|---|
+| Open a file | `./target/release/viewdocs /path/to/report.docx` |
+| Try it without touching your ViewDocs settings | `cargo run -p viewdocs` |
 
-```sh
-VIEWDOCS_DATA_DIR=/tmp/viewdocs-try cargo run -p viewdocs                        # macOS
-```
-
-```powershell
-$env:VIEWDOCS_DATA_DIR = "$env:TEMP\viewdocs-try"; cargo run -p viewdocs         # Windows
-```
+The second one is a debug build: slower, and with its own settings folder, `ViewDocs-dev`.
 
 ## Test and check
 
-```sh
-cargo xtask ci       # format, lint, rules, all code tests, release check. Must pass before every commit
-cargo xtask e2e      # the real app in a real window
-cargo xtask visual   # pictures of the app beside those of v1.0: target/visual/sheet.html
-```
-
-`ci` needs [`cargo-nextest`](https://nexte.st): `cargo install cargo-nextest --locked`.
-
-**Leave mouse, keyboard and screen lock alone while window tests run.** They write
-[`E2E-REPORT.md`](apps/viewdocs/tests/e2e/E2E-REPORT.md); after a partial run, restore that file instead of committing it.
-
-<details>
-<summary><b>Run only some window tests</b></summary>
-<br>
-
-The same option may come more than once:
+The two you need most:
 
 ```sh
-cargo xtask e2e --spec 07-keyboard              # one group
-cargo xtask e2e --grep "F-DESK-112" --repeat 3  # one test, three times
-cargo xtask e2e --scale 1.5                     # at another screen scale
+cargo xtask ci                         # format, lint, rules and all code tests; must pass before every commit
+cargo xtask e2e --spec 07-keyboard     # one group of window tests, drives the real app
 ```
 
-</details>
+`ci` needs [`cargo-nextest`](https://nexte.st): `cargo install cargo-nextest --locked`. **Leave mouse, keyboard and screen lock alone while window tests run.**
 
 <details>
-<summary><b>All commands</b></summary>
+<summary><b>All test, benchmark and check commands</b></summary>
 <br>
 
-`cargo xtask <command>`:
-
-| Command | What it does |
+| What | Command |
 |---|---|
-| `bench` | speed and resource use in one report |
-| `perf --engine` | the engine steps beside v1.0 |
-| `resource` | start time, memory, CPU, size |
-| `ci` | everything a commit must pass |
-| `e2e` | window tests |
-| `visual` | pictures beside v1.0 |
-| `soak --minutes <n>` | hours of use, with the memory of every minute in `target/soak/samples.tsv` |
-| `dist --dir` | the folder that would be installed: `target/dist` (Windows). **Do not start that `viewdocs.exe` to try things: it uses your real settings** |
-| `dist` | the installer; needs `cargo install cargo-packager --version 0.11.8 --locked`. A virus protection of a company may block the tool behind it (NSIS) |
-| `oracle` | the engine's output for the example documents beside v1.0 |
-| `fuzz` | random damaged files, `--time <seconds>`; needs `cargo-fuzz` |
-| `layers`, `comments`, `ui-rule`, `i18n`, `assets` | single rules of `ci` |
-| `trace` | which v1.0 features have a test |
-| `design` | pictures of the controls beside the design file |
-| `clean` | deletes **all of** `target/`, including reports and checkouts in it |
+| All window tests | `cargo xtask e2e` |
+| One window test, several times | `cargo xtask e2e --grep "F-DESK-112" --repeat 3` |
+| Window tests at another screen scale | `cargo xtask e2e --scale 1.5` |
+| Pictures of the app beside those of v1.0, in `target/visual/sheet.html` | `cargo xtask visual` |
+| Pictures of the controls beside the design file | `cargo xtask design` |
+| The engine's output for the example documents beside v1.0 | `cargo xtask oracle` |
+| Which v1.0 features have a test | `cargo xtask trace` |
+| Single rules of `ci` | `cargo xtask layers`, `comments`, `ui-rule`, `i18n` or `assets` |
+| Random damaged files (needs `cargo-fuzz`) | `cargo xtask fuzz --time <seconds>` |
+| Speed and resource use in one report | `cargo xtask bench` |
+| The engine steps beside v1.0 | `cargo xtask perf --engine` |
+| Start time, memory, CPU and size | `cargo xtask resource` |
+| Hours of use: does memory keep growing? | `cargo xtask soak --minutes 120` |
+| The folder that would be installed, in `target/dist` (Windows) ¹ | `cargo xtask dist --dir` |
+| The installer ² | `cargo xtask dist` |
+| Delete **all of** `target/`, with its reports | `cargo xtask clean` |
+
+¹ Do not start that `viewdocs.exe` to try things: it uses your real settings.<br>
+² Needs `cargo install cargo-packager --version 0.11.8 --locked`. A company's virus protection may block the tool behind it (NSIS).
+
+The results of the window tests are in [`E2E-REPORT.md`](apps/viewdocs/tests/e2e/E2E-REPORT.md). After a partial run, restore that file instead of committing it.
 
 </details>
 
@@ -336,39 +257,47 @@ cargo xtask e2e --scale 1.5                     # at another screen scale
 
 </details>
 
+## First start
+
+1. The home screen opens. Choose **Open file**, or drop files on the window. On a Mac, give the file on the command line; dropping has not been tried there.
+2. Each file opens in its own tab. Press <kbd>Ctrl</kbd> <kbd>K</kbd> to search commands, documents and text.
+3. Change the look, the page layout and the paper in the **⋯** menu.
+
+A release build keeps its settings in `%APPDATA%\ViewDocs` on Windows and `~/Library/Application Support/ViewDocs` on macOS, the same folder the Electron
+version uses. A debug build uses `ViewDocs-dev` beside it; set `VIEWDOCS_DATA_DIR` to give a debug build another one.
+
 ## Where things are
 
 | Folder | What it holds |
 |---|---|
-| `apps/viewdocs` | the Rust app and its window tests |
-| `engine/` | reads and draws documents: `office`, `pdf`, `vector`, `design` |
-| `features/` | one folder for each thing the user can do: find, outline, sheet, slide show … |
+| `apps/viewdocs` | The Rust app and its window tests |
+| `engine/` | Reads and draws documents: `office`, `pdf`, `vector`, `design` |
+| `features/` | One folder for each thing the user can do: find, outline, sheet, slide show … |
 | `crates/` | `kernel` (commands, state), `shell` and `ui-kit` (window, controls), `platform` (files, clipboard, system) |
-| `libs/` | rules without a window or a system: formats, page layout, search |
-| `tools/vd-dev` | reads a document on the command line: `info`, `text`, `png`, `sheet`, `find`, `bench`, `digest` |
-| `xtask/` | the project's own check and measuring commands |
-| `fixtures/` | example documents, results of v1.0, limits |
-| `apps/desktop`, `packages` | the Electron version that this one replaces |
-| `apps/mobile`, `apps/vscode` | [the mobile app](apps/mobile/README.md) and [the VS Code extension](apps/vscode/README.md), both in TypeScript |
-| `docs/plan/rust-migration` | [the plan](docs/plan/rust-migration/README.md), [the design](docs/plan/rust-migration/ARCHITECTURE.md) and the record of each step |
+| `libs/` | Rules without a window or a system: formats, page layout, search |
+| `tools/vd-dev` | Reads a document on the command line: `info`, `text`, `png`, `sheet`, `find`, `bench`, `digest` |
+| `xtask/` | The project's own check and measuring commands |
+| `fixtures/` | Example documents, results of v1.0, limits |
+| `apps/desktop`, `packages` | The Electron version that this one replaces |
+| `apps/mobile`, `apps/vscode` | [The mobile app](apps/mobile/README.md) and [the VS Code extension](apps/vscode/README.md), both in TypeScript |
+| `docs/plan/rust-migration` | [The plan](docs/plan/rust-migration/README.md), [the design](docs/plan/rust-migration/ARCHITECTURE.md) and the record of each step |
 
 The guide to the TypeScript apps is [`docs/README.md`](docs/README.md). Contributing: [`CLAUDE.md`](CLAUDE.md) has the rules,
 [`WORKFLOW.md`](docs/plan/rust-migration/WORKFLOW.md) the steps.
 
 ## Status
 
-**The Windows app works, but is not released.** It has been tested on one Windows 11 PC.
+**The Windows app works, but is not released**, and has been tested on one Windows 11 PC.
 
-- **Tested on Windows:** 2,077 automatic tests pass. So do the 211 cases that drive the real app; the comparison of the look with v1.0
-  is separate: 38 states differ by more than its limit, and the owner has approved them.
-- **Same output as v1.0:** 1,458 example files are read and drawn within the agreed tolerance.
-- **On macOS:** it builds, starts, and opens and draws all six kinds. Missing: the file dialog, copying, opening links, sound and
-  video, the menu bar, the look of the system, and one window for all files. The full tests have not been run there.
-- **Not tested yet:** Linux, and screen readers with a person.
-- **Not there yet:** an installer, a signed download and opening files from Finder.
+- **Tested:** 2,077 automatic tests pass, and so do all 211 cases that drive the real app. 1,458 example files are read and drawn like in v1.0, within the
+  agreed tolerance. 38 states of the window look different from v1.0 by more than the limit; the owner has approved them.
+- **Not tested yet:** Linux, the full tests on macOS, and screen readers with a person.
+- **Known problems:** the app uses more CPU while idle than our limit, and keeps 23.5 MB more memory after two hours of use.
 - **Languages:** English only.
+- **Not there yet:** an installer and a signed download. On macOS also the file dialog, copying, opening links, sound and video, the menu bar, the look of
+  the system, one window for all files, and opening files from Finder.
 
-Every step: [`STATUS.md`](docs/plan/rust-migration/STATUS.md).
+Details: [status of every step](docs/plan/rust-migration/STATUS.md).
 
 ## License
 
