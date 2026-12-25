@@ -2,7 +2,7 @@
 // Ported: $SRC apps/desktop/scripts/package.mjs
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use vd_contracts::DocumentKind;
@@ -64,10 +64,22 @@ SectionEnd
     )
 }
 
+/// What lies beside the program, and where: the fonts for documents with their licences. The app has no others.
+#[must_use]
+pub fn files(root: &Path) -> Vec<(PathBuf, String)> {
+    let fonts = root.join("assets").join("fonts");
+    // Those of the window are inside the program, and only their licence is needed
+    let kept = [("files", "fonts/files"), ("licenses", "fonts/licenses"), ("manifest.json", "fonts/manifest.json")];
+    let inter = (fonts.join("inter").join("LICENSE.txt"), "fonts/licenses/Inter-OFL.txt".to_owned());
+    kept.into_iter().map(|(from, to)| (fonts.join(from), to.to_owned())).chain([inter]).collect()
+}
+
 /// The settings for `cargo packager`: a Windows installer for one user, who chooses the folder, as in v1.0.
 #[must_use]
 pub fn config(root: &Path, binaries: &Path, out: &Path, licences: &Path, version: &str) -> Value {
     let icon = root.join("assets/icons/app.ico");
+    let mut resources = vec![json!({ "src": licences, "target": "THIRD-PARTY-LICENSES.txt" })];
+    resources.extend(files(root).into_iter().map(|(from, to)| json!({ "src": from, "target": to })));
     json!({
         // Names as in v1.0, so that Windows takes it for the same app
         // Without a name the packer looks for a package beside this file, and fails
@@ -78,10 +90,10 @@ pub fn config(root: &Path, binaries: &Path, out: &Path, licences: &Path, version
         "publisher": "ViewDocs",
         "description": "Read-only viewer for documents",
         "homepage": "https://github.com/sun1211/viewdocs",
-        // What goes in: the program and the licences of what it is made of
+        // What goes in: the program, its fonts, and the licences of what it is made of
         "binariesDir": binaries,
         "binaries": [{ "path": "viewdocs", "main": true }],
-        "resources": [{ "src": licences, "target": "THIRD-PARTY-LICENSES.txt" }],
+        "resources": resources,
         // One installer, with the file types that a double click opens
         "outDir": out,
         "formats": ["nsis"],
@@ -106,11 +118,11 @@ pub fn build_flags(home: &str, root: &Path) -> String {
     format!("build.rustflags=[{}]", flags.join(", "))
 }
 
-/// Whether the program names the home folder, written with either kind of slash.
+/// Whether the program names a folder of this computer, written with either kind of slash.
 #[must_use]
-pub fn names_home(program: &[u8], home: &str) -> bool {
-    let forms = [home.replace('/', "\\"), home.replace('\\', "/")];
-    // Nothing is found where there is no home folder
+pub fn names_folder(program: &[u8], folder: &str) -> bool {
+    let forms = [folder.replace('/', "\\"), folder.replace('\\', "/")];
+    // An empty name would be found everywhere
     forms.iter().any(|form| !form.is_empty() && program.windows(form.len()).any(|part| part == form.as_bytes()))
 }
 
@@ -193,6 +205,18 @@ mod tests {
     }
 
     #[test]
+    fn the_fonts_for_documents_go_with_the_program() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let all = files(root);
+        assert!(all.iter().all(|(from, _)| from.exists()), "{all:?}");
+        // Where the app looks for them
+        assert!(all.iter().any(|(_, to)| to == "fonts/manifest.json") && all.iter().any(|(_, to)| to == "fonts/files"));
+        // And into the installer
+        let config = config(root, root, root, root, "2.0.0");
+        assert_eq!(config["resources"].as_array().unwrap().len(), all.len() + 1);
+    }
+
+    #[test]
     fn the_installer_is_for_one_user_and_has_the_names_of_v1_0() {
         let here = Path::new("here");
         let config = config(here, here, here, here, "2.0.0");
@@ -209,14 +233,14 @@ mod tests {
     }
 
     #[test]
-    fn a_program_that_names_the_home_folder_is_found() {
+    fn a_program_that_names_a_folder_of_this_computer_is_found() {
         let home = r"C:\Users\Someone";
         // Both slashes, anywhere in it
-        assert!(names_home(br"xx C:\Users\Someone\.cargo\x.rs", home));
-        assert!(names_home(b"xx C:/Users/Someone/.cargo", home));
-        assert!(!names_home(br"home\.cargo\x.rs", home));
+        assert!(names_folder(br"xx C:\Users\Someone\.cargo\x.rs", home));
+        assert!(names_folder(b"xx C:/Users/Someone/.cargo", home));
+        assert!(!names_folder(br"home\.cargo\x.rs", home));
         // Without a home folder there is nothing to look for
-        assert!(!names_home(b"xx", ""));
+        assert!(!names_folder(b"xx", ""));
         // The project comes last, so it wins when it lies in the home folder
         let flags = build_flags(home, Path::new(r"C:\Users\Someone\viewdocs"));
         assert!(flags.find("=home'") < flags.find("=viewdocs'"), "{flags}");

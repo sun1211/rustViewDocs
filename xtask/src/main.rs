@@ -418,9 +418,12 @@ fn run_dist() -> Result<(), String> {
     };
     // The app to ship has none of the test features
     let home = std::env::var("USERPROFILE").map_err(|_| "no home folder")?;
-    let program = built(&["--config", &dist::build_flags(&home, &root())])?;
-    if dist::names_home(&std::fs::read(&program).map_err(|error| error.to_string())?, &home) {
-        return Err("the program names the home folder of this computer".to_owned());
+    // The second setting tells the app that it has no source folder
+    let flags = dist::build_flags(&home, &root());
+    let program = built(&["--config", &flags, "--config", "env.VIEWDOCS_DIST='1'"])?;
+    let bytes = std::fs::read(&program).map_err(|error| error.to_string())?;
+    if [&*home, &*root().to_string_lossy()].iter().any(|folder| dist::names_folder(&bytes, folder)) {
+        return Err("the program names a folder of this computer".to_owned());
     }
     let out = new_folder("dist")?;
     // The licences of all that is in it
@@ -428,8 +431,12 @@ fn run_dist() -> Result<(), String> {
     let metadata = serde_json::from_str(&cargo_output(&platform)?).map_err(|error| error.to_string())?;
     let licences = out.join("THIRD-PARTY-LICENSES.txt");
     write(&licences, &dist::licences(&metadata, licence_files)?)?;
+    // What the installer would put on the disk
     if is_folder {
-        std::fs::copy(&program, out.join("viewdocs.exe")).map_err(|error| error.to_string())?;
+        copy(&program, &out.join("viewdocs.exe"))?;
+        for (from, to) in dist::files(&root()) {
+            copy(&from, &out.join(to))?;
+        }
         println!("dist: {}", out.display());
         return Ok(());
     }
@@ -440,6 +447,17 @@ fn run_dist() -> Result<(), String> {
     write(&file, &config.to_string())?;
     cargo(&["packager", "--config", &file.to_string_lossy()])
         .map_err(|error| format!("{error}. Is it there? cargo install cargo-packager --locked"))
+}
+
+/// A file, or a folder with the files in it, to a place that need not be there yet.
+fn copy(from: &Path, to: &Path) -> Result<(), String> {
+    if from.is_dir() {
+        let entries = std::fs::read_dir(from).map_err(|error| error.to_string())?;
+        return entries.flatten().try_for_each(|entry| copy(&entry.path(), &to.join(entry.file_name())));
+    }
+    // The first file of a folder makes it
+    std::fs::create_dir_all(to.parent().unwrap_or(to)).map_err(|error| error.to_string())?;
+    std::fs::copy(from, to).map(drop).map_err(|error| format!("{}: {error}", from.display()))
 }
 
 fn write(file: &Path, text: &str) -> Result<(), String> {

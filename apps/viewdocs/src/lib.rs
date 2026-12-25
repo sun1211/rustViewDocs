@@ -21,10 +21,17 @@ use vd_shell::Graphics;
 /// Closes the window after the first frame, for tests of the installed app.
 const SMOKE_EXIT_ARG: &str = "--smoke-exit";
 
+/// The fonts of the source folder. A build to ship (`cargo xtask dist` says so) does not know the computer it was made on.
+const SOURCE_FONTS: Option<&str> = match option_env!("VIEWDOCS_DIST") {
+    Some(_) => None,
+    None => Some(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/fonts")),
+};
+
 /// The fonts beside the program, or those of the source folder while there are none (`cargo run`).
 fn font_pack_dir(executable: &Path) -> PathBuf {
-    let installed = executable.parent().map(|dir| dir.join("fonts")).filter(|dir| dir.is_dir());
-    installed.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts"))
+    let installed = executable.parent().unwrap_or(executable).join("fonts");
+    // Without a source folder the place is still named, and the engine says that the fonts are missing
+    SOURCE_FONTS.filter(|_| !installed.is_dir()).map_or(installed, PathBuf::from)
 }
 
 /// The services of this OS. `data_override` stands for `VIEWDOCS_DATA_DIR`, which a release build ignores.
@@ -104,6 +111,18 @@ pub fn run(args: Vec<String>) -> Result<(), Error> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fonts_beside_the_program_come_before_those_of_the_source_folder() {
+        let folder = std::env::temp_dir().join(format!("viewdocs-fonts-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        // As after `cargo run`: only the source folder has some
+        assert!(font_pack_dir(&folder.join("viewdocs")).join("manifest.json").is_file());
+        // As the installer leaves it
+        std::fs::create_dir_all(folder.join("fonts")).unwrap();
+        assert_eq!(font_pack_dir(&folder.join("viewdocs")), folder.join("fonts"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     /// Which choices were tried, and how it ended, when only `works` opens a window and the app then ends with `end`.
     fn tried(works: &str, end: Result<(), Error>) -> (Vec<&'static str>, Result<(), String>) {
