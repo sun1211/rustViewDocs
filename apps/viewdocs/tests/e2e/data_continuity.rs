@@ -137,6 +137,8 @@ fn continuity(session: &mut Session<'_>) -> Result {
             let changed = v2(app, &data, fixtures, true)?;
             check(changed["menu"] != seen["menu"], "nothing has changed")?;
             let after = saved(&data)?;
+            // For the record; the rest of the file names folders of this computer
+            println!("       v1.0 left        {}\n       this version left {}", before["view"], after["view"]);
             check_eq(&after["later"], &json!({ "kept": true }), "what this version does not know")?;
             // And v1.0 goes on with it
             let again = v1(&data, "look", fixtures, &[])?;
