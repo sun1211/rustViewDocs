@@ -95,7 +95,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P10-01 | Performance budgets vs `$SRC` benches | mac, win, linux | M | P9-05 | A16 | TODO |
 | P10-02 | Soak and long soak | mac | M | P8-05 | A16 | TODO |
 | P10-03 | Fuzz every reader | any | M | P3-08 | A12 | CLOSED 4b0398e |
-| P10-04 | Security and privacy review | any | L | P9-05 | A12 | TODO |
+| P10-04 | Security and privacy review | any | L | P9-05 | A12 | GAP every check passes; it depends on P9-05, which waits for the owner |
 | P10-05 | Installers, signing, notarization, file associations | mac, win, linux | M | P9-05, P8-05 | A13 A18 A19 | GAP the company's virus protection blocks the tool that makes the installer; signing keys and other systems: the owner |
 | P10-06 | Data continuity with a real v1.0 on 3 OSes | mac, win, linux | L | P10-05 | A13 | TODO |
 | P10-07 | Release candidate, merge, tag v2.0.0 | owner | L | P10-01, P10-02, P10-03, P10-04, P10-06 | — | TODO |
