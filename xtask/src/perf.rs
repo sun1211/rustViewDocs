@@ -1,11 +1,20 @@
 //! The time of each engine phase beside that of v1.0 on the same machine (`$SRC` `bench-engine.mjs`).
 
+use std::path::Path;
+
 use serde_json::Value;
 
 /// The documents, written by the generators of v1.0.
 pub const DOCUMENTS: &str = "fixtures/perf/engine";
-/// What v1.0 needed for them on this kind of system.
-pub const BASELINE: &str = if cfg!(windows) { "fixtures/perf/win-ref.json" } else { "fixtures/perf/mac-primary.json" };
+/// What v1.0 needed for them on this kind of system. Linux has no numbers yet (P10-01), and those of another computer
+/// would prove nothing.
+pub const BASELINE: &str = if cfg!(windows) {
+    "fixtures/perf/win-ref.json"
+} else if cfg!(target_os = "linux") {
+    "fixtures/perf/linux-ref.json"
+} else {
+    "fixtures/perf/mac-primary.json"
+};
 /// The group of `BASELINE` with the engine phases.
 pub const ENGINE: &str = "engine (median of 5)";
 /// The group with the times of the whole app.
@@ -35,6 +44,21 @@ impl Phase {
         let verdict = if self.is_slower() { "  SLOWER" } else { "" };
         format!("{:<32} {:>9.3} ms   v1.0 {theirs:>7} ms{verdict}", self.name, self.ours)
     }
+}
+
+/// The numbers of v1.0 for this system; `None` when it was never measured here.
+///
+/// # Errors
+///
+/// A file that is there and cannot be read.
+pub fn baseline(root: &Path) -> Result<Option<Value>, String> {
+    let file = root.join(BASELINE);
+    // Not measured is not the same as broken
+    if !file.exists() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&file).map_err(|error| format!("{BASELINE}: {error}"))?;
+    serde_json::from_str(&text).map(Some).map_err(|error| format!("{BASELINE}: {error}"))
 }
 
 /// The lines of `vd-dev bench` or of the end-to-end client, each beside the same phase in that group of `baseline`.

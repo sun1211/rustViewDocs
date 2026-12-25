@@ -18,10 +18,19 @@ jobs:
         with:
           # `xtask trace` reads the pinned v1.0 commit, so the history is needed
           fetch-depth: 0
-      # winit, wgpu and AccessKit need these headers on Linux
+      # winit, wgpu and AccessKit need the headers on Linux; the tests open real windows, which need a screen, a window
+      # manager, a graphics driver in software and a message bus
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev
+        run: >-
+          sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libx11-dev
+          xvfb openbox mesa-vulkan-drivers libgl1-mesa-dri libxkbcommon-x11-0 dbus
+      # One test runs in a user namespace with a watch limit of its own, which Ubuntu allows nobody by default
+      - if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # rust-toolchain.toml selects the pinned toolchain
       - run: rustup show
       - uses: taiki-e/install-action@nextest
-      - run: cargo xtask ci
+      - if: runner.os != 'Linux'
+        run: cargo xtask ci
+      - if: runner.os == 'Linux'
+        run: xvfb-run -s "-screen 0 1920x1200x24" sh -c 'openbox & exec cargo xtask ci'

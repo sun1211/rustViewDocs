@@ -42,3 +42,19 @@ fn bench_reports_each_number_beside_its_limit() {
     // What `--strict` fails on
     assert_eq!(over(&phases, &measured), ["a: render", "R0 home, idle: memory"]);
 }
+
+#[test]
+fn a_system_that_v1_was_never_measured_on_has_no_baseline_and_a_broken_one_is_an_error() {
+    let root = std::env::temp_dir().join(format!("vd-baseline-{}", std::process::id()));
+    let file = root.join(xtask::perf::BASELINE);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    // Not measured
+    assert_eq!(xtask::perf::baseline(&root), Ok(None));
+    // Measured
+    std::fs::write(&file, r#"{"a": 1}"#).unwrap();
+    assert_eq!(xtask::perf::baseline(&root).unwrap().unwrap()["a"], 1);
+    // Broken: it must not count as "not measured"
+    std::fs::write(&file, "{").unwrap();
+    assert!(xtask::perf::baseline(&root).is_err());
+    std::fs::remove_dir_all(root).ok();
+}

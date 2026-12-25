@@ -278,10 +278,13 @@ fn engine_phases(runs: usize) -> Result<Vec<perf::Phase>, String> {
 
 /// Each number printed beside what v1.0 needed for the same documents.
 fn beside(printed: &str, group: &str) -> Result<Vec<perf::Phase>, String> {
-    let baseline = std::fs::read_to_string(root().join(perf::BASELINE)).map_err(|error| error.to_string())?;
-    let baseline = serde_json::from_str(&baseline).map_err(|error| error.to_string())?;
+    let baseline = perf::baseline(&root())?;
+    // Said out loud: without numbers of v1.0 no phase can be slower
+    if baseline.is_none() {
+        println!("perf: v1.0 was never measured on this system ({} is missing)", perf::BASELINE);
+    }
     // The group says which of its measurements
-    let phases = perf::compare(printed, &baseline, group)?;
+    let phases = perf::compare(printed, &baseline.unwrap_or_default(), group)?;
     // All of them, then how many are the news
     phases.iter().for_each(|phase| println!("{}", phase.line()));
     let slower = phases.iter().filter(|phase| phase.is_slower()).count();
@@ -333,6 +336,13 @@ fn run_perf() -> Result<(), String> {
         _ => None,
     };
     let runs = runs.ok_or(USAGE)?;
+    // A gate that compares with nothing would pass always
+    if perf::baseline(&root())?.is_none() {
+        return Err(format!(
+            "no numbers of v1.0 for this system: {} is missing, see fixtures/perf/README.md",
+            perf::BASELINE
+        ));
+    }
     let mut phases = Vec::new();
     // One after the other: they would slow each other down
     if only != Some("--app") {

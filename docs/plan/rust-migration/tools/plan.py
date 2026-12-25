@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic helper of the Rust migration plan (WORKFLOW.md). One small output per need.
 
-  plan.py next                    steps that may start now (dependencies CLOSED), one line each
+  plan.py next                    steps that may start now (dependencies CLOSED), one line each; those this system can run first
   plan.py brief <step>            everything one step needs: design sections, card, $REF path, tests to port, handoffs
   plan.py cases <step> [--titles] the $SRC tests the step must port, with real counts
   plan.py start <step>            status IN-PROGRESS and an empty record results/<step>.md (WORKFLOW S4)
@@ -180,11 +180,23 @@ def cases(sid, titles=False):
 
 # ── commands ───────────────────────────────────────────────────────────────────────────────────────
 
+# The names the board uses for the systems of Python
+SYSTEM = {"darwin": "mac", "win32": "win", "linux": "linux"}.get(sys.platform, sys.platform)
+
+
+def runs_here(on):
+    """Whether this system is one of `Runs on`: `any`, `desktop` (each of the three), or a list of names"""
+    return bool({"any", "desktop", SYSTEM} & set(re.split(r",\s*", on)))
+
+
 def cmd_next():
     board = steps()
-    for sid, s in board.items():
-        if s["status"] == "TODO" and all(board[d]["status"].startswith("CLOSED") for d in s["deps"]):
-            print(f"{sid} · {s['on']} · {s['risk']} · {s['title']}")
+    ready = [(sid, s) for sid, s in board.items()
+             if s["status"] == "TODO" and all(board[d]["status"].startswith("CLOSED") for d in s["deps"])]
+    # What this system can do comes first; the rest is still listed, or it would be forgotten
+    for sid, s in sorted(ready, key=lambda step: not runs_here(step[1]["on"])):
+        note = "" if runs_here(s["on"]) else f" · not on this system ({SYSTEM})"
+        print(f"{sid} · {s['on']} · {s['risk']} · {s['title']}{note}")
 
 
 def brief(sid):
@@ -304,6 +316,9 @@ def cmd_check():
                 err(f"{sid}: Reads token {token} does not resolve")
         if s["status"].split()[0] not in STATES:
             err(f"{sid}: bad status {s['status']}")
+        # A misspelt system would never come up in `next`
+        if not set(re.split(r",\s*", s["on"])) <= {"any", "desktop", "mac", "win", "linux", "owner"}:
+            err(f"{sid}: bad Runs on {s['on']}")
     # 3. Tests: every $SRC test file is listed, and every case has exactly one existing owner
     tm, listed = test_map(), unit_cases()
     folders = [f"packages/{p}/test" for p in ("core", "engine-ts", "node", "protocol", "react", "ui-dom")] + ["apps/desktop/test"]

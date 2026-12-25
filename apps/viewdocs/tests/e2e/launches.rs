@@ -10,15 +10,15 @@ use vd_e2e_client::{App, Case, Launch, Session, Suite, check, check_eq};
 const HOOK: &str = "VIEWDOCS_E2E_SINGLE_INSTANCE";
 
 pub fn suites() -> Vec<Suite> {
-    // The lock is a named pipe of Windows; the other systems have none yet
-    if !cfg!(windows) {
+    // macOS has no such lock yet (P4-07)
+    if !cfg!(any(windows, target_os = "linux")) {
         return Vec::new();
     }
     let launch = |_: &_| Ok(Launch { env: vec![(HOOK, "1".to_owned())], ..Launch::default() });
     vec![Suite { spec: "single_instance", name: "Later launches", launch, body: later_launches }]
 }
 
-/// Starts the program again as Explorer does it, and waits until that launch has ended.
+/// Starts the program again as a file manager does it, and waits until that launch has ended.
 fn launch_again(app: &App, files: &[&Path]) -> vd_e2e_client::Result {
     let mut command = Command::new(env!("CARGO_BIN_EXE_viewdocs"));
     command.args(files).env("VIEWDOCS_DATA_DIR", app.data_dir()).env(HOOK, "1");
@@ -43,7 +43,7 @@ fn later_launches(session: &mut Session<'_>) -> vd_e2e_client::Result {
             input: "`Notes.txt` as the argument of a second launch with the same data folder.",
             flow: "1) Start the app. 2) Start the program again with the file, and once more with `Quarterly report.docx`, \
                    each time waiting for it to end. 3) Start it without a file.",
-            purpose: "Opening a file in Explorer while the app runs must not start a second app.",
+            purpose: "Opening a file in the file manager while the app runs must not start a second app.",
             expected: "Each later launch ends without an error, so one app is left. The first window shows the file, then the \
                        other one in a second tab; the launch without a file changes nothing.",
         },

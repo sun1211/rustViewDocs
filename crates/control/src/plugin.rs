@@ -119,7 +119,10 @@ impl egui::Plugin for Plugin {
             window.focused = Some(true);
             // The app believes that it got what it asked for
             window.fullscreen = state.full_screen.last().copied().or(window.fullscreen);
-            state.title = window.title.clone().unwrap_or_default();
+            // On Linux a window cannot tell its title; there it is the one that the app asked for last
+            if let Some(title) = window.title.clone().filter(|title| !title.is_empty()) {
+                state.title = title;
+            }
         }
         if let Some(rect) = input.screen_rect {
             state.size = rect.size().into();
@@ -151,6 +154,11 @@ impl egui::Plugin for Plugin {
                 ViewportCommand::Fullscreen(is_on) => {
                     state.full_screen.push(*is_on);
                     false
+                }
+                // Also goes to the window, whose own answer wins with the next frame
+                ViewportCommand::Title(title) => {
+                    state.title.clone_from(title);
+                    true
                 }
                 _ => true,
             });
