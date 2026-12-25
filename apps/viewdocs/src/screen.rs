@@ -2,6 +2,7 @@
 
 use eframe::egui::{Context, Ui, ViewportCommand};
 use vd_contracts::{DocumentKind, EngineStatus, OpenDocuments, PictureList};
+use vd_feature_documents::OpenState;
 use vd_feature_documents::ui::{
     HomeEvent, Times, announce, answer, banner_vm, home_vm, render_document_banner, render_home, render_tabs, tabs_vm,
     window_title,
@@ -444,7 +445,24 @@ fn answer_event(ctx: &Context, event: ScreenEvent, vm: &ChromeVm, paged: &mut Pa
     out.extend(request_of(action, vm.doc));
 }
 
+/// Whether the pages of the document in front are about to be laid out. A sheet has none.
+fn is_unmeasured(view: &ReadView) -> bool {
+    let documents = view.slice::<OpenDocuments>();
+    let active = documents.and_then(|documents| documents.get(documents.active?));
+    // Without their sizes there is nothing to draw but an empty screen
+    active.filter(|document| document.kind != DocumentKind::Sheet).is_some_and(|document| {
+        view.document::<View>(document.id).is_some_and(|shown| shown.sizes.is_empty() && shown.failure.is_none())
+    })
+}
+
 impl Root for Screen {
+    fn is_hurried(&self, view: &ReadView) -> bool {
+        // A question, about a password or a large file, waits for the user and not for a job
+        let is_asked = view.slice::<Dialogs>().is_some_and(|dialogs| dialogs.current().is_some());
+        let is_opening = view.slice::<OpenState>().is_some_and(|state| !state.opening.is_empty());
+        !is_asked && (is_opening || is_unmeasured(view))
+    }
+
     fn render_root(&mut self, ui: &mut Ui, look: Look, size: Breakpoint, view: &ReadView, out: &mut Intents) {
         self.size = size;
         // Told in every frame, whatever is on the screen

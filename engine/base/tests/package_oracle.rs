@@ -103,6 +103,7 @@ fn xml_cases(path: &Path) -> (usize, Vec<String>) {
     (count, differences)
 }
 
+// v1.0: [F-PERF-04]
 #[test]
 fn package_xml_reads_like_src_on_random_and_real_parts() {
     // 3 real-looking parts, then 250 of each of the four random families

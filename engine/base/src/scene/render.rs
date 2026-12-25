@@ -131,6 +131,13 @@ impl ImageCache {
     }
 }
 
+/// A closed document gives its pictures back at once, whatever its kind: the shared cache outlives it.
+impl Drop for ImageCache {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
 /// The reduced copies of one picture, inside the same budget.
 pub struct Copies<'a> {
     images: &'a ImageCache,

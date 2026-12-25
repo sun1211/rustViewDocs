@@ -19,7 +19,7 @@ use super::draw::{
     control, describe, id_of, in_row, layout_line, note, paint_box, paint_text, render_text, text_format,
 };
 use super::field::{Field, FieldKey, FieldKind, focus_when_opened, render_field};
-use super::layout::{row_in, split};
+use super::layout::{keep_size, known_size, row_in, split};
 use super::modal::{ModalFrame, render_modal};
 use super::pill::render_text_button;
 use super::{Look, TestId};
@@ -27,12 +27,13 @@ use crate::icons::{IconName, paint};
 use crate::paged_list::show_bars_in_gutter;
 use crate::style::VD_ICON;
 use crate::style::app::{
-    PALETTE_HEIGHT, PALETTE_SNIPPET_ROWS, PALETTE_TOP, VD_PALETTE, VD_PALETTE_BADGE, VD_PALETTE_DETAIL,
-    VD_PALETTE_EMPTY, VD_PALETTE_FIELD, VD_PALETTE_FIELD_ICON, VD_PALETTE_FOOT, VD_PALETTE_INPUT, VD_PALETTE_KBD,
-    VD_PALETTE_LABEL, VD_PALETTE_LIST, VD_PALETTE_MARK, VD_PALETTE_MORE, VD_PALETTE_MORE_HOVER, VD_PALETTE_ROW,
-    VD_PALETTE_ROW_ICON, VD_PALETTE_ROW_IS_ACTIVE, VD_PALETTE_SIGNALS, VD_PALETTE_SNIPPET, VD_PALETTE_STATUS,
-    VD_PALETTE_TITLE,
+    BARE_FIELD_PADDING, PALETTE_HEIGHT, PALETTE_SNIPPET_ROWS, PALETTE_TOP, VD_PALETTE, VD_PALETTE_BADGE,
+    VD_PALETTE_DETAIL, VD_PALETTE_EMPTY, VD_PALETTE_FIELD, VD_PALETTE_FIELD_ICON, VD_PALETTE_FOOT, VD_PALETTE_INPUT,
+    VD_PALETTE_KBD, VD_PALETTE_LABEL, VD_PALETTE_LIST, VD_PALETTE_MARK, VD_PALETTE_MORE, VD_PALETTE_MORE_HOVER,
+    VD_PALETTE_ROW, VD_PALETTE_ROW_ICON, VD_PALETTE_ROW_IS_ACTIVE, VD_PALETTE_SIGNALS, VD_PALETTE_SNIPPET,
+    VD_PALETTE_STATUS, VD_PALETTE_TITLE,
 };
+use crate::thumbnails::gutter_of;
 
 /// The palette as it is. Query and highlighted row belong to the caller, who searches and lists.
 #[derive(Debug, Clone, Copy)]
@@ -76,6 +77,19 @@ fn more_room(shown: bool) -> f32 {
     if shown { more_height() } else { 0.0 }
 }
 
+/// The height of the field above `content`, in the `room` for both. As in the browser, both give up the same part of their
+/// height when there is too much, and the field stays as high as the text field in it.
+fn field_height(room: f32, content: f32) -> f32 {
+    let whole = Css::new(&[&VD_PALETTE_FIELD]).height();
+    let wanted = whole + content;
+    (whole * room.min(wanted) / wanted).max(Css::new(&[&VD_PALETTE_INPUT]).height())
+}
+
+fn foot_height() -> f32 {
+    let css = Css::new(&[&VD_PALETTE_FOOT]);
+    css.font().line + css.inset().sum().y + css.edges_height()
+}
+
 /// The panel near the top of the window, over a scrim.
 pub fn render_palette(ctx: &Context, look: Look, palette: &Palette<'_>, out: &mut Vec<PaletteEvent>) {
     let window = ctx.content_rect().height();
@@ -86,12 +100,15 @@ pub fn render_palette(ctx: &Context, look: Look, palette: &Palette<'_>, out: &mu
     let height = css.max_height().min(window * PALETTE_HEIGHT);
     let frame = ModalFrame { test_id: &test_id, name: &name, css, top: Some(window * PALETTE_TOP) };
     render_modal(ctx, look, &frame, |ui, _| {
-        render_query(ui, look, palette, out);
-        // Fields above and below keep their height; the list gets the rest
-        let foot = Css::new(&[&VD_PALETTE_FOOT]);
-        let more = more_room(palette.can_show_more);
-        let taken = Css::new(&[&VD_PALETTE_FIELD]).height() + more + foot.inset().sum().y + foot.font().line;
-        render_list(ui, look, palette, (height - taken).max(0.0), out);
+        // What the field and the list share: the rest keeps its height
+        let room = height - frame.css.inset().sum().y - more_room(palette.can_show_more) - foot_height();
+        let kept = ui.scope_id().with("palette-content");
+        let before = known_size(ui, kept).y;
+        let field = field_height(room, before);
+        render_query(ui, look, palette, field, out);
+        let content = render_list(ui, look, palette, [(room - field).max(0.0), before], out);
+        // Known once it is drawn, as the browser measures it before
+        keep_size(ui, kept, vec2(0.0, content));
         // Only while there is more
         if palette.can_show_more {
             render_show_more(ui, look, out);
@@ -126,9 +143,9 @@ fn placeholder(mode: PaletteMode) -> String {
 }
 
 /// The field. It has the focus for as long as the palette is open.
-fn render_query(ui: &mut Ui, look: Look, palette: &Palette<'_>, out: &mut Vec<PaletteEvent>) {
+fn render_query(ui: &mut Ui, look: Look, palette: &Palette<'_>, height: f32, out: &mut Vec<PaletteEvent>) {
     let css = Css::new(&[&VD_PALETTE_FIELD]);
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), css.height()), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     paint_box(ui.painter(), rect, &css, look);
     let row = rect - css.inset();
     let icon = Css::new(&[&VD_ICON, &VD_PALETTE_FIELD_ICON]);
@@ -138,7 +155,7 @@ fn render_query(ui: &mut Ui, look: Look, palette: &Palette<'_>, out: &mut Vec<Pa
     out.extend(take_keys(ui, id, palette));
     // The panel around it shows that it has the focus
     let input = Css::new(&[&VD_PALETTE_INPUT]);
-    let left = row.left() + icon.width() + css.gap();
+    let left = row.left() + icon.width() + css.gap() + BARE_FIELD_PADDING;
     let size = vec2((row.right() - left).max(0.0), input.height());
     let (name, hint) = (t("ui.palette.label", &[]), placeholder(palette.mode));
     // No box and no ring of its own
@@ -190,17 +207,30 @@ fn empty_text(palette: &Palette<'_>) -> Option<(&'static str, String)> {
     (!palette.searching).then(|| ("palette-none", t(key, &[])))
 }
 
-/// The rows in their groups. The highlighted one is kept in view when it changes.
-fn render_list(ui: &mut Ui, look: Look, palette: &Palette<'_>, height: f32, out: &mut Vec<PaletteEvent>) {
+/// The rows in their groups, in a list of `height`. Answers how high they are; `before` is that of the last frame. The
+/// highlighted one is kept in view when it changes.
+fn render_list(
+    ui: &mut Ui,
+    look: Look,
+    palette: &Palette<'_>,
+    [height, before]: [f32; 2],
+    out: &mut Vec<PaletteEvent>,
+) -> f32 {
     // Half of the space above, half below
     let around = Css::new(&[&VD_PALETTE_LIST]).inset().sum().y / 2.0;
     let area = ScrollArea::vertical().id_salt("palette-list").auto_shrink([false, true]).content_margin(Margin::ZERO);
-    // The padding of the rows leaves room for the bar
+    // The rows move aside for the scroll bar when there is one
+    let gutter = gutter_of(before, height);
     let list = ui.scope(|ui| {
         show_bars_in_gutter(ui);
-        area.max_height(height).show(ui, |ui| render_groups(ui, look, palette, around, out))
+        area.max_height(height).show(ui, |ui| {
+            ui.set_max_width(ui.available_width() - gutter);
+            render_groups(ui, look, palette, around, out);
+            ui.min_rect().height()
+        })
     });
     note(ui, list.inner.inner_rect, &TestId::from("palette-list"), Role::ListBox, &t("ui.palette.label", &[]));
+    list.inner.inner
 }
 
 /// The groups with `around` above and below, or the words of an empty list.
@@ -472,11 +502,11 @@ fn render_show_more(ui: &mut Ui, look: Look, out: &mut Vec<PaletteEvent>) {
 /// How the search goes at the left, what the keys do at the right.
 fn render_foot(ui: &mut Ui, look: Look, palette: &Palette<'_>) {
     let css = Css::new(&[&VD_PALETTE_FOOT]);
-    let height = css.font().line + css.inset().sum().y;
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), foot_height()), Sense::hover());
     paint_box(ui.painter(), rect, &css, look);
-    // One row inside the padding
-    let mut child = ui.new_child(row_in(rect - css.inset()));
+    // One row inside the padding, below the line on top
+    let inside = rect.with_min_y(rect.top() + css.edges_height());
+    let mut child = ui.new_child(row_in(inside - css.inset()));
     child.spacing_mut().item_spacing = vec2(css.gap(), 0.0);
     // Alone the hint stands at the left
     if palette.status.is_empty() {

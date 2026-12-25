@@ -124,13 +124,6 @@ impl Handle {
     }
 }
 
-impl Drop for Handle {
-    fn drop(&mut self) {
-        // The decoded pictures of this document go back to the shared budget at once
-        self.deps.images.release();
-    }
-}
-
 impl HandleBase for Handle {
     fn kind(&self) -> DocumentKind {
         DocumentKind::Word

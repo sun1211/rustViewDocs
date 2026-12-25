@@ -162,6 +162,11 @@ impl Css {
         [self.find(Rule::border_top), self.find(Rule::border_bottom)]
     }
 
+    /// The height of both, which is not a part of the padding.
+    pub fn edges_height(&self) -> f32 {
+        self.edges().into_iter().flatten().map(|line| line.width).sum()
+    }
+
     /// The colour of the moving part of a spinner.
     pub fn top_color(&self, look: Look) -> Color32 {
         color(self.find(Rule::border_top_color), look)

@@ -113,6 +113,8 @@ What goes wrong most often is the PC, not the app:
 cargo xtask perf --engine --repeat 9           # only the engine; fails when a step is slower than v1.0
 cargo xtask resource start size                # only these: start, idle-home, idle-doc, closed, size
 cargo xtask resource idle-doc --runs 5 --idle 60
+cargo xtask perf --app                         # only the app: opening, scrolling, zooming in a real window
+cargo xtask soak --minutes 120                 # two hours of use: does memory keep growing? Leave the computer alone
 cargo run --release -p vd-dev -- bench <folder>   # your own documents
 cargo run --release -p vd-dev -- digest <folder>  # one hash per document: the same before and after a change = same output
 ```
@@ -150,6 +152,9 @@ cargo xtask e2e --scale 1.5                     # at another screen scale
 | `ci` | everything a commit must pass |
 | `e2e` | window tests |
 | `visual` | pictures beside v1.0 |
+| `soak --minutes <n>` | hours of use, with the memory of every minute in `target/soak/samples.tsv` |
+| `dist --dir` | the folder that would be installed: `target/dist` (Windows). **Do not start that `viewdocs.exe` to try things: it uses your real settings** |
+| `dist` | the installer; needs `cargo install cargo-packager --version 0.11.8 --locked`. A virus protection of a company may block the tool behind it (NSIS) |
 | `oracle` | the engine's output for the example documents beside v1.0 |
 | `fuzz` | random damaged files, `--time <seconds>`; needs `cargo-fuzz` |
 | `layers`, `comments`, `ui-rule`, `i18n`, `assets` | single rules of `ci` |

@@ -405,6 +405,46 @@ fn a_slow_engine_gets_no_pause_and_a_click_no_old_frame() {
 }
 
 #[test]
+fn a_late_frame_is_followed_at_once_without_a_timer() {
+    let clock: Arc<Mutex<Option<Arc<vd_platform::fake::FakeClock>>>> = Arc::default();
+    let (slow, drawn) = (clock.clone(), Arc::new(AtomicU32::new(0)));
+    let (seen, held) = (drawn.clone(), Arc::new(AtomicBool::new(true)));
+    let gate = held.clone();
+    let mut app = App::with(move || {
+        let (slow, seen, gate) = (slow.clone(), seen.clone(), gate.clone());
+        let frame = move |_| {
+            // The first takes longer than the pause between two; the second waits, so that nothing hides what led to it
+            if let Some(clock) = &*slow.lock().unwrap() {
+                clock.advance(Duration::from_millis(30));
+            }
+            if seen.fetch_add(1, Ordering::SeqCst) == 1 {
+                while gate.load(Ordering::SeqCst) {
+                    std::thread::yield_now();
+                }
+            }
+            Ok(())
+        };
+        FakeSlides::new(1, &[], &[]).timed(0, 100.0, None).on_frame(frame).open()
+    });
+    app.start(ShowStartOptions::default(), true);
+    *clock.lock().unwrap() = Some(app.k.platform.clock.clone());
+    // Pumped by hand, because the helper would not show what is between two frames
+    app.k.kernel.dispatch(CommandRequest::of::<Stage>(StageParams { doc: app.doc, scale: 1.0 }), Origin::Ui).unwrap();
+    // A timer would make the window draw a picture of its own before the next frame is even begun
+    while drawn.load(Ordering::SeqCst) < 2 {
+        app.k.kernel.pump();
+        let timer = app.k.kernel.next_timer();
+        // Lets go of the engine before the test fails, or it would never end
+        if timer.is_some() {
+            held.store(false, Ordering::SeqCst);
+        }
+        assert_eq!(timer, None);
+    }
+    held.store(false, Ordering::SeqCst);
+    app.k.settle().unwrap();
+}
+
+#[test]
 fn a_show_that_is_stopped_before_it_began_never_begins() {
     let mut app = App::with(plain(3));
     let start = StartParams { doc: app.doc, options: ShowStartOptions::default(), use_timings: true };

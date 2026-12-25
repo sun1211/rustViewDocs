@@ -13,7 +13,7 @@ use crate::states::{close_all, documents, open};
 pub const FILE: &str = "VIEWDOCS_RESOURCE_OUT";
 
 /// The documents of the v1.0 soak: photos, a scan, slides, pictures, 177 pages, 200,000 rows.
-const ORDER: [&str; 6] = ["photoReport", "scanPdf", "photoDeck", "photoPng", "long", "tall"];
+pub const ORDER: [&str; 6] = ["photoReport", "scanPdf", "photoDeck", "photoPng", "long", "tall"];
 /// Every document is read this often, so that something kept per open adds up.
 const ROUNDS: usize = 3;
 /// So many stay open: for a reader, and under load.
@@ -40,7 +40,7 @@ fn rested(app: &mut App) -> Result<(f64, u64)> {
 }
 
 /// Goes through a document in steps of so many points, and through its thumbnails.
-fn read(app: &mut App, steps: usize) -> Result {
+pub fn read(app: &mut App, steps: usize) -> Result {
     // A sheet has other names, and no thumbnails
     for id in ["page-canvas", "sheet-scroll", "thumbnail"] {
         for _ in 0..steps {

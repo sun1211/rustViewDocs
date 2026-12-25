@@ -116,8 +116,19 @@ impl Server {
         // Woken by a signal, never by a poll
         let state = self.shared.lock();
         let waited = self.shared.changed.wait_timeout_while(state, limit, |state| !is_done(state));
-        let (_state, time) = waited.map_err(|_| "the app has panicked")?;
-        if time.timed_out() { Err(format!("timeout: {what}")) } else { Ok(Value::Null) }
+        let (state, time) = waited.map_err(|_| "the app has panicked")?;
+        drop(state);
+        if !time.timed_out() {
+            return Ok(Value::Null);
+        }
+        // The usual reason on a computer that someone uses meanwhile
+        let hint = if self.is_minimized() { ": the window is minimised" } else { "" };
+        Err(format!("timeout: {what}{hint}"))
+    }
+
+    /// Whether the window is in the task bar, where nothing is drawn.
+    fn is_minimized(&self) -> bool {
+        self.ctx.input(|input| input.raw.viewport().minimized) == Some(true)
     }
 
     /// Asks for a frame and waits until one that began after this call has ended.
@@ -244,8 +255,10 @@ impl Server {
             // The window
             "title": state.title,
             "received": state.received,
+            "realInput": state.real_input,
             "hovering": state.hovering,
             "size": state.size,
+            "minimized": self.is_minimized(),
             "scale": state.pixels_per_point,
             // That of the screen, by which the system measures
             "screenScale": self.ctx.native_pixels_per_point(),

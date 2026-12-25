@@ -191,6 +191,7 @@ fn blue() -> Vec<u8> {
     png(4, 4, |_, _| [0, 0, 255])
 }
 
+// v1.0: [F-WORD-33]
 #[test]
 fn word_draws_an_anchored_text_box_with_its_fill_and_insets() {
     let words = text("Hello box");
@@ -206,6 +207,7 @@ fn word_draws_an_anchored_text_box_with_its_fill_and_insets() {
     assert!(at.y >= 203.1 && at.y < 230.0, "{}", at.y);
 }
 
+// v1.0: [F-WORD-33]
 #[test]
 fn word_reads_the_choice_of_alternate_content_so_text_appears_once() {
     // One paragraph holds both alternatives
@@ -224,6 +226,7 @@ fn word_reads_the_choice_of_alternate_content_so_text_appears_once() {
     assert!(!warned(h.as_ref(), "object-not-drawn"));
 }
 
+// v1.0: [F-WORD-33]
 #[test]
 fn word_takes_the_fallback_for_an_unknown_requirement() {
     let alt = "<mc:AlternateContent><mc:Choice Requires=\"zzz\"><w:r><w:t>from choice</w:t></w:r></mc:Choice>\
@@ -234,6 +237,7 @@ fn word_takes_the_fallback_for_an_unknown_requirement() {
     assert!(all.contains("from fallback") && !all.contains("from choice"), "{all}");
 }
 
+// v1.0: [F-WORD-33]
 #[test]
 fn word_maps_a_group_child_space_onto_its_frame() {
     // A 400 × 200 child space in a 200 × 100 frame: the red member lands in the lower-right quarter
@@ -243,6 +247,7 @@ fn word_maps_a_group_child_space_onto_its_frame() {
     assert_eq!(pixel(&b, 200.0, 325.0), WHITE);
 }
 
+// v1.0: [F-WORD-33]
 #[test]
 fn word_draws_pictures_and_text_boxes_of_one_group() {
     // The picture member refers to a media part
@@ -268,6 +273,7 @@ fn word_draws_pictures_and_text_boxes_of_one_group() {
     assert!(!warned(h.as_ref(), "image-skipped"));
 }
 
+// v1.0: [F-WORD-33]
 #[test]
 fn word_anchors_box_text_top_middle_or_bottom() {
     // The line position for one vertical anchor
@@ -283,6 +289,7 @@ fn word_anchors_box_text_top_middle_or_bottom() {
     assert!(bottom > 176.4, "{bottom}");
 }
 
+// v1.0: [F-WORD-33]
 #[test]
 fn word_wraps_box_text_unless_wrap_is_none() {
     // Counts the lines the words end up on
@@ -297,6 +304,7 @@ fn word_wraps_box_text_unless_wrap_is_none() {
     assert_eq!(lines("wrap=\"none\""), 1);
 }
 
+// v1.0: [F-WORD-33]
 #[test]
 fn word_keeps_links_inside_a_text_box() {
     // The relationship comes from the document part
@@ -311,6 +319,7 @@ fn word_keeps_links_inside_a_text_box() {
     assert!(links[0].rect.x >= 100.0 && links[0].rect.y >= 100.0);
 }
 
+// v1.0: [F-WORD-33]
 #[test]
 fn word_shows_live_page_numbers_inside_a_text_box() {
     let field = "<w:p><w:fldSimple w:instr=\"PAGE\"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>";
@@ -322,6 +331,7 @@ fn word_shows_live_page_numbers_inside_a_text_box() {
     assert!(texts(h.as_ref(), 1).iter().any(|t| t == "2"));
 }
 
+// v1.0: [F-WORD-33]
 #[test]
 fn word_turns_vertical_text_and_rotated_boxes() {
     let words = text("Rotated label");
@@ -337,6 +347,7 @@ fn word_turns_vertical_text_and_rotated_boxes() {
     assert!(y1 - y0 > 2 * (x1 - x0), "{x0} {y0} {x1} {y1}");
 }
 
+// v1.0: [F-WORD-33]
 #[test]
 fn word_draws_a_line_whose_frame_has_no_height() {
     // A red 3 pt line, 200 pt long
@@ -363,6 +374,7 @@ fn numbering() -> Vec<u8> {
     .into_bytes()
 }
 
+// v1.0: [F-WORD-33]
 #[test]
 fn word_numbers_list_items_inside_a_text_box() {
     let item = |t: &str| para(t, "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>", "");
@@ -373,6 +385,7 @@ fn word_numbers_list_items_inside_a_text_box() {
     assert_eq!(texts(h.as_ref(), 0), ["1.\talpha", "2.\tbeta"]);
 }
 
+// v1.0: [F-WORD-14]
 #[test]
 fn word_makes_a_paragraph_of_floating_objects_as_tall_as_its_mark() {
     let s = Shape { at: [300.0, 500.0, 50.0, 20.0], fill: "00FF00", ..Shape::default() };
@@ -383,6 +396,7 @@ fn word_makes_a_paragraph_of_floating_objects_as_tall_as_its_mark() {
     assert!(run_of(h.as_ref(), "Below").y >= 112.0);
 }
 
+// v1.0: [F-WORD-33]
 #[test]
 fn word_stops_at_nested_text_boxes_and_keeps_rendering() {
     // Ten boxes, each inside the one before
@@ -398,6 +412,7 @@ fn word_stops_at_nested_text_boxes_and_keeps_rendering() {
     assert!(warned(h.as_ref(), "object-not-drawn"));
 }
 
+// v1.0: [F-WORD-33]
 #[test]
 fn word_caps_the_text_boxes_read_from_one_group() {
     // 400 boxes: the first 256 are read, the rest reported and skipped
@@ -432,6 +447,7 @@ fn gap(first: &str, second: &str) -> f64 {
     run_of(h.as_ref(), "two").y - run_of(h.as_ref(), "one").y
 }
 
+// v1.0: [F-WORD-34]
 #[test]
 fn word_drops_the_space_between_neighbours_of_a_contextual_style() {
     // The same spacing without the flag keeps its 20 pt
@@ -440,6 +456,7 @@ fn word_drops_the_space_between_neighbours_of_a_contextual_style() {
     assert!(tight < 20.0);
 }
 
+// v1.0: [F-WORD-34]
 #[test]
 fn word_keeps_the_space_between_different_styles() {
     close(gap("Item", "Plain"), gap("Plain", "Plain"), 0.5);
@@ -509,6 +526,7 @@ fn coloured(b: &Bitmap, x: f64, y: f64, w: f64, h: f64) -> usize {
     count(b, 1.0, RectPt { x, y, w, h }, |c| c.iter().any(|&v| v < 230))
 }
 
+// v1.0: [F-WORD-27]
 #[test]
 fn word_draws_an_inline_chart_where_the_picture_would_go() {
     let (h, b) = page(&vector_pack());
@@ -517,6 +535,7 @@ fn word_draws_an_inline_chart_where_the_picture_would_go() {
     assert!(!warned(h.as_ref(), "image-skipped"));
 }
 
+// v1.0: [F-WORD-27]
 #[test]
 fn word_draws_smart_art_from_its_saved_drawing() {
     // The green box is at the page position, its word in the text layer
@@ -550,6 +569,7 @@ fn wrapped(wrap: &str) -> (Box<dyn WordHandle>, Bitmap) {
     })
 }
 
+// v1.0: [F-WORD-14]
 #[test]
 fn word_wraps_text_around_a_square_wrapped_object() {
     // The chart itself is drawn in the box
@@ -563,11 +583,13 @@ fn word_wraps_text_around_a_square_wrapped_object() {
     assert!(coloured(&b, 112.0, 112.0, 70.0, 70.0) > 1000);
 }
 
+// v1.0: [F-WORD-14]
 #[test]
 fn word_leaves_text_alone_for_objects_that_do_not_wrap() {
     close(wrapped("<wp:wrapNone/>").0.text_runs(0)[0].rect.x, 72.0, 0.5);
 }
 
+// v1.0: [F-WORD-27]
 #[test]
 fn word_moves_and_scales_path_data_without_touching_arc_flags() {
     assert_eq!(translate_path("M0 0 A10 10 0 1 1 20 0 Z", 5.0, 7.0), "M 5 7 A 10 10 0 1 1 25 7 Z");
@@ -589,6 +611,7 @@ fn with_blue(body: String) -> Pack<'static> {
 
 const PAGE_PLACE: &str = "mso-position-horizontal-relative:page;mso-position-vertical-relative:page";
 
+// v1.0: [F-WORD-36]
 #[test]
 fn word_draws_an_inline_vml_picture_and_an_object_preview() {
     // A 100 × 50 pt picture, then an embedded object shown by its preview
@@ -602,6 +625,7 @@ fn word_draws_an_inline_vml_picture_and_an_object_preview() {
     assert!(!warned(h.as_ref(), "object-not-drawn"));
 }
 
+// v1.0: [F-WORD-36]
 #[test]
 fn word_places_an_absolute_vml_text_box() {
     // A yellow box at (300, 400) on the page
@@ -619,6 +643,7 @@ fn word_places_an_absolute_vml_text_box() {
     assert!(near(pixel(&b, 440.0, 450.0), [255, 255, 0], 40));
 }
 
+// v1.0: [F-WORD-36]
 #[test]
 fn word_maps_a_vml_group_space_onto_its_box() {
     // A 2000 × 1000 space on a 200 × 100 pt box
@@ -635,6 +660,7 @@ fn word_maps_a_vml_group_space_onto_its_box() {
     assert_eq!(pixel(&b, 250.0, 325.0), WHITE);
 }
 
+// v1.0: [F-WORD-36]
 #[test]
 fn word_draws_a_horizontal_rule_and_a_line_between_points() {
     // A grey rule in the text, a red line placed on the page
@@ -671,6 +697,7 @@ fn with_header(body: String, header: &str) -> Pack<'static> {
     }
 }
 
+// v1.0: [F-WORD-36]
 #[test]
 fn word_draws_a_washed_out_picture_watermark_on_every_page() {
     // A centred picture behind the text, with washout
@@ -687,6 +714,7 @@ fn word_draws_a_washed_out_picture_watermark_on_every_page() {
     }
 }
 
+// v1.0: [F-WORD-39]
 #[test]
 fn word_draws_floating_objects_anchored_in_a_header() {
     let s = Shape { at: [400.0, 20.0, 50.0, 20.0], fill: "FF0000", ..Shape::default() };
@@ -708,6 +736,7 @@ fn watermarked(diagonal: bool) -> (Box<dyn WordHandle>, Bitmap) {
     page(&with_header(text("x"), &mark))
 }
 
+// v1.0: [F-WORD-31]
 #[test]
 fn word_draws_the_text_watermark_behind_the_page() {
     let (h, b) = watermarked(true);
@@ -731,6 +760,7 @@ fn word_draws_the_text_watermark_behind_the_page() {
 const PLACE: &str = "position:absolute;margin-left:100pt;margin-top:200pt;width:100pt;height:100pt;\
     mso-position-horizontal-relative:page;mso-position-vertical-relative:page";
 
+// v1.0: [F-WORD-45]
 #[test]
 fn word_draws_a_vml_path_through_formulas_and_flipped() {
     // The same triangle from a shape type whose first point is a formula
@@ -754,6 +784,7 @@ fn word_draws_a_vml_path_through_formulas_and_flipped() {
     }
 }
 
+// v1.0: [F-WORD-45]
 #[test]
 fn word_mirrors_a_flipped_picture() {
     // Red on the left half, blue on the right, then flipped
@@ -779,6 +810,7 @@ fn story_box(at: [f64; 4], story: &str, body: &str) -> String {
     run(&anchored(at, &shape, "Shape"))
 }
 
+// v1.0: [F-WORD-46]
 #[test]
 fn word_continues_a_story_into_the_linked_box() {
     // A short first box and a second one lower on the page
@@ -793,6 +825,7 @@ fn word_continues_a_story_into_the_linked_box() {
     assert_eq!(texts(h.as_ref(), 0).iter().filter(|t| *t == "alpha").count(), 1);
 }
 
+// v1.0: [F-WORD-46]
 #[test]
 fn word_clips_box_text_unless_the_box_grows_to_fit() {
     // Five large lines in a 30 pt tall box
@@ -894,6 +927,7 @@ fn shows(name: &'static str, bytes: Vec<u8>) -> (Box<dyn WordHandle>, Bitmap) {
     page(&Pack { body, parts: vec![(name, bytes)], rels: vec![("rId5", "image", target, false)], ..Pack::default() })
 }
 
+// v1.0: [F-WORD-32]
 #[test]
 fn word_draws_an_emf_picture() {
     let (h, b) = shows("word/media/a.emf", sample_emf());
@@ -904,6 +938,7 @@ fn word_draws_an_emf_picture() {
     assert!(!warned(h.as_ref(), "image-skipped"));
 }
 
+// v1.0: [F-WORD-32]
 #[test]
 fn word_draws_a_placeable_wmf_picture() {
     let (_, b) = shows("word/media/a.wmf", sample_wmf());
@@ -993,6 +1028,7 @@ fn word_draws_the_same_pixels_after_the_picture_cache_is_emptied() {
     assert!(held(&pictures) > 0);
 }
 
+// v1.0: [F-PERF-05]
 #[test]
 fn word_decodes_a_picture_shown_on_many_pages_once() {
     // Counts the decoder calls
@@ -1100,6 +1136,7 @@ fn mr(t: &str) -> String {
     format!("<m:r><m:t>{t}</m:t></m:r>")
 }
 
+// v1.0: [F-WORD-26]
 #[test]
 fn word_draws_inline_and_display_equations() {
     // One equation on its own line, one between two words

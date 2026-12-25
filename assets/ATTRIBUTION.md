@@ -44,3 +44,5 @@ that pack: it is the bundled fallback of the UI font (ARCHITECTURE SD9).
 | fonts/inter/Inter-Medium.ttf | The Inter Project Authors (Rasmus Andersson) | https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip `extras/ttf/Inter-Medium.ttf`, version 4.1, zip SHA-256 `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e` | OFL-1.1 (fonts/inter/LICENSE.txt) | `97ad806f526e41546d46365bb3a393145f75b7b1568913db74549ad8b8dba872` |
 | fonts/inter/LICENSE.txt | The Inter Project Authors | `LICENSE.txt` of the Inter 4.1 release | OFL-1.1 | `262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a` |
 | icons/icons.json | this project | v1.0 `packages/tokens/src/icons.ts` (`ICON_PATHS`), the design system's hand-drawn set | same as the project | `9a151658d68ddf8929dd33ab02c2d76f79f84563108745bbce9983591fc4abe6` |
+| icons/app.png | this project | drawn from `docs/design/icon.svg` | same as the project | `4997028a72e2a79553712cd6f399a1d23481831f614dc15056886e48da3989ab` |
+| icons/app.ico | this project | drawn from `docs/design/icon.svg` | same as the project | `d138470438a32565b11c764d92080a9be487db0898e95d943b8584c4cd0995f6` |

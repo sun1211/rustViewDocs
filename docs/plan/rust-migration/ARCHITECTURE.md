@@ -511,7 +511,7 @@ Cancellation is not an error. A failed open next to an open document is a messag
 | RS4 | **Nothing polls when idle.** Threads block; a timer under 1 s exists only while something is animating or pending. The `$SRC` 60 s idle check is the one periodic timer | resource harness CPU and wake-ups |
 | RS5 | **Nothing optional at start:** only the bundled pack is registered; search index, dialogs, palette and thumbnails are built on first use | start time; counters |
 | RS6 | **Big blocks go back to the OS.** After the last document closes, the app and engine return to §16.3 R4. A custom large-block allocator is added only if the measurement shows retained blocks | R4 gate |
-| RS7 | **GPU set for a viewer:** one frame of latency, low-power adapter, memory-saving hints, glyph atlas side capped. Values and backend (wgpu or glow) come from spike P0-08, not from defaults | P0-08 numbers |
+| RS7 | **GPU set for a viewer:** one frame of latency, low-power adapter, memory-saving hints, glyph atlas side capped. Values and backend (wgpu or glow) come from spike P0-08, not from defaults. Windows (P10-01): OpenGL first, because it opens the window sooner; if that fails, whatever wgpu finds | P0-08 numbers; `with_first_that_works` tests |
 
 ### 16.2 What `$SRC` costs today (measured 2026-11-21, `docs/issue/desktop-resource-use-long-run.md`)
 

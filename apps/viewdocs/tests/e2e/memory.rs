@@ -164,9 +164,11 @@ fn gives_up(session: &mut Session<'_>) -> Result {
             // A run of its own, which counts from the beginning
             app.click("engine-restart")?;
             app.follow_restart()?;
+            // The window can be there before its engine is started
+            app.wait_until("a start in the new run", GIVE_UP, |app| Ok(starts(app)? > 0))?;
             let again = starts(app)?;
             app.end_restarted()?;
-            check((1..=4).contains(&again), format!("{again} starts in the new run"))
+            check(again <= 4, format!("{again} starts in the new run"))
         },
     );
     Ok(())

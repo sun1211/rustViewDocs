@@ -119,5 +119,87 @@
       "value": 0.4,
       "unit": "ms"
     }
+  },
+  "app (median of 5)": {
+    "start: home screen": {
+      "value": 533.0,
+      "unit": "ms"
+    },
+    "open: word 4 pages": {
+      "value": 248.0,
+      "unit": "ms"
+    },
+    "open: slides": {
+      "value": 41.0,
+      "unit": "ms"
+    },
+    "open: sheet": {
+      "value": 34.0,
+      "unit": "ms"
+    },
+    "open: word 90 pages": {
+      "value": 213.0,
+      "unit": "ms"
+    },
+    "calls 1x: word 4 pages": {
+      "value": 140.0,
+      "unit": "ms"
+    },
+    "calls 1x: pitch deck": {
+      "value": 48.0,
+      "unit": "ms"
+    },
+    "calls 1x: budget sheet": {
+      "value": 70.0,
+      "unit": "ms"
+    },
+    "calls 2x: word 4 pages": {
+      "value": 157.0,
+      "unit": "ms"
+    },
+    "calls 2x: pitch deck": {
+      "value": 114.0,
+      "unit": "ms"
+    },
+    "calls 2x: budget sheet": {
+      "value": 94.0,
+      "unit": "ms"
+    },
+    "long: 3,000 paragraphs, first page": {
+      "value": 455.0,
+      "unit": "ms"
+    },
+    "long: scroll, slowest step": {
+      "value": 16.0,
+      "unit": "ms"
+    },
+    "long: 200,000 rows, grid": {
+      "value": 852.0,
+      "unit": "ms"
+    },
+    "long: jump to row 199,990": {
+      "value": 16.0,
+      "unit": "ms"
+    },
+    "interact: pictures asked for in a fast scroll": {
+      "value": 175.0,
+      "unit": ""
+    },
+    "interact: zoom while indexing": {
+      "value": 427.0,
+      "unit": "ms"
+    },
+    "interact: zoom after indexing": {
+      "value": 559.0,
+      "unit": "ms"
+    },
+    "show: between two pictures, first entry": {
+      "value": 37.0,
+      "unit": "ms"
+    },
+    "show: between two pictures, entered again": {
+      "value": 37.0,
+      "unit": "ms"
+    }
   }
 }

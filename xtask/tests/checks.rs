@@ -58,10 +58,11 @@ fn trace_reads_desktop_ids_and_skips_mobile_ones() {
 }
 
 #[test]
-fn the_pinned_source_has_402_desktop_ids() {
-    // The number card P0-01 expects from `$SRC` @ 7ee47e8
+fn the_pinned_source_has_401_desktop_ids() {
+    // The 402 of card P0-01 from `$SRC` @ 7ee47e8, without `F-UI-21`: only the shell inside VS Code has it (README §6)
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
-    assert_eq!(trace::source_ids(&root).unwrap().len(), 402);
+    let ids = trace::source_ids(&root).unwrap();
+    assert_eq!((ids.len(), ids.contains("F-UI-21")), (401, false));
 }
 
 /// The literal findings of a source, as `line: what`.

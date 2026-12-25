@@ -8,5 +8,8 @@
 - `recents` paths are temporary folders under `/private/tmp`.
 - `v1.0/packaged/` is empty: no installed v1.0 app on this machine (`/Applications/ViewDocs.app` absent).
 
+`continuity.mjs` turns every choice of a built v1.0 (`change`) or only looks (`look`), on a data folder that is given to it. The
+test `data_continuity` uses it: `VIEWDOCS_V1=<v1.0 worktree>/apps/desktop cargo xtask e2e --spec data_continuity`.
+
 Data folder paths (macOS): packaged app `~/Library/Application Support/ViewDocs`; dev run
 `~/Library/Application Support/@viewdocs/desktop` (Electron `userData` = the app name).

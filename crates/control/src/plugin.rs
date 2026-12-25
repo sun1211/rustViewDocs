@@ -36,6 +36,8 @@ pub(crate) struct State {
     pub title: String,
     /// The input that the last frames gave to the app, newest last: proof that it arrived.
     pub received: VecDeque<String>,
+    /// How often the real mouse, keyboard or focus did something at the window. What it was is not kept.
+    pub real_input: u64,
     /// Files held over the window, as the app sees them.
     pub hovering: usize,
     /// What `egui` itself wanted to put on the clipboard.
@@ -99,6 +101,8 @@ impl egui::Plugin for Plugin {
     fn input_hook(&mut self, _ctx: &egui::Context, input: &mut RawInput) {
         let mut state = self.0.lock();
         // The real mouse and keyboard belong to whoever uses the computer, not to the test
+        // It is counted, because it still causes frames
+        state.real_input += input.events.len() as u64;
         input.events = std::mem::take(&mut state.events);
         // The window never has the focus in a test run, and the app must behave as if it had
         input.focused = true;

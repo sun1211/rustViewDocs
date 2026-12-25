@@ -19,7 +19,7 @@ use super::draw::{
 use super::{Button, IconButton, Look, TestId, render_button, render_icon_button};
 use crate::icons::{IconName, paint};
 use crate::repaint::{Reason, repaint};
-use crate::style::app::VD_FILTERFIELD_FOCUS;
+use crate::style::app::{PLACEHOLDER, VD_FILTERFIELD_FOCUS};
 use crate::style::{
     VD_CHECK, VD_CHECK_INPUT, VD_PAGEINPUT, VD_PAGEINPUT_IS_INVALID, VD_PAGER, VD_PAGER_TOTAL, VD_POPOVER,
     VD_POPOVER_ROW, VD_POPOVER_ROW_INPUT, VD_POPOVER_TITLE, VD_SEARCH_FIELD, VD_SEARCH_FIELD_FOCUS,
@@ -103,7 +103,7 @@ pub(super) fn render_field(ui: &mut Ui, look: Look, field: &Field<'_>, text: &mu
         .password(field.kind == FieldKind::Password)
         .event_filter(filter);
     let response = ui.place(rect - css.inset(), edit);
-    // The hint is ours too, in the muted colour
+    // The hint is ours too
     if text.is_empty() {
         render_hint(ui, look, rect - css.inset(), &css, field.hint);
     }
@@ -129,10 +129,9 @@ pub(super) fn render_field(ui: &mut Ui, look: Look, field: &Field<'_>, text: &mu
 
 fn render_hint(ui: &Ui, look: Look, row: Rect, css: &Css, hint: &str) {
     let galley = layout_line(ui, css, look, hint);
-    let color = ColorToken::TextMuted.color32(look.theme);
     let at = in_row(row, row.left(), galley.size()).min;
     // Cut at the edge of the field, like the text would be
-    ui.painter().with_clip_rect(row).galley_with_override_text_color(at, galley, color);
+    ui.painter().with_clip_rect(row).galley_with_override_text_color(at, galley, PLACEHOLDER);
 }
 
 /// The focus ring around the whole field, not around the text in it.

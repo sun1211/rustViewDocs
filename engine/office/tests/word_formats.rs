@@ -57,6 +57,7 @@ fn has(found: &[String], wanted: &[&str]) {
     }
 }
 
+// v1.0: [F-WORD-24]
 #[test]
 fn formats_odt_headings_spans_lists_links_tables_and_spaces() {
     let h = handle(odt("a-4b3d165a.odt"));
@@ -68,6 +69,7 @@ fn formats_odt_headings_spans_lists_links_tables_and_spaces() {
     assert!(h.links(0).iter().any(linked));
 }
 
+// v1.0: [F-WORD-24]
 #[test]
 fn formats_rtf_fonts_colours_escapes_tables_and_metadata() {
     // The title comes from the info group; \u escapes become é and €
@@ -79,6 +81,7 @@ fn formats_rtf_fonts_colours_escapes_tables_and_metadata() {
     );
 }
 
+// v1.0: [F-WORD-24]
 #[test]
 fn formats_html_structure_entities_links_and_no_scripts() {
     let h = handle(read_html(&corpus("a-a18a64b6.html")));
@@ -89,6 +92,7 @@ fn formats_html_structure_entities_links_and_no_scripts() {
     assert!(!found.join(" ").contains("alert"), "{found:?}");
 }
 
+// v1.0: [F-WORD-24]
 #[test]
 fn formats_markdown_and_plain_text() {
     let markdown = handle(read_markdown(&corpus("a-6807a048.md")));
@@ -99,6 +103,7 @@ fn formats_markdown_and_plain_text() {
     has(&lines(plain.as_ref()), &["Plain text line one", "line\ttwo"]);
 }
 
+// v1.0: [F-WORD-23]
 #[test]
 fn formats_doc_piece_table_text_and_paragraphs() {
     let h = handle(doc(corpus("a-1645b5cf.doc"), None).unwrap());
@@ -114,6 +119,7 @@ fn formats_doc_refuses_a_presentation() {
     assert!(matches!(found, Err(EngineError::CorruptDocument { .. })), "{found:?}");
 }
 
+// v1.0: [F-WORD-23]
 #[test]
 fn formats_doc_style_sheet_and_font_table_drive_headings_and_fonts() {
     let h = handle(doc(corpus("s-4d0cf7d7.doc"), None).unwrap());
@@ -124,6 +130,7 @@ fn formats_doc_style_sheet_and_font_table_drive_headings_and_fonts() {
     assert!(h.missing_fonts().iter().any(|f| f == "Arial"), "{:?}", h.missing_fonts());
 }
 
+// v1.0: [F-WORD-23]
 #[test]
 fn formats_doc_inline_pictures_from_the_data_stream() {
     // A PNG, then a compressed EMF, each 72 pt square at the margin

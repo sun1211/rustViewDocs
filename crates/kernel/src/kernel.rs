@@ -193,6 +193,12 @@ impl Kernel {
         report
     }
 
+    /// Sleeps until there is something to pump, at most `limit`. `false` when nothing came.
+    #[must_use]
+    pub fn wait(&self, limit: Duration) -> bool {
+        self.services.inbox.wait(limit)
+    }
+
     /// The clock time the app must pump at, when nothing wakes it earlier.
     #[must_use]
     pub fn next_timer(&self) -> Option<Duration> {

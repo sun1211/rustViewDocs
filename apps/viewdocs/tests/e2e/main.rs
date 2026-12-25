@@ -1,6 +1,8 @@
 //! The end-to-end tests: the real app in a real window with its real engine process. `cargo xtask e2e` runs them.
 
+mod accessibility;
 mod closed;
+mod data_continuity;
 mod design;
 mod dialogs;
 mod harness;
@@ -10,15 +12,18 @@ mod layout;
 mod memory;
 mod pages;
 mod pdf;
+mod perf;
 mod performance;
 mod search;
 mod sharpness;
 mod sheet;
 mod shell;
 mod slides;
+mod soak;
 mod states;
 mod tabs;
 mod vector;
+mod visual;
 mod walking_skeleton;
 mod word;
 
@@ -46,13 +51,25 @@ fn main() -> ExitCode {
             tabs::suites(),
             search::suites(),
             memory::suites(),
+            accessibility::suites(),
         ])
         .flatten()
         .collect::<Vec<_>>();
-    // The measurements of `cargo xtask resource` and `visual` run only by their names
-    for measuring in [closed::suites(), states::suites()].into_iter().flatten() {
+    // The measurements of `cargo xtask resource` and `visual`, and the pictures of a Mac, run only by their names
+    for measuring in [
+        closed::suites(),
+        states::suites(),
+        visual::suites(),
+        perf::suites(),
+        soak::suites(),
+        data_continuity::suites(),
+    ]
+    .into_iter()
+    .flatten()
+    {
         suites.extend(args.iter().any(|arg| arg == measuring.spec).then_some(measuring));
     }
+    // Built by cargo for this test
     let program = Path::new(env!("CARGO_BIN_EXE_viewdocs"));
     // The exit code is what `cargo xtask e2e` reads
     match Runner::new(program, &args).and_then(|runner| runner.run(&suites)) {

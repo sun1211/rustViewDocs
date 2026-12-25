@@ -186,6 +186,7 @@ fn raster_thin_rules_are_crisp_and_slanted_content_is_not_snapped() {
     assert!(diagonal.rgba.chunks(4).filter(|p| p[0] > 30 && p[0] < 225).count() > 5);
 }
 
+// v1.0: [F-PERF-03]
 #[test]
 fn raster_a_background_equals_compositing_the_colour_on_every_pixel() {
     let colours = ["#ffffff", "#2b2b2b", "#f4ecd8", "#336699cc", "#33669980", "#00000000", "#ff000001"];
@@ -205,6 +206,7 @@ fn raster_a_background_equals_compositing_the_colour_on_every_pixel() {
     assert_eq!((pixel(&b, 3, 3), pixel(&b, 0, 0)), ([255, 0, 0, 255], [255; 4]));
 }
 
+// v1.0: [F-PERF-08]
 #[test]
 fn raster_a_non_finite_crop_paints_nothing() {
     let picture = noise(8);

@@ -50,18 +50,21 @@ pub struct Process {
     pub memory: Option<u64>,
     /// CPU time since its start.
     pub cpu_seconds: f64,
+    pub threads: u64,
+    /// Open files, and on Windows every other thing of the system it holds. 0 where the system does not say.
+    pub handles: u64,
 }
 
-/// `pid parent private-bytes cpu-time` per line, the time in steps of 100 ns (Windows, `WINDOWS_QUERY`).
+/// `pid parent private-bytes cpu-time threads handles` per line, the time in steps of 100 ns (Windows, `WINDOWS_QUERY`).
 #[must_use]
 pub fn parse_windows(text: &str) -> Vec<Process> {
     // One process per line
     let line = |line: &str| {
         let numbers: Vec<u64> = line.split_whitespace().map(|word| word.parse().ok()).collect::<Option<_>>()?;
         // Anything else is no process
-        let [pid, parent, memory, time] = numbers[..] else { return None };
+        let [pid, parent, memory, time, threads, handles] = numbers[..] else { return None };
         let (pid, parent) = (u32::try_from(pid).ok()?, u32::try_from(parent).ok()?);
-        Some(Process { pid, parent, memory: Some(memory), cpu_seconds: time as f64 / 1e7 })
+        Some(Process { pid, parent, memory: Some(memory), cpu_seconds: time as f64 / 1e7, threads, handles })
     };
     text.lines().filter_map(line).collect()
 }
@@ -77,7 +80,8 @@ pub fn parse_ps(text: &str) -> Vec<Process> {
         let (days, time) = time.split_once('-').map_or((Some(0.0), time), |(days, time)| (days.parse().ok(), time));
         // Each part is worth sixty of the next one
         let seconds = time.split(':').try_fold(0.0, |sum, part| Some(sum * 60.0 + part.parse::<f64>().ok()?))?;
-        Some(Process { pid, parent, memory: None, cpu_seconds: days? * 86_400.0 + seconds })
+        // Threads and files would take another question
+        Some(Process { pid, parent, memory: None, cpu_seconds: days? * 86_400.0 + seconds, threads: 0, handles: 0 })
     };
     text.lines().filter_map(line).collect()
 }
@@ -130,7 +134,8 @@ pub struct Usage {
 
 /// "Private working set" is what the task manager shows. Only our processes: asking for all takes seconds.
 const WINDOWS_QUERY: &str = "Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter \"Name LIKE 'viewdocs%'\" | \
-     ForEach-Object { '{0} {1} {2} {3}' -f $_.IDProcess, $_.CreatingProcessID, $_.WorkingSetPrivate, $_.PercentProcessorTime }";
+     ForEach-Object { '{0} {1} {2} {3} {4} {5}' -f $_.IDProcess, $_.CreatingProcessID, $_.WorkingSetPrivate, \
+     $_.PercentProcessorTime, $_.ThreadCount, $_.HandleCount }";
 
 fn output(program: &str, args: &[&str]) -> Result<String, String> {
     let output = Command::new(program).args(args).output().map_err(|error| format!("{program}: {error}"))?;
@@ -146,20 +151,31 @@ fn memory_of(pid: u32) -> Option<u64> {
     parse_pss(&std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok()?)
 }
 
-/// Memory and CPU time of the app `pid` and its engine process.
-pub fn usage(pid: u32) -> Result<Usage, String> {
+/// The app `pid` and its engine process, in this order.
+pub fn processes(pid: u32) -> Result<Vec<Process>, String> {
     // What is running now
     let all = if cfg!(windows) {
         parse_windows(&output("powershell", &["-NoProfile", "-Command", WINDOWS_QUERY])?)
     } else {
         parse_ps(&output("ps", &["-axo", "pid=,ppid=,time="])?)
     };
-    let processes = family(&all, pid);
+    let mut processes = family(&all, pid);
+    for process in &mut processes {
+        process.memory = process.memory.or_else(|| memory_of(process.pid));
+    }
+    // The app is older than what it has started
+    processes.sort_by_key(|process| process.pid != pid);
+    Ok(processes)
+}
+
+/// Memory and CPU time of the app `pid` and its engine process.
+pub fn usage(pid: u32) -> Result<Usage, String> {
+    // The app and its engine are one number here
+    let processes = processes(pid)?;
     let mut usage = Usage { processes: processes.len(), memory_mb: 0.0, cpu_seconds: 0.0 };
     // A process that ends in between has no memory; without any there is nothing to say
     for process in &processes {
-        let memory = process.memory.or_else(|| memory_of(process.pid)).unwrap_or_default();
-        usage.memory_mb += memory as f64 / MB;
+        usage.memory_mb += process.memory.unwrap_or_default() as f64 / MB;
         usage.cpu_seconds += process.cpu_seconds;
     }
     if usage.memory_mb > 0.0 { Ok(usage) } else { Err(format!("process {pid} is not there")) }

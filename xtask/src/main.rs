@@ -4,11 +4,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use xtask::{
-    assets, bench, comments, design, e2e, files, fuzz, i18n, layers, oracle, perf, resource, trace, ui_rule, visual,
+    assets, bench, comments, design, dist, e2e, files, fuzz, i18n, layers, oracle, perf, resource, trace, ui_rule,
+    visual,
 };
 
 const USAGE: &str = "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | e2e | oracle | \
-                     fuzz | design | bench | perf | resource | visual | clean";
+                     fuzz | design | bench | perf | resource | soak | visual | dist | clean";
 
 /// The workspace root: the parent of this crate's folder.
 fn root() -> PathBuf {
@@ -268,29 +269,78 @@ fn engine_phases(runs: usize) -> Result<Vec<perf::Phase>, String> {
         .args(["run", "--release", "--quiet", "-p", "vd-dev", "--", "bench", perf::DOCUMENTS, &runs.to_string()])
         .output()
         .map_err(|error| error.to_string())?;
+    // Half a list would look like a quick engine
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).into_owned());
     }
-    // What v1.0 needed for the same documents
+    beside(&String::from_utf8_lossy(&output.stdout), perf::ENGINE)
+}
+
+/// Each number printed beside what v1.0 needed for the same documents.
+fn beside(printed: &str, group: &str) -> Result<Vec<perf::Phase>, String> {
     let baseline = std::fs::read_to_string(root().join(perf::BASELINE)).map_err(|error| error.to_string())?;
     let baseline = serde_json::from_str(&baseline).map_err(|error| error.to_string())?;
-    let phases = perf::compare(&String::from_utf8_lossy(&output.stdout), &baseline)?;
+    // The group says which of its measurements
+    let phases = perf::compare(printed, &baseline, group)?;
+    // All of them, then how many are the news
     phases.iter().for_each(|phase| println!("{}", phase.line()));
     let slower = phases.iter().filter(|phase| phase.is_slower()).count();
     println!("perf: {} phases, {slower} slower than v1.0", phases.len());
     Ok(phases)
 }
 
-/// The engine phases beside v1.0: `--engine [--repeat n]`.
-fn run_perf() -> Result<(), String> {
+/// The times of the whole app, taken in its window.
+fn app_times(runs: usize) -> Result<Vec<perf::Phase>, String> {
+    let file = new_folder("perf")?.join("app.txt");
+    let env = [("VIEWDOCS_PERF_OUT", &*file.to_string_lossy())];
+    // Each run starts the app anew
+    measure("app_times", &file.with_file_name("work"), &env, runs)?;
+    let printed = std::fs::read_to_string(&file).map_err(|error| error.to_string())?;
+    beside(&perf::medians(&printed)?, perf::APP)
+}
+
+/// Hours of use, at the end of which nothing may have grown: `[--minutes n]`.
+fn run_soak() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(2).collect();
-    let runs = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        // As often as v1.0 did it
-        ["--engine"] => Some(5),
-        ["--engine", "--repeat", runs] => runs.parse().ok().filter(|runs| *runs > 0),
+    let minutes = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        // What the plan asks for
+        [] => Some(120),
+        ["--minutes", minutes] => minutes.parse::<u32>().ok().filter(|minutes| *minutes > 0),
         _ => None,
     };
-    let phases = engine_phases(runs.ok_or("usage: cargo xtask perf --engine [--repeat n]")?)?;
+    let minutes = minutes.ok_or("usage: cargo xtask soak [--minutes n]")?.to_string();
+    let folder = new_folder("soak")?;
+    let file = folder.join("samples.tsv");
+    // Of the app and of its engine: megabytes, threads, handles
+    let names = "minute\tphase\tapp MB\tthreads\thandles\tengine MB\tthreads\thandles\ttextures KB\tdocuments\n";
+    std::fs::write(&file, names).map_err(|error| error.to_string())?;
+    let env = [("VIEWDOCS_SOAK_MINUTES", &*minutes), ("VIEWDOCS_SOAK_OUT", &*file.to_string_lossy())];
+    println!("soak: {minutes} minutes, samples in {}", file.display());
+    measure("soak", &folder.join("work"), &env, 1)
+}
+
+/// The times beside v1.0: `[--engine | --app] [--repeat n]`; without a choice both.
+fn run_perf() -> Result<(), String> {
+    const USAGE: &str = "usage: cargo xtask perf [--engine | --app] [--repeat n]";
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let only = args.first().copied().filter(|first| ["--engine", "--app"].contains(first));
+    args.drain(..usize::from(only.is_some()));
+    // As often as v1.0 did it
+    let runs = match args[..] {
+        [] => Some(5),
+        ["--repeat", runs] => runs.parse().ok().filter(|runs| *runs > 0),
+        _ => None,
+    };
+    let runs = runs.ok_or(USAGE)?;
+    let mut phases = Vec::new();
+    // One after the other: they would slow each other down
+    if only != Some("--app") {
+        phases.extend(engine_phases(runs)?);
+    }
+    if only != Some("--engine") {
+        phases.extend(app_times(runs)?);
+    }
     // This command is a gate: one slower phase is a failure
     let over = bench::over(&phases, &[]);
     if over.is_empty() { Ok(()) } else { Err(format!("slower than v1.0: {}", over.join("; "))) }
@@ -355,6 +405,83 @@ fn run_visual() -> Result<(), String> {
     if options.strict && !over.is_empty() { Err(format!("over the limit: {}", over.join(", "))) } else { Ok(()) }
 }
 
+/// The installer for this system, in `target/dist/`. It is not signed: the owner has the keys. With `--dir`, as in v1.0,
+/// only the folder that it would install.
+fn run_dist() -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("only the Windows installer is made so far".to_owned());
+    }
+    let is_folder = match std::env::args().skip(2).collect::<Vec<_>>().join(" ").as_str() {
+        "" => false,
+        "--dir" => true,
+        _ => return Err("usage: cargo xtask dist [--dir]".to_owned()),
+    };
+    // The app to ship has none of the test features
+    let home = std::env::var("USERPROFILE").map_err(|_| "no home folder")?;
+    let mut folders = vec![home, root().to_string_lossy().into_owned()];
+    // The build folder may lie elsewhere
+    folders.extend(std::env::var("CARGO_TARGET_DIR"));
+    let flags = dist::build_flags(&folders);
+    // The second setting tells the app that it has no source folder
+    let program = built(&["--config", &flags, "--config", "env.VIEWDOCS_DIST='1'"])?;
+    let bytes = std::fs::read(&program).map_err(|error| error.to_string())?;
+    if folders.iter().any(|folder| dist::names_folder(&bytes, folder)) {
+        return Err("the program names a folder of this computer".to_owned());
+    }
+    let out = new_folder("dist")?;
+    // The licences of all that is in it
+    let platform = ["metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-msvc"];
+    let metadata = serde_json::from_str(&cargo_output(&platform)?).map_err(|error| error.to_string())?;
+    let licences = out.join("THIRD-PARTY-LICENSES.txt");
+    write(&licences, &dist::licences(&metadata, licence_files)?)?;
+    // What the installer would put on the disk
+    if is_folder {
+        copy(&program, &out.join("viewdocs.exe"))?;
+        for (from, to) in dist::files(&root()) {
+            copy(&from, &out.join(to))?;
+        }
+        println!("dist: {}", out.display());
+        return Ok(());
+    }
+    // The settings, then the packer
+    let folder = program.parent().unwrap_or(&program);
+    let config = dist::config(&root(), folder, &out, &licences, env!("CARGO_PKG_VERSION"));
+    let file = out.join("packager.json");
+    write(&file, &config.to_string())?;
+    cargo(&["packager", "--config", &file.to_string_lossy()])
+        .map_err(|error| format!("{error}. Is it there? cargo install cargo-packager --locked"))
+}
+
+/// A file, or a folder with the files in it, to a place that need not be there yet.
+fn copy(from: &Path, to: &Path) -> Result<(), String> {
+    if from.is_dir() {
+        let entries = std::fs::read_dir(from).map_err(|error| error.to_string())?;
+        return entries.flatten().try_for_each(|entry| copy(&entry.path(), &to.join(entry.file_name())));
+    }
+    // The first file of a folder makes it
+    std::fs::create_dir_all(to.parent().unwrap_or(to)).map_err(|error| error.to_string())?;
+    std::fs::copy(from, to).map(drop).map_err(|error| format!("{}: {error}", from.display()))
+}
+
+fn write(file: &Path, text: &str) -> Result<(), String> {
+    std::fs::write(file, text).map_err(|error| format!("{}: {error}", file.display()))
+}
+
+/// The texts of the licence files in the folder of a package.
+fn licence_files(folder: &Path) -> Vec<String> {
+    let is_licence = |file: &PathBuf| {
+        let name = file.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        ["license", "licence", "copying", "notice"].iter().any(|start| name.starts_with(start))
+    };
+    let list = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
+    // Fonts have their licences beside them, under the names of the fonts
+    let fonts = list(&folder.join("fonts")).filter(|file| file.extension().is_some_and(|end| end == "txt"));
+    let mut files: Vec<PathBuf> = list(folder).filter(is_licence).chain(fonts).collect();
+    // The order of a folder is that of the system
+    files.sort();
+    files.iter().filter_map(|file| std::fs::read_to_string(file).ok()).collect()
+}
+
 /// Removes build output (`target/`), which fills the small project disk.
 fn run_clean() -> Result<(), String> {
     cargo(&["clean"])
@@ -396,7 +523,9 @@ fn main() -> ExitCode {
         "perf" => run_perf(),
         "fuzz" => run_fuzz(),
         "resource" => run_resource(),
+        "soak" => run_soak(),
         "visual" => run_visual(),
+        "dist" => run_dist(),
         "clean" => run_clean(),
         _ => Err(USAGE.to_owned()),
     };

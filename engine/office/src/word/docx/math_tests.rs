@@ -69,6 +69,7 @@ fn frac(num: &str, den: &str) -> String {
     format!("<m:f><m:num>{}</m:num><m:den>{}</m:den></m:f>", mr(num), mr(den))
 }
 
+// v1.0: [F-WORD-26]
 #[test]
 fn word_reads_omml_structures_into_nodes() {
     // An n-ary operator with its limits placed under and over
@@ -97,6 +98,7 @@ fn word_stops_reading_at_the_depth_limit() {
     assert!(!math_text(&read(&deep)).contains('z'));
 }
 
+// v1.0: [F-WORD-26]
 #[test]
 fn word_sets_fractions_above_and_below_a_rule() {
     let display = lay(&frac("1", "2"), true);
@@ -108,6 +110,7 @@ fn word_sets_fractions_above_and_below_a_rule() {
     assert!((word(&lay(&frac("1", "2"), false), "1").font.size - 14.0).abs() < 1e-9);
 }
 
+// v1.0: [F-WORD-26]
 #[test]
 fn word_raises_scripts_and_slants_variables() {
     // The base is italic at full size, the exponent upright, smaller and raised
@@ -135,6 +138,7 @@ fn word_spaces_binary_operators_but_not_a_unary_minus() {
     assert!((a.x - (minus.x + minus.width)).abs() < 1e-5);
 }
 
+// v1.0: [F-WORD-26]
 #[test]
 fn word_stretches_delimiters_only_around_tall_content() {
     // Parentheses around a fraction are drawn as paths taller than the text
@@ -145,6 +149,7 @@ fn word_stretches_delimiters_only_around_tall_content() {
     assert_eq!(words(&flat).iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["(", "a", ")"]);
 }
 
+// v1.0: [F-WORD-26]
 #[test]
 fn word_draws_radicals_matrices_limits_and_equation_arrays() {
     // A square root is a stroked sign over its body

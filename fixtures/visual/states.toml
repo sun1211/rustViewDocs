@@ -3,7 +3,8 @@
 # leave the notice about it), `drag <fixture>` (last), `home`, `press <key>`,
 # `type <text>` or `click <test id>`, with a number for one of several or two for a place in it · document: left, top,
 # width and height of the pages in pixels, which must be the same; everything else is chrome · element: the test id of
-# the dialog that the picture shows alone · ask_above: a file with more bytes is asked about. A value stands on one line.
+# the dialog that the picture shows alone (a menu or a bar over the pages is left out of `document`; cells and the slide
+# grid are drawn with the font of the window, so they count as chrome) · ask_above: a file with more bytes is asked about. A value stands on one line.
 
 [[state]]
 id = "home-empty"
@@ -18,6 +19,7 @@ steps = ["open report", "open text", "open budget", "open deck", "home"]
 [[state]]
 id = "drop-veil"
 size = [1280, 800]
+document = [376, 124, 762, 160]
 steps = ["open text", "drag report"]
 
 [[state]]
@@ -28,71 +30,85 @@ steps = ["open broken"]
 [[state]]
 id = "word-continuous"
 size = [1280, 800]
+document = [264, 124, 985, 640]
 steps = ["open report"]
 
 [[state]]
 id = "word-single"
 size = [1280, 800]
+document = [376, 124, 762, 640]
 steps = ["open guide", "click more-button", "click more-layout"]
 
 [[state]]
 id = "word-facing"
 size = [1280, 800]
+document = [374, 124, 766, 640]
 steps = ["open guide", "click more-button", "click more-layout", "click more-button", "click more-layout"]
 
 [[state]]
 id = "word-paper-dark"
 size = [1280, 800]
+document = [376, 124, 762, 640]
 steps = ["open guide", "click more-button", "click more-paper"]
 
 [[state]]
 id = "word-paper-sepia"
 size = [1280, 800]
+document = [376, 124, 762, 640]
 steps = ["open guide", "click more-button", "click more-paper", "click more-button", "click more-paper"]
 
 [[state]]
 id = "word-status-bar"
 size = [1280, 800]
+document = [376, 124, 762, 640]
 steps = ["open guide"]
 
 [[state]]
 id = "word-zoom-menu"
 size = [1280, 800]
+document = [376, 390, 762, 374]
 steps = ["open guide", "click zoom-level"]
 
 [[state]]
 id = "word-more-menu"
 size = [1280, 800]
+document = [376, 124, 600, 640]
 steps = ["open guide", "click more-button"]
 
 [[state]]
 id = "word-goto"
 size = [1280, 800]
+document = [376, 210, 762, 554]
 steps = ["open guide", "press ControlOrMeta+g"]
 
 [[state]]
 id = "tablet-word"
 size = [800, 1000]
+document = [16, 124, 753, 840]
 steps = ["open report"]
 
 [[state]]
 id = "tablet-word-drawer"
 size = [800, 1000]
+document = [256, 124, 513, 840]
 steps = ["open report", "click sidebar-toggle"]
 
 [[state]]
 id = "phone-word"
 size = [480, 800]
+document = [16, 116, 433, 648]
 steps = ["open report"]
 
 [[state]]
 id = "phone-more-menu"
 size = [480, 800]
+document = [16, 420, 433, 344]
 steps = ["open report", "click more-button"]
 
 [[state]]
 id = "word-outline"
 size = [1280, 800]
+document = [376, 124, 762, 640]
 steps = ["open guide", "click sidebar-tab-outline"]
 
 [[state]]
@@ -104,6 +120,7 @@ element = "link-modal"
 [[state]]
 id = "word-search"
 size = [1280, 800]
+document = [376, 180, 762, 584]
 steps = ["open guide", "press ControlOrMeta+f", "type Purpose"]
 
 # v1.0 asked about a report of 5 KB
@@ -187,11 +204,13 @@ steps = ["open budget"]
 [[state]]
 id = "slides-deck"
 size = [1280, 800]
+document = [363, 124, 788, 591]
 steps = ["open deck"]
 
 [[state]]
 id = "slides-notes"
 size = [1280, 800]
+document = [387, 124, 740, 555]
 steps = ["open deck", "press n"]
 
 [[state]]
@@ -213,16 +232,19 @@ steps = ["open report", "open budget", "open deck", "home"]
 [[state]]
 id = "slides-show"
 size = [1280, 800]
+document = [107, 0, 1066, 720]
 steps = ["open deck", "press F5"]
 
 [[state]]
 id = "tablet-slides"
 size = [800, 1000]
+document = [16, 124, 753, 565]
 steps = ["open deck"]
 
 [[state]]
 id = "phone-slides"
 size = [480, 800]
+document = [16, 116, 433, 325]
 steps = ["open deck"]
 
 # The three documents of v1.0's picture, with the deck in front

@@ -111,16 +111,17 @@ fn drag_height(ui: &Ui, bar: Rect, state: &Open) -> f32 {
     height.clamp(least, most.max(least))
 }
 
-/// The part of the row that stays on the first line when the bar is open.
-fn first_line(ui: &Ui) -> Rect {
+/// The line of the address and the tools: in the middle of the closed bar, the first one of the open bar.
+fn first_line(ui: &Ui, open: bool) -> Rect {
     let room = ui.available_rect_before_wrap();
-    room.with_max_y(room.top() + formula_css(false).height().min(room.height()))
+    let height = formula_css(false).height().min(room.height());
+    if open { room.with_max_y(room.top() + height) } else { in_row(room, room.left(), vec2(room.width(), height)) }
 }
 
 /// Address, "fx" and the text.
 fn render_cell(ui: &mut Ui, look: Look, cell: &CellBar<'_>, state: &Open) -> bool {
     let gap = ui.spacing().item_spacing.x;
-    let line = first_line(ui);
+    let line = first_line(ui, state.open);
     let css = Css::new(&[&VD_CELLBAR_ADDR]);
     let address = in_row(line, line.left(), css.size());
     let clicked = render_address(ui, look, address, cell.address);
@@ -218,7 +219,7 @@ fn toggle_key(open: bool) -> (&'static str, IconName) {
 
 /// The toggle and the words "read-only"; true when the toggle was clicked.
 fn render_end(ui: &mut Ui, look: Look, phone: bool, open: bool) -> bool {
-    let line = first_line(ui);
+    let line = first_line(ui, open);
     let (key, icon) = toggle_key(open);
     let label = t(key, &[]);
     // On the first line, also while the text is open

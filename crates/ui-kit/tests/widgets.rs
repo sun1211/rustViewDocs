@@ -648,8 +648,9 @@ fn widgets() -> Vec<(Draw, &'static [&'static str], &'static [ColorToken])> {
         ),
         (
             |ui, look| render_search_field(ui, look, &SearchField { query: "", width: 200.0 }, &mut Vec::new()),
+            // Its border; the hint has one grey in both themes
             &["search-input"],
-            &[TextMuted],
+            &[Accent],
         ),
         (draw_checkbox, &["case"], &[Accent]),
         (|ui, look| drop(render_go_to(ui, look, &GO_TO_CELL)), &["goto-input", "goto-submit"], &[Text, Topbar]),

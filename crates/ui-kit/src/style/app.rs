@@ -12,6 +12,9 @@ use crate::theme::{
 };
 
 /// A hairline, the edge of most boxes.
+/// What a field says while it is empty: the grey of the browser, which v1.0 never changed, in both themes.
+pub const PLACEHOLDER: Color32 = Color32::from_gray(0x75);
+
 const HAIRLINE: Line = Line { width: 1.0, style: LineStyle::Solid, paint: Paint::Token(ColorToken::Border) };
 /// The edge of fields.
 const STRONG_LINE: Line = Line { width: 1.0, style: LineStyle::Solid, paint: Paint::Token(ColorToken::BorderStrong) };
@@ -573,6 +576,8 @@ pub const MODAL_WINDOW_MARGIN: f32 = 24.0;
 pub const PALETTE_WINDOW_MARGIN: f32 = 16.0;
 pub const PALETTE_TOP: f32 = 0.12;
 pub const PALETTE_HEIGHT: f32 = 0.7;
+/// The space that a browser puts beside the text of a field without a rule of its own.
+pub const BARE_FIELD_PADDING: f32 = 2.0;
 /// Rows of an excerpt in the palette.
 pub const PALETTE_SNIPPET_ROWS: usize = 2;
 /// Height of a page for its width, for the page that stands there while a file opens.
