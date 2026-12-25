@@ -1207,6 +1207,46 @@ fn a_long_palette_keeps_the_highlighted_row_in_view() {
     assert!(seen && h.state().1 == 40);
 }
 
+/// The palette with so many rows of commands.
+fn palette_of(count: usize) -> Harness<'static, Asked> {
+    // The first group gets them, the others stay
+    let mut sections = rows();
+    let row = sections[0].rows[0].clone();
+    sections[0].rows = (0..count).map(|id| PaletteRow { id: format!("r{id}"), ..row.clone() }).collect();
+    palette(sections, "", false)
+}
+
+// As in v1.0's pictures `palette-default` and `palette-hits`: a full list moves aside for its scroll bar and takes some
+// of the height of the field
+#[test]
+fn a_full_palette_gives_its_scroll_bar_and_its_list_room() {
+    let (short, full) = (palette_of(1), palette_of(30));
+    let place = |h: &Harness<'_, Asked>, id| all(h, id)[0].rect();
+    // Beside the bar, and up to the edge without one
+    let widths = [&short, &full].map(|h| place(h, "palette").width() - place(h, "palette-row").width());
+    assert_eq!(widths, [2.0, 17.0]);
+    // From the top of the panel to its list
+    let fields = [&short, &full].map(|h| place(h, "palette-list").top() - place(h, "palette").top() - 1.0);
+    assert!((fields[0] - 52.0).abs() < 0.01 && (36.0..50.0).contains(&fields[1]), "{fields:?}");
+    // And it is never higher than 70 % of the window
+    let window = full.ctx.content_rect().height();
+    assert!((place(&full, "palette").height() - window * 0.7).abs() < 0.6, "{}", place(&full, "palette").height());
+}
+
+// Closed, everything in the bar stands in the middle above its line; it lay 3.5 px too high
+#[test]
+fn the_cell_bar_centres_its_row() {
+    let cell = CellBar { address: "B7", formula: "1", phone: false };
+    let h = still(|ui: &mut Ui| nothing(render_cell_bar(ui, LIGHT, &cell)));
+    // Each part against the bar around it
+    let bar = get(&h, "cell-bar").rect();
+    // One pixel of the bar is the line below it
+    let middle = (bar.top() + bar.bottom() - 1.0) / 2.0;
+    for id in ["cell-address", "cell-formula", "cell-formula-toggle"] {
+        assert!((get(&h, id).rect().center().y - middle).abs() < 0.51, "{id} {:?} in {bar:?}", get(&h, id).rect());
+    }
+}
+
 // All of them
 
 /// Every component of this step in one theme draws the colours of that theme.

@@ -119,7 +119,7 @@ fn scroll_area(id: Id, jump: Option<f32>) -> ScrollArea {
 }
 
 /// The room for the scroll bar of a list: none while everything is in view.
-fn gutter_of(content: f32, view: f32) -> f32 {
+pub(crate) fn gutter_of(content: f32, view: f32) -> f32 {
     if content > view { SCROLL_GUTTER } else { 0.0 }
 }
 
