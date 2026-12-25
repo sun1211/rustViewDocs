@@ -5,8 +5,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 177 (177 pass, 0 fail)
-- v1.0 cases: 185 (157 ported, 28 not ported)
+- Cases in this app: 189 (189 pass, 0 fail)
+- v1.0 cases: 185 (163 ported, 22 not ported)
 
 ## Test cases
 
@@ -1382,6 +1382,80 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Expected output:** Bar, strip, + and tooltip are inside the window; the active tab is seen whole.
 - **Latest result:** pass, 2026-12-25 (windows).
 
+### `14-sharpness`
+
+#### [F-DESK-180] pages are shown pixel for pixel at 1x, at every zoom and for every kind of document
+
+- **Spec:** `14-sharpness`
+- **Input:** `Quarterly report.docx`, `Field manual.pdf`, `Field poster.vectorcraft` and `Trail app.figcraft`.
+- **Flow:** 1) Measure the first page of the report as opened, and after Ctrl+= twice, Ctrl+- and Ctrl+0. 2) Measure up to three pages. 3) Measure the first page of the others.
+- **Purpose:** Text is as sharp as the screen allows.
+- **Expected output:** Each bitmap covers as many pixels as it has, from a whole pixel on.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-180] pages are shown pixel for pixel at 2x, at every zoom and for every kind of document
+
+- **Spec:** `14-sharpness`
+- **Input:** `Quarterly report.docx`, `Field manual.pdf`, `Field poster.vectorcraft` and `Trail app.figcraft`.
+- **Flow:** 1) Measure the first page of the report as opened, and after Ctrl+= twice, Ctrl+- and Ctrl+0. 2) Measure up to three pages. 3) Measure the first page of the others.
+- **Purpose:** Text is as sharp as the screen allows.
+- **Expected output:** Each bitmap covers as many pixels as it has, from a whole pixel on.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-181] thumbnails and the slide grid are shown pixel for pixel at 1x
+
+- **Spec:** `14-sharpness`
+- **Input:** `Quarterly report.docx` and `Pitch deck.pptx`.
+- **Flow:** 1) Measure the first thumbnail of each. 2) Press G and measure the first slide of the grid.
+- **Purpose:** Small pictures are as sharp as large ones.
+- **Expected output:** Each bitmap covers its own pixels; a thumbnail of a page is 120 points wide.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-181] thumbnails and the slide grid are shown pixel for pixel at 2x
+
+- **Spec:** `14-sharpness`
+- **Input:** `Quarterly report.docx` and `Pitch deck.pptx`.
+- **Flow:** 1) Measure the first thumbnail of each. 2) Press G and measure the first slide of the grid.
+- **Purpose:** Small pictures are as sharp as large ones.
+- **Expected output:** Each bitmap covers its own pixels; a thumbnail of a page is 120 points wide.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-182] the sheet grid and the slide show are shown pixel for pixel at 1x
+
+- **Spec:** `14-sharpness`
+- **Input:** `Budget 2026.xlsx` and `Pitch deck.pptx`.
+- **Flow:** 1) Read the pixels of empty cells. 2) Start the show and measure the slide.
+- **Purpose:** Thin lines are thin, and a slide on the wall is sharp.
+- **Expected output:** The grid is drawn by the app itself, not as a bitmap: it stands on a whole pixel, and its lines are in one colour with no half tone beside them. The bitmap of the show covers its own pixels.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-182] the sheet grid and the slide show are shown pixel for pixel at 2x
+
+- **Spec:** `14-sharpness`
+- **Input:** `Budget 2026.xlsx` and `Pitch deck.pptx`.
+- **Flow:** 1) Read the pixels of empty cells. 2) Start the show and measure the slide.
+- **Purpose:** Thin lines are thin, and a slide on the wall is sharp.
+- **Expected output:** The grid is drawn by the app itself, not as a bitmap: it stands on a whole pixel, and its lines are in one colour with no half tone beside them. The bitmap of the show covers its own pixels.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-183] text on a page is crisp at 1x: most of its ink is dark pixels, not soft grey ones
+
+- **Spec:** `14-sharpness`
+- **Input:** `Quarterly report.docx` at fit width.
+- **Flow:** 1) Count the dark and the grey pixels of a part of the text.
+- **Purpose:** What the reader sees is sharp, whatever the measures say.
+- **Expected output:** At least 40 % are dark. Blurred text has about 29 %.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-183] text on a page is crisp at 2x: most of its ink is dark pixels, not soft grey ones
+
+- **Spec:** `14-sharpness`
+- **Input:** `Quarterly report.docx` at fit width.
+- **Flow:** 1) Count the dark and the grey pixels of a part of the text.
+- **Purpose:** What the reader sees is sharp, whatever the measures say.
+- **Expected output:** At least 40 % are dark. Blurred text has about 29 %.
+- **Latest result:** pass, 2026-12-25 (windows).
+
 ### `15-search`
 
 #### [F-DESK-184] Ctrl/⌘ K opens the palette with a short list of commands, narrows it as you type, runs one with Enter and closes with Escape
@@ -1474,6 +1548,44 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Kill the engine. 2) Look at every state of the window until the home screen shows. 3) Open the report.
 - **Purpose:** The reader knows why the document is gone. A page without an engine must not look alive.
 - **Expected output:** The home screen and the notice "The viewer restarted.", one new engine. The page never stands there once the new engine is ready.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+### `17-fractional-scale`
+
+#### [F-DESK-196] a Word page at fit width never makes the viewport scroll sideways at 1.25x, at any window width
+
+- **Spec:** `17-fractional-scale`
+- **Input:** `Quarterly report.docx` at fit width, in windows of 39 widths from 1260 to 480 points.
+- **Flow:** 1) At each width ask the viewport how far it goes sideways.
+- **Purpose:** Pages are rounded up to whole pixels, and must not get a scroll bar by that.
+- **Expected output:** Nowhere.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-196] a Word page at fit width never makes the viewport scroll sideways at 1.5x, at any window width
+
+- **Spec:** `17-fractional-scale`
+- **Input:** `Quarterly report.docx` at fit width, in windows of 39 widths from 1260 to 480 points.
+- **Flow:** 1) At each width ask the viewport how far it goes sideways.
+- **Purpose:** Pages are rounded up to whole pixels, and must not get a scroll bar by that.
+- **Expected output:** Nowhere.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-196] a page zoomed in beyond the width still scrolls sideways at 1.25x (the fix does not hide real overflow)
+
+- **Spec:** `17-fractional-scale`
+- **Input:** The same report.
+- **Flow:** 1) Ctrl+= three times.
+- **Purpose:** What does not fit can still be reached.
+- **Expected output:** More than 50 points sideways.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-196] a page zoomed in beyond the width still scrolls sideways at 1.5x (the fix does not hide real overflow)
+
+- **Spec:** `17-fractional-scale`
+- **Input:** The same report.
+- **Flow:** 1) Ctrl+= three times.
+- **Purpose:** What does not fit can still be reached.
+- **Expected output:** More than 50 points sideways.
 - **Latest result:** pass, 2026-12-25 (windows).
 
 ### `harness`
@@ -1806,10 +1918,10 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 165 | 13-tabs | [F-DESK-173] closing: the tab that slides into its place takes over, the last tab falls back to its left neighbour; ×, middle click and Ctrl/⌘ W close; the last close shows the home screen | pass, 2026-12-25 (windows) |
 | 166 | 13-tabs | [F-DESK-174] a spinner tab while a file is still opening, and a dot on a tab whose file changed on disk (with a tooltip that says so) | pass, 2026-12-25 (windows) |
 | 167 | 13-tabs | [F-DESK-175] at phone width the strip scrolls inside itself: the page never scrolls sideways, the + stays reachable and its tooltip stays inside the window | pass, 2026-12-25 (windows) |
-| 168 | 14-sharpness | [F-DESK-180] pages are shown pixel for pixel at [1, 2]x, at every zoom and for every kind of document | not ported (P7-06) |
-| 169 | 14-sharpness | [F-DESK-181] thumbnails and the slide grid are shown pixel for pixel at [1, 2]x | not ported (P7-06) |
-| 170 | 14-sharpness | [F-DESK-182] the sheet grid and the slide show are shown pixel for pixel at [1, 2]x | not ported (P7-06) |
-| 171 | 14-sharpness | [F-DESK-183] text on a page is crisp at [1, 2]x: most of its ink is dark pixels, not soft grey ones | not ported (P7-06) |
+| 168 | 14-sharpness | [F-DESK-180] pages are shown pixel for pixel at [1, 2]x, at every zoom and for every kind of document | pass, 2026-12-25 (windows) |
+| 169 | 14-sharpness | [F-DESK-181] thumbnails and the slide grid are shown pixel for pixel at [1, 2]x | pass, 2026-12-25 (windows) |
+| 170 | 14-sharpness | [F-DESK-182] the sheet grid and the slide show are shown pixel for pixel at [1, 2]x | pass, 2026-12-25 (windows) |
+| 171 | 14-sharpness | [F-DESK-183] text on a page is crisp at [1, 2]x: most of its ink is dark pixels, not soft grey ones | pass, 2026-12-25 (windows) |
 | 172 | 15-search | [F-DESK-184] Ctrl/⌘ K opens the palette with a short list of commands, narrows it as you type, runs one with Enter and closes with Escape | pass, 2026-12-25 (windows) |
 | 173 | 15-search | [F-DESK-185] Ctrl/⌘ Shift+F finds text in every open document: pages, slide notes and sheet cells, with excerpts, places and badges, typos included | pass, 2026-12-25 (windows) |
 | 174 | 15-search | [F-DESK-186] choosing a hit opens its document at the place with the find bar on the matched word: a note's slide, a sheet's cell, a Word page | pass, 2026-12-25 (windows) |
@@ -1822,5 +1934,5 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 181 | 16-memory | [F-DESK-192] a page scrolled to after the release is rendered again, and the engine decodes its picture again | not ported (P7-07) |
 | 182 | 16-memory | [F-DESK-194] when the engine process dies the window reloads and says the viewer restarted, and documents open again | not ported (P7-02) |
 | 183 | 16-memory | [F-DESK-194] an engine that dies at every start is tried three times and then given up on: the window says so and does not spin | pass, 2026-12-25 (windows) |
-| 184 | 17-fractional-scale | [F-DESK-196] a Word page at fit width never makes the viewport scroll sideways at [1.25, 1.5]x, at any window width | not ported (P7-06) |
-| 185 | 17-fractional-scale | [F-DESK-196] a page zoomed in beyond the width still scrolls sideways at [1.25, 1.5]x (the fix does not hide real overflow) | not ported (P7-06) |
+| 184 | 17-fractional-scale | [F-DESK-196] a Word page at fit width never makes the viewport scroll sideways at [1.25, 1.5]x, at any window width | pass, 2026-12-25 (windows) |
+| 185 | 17-fractional-scale | [F-DESK-196] a page zoomed in beyond the width still scrolls sideways at [1.25, 1.5]x (the fix does not hide real overflow) | pass, 2026-12-25 (windows) |
