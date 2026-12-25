@@ -171,6 +171,13 @@ impl egui::Plugin for Plugin {
             }
             _ => true,
         });
+        // A pass that is laid out again is never on the screen, and `egui` leaves most of the window out of it. What it asks of
+        // the system still counts, so only the rest is passed over
+        let last_pass = ctx.options(|options| options.max_passes.get());
+        let passes = &output.platform_output;
+        if passes.requested_discard() && passes.num_completed_passes < last_pass {
+            return;
+        }
         // What the frame has shown
         if let Some(update) = &output.platform_output.accesskit_update {
             state.nodes = update.nodes.clone();

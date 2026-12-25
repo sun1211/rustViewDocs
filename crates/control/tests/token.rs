@@ -1,11 +1,11 @@
-//! Who may talk to the channel: only the test that started the app.
+//! Who may talk to the channel, only the test that started the app, and that it hears of the frames that a user sees.
 #![allow(clippy::unwrap_used)]
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::time::Duration;
 
-use eframe::egui::Context;
+use eframe::egui::{Context, RawInput, Ui};
 use vd_control::Control;
 
 /// Sends lines on a connection of their own and returns all that is answered.
@@ -38,4 +38,39 @@ fn nothing_is_answered_without_the_token_of_the_run() {
     let known = answers(port, &[right, ask]);
     assert_eq!(known.lines().count(), 2, "{known}");
     assert!(known.lines().last().unwrap().contains("\"nodes\""), "{known}");
+}
+
+#[test]
+fn a_pass_that_is_thrown_away_is_not_what_the_window_shows() {
+    let port = TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap().port();
+    let ctx = Context::default();
+    let _control = Control::start(&ctx, port, "right".to_owned()).unwrap();
+    // An element as the tests look for it
+    let page = |ui: &Ui| {
+        let id = ui.next_auto_id();
+        ui.ctx().accesskit_node_builder(id, |node| node.set_author_id("page"));
+    };
+    let shows_page = || {
+        let ask =
+            ["{\"method\":\"auth\",\"params\":{\"token\":\"right\"}}\n", "{\"method\":\"ui.inspect\",\"params\":{}}\n"];
+        answers(port, &ask).contains("\"id\":\"page\"")
+    };
+    ctx.run_ui(RawInput::default(), |ui| page(ui)).drop_without_applying_deltas();
+    assert!(shows_page());
+    // `egui` leaves the rest of the window out of a pass once it is going to be thrown away
+    let mut seen = Vec::new();
+    let output = ctx.run_ui(RawInput::default(), |ui| {
+        if seen.is_empty() {
+            ui.ctx().request_discard("a part has another size");
+        } else {
+            page(ui);
+        }
+        // In the second pass the first one has ended, and the window still shows the frame before
+        seen.push(shows_page());
+    });
+    output.drop_without_applying_deltas();
+    assert_eq!(seen, [true, true]);
+    // One that is not thrown away counts, also without the page
+    ctx.run_ui(RawInput::default(), |_| {}).drop_without_applying_deltas();
+    assert!(!shows_page());
 }
