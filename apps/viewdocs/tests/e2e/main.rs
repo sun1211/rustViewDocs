@@ -18,6 +18,7 @@ mod slides;
 mod states;
 mod tabs;
 mod vector;
+mod visual;
 mod walking_skeleton;
 mod word;
 
@@ -47,8 +48,8 @@ fn main() -> ExitCode {
         ])
         .flatten()
         .collect::<Vec<_>>();
-    // The measurements of `cargo xtask resource` and `visual` run only by their names
-    for measuring in [closed::suites(), states::suites()].into_iter().flatten() {
+    // The measurements of `cargo xtask resource` and `visual`, and the pictures of a Mac, run only by their names
+    for measuring in [closed::suites(), states::suites(), visual::suites()].into_iter().flatten() {
         suites.extend(args.iter().any(|arg| arg == measuring.spec).then_some(measuring));
     }
     let program = Path::new(env!("CARGO_BIN_EXE_viewdocs"));

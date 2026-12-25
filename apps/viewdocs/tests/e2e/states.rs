@@ -28,31 +28,40 @@ fn draw(session: &mut Session<'_>) -> Result {
             expected: "A picture of each state in the size of the one of v1.0.",
         },
         |app, fixtures| {
+            // Set by `cargo xtask visual`, which reads the pictures afterwards
             let folder = std::path::PathBuf::from(std::env::var_os(FOLDER).ok_or("run `cargo xtask visual`")?);
             let only = std::env::var(ONLY).unwrap_or_default();
-            // From the workspace, like the corpus
             let root = vd_test_support::fixtures().join("..");
-            let text = std::fs::read_to_string(root.join(STATES)).map_err(|error| error.to_string())?;
-            let chosen: Vec<State> = states(&text)?.into_iter().filter(|s| only.is_empty() || s.id == only).collect();
+            let chosen: Vec<State> =
+                all_states()?.into_iter().filter(|state| only.is_empty() || state.id == only).collect();
+            // A misspelt name must not pass
             check(!chosen.is_empty(), format!("no state {only}"))?;
             for state in &chosen {
-                // v1.0 took the question about a large file with a small limit, not with a large file
-                let limit =
-                    state.ask_above.map(|bytes| ("VIEWDOCS_E2E_LIMITS", json!({ "softFileBytes": bytes }).to_string()));
-                let env: Vec<_> = limit.into_iter().collect();
                 // Light first, as v1.0
                 for theme in state.themes(&root) {
-                    // A new install takes the theme of the system
-                    app.launch(&Launch { is_dark: theme == "dark", env: env.clone(), ..Launch::default() })?;
-                    reach(app, fixtures, state).map_err(|error| format!("{}.{theme}: {error}", state.id))?;
-                    // The names are those of v1.0's pictures
-                    take(app, state, &folder.join(format!("{}.{theme}.png", state.id)))?;
+                    draw_state(app, fixtures, state, theme, &folder)?;
                 }
             }
             Ok(())
         },
     );
     Ok(())
+}
+
+/// The states of the fixture, which lies in the workspace like the corpus.
+pub fn all_states() -> Result<Vec<State>> {
+    let file = vd_test_support::fixtures().join("..").join(STATES);
+    states(&std::fs::read_to_string(file).map_err(|error| error.to_string())?)
+}
+
+/// Starts the app in one theme, does the steps and takes the picture, under the name that v1.0 gave it.
+pub fn draw_state(app: &mut App, fixtures: &Fixtures, state: &State, theme: &str, folder: &std::path::Path) -> Result {
+    // v1.0 took the question about a large file with a small limit, not with a large file
+    let limit = state.ask_above.map(|bytes| ("VIEWDOCS_E2E_LIMITS", json!({ "softFileBytes": bytes }).to_string()));
+    // A new install takes the theme of the system
+    app.launch(&Launch { is_dark: theme == "dark", env: limit.into_iter().collect(), ..Launch::default() })?;
+    reach(app, fixtures, state).map_err(|error| format!("{}.{theme}: {error}", state.id))?;
+    take(app, state, &folder.join(format!("{}.{theme}.png", state.id)))
 }
 
 /// A picture of the window, or of the one element that v1.0 took.
