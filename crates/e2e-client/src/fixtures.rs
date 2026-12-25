@@ -74,6 +74,11 @@ impl Fixtures {
         Ok(Self { dir: dir.to_path_buf() })
     }
 
+    /// Every name as a user sees it.
+    pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+        NAMES.iter().map(|(_, name)| *name)
+    }
+
     /// The document that v1.0 calls `key`.
     pub fn path(&self, key: &str) -> Result<PathBuf> {
         let name = NAMES.iter().find(|(known, _)| *known == key).ok_or_else(|| format!("no fixture {key}"))?.1;

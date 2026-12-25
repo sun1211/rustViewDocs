@@ -146,7 +146,8 @@ impl Runner {
     /// One app for the whole suite. It is closed at the end whatever happened, and must not have logged an error.
     fn run_suite(&mut self, suite: &Suite, work: &Path, fixtures: &Fixtures, scale: f64) {
         println!("\n{}", suite.name);
-        let app = App::new(&self.program, &work.join(suite.name.replace([' ', ':', '/'], "-")), scale);
+        let work = work.join(suite.name.replace([' ', ':', '/'], "-"));
+        let app = App::new(&self.program, &work, scale);
         let mut session = Session { app, fixtures, runner: self, spec: suite.spec };
         let run = (suite.launch)(fixtures).and_then(|launch| session.app.launch(&launch));
         let run = run.and_then(|()| (suite.body)(&mut session));
@@ -155,7 +156,7 @@ impl Runner {
         let end = problems.and_then(|problems| check(problems.is_empty(), problems.join("\n")));
         let closed = session.app.quit();
         // Everything outside a test counts as the check of v1.0 at the end of a suite
-        let outcome = run.and(end).and(closed);
+        let outcome = run.and(end).and(closed).and_then(|()| check_private(&work));
         let name = format!("{}: no errors in the log and no panic", suite.name);
         self.record(json!({ "spec": suite.spec, "name": name, "suiteCheck": true }), Instant::now(), outcome);
     }
@@ -172,6 +173,42 @@ impl Runner {
         result["error"] = outcome.err().map_or(Value::Null, Value::from);
         self.results.push(result);
     }
+}
+
+/// Words that are in the documents or typed by a test: a password and what is searched for.
+const PRIVATE: [&str; 3] = ["ViewDocs1", "lorem", "Lorem"];
+
+/// No log that the apps of this suite wrote says anything about a person (convention §13): no name of a file, no folder,
+/// no word of a document and no password.
+fn check_private(work: &Path) -> Result {
+    let folder = work.parent().unwrap_or(work).to_string_lossy().into_owned();
+    let is_private =
+        |line: &str| line.contains(&folder) || Fixtures::names().chain(PRIVATE).any(|word| line.contains(word));
+    // Also of the runs before a restart
+    for file in logs(work) {
+        let text = std::fs::read(&file).map_err(|error| error.to_string())?;
+        // Lossy: a broken letter must not hide the line
+        if let Some(line) = String::from_utf8_lossy(&text).lines().find(|line| is_private(line)) {
+            return Err(format!("private in the log: {line}"));
+        }
+    }
+    Ok(())
+}
+
+/// Every log file below a folder: each start of the app has a data folder of its own.
+fn logs(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    // A folder that is not there has none
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        // The older parts of a log have a number behind the ending
+        if path.is_dir() {
+            found.extend(logs(&path));
+        } else if entry.file_name().to_string_lossy().starts_with("viewdocs.log") {
+            found.push(path);
+        }
+    }
+    found
 }
 
 impl Session<'_> {
@@ -215,5 +252,29 @@ impl Session<'_> {
             "expected": case.expected,
         });
         self.runner.record(result, start, outcome);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_log_with_something_private_fails_the_suite() {
+        let work = std::env::temp_dir().join(format!("viewdocs-private-{}", std::process::id())).join("suite");
+        let data = work.join("data-1");
+        std::fs::create_dir_all(&data).unwrap();
+        let says = |line: &str| {
+            std::fs::write(data.join("viewdocs.log.1"), line).unwrap();
+            check_private(&work)
+        };
+        // As the app writes it
+        assert_eq!(says("document opened: Word <file>.docx 4818 bytes"), Ok(()));
+        // A name, a folder, a password and a word of the text
+        for line in ["open failed: Notes.txt", &format!("no {}", data.display()), "key ViewDocs1", "found lorem"] {
+            assert!(says(line).is_err(), "{line}");
+        }
+        std::fs::remove_dir_all(work.parent().unwrap()).unwrap();
     }
 }
