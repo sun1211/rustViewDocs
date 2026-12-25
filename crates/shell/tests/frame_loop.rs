@@ -13,10 +13,11 @@ use egui_kittest::Harness;
 use serde_json::Value;
 use vd_contracts::{AppTheme, EngineStatus, Origin, ViewSettings};
 use vd_kernel::{
-    Command, CommandError, CommandRequest, Ctx, Feature, Inbox, InstallError, Installer, Kernel, KernelParts, ReadView,
+    Command, CommandError, CommandRequest, Ctx, Feature, Inbox, InstallError, Installer, JobEnv, JobSpec, Kernel,
+    KernelParts, Pool, ReadView,
 };
 use vd_platform::fake::FakePlatform;
-use vd_shell::{Root, Shell, ShellParts, waker, window_options};
+use vd_shell::{Graphics, Root, Shell, ShellParts, waker, window_options};
 use vd_test_support::kernel::FakeEngine;
 use vd_ui_kit::Intents;
 use vd_ui_kit::theme::Breakpoint;
@@ -55,6 +56,27 @@ impl Command for Later {
 
     fn run(ctx: &mut Ctx<'_>, ms: u64) -> Result<(), CommandError> {
         ctx.schedule("stub", Duration::from_millis(ms), CommandRequest::of::<Note>("timer".into()));
+        Ok(())
+    }
+}
+
+/// Notes its number and leaves the one below it to a job, down to 0: a file opens in such steps.
+struct Chain;
+
+impl Command for Chain {
+    const ID: &'static str = "stub.chain";
+    type Params = u64;
+    type Output = ();
+
+    fn run(ctx: &mut Ctx<'_>, number: u64) -> Result<(), CommandError> {
+        let origin = ctx.origin();
+        // Seen in the frame that is drawn after it
+        ctx.slice_mut::<Ran>()?.0.push((format!("step {number}"), origin));
+        // Its answer comes from another thread, as that of the engine
+        if let Some(next) = number.checked_sub(1) {
+            let run = Box::new(move |_: &JobEnv<'_>| CommandRequest::of::<Chain>(next));
+            ctx.start_job(JobSpec { pool: Pool::Io, key: None, name: "chain", run });
+        }
         Ok(())
     }
 }
@@ -113,6 +135,7 @@ impl Feature for Stub {
         // What the tests send
         installer.command::<Note>()?;
         installer.command::<Later>()?;
+        installer.command::<Chain>()?;
         installer.command::<Ready>()?;
         installer.command::<Theming>()?;
         installer.command::<Window>()
@@ -125,11 +148,18 @@ struct Script {
     drawn: Vec<(Vec<String>, Look)>,
     ask: Vec<CommandRequest>,
     ask_after: Vec<CommandRequest>,
+    /// The last step is waited for.
+    is_hurried: bool,
 }
 
 struct Screen(Arc<Mutex<Script>>);
 
 impl Root for Screen {
+    fn is_hurried(&self, view: &ReadView) -> bool {
+        let ran = view.slice::<Ran>().unwrap();
+        self.0.lock().unwrap().is_hurried && !ran.0.iter().any(|(text, _)| text == "step 0")
+    }
+
     fn render_root(&mut self, _ui: &mut Ui, look: Look, _size: Breakpoint, view: &ReadView, out: &mut Intents) {
         let mut script = self.0.lock().unwrap();
         // What is on the screen is what the state holds
@@ -238,6 +268,32 @@ fn a_message_from_another_thread_wakes_the_app_and_is_drawn_in_that_frame() {
     app.window.step();
     assert_eq!(app.shown().0, ["hello"]);
     assert_eq!(app.ran(), [("hello".to_owned(), Origin::Watcher)]);
+}
+
+#[test]
+fn the_steps_of_a_file_that_opens_do_not_each_wait_for_a_frame() {
+    let first_frame = |is_hurried: bool| {
+        let mut app = App::new(Vec::new());
+        app.script.lock().unwrap().is_hurried = is_hurried;
+        app.post(CommandRequest::of::<Chain>(3));
+        app.window.step();
+        app.shown().0
+    };
+    // Each job answers after the frame has begun, so without the hurry its answer is for a later one
+    assert_eq!(first_frame(false), ["step 3"]);
+    // A busy computer can need longer for the jobs than a frame is held back, but not each time
+    let all = ["step 3", "step 2", "step 1", "step 0"];
+    assert!((0..20).any(|_| first_frame(true) == all));
+}
+
+#[test]
+fn a_frame_is_not_held_back_for_long_for_an_answer_that_does_not_come() {
+    let mut app = App::new(Vec::new());
+    app.script.lock().unwrap().is_hurried = true;
+    let start = std::time::Instant::now();
+    app.window.step();
+    // 8 ms and the frame itself; the rest is for a busy computer
+    assert!(start.elapsed() >= Duration::from_millis(8) && start.elapsed() < Duration::from_secs(1));
 }
 
 #[test]
@@ -408,7 +464,7 @@ fn the_keys_of_egui_do_not_enlarge_the_window() {
 
 #[test]
 fn the_window_has_the_size_and_the_graphics_settings_of_the_plan() {
-    let options = window_options();
+    let options = window_options(Graphics::Any);
     // Title and sizes
     let window = &options.viewport;
     assert_eq!(window.title.as_deref(), Some("ViewDocs"));
@@ -419,4 +475,11 @@ fn the_window_has_the_size_and_the_graphics_settings_of_the_plan() {
     assert_eq!(options.wgpu_options.surface.desired_maximum_frame_latency, Some(1));
     let WgpuSetup::CreateNew(setup) = &options.wgpu_options.wgpu_setup else { panic!("not a new device") };
     assert_eq!(setup.power_preference, PowerPreference::LowPower);
+    // OpenGL alone is quick to find; the other choice is all of them
+    let backends = |graphics| match window_options(graphics).wgpu_options.wgpu_setup {
+        WgpuSetup::CreateNew(setup) => setup.instance_descriptor.backends,
+        _ => panic!("not a new device"),
+    };
+    assert_eq!(backends(Graphics::OpenGl), eframe::wgpu::Backends::GL);
+    assert!(backends(Graphics::Any).contains(eframe::wgpu::Backends::PRIMARY));
 }

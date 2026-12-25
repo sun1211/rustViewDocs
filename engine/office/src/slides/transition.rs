@@ -263,8 +263,14 @@ pub fn composite_transition(kind: &str, from: &Bitmap, to: &Bitmap, p: f64, opti
     let same = from.width == to.width && from.height == to.height && from.rgba.len() >= bytes && to.rgba.len() >= bytes;
     if plain && same {
         let pairs = from.rgba.iter().zip(to.rgba.iter()).take(bytes);
-        // Offsets are worked out once per frame
-        let out: Vec<u8> = pairs.map(|(a, b)| js::round(f64::from(*a) * (1.0 - k) + f64::from(*b) * k) as u8).collect();
+        // Each pair of bytes is worked out once per frame and then looked up: a frame has millions of them
+        let table: Vec<u8> = (0..=u16::MAX)
+            .map(u16::to_be_bytes)
+            .map(|[a, b]| js::round(f64::from(a) * (1.0 - k) + f64::from(b) * k) as u8)
+            .collect();
+        let out: Vec<u8> = pairs
+            .map(|(a, b)| table.get(usize::from(u16::from_be_bytes([*a, *b]))).copied().unwrap_or_default())
+            .collect();
         return Bitmap { width: to.width, height: to.height, rgba: out.into() };
     }
     let (vx, vy) = vector(option, "l");

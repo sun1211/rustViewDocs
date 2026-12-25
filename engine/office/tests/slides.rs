@@ -1041,3 +1041,20 @@ fn slides_morph_fades_the_old_outline_out_in_the_second_half() {
     let [r, g, _] = corner(&mut h, 750.0);
     assert!(r == 255 && g > 100 && g < 240, "{g}");
 }
+
+#[test]
+fn a_fade_rounds_every_pair_of_bytes_as_v1_0_did() {
+    // Every value of one slide over every value of the other
+    let picture = |byte: fn(u32) -> u8| {
+        let rgba: Vec<u8> = (0..65_536).map(byte).collect();
+        Bitmap { width: 128, height: 128, rgba: rgba.into() }
+    };
+    let (from, to) = (picture(|i| (i >> 8) as u8), picture(|i| i as u8));
+    for progress in [0.0, 0.1, 1.0 / 3.0, 0.5, 0.999, 1.0] {
+        let mixed = composite_transition("fade", &from, &to, progress, None);
+        // `Math.round(a * (1 - k) + b * k)`
+        let one = |a: u8, b: u8| (f64::from(a) * (1.0 - progress) + f64::from(b) * progress + 0.5).floor() as u8;
+        let wanted: Vec<u8> = from.rgba.iter().zip(to.rgba.iter()).map(|(a, b)| one(*a, *b)).collect();
+        assert!(mixed.rgba[..] == wanted[..], "at {progress}");
+    }
+}

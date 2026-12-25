@@ -48,12 +48,13 @@ fn has_page(app: &mut App) -> Result<bool> {
     Ok(app.count("page-canvas")? > 0 && !app.pictures_in("page-canvas", 0)?.is_empty())
 }
 
-/// Opens a file from the home screen; the time is that from the click to the first pixels.
+/// Opens a file from the home screen; the time is that from the key to the first pixels. v1.0 was timed from a click made
+/// inside its page; a click from here first moves the pointer, which takes two pictures of its own.
 fn time_open(app: &mut App, path: &Path) -> Result<f64> {
     app.pick(&[path])?;
     let is_sheet = path.extension().is_some_and(|extension| extension == "xlsx");
     let start = Instant::now();
-    app.click("open-file-button")?;
+    app.press("ControlOrMeta+o")?;
     // A sheet has no page: it is there when the status bar knows its size
     let is_there = move |app: &mut App| match is_sheet {
         true => Ok(app.count("status-left")? > 0 && app.text_of("status-left")?.contains("rows")),
@@ -135,11 +136,11 @@ fn long_documents(app: &mut App, _: &Fixtures) -> Result {
     // The sheet is opened from the home screen as well
     app.go_home()?;
     note("long: 200,000 rows, grid", time_open(app, &document("tall.xlsx"))?)?;
-    // To a row near the end, until its value is there
-    let start = Instant::now();
+    // To a row near the end, from Enter until its value is there: typing goes through the test tool, not the app
     app.press("ControlOrMeta+g")?;
     app.wait_for("goto-input")?;
     app.type_text("A199990")?;
+    let start = Instant::now();
     app.press("Enter")?;
     note(
         "long: jump to row 199,990",
@@ -224,6 +225,8 @@ fn time_fade(app: &mut App) -> Result<f64> {
 fn show(app: &mut App, _: &Fixtures) -> Result {
     app.launch(&Launch::default())?;
     app.set_scale(2.0)?;
+    // The window that v1.0 had in this script on Windows: the time of a picture grows with its pixels
+    app.resize(1269.0, 710.0)?;
     time_open(app, &document("show.pptx"))?;
     std::thread::sleep(Duration::from_secs(1));
     app.click("present-button")?;

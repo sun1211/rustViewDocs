@@ -112,7 +112,7 @@ fn frames_when_idle(name: &str, files: Vec<String>) -> usize {
         Ok(Box::new(Watched { app, seen: to_app }))
     };
     // Returns when the watcher has closed the window
-    eframe::run_native("ViewDocs", vd_shell::window_options(), Box::new(create)).unwrap();
+    eframe::run_native("ViewDocs", vd_shell::window_options(viewdocs::GRAPHICS[0]), Box::new(create)).unwrap();
     std::fs::remove_dir_all(&data).ok();
     let drawn = answer.lock().unwrap().take().expect("the window was closed by hand");
     println!("{name}: {} frames in all, {drawn:?} while idle", seen.lock().unwrap().all.len());

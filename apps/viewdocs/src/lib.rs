@@ -8,6 +8,7 @@ mod launches;
 mod restart;
 mod screen;
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 pub use app::{App, Error, build};
@@ -15,6 +16,7 @@ use launches::Launches;
 pub use restart::Restart;
 use vd_platform::native::NativeConfig;
 use vd_platform::{Paths, Platform};
+use vd_shell::Graphics;
 
 /// Closes the window after the first frame, for tests of the installed app.
 const SMOKE_EXIT_ARG: &str = "--smoke-exit";
@@ -36,6 +38,31 @@ pub fn native_platform(data_override: Option<PathBuf>) -> vd_platform::Result<Pl
     })
 }
 
+/// In this order until one works. Only Windows has the slow start that OpenGL avoids; a virtual machine may have none.
+pub const GRAPHICS: &[Graphics] = if cfg!(windows) { &[Graphics::OpenGl, Graphics::Any] } else { &[Graphics::Any] };
+
+/// Runs the app with the first choice that works. `run` gets the parts to take when its window is there: once they are
+/// taken the app has run, and how it ended is the answer.
+fn with_first_that_works<P, C: Copy>(
+    choices: &[C],
+    parts: P,
+    mut run: impl FnMut(C, &Cell<Option<P>>) -> Result<(), Error>,
+) -> Result<(), Error> {
+    let parts = Cell::new(Some(parts));
+    let mut result = Ok(());
+    for choice in choices {
+        // It opens a window, or says why not
+        result = run(*choice, &parts);
+        // Looked at by taking them out, and put back for the next choice
+        let left = parts.take();
+        if result.is_ok() || left.is_none() {
+            break;
+        }
+        parts.set(left);
+    }
+    result
+}
+
 /// Opens the window and returns when it is closed.
 pub fn run(args: Vec<String>) -> Result<(), Error> {
     // Before anything of the old run is looked for
@@ -55,16 +82,56 @@ pub fn run(args: Vec<String>) -> Result<(), Error> {
     let setup = app::Setup { launches, ..app::Setup::new(files, smoke_exit) };
     let restart = setup.restart.clone();
     // Built when the window is there: the kernel wakes that window
-    let create = move |cc: &eframe::CreationContext<'_>| -> Result<Box<dyn eframe::App>, Error> {
-        #[cfg(feature = "e2e")]
-        return Ok(Box::new(e2e::build(&cc.egui_ctx, platform, setup)?));
-        #[cfg(not(feature = "e2e"))]
-        Ok(Box::new(app::assemble(&cc.egui_ctx, platform, setup)?.0))
-    };
-    let result = eframe::run_native("ViewDocs", vd_shell::window_options(), Box::new(create));
+    let result = with_first_that_works(GRAPHICS, (platform, setup), |graphics, parts| {
+        let create = |cc: &eframe::CreationContext<'_>| -> Result<Box<dyn eframe::App>, Error> {
+            // The window exists, so its graphics work
+            let (platform, setup) = parts.take().ok_or("the app was built already")?;
+            #[cfg(feature = "e2e")]
+            return Ok(Box::new(e2e::build(&cc.egui_ctx, platform, setup)?));
+            #[cfg(not(feature = "e2e"))]
+            Ok(Box::new(app::assemble(&cc.egui_ctx, platform, setup)?.0))
+        };
+        Ok(eframe::run_native("ViewDocs", vd_shell::window_options(graphics), Box::new(create))?)
+    });
     // What a player still holds goes at the next start
     media.iter().for_each(|media| drop(media.clear()));
     result?;
     // Last: the new run goes on when this process has ended
     if restart.is_asked() { restart::start_again() } else { Ok(()) }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    /// Which choices were tried, and how it ended, when only `works` opens a window and the app then ends with `end`.
+    fn tried(works: &str, end: Result<(), Error>) -> (Vec<&'static str>, Result<(), String>) {
+        let (mut tried, mut end) = (Vec::new(), Some(end));
+        let result = with_first_that_works(&["quick", "any"], (), |choice, parts| {
+            tried.push(choice);
+            // As on a computer whose driver has no OpenGL
+            if choice != works {
+                return Err("no graphics".into());
+            }
+            // The window is there: the app is built, and runs until its end
+            parts.take().unwrap();
+            end.take().unwrap()
+        });
+        (tried, result.map_err(|error| error.to_string()))
+    }
+
+    #[test]
+    fn a_computer_without_the_quick_graphics_gets_the_others() {
+        assert_eq!(tried("quick", Ok(())), (vec!["quick"], Ok(())));
+        assert_eq!(tried("any", Ok(())), (vec!["quick", "any"], Ok(())));
+        // Nothing works: the last error is the answer
+        assert_eq!(tried("none", Ok(())), (vec!["quick", "any"], Err("no graphics".to_owned())));
+    }
+
+    #[test]
+    fn an_app_that_has_run_is_not_started_a_second_time() {
+        // Else a crash would look like a new window without the open documents
+        assert_eq!(tried("quick", Err("lost".into())), (vec!["quick"], Err("lost".to_owned())));
+    }
 }

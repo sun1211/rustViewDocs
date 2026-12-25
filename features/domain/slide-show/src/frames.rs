@@ -131,7 +131,12 @@ impl Command for Framed {
         }
         // The transition and the animations. One frame after everything has come to rest is the last
         if params.elapsed_ms < running.step.duration_ms {
-            ctx.schedule(KEY, FRAME_PAUSE.saturating_sub(params.took), CommandRequest::of::<Draw>(()));
+            let rest = FRAME_PAUSE.saturating_sub(params.took);
+            // A timer without a wait would still cost a frame of the window
+            if rest.is_zero() {
+                return draw(ctx);
+            }
+            ctx.schedule(KEY, rest, CommandRequest::of::<Draw>(()));
         }
         Ok(())
     }

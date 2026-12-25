@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{Context, Frame, Theme, Ui, ViewportCommand};
 use serde_json::json;
@@ -25,6 +26,9 @@ use crate::keys::{Field, Pressed, pressed};
 use crate::menu::{self, Entry, MenuBar};
 use crate::modals;
 
+/// The longest a frame is held back for an answer that is about to come: half a frame of a common screen.
+const HOLD: Duration = Duration::from_millis(8);
+
 /// Everything in the window. It draws `view` and puts what the user asked for in `out`; it changes no state (I7).
 pub trait Root {
     fn render_root(&mut self, ui: &mut Ui, look: Look, size: Breakpoint, view: &ReadView, out: &mut Intents);
@@ -35,6 +39,12 @@ pub trait Root {
     /// Commands that were chosen on the screen: each is run as if its key had been pressed.
     fn take_commands(&mut self) -> Vec<Command> {
         Vec::new()
+    }
+
+    /// Whether answers come so quickly now that a frame should wait for them. To open a file takes several short jobs, one
+    /// after the other, and each of them would else wait for a frame that shows nothing new.
+    fn is_hurried(&self, _view: &ReadView) -> bool {
+        false
     }
 
     /// Called after the frame is drawn, for what may keep the user waiting (the file picker).
@@ -106,8 +116,22 @@ impl<R: Root> Shell<R> {
         self.parts.kernel.dispatch(request, origin).ok();
     }
 
-    /// Everything that waits: messages, due timers and what they cause.
+    /// Runs what waits, and what is about to come.
     fn run_commands(&mut self, ctx: &Context) {
+        // Counted from here, however many answers come
+        let end = Instant::now() + HOLD;
+        self.run_waiting(ctx);
+        // Each answer can start the next job
+        while Instant::now() < end
+            && self.parts.root.is_hurried(&self.read())
+            && self.parts.kernel.wait(end.saturating_duration_since(Instant::now()))
+        {
+            self.run_waiting(ctx);
+        }
+    }
+
+    /// Everything that waits: messages, due timers and what they cause.
+    fn run_waiting(&mut self, ctx: &Context) {
         // A failed command has changed nothing, and the kernel has logged it
         let report = self.parts.kernel.pump();
         // The slide show takes the whole screen and gives it back
