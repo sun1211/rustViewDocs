@@ -83,19 +83,19 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P7-06 | Pixel-exact display at 1×, 2× and fractional scales | win | M | P7-04 | A9.3 R:ui | CLOSED 3c7cfb4 |
 | P7-07 | Memory release and time budgets in the app | mac | M | P7-02, P3-09 | A9.5 A16 B:render,engine R:ui | GAP row 2: start, memory at home and idle CPU are over limits measured on a Mac; no Mac here (owner), the start on Windows goes to P10-01 |
 | P8-01 | `$SRC` screenshots of every state (light, dark) | mac | S | P0-06 | A17.1 | GAP BLOCKED: needs a Mac, none is connected; its baselines come from P5-09, which is not done |
-| P8-02 | Visual parity: `08-visual` + every state | mac | M | P8-01, P7-05, P7-06, P7-07 | A14 A17.1 | GAP 38 states of the chrome are over 3 % beside v1.0: the owner approves them or says what to change |
+| P8-02 | Visual parity: `08-visual` + every state | mac | M | P8-01, P7-05, P7-06, P7-07 | A14 A17.1 | GAP the owner approved the 38 states (README L10); P8-01 and P7-07 come first and need a Mac |
 | P8-03 | macOS integration: app menu, Finder open, document types, signing-ready bundle | mac | M | P7-07, P4-07 | A7.4 A13 | TODO |
 | P8-04 | VoiceOver and keyboard-only pass | mac | M | P8-02 | A14 | GAP names and keyboard pass; VoiceOver has to be tried by a person on a Mac |
 | P8-05 | Owner visual sign-off | owner | S | P8-03, P8-04 | — | TODO |
 | P9-01 | Windows platform backends | win | L | P3-08, P4-08 | A7.4 A10 R:platform | CLOSED 65a8d54 |
 | P9-02 | Linux platform backends | linux | L | P3-08, P4-08 | A7.4 A10 R:platform | TODO |
-| P9-03 | Every E2E spec on Windows | win | M | P9-01, P8-02 | A17.4 | GAP every check passes; it depends on P8-02, which waits for the owner |
+| P9-03 | Every E2E spec on Windows | win | M | P9-01, P8-02 | A17.4 | GAP every check passes; it depends on P8-02, which waits for P8-01 and P7-07 (Mac) |
 | P9-04 | Every E2E spec on Linux | linux | M | P9-02, P8-02 | A17.4 | TODO |
-| P9-05 | Visual check on Windows and Linux | win, linux | M | P9-03, P9-04 | A17.1 | GAP pictures of v1.0 on Windows are there; the 38 states of P8-02 wait for the owner; Linux is missing |
+| P9-05 | Visual check on Windows and Linux | win, linux | M | P9-03, P9-04 | A17.1 | GAP the look is approved (README L10); it depends on P9-03 and P9-04, and Linux is missing |
 | P10-01 | Performance budgets vs `$SRC` benches | mac, win, linux | M | P9-05 | A16 | GAP jump to a far row 2.8 ms slower than v1.0 (OpenGL, for the quick start); idle CPU over the limit of a Mac; Mac and Linux |
 | P10-02 | Soak and long soak | mac | M | P8-05 | A16 | GAP after 2 h the app keeps 15.8 MB and the engine 7.7 MB, over the tenth allowed; Mac |
 | P10-03 | Fuzz every reader | any | M | P3-08 | A12 | CLOSED 4b0398e |
-| P10-04 | Security and privacy review | any | L | P9-05 | A12 | GAP every check passes; it depends on P9-05, which waits for the owner |
+| P10-04 | Security and privacy review | any | L | P9-05 | A12 | GAP every check passes; it depends on P9-05, which waits for a Mac and Linux |
 | P10-05 | Installers, signing, notarization, file associations | mac, win, linux | M | P9-05, P8-05 | A13 A18 A19 | GAP the company's virus protection blocks the tool that makes the installer; signing keys and other systems: the owner |
 | P10-06 | Data continuity with a real v1.0 on 3 OSes | mac, win, linux | L | P10-05 | A13 | GAP passes with v1.0 from source on Windows; with installed programs, macOS and Linux: the owner |
 | P10-07 | Release candidate, merge, tag v2.0.0 | owner | L | P10-01, P10-02, P10-03, P10-04, P10-06 | — | TODO |
