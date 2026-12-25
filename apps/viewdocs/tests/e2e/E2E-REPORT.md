@@ -5,7 +5,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 199 (199 pass, 0 fail)
+- Cases in this app: 211 (211 pass, 0 fail)
 - v1.0 cases: 185 (173 ported, 12 not ported)
 
 ## Test cases
@@ -1431,6 +1431,24 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ### `14-sharpness`
 
+#### [F-DESK-180] pages are shown pixel for pixel at 1.25x, at every zoom and for every kind of document
+
+- **Spec:** `14-sharpness`
+- **Input:** `Quarterly report.docx`, `Field manual.pdf`, `Field poster.vectorcraft` and `Trail app.figcraft`.
+- **Flow:** 1) Measure the first page of the report as opened, and after Ctrl+= twice, Ctrl+- and Ctrl+0. 2) Measure up to three pages. 3) Measure the first page of the others.
+- **Purpose:** Text is as sharp as the screen allows.
+- **Expected output:** Each bitmap covers as many pixels as it has, from a whole pixel on.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-180] pages are shown pixel for pixel at 1.5x, at every zoom and for every kind of document
+
+- **Spec:** `14-sharpness`
+- **Input:** `Quarterly report.docx`, `Field manual.pdf`, `Field poster.vectorcraft` and `Trail app.figcraft`.
+- **Flow:** 1) Measure the first page of the report as opened, and after Ctrl+= twice, Ctrl+- and Ctrl+0. 2) Measure up to three pages. 3) Measure the first page of the others.
+- **Purpose:** Text is as sharp as the screen allows.
+- **Expected output:** Each bitmap covers as many pixels as it has, from a whole pixel on.
+- **Latest result:** pass, 2026-12-25 (windows).
+
 #### [F-DESK-180] pages are shown pixel for pixel at 1x, at every zoom and for every kind of document
 
 - **Spec:** `14-sharpness`
@@ -1447,6 +1465,24 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Measure the first page of the report as opened, and after Ctrl+= twice, Ctrl+- and Ctrl+0. 2) Measure up to three pages. 3) Measure the first page of the others.
 - **Purpose:** Text is as sharp as the screen allows.
 - **Expected output:** Each bitmap covers as many pixels as it has, from a whole pixel on.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-181] thumbnails and the slide grid are shown pixel for pixel at 1.25x
+
+- **Spec:** `14-sharpness`
+- **Input:** `Quarterly report.docx` and `Pitch deck.pptx`.
+- **Flow:** 1) Measure the first thumbnail of each. 2) Press G and measure the first slide of the grid.
+- **Purpose:** Small pictures are as sharp as large ones.
+- **Expected output:** Each bitmap covers its own pixels; a thumbnail of a page is 120 points wide.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-181] thumbnails and the slide grid are shown pixel for pixel at 1.5x
+
+- **Spec:** `14-sharpness`
+- **Input:** `Quarterly report.docx` and `Pitch deck.pptx`.
+- **Flow:** 1) Measure the first thumbnail of each. 2) Press G and measure the first slide of the grid.
+- **Purpose:** Small pictures are as sharp as large ones.
+- **Expected output:** Each bitmap covers its own pixels; a thumbnail of a page is 120 points wide.
 - **Latest result:** pass, 2026-12-25 (windows).
 
 #### [F-DESK-181] thumbnails and the slide grid are shown pixel for pixel at 1x
@@ -1467,6 +1503,24 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Expected output:** Each bitmap covers its own pixels; a thumbnail of a page is 120 points wide.
 - **Latest result:** pass, 2026-12-25 (windows).
 
+#### [F-DESK-182] the sheet grid and the slide show are shown pixel for pixel at 1.25x
+
+- **Spec:** `14-sharpness`
+- **Input:** `Budget 2026.xlsx` and `Pitch deck.pptx`.
+- **Flow:** 1) Read the pixels of empty cells. 2) Start the show and measure the slide.
+- **Purpose:** Thin lines are thin, and a slide on the wall is sharp.
+- **Expected output:** The grid is drawn by the app itself, not as a bitmap: it stands on a whole pixel, and its lines are in one colour with no half tone beside them. The bitmap of the show covers its own pixels.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-182] the sheet grid and the slide show are shown pixel for pixel at 1.5x
+
+- **Spec:** `14-sharpness`
+- **Input:** `Budget 2026.xlsx` and `Pitch deck.pptx`.
+- **Flow:** 1) Read the pixels of empty cells. 2) Start the show and measure the slide.
+- **Purpose:** Thin lines are thin, and a slide on the wall is sharp.
+- **Expected output:** The grid is drawn by the app itself, not as a bitmap: it stands on a whole pixel, and its lines are in one colour with no half tone beside them. The bitmap of the show covers its own pixels.
+- **Latest result:** pass, 2026-12-25 (windows).
+
 #### [F-DESK-182] the sheet grid and the slide show are shown pixel for pixel at 1x
 
 - **Spec:** `14-sharpness`
@@ -1483,6 +1537,24 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Read the pixels of empty cells. 2) Start the show and measure the slide.
 - **Purpose:** Thin lines are thin, and a slide on the wall is sharp.
 - **Expected output:** The grid is drawn by the app itself, not as a bitmap: it stands on a whole pixel, and its lines are in one colour with no half tone beside them. The bitmap of the show covers its own pixels.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-183] text on a page is crisp at 1.25x: most of its ink is dark pixels, not soft grey ones
+
+- **Spec:** `14-sharpness`
+- **Input:** `Quarterly report.docx` at fit width.
+- **Flow:** 1) Count the dark and the grey pixels of a part of the text.
+- **Purpose:** What the reader sees is sharp, whatever the measures say.
+- **Expected output:** At least 40 % are dark. Blurred text has about 29 %.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-183] text on a page is crisp at 1.5x: most of its ink is dark pixels, not soft grey ones
+
+- **Spec:** `14-sharpness`
+- **Input:** `Quarterly report.docx` at fit width.
+- **Flow:** 1) Count the dark and the grey pixels of a part of the text.
+- **Purpose:** What the reader sees is sharp, whatever the measures say.
+- **Expected output:** At least 40 % are dark. Blurred text has about 29 %.
 - **Latest result:** pass, 2026-12-25 (windows).
 
 #### [F-DESK-183] text on a page is crisp at 1x: most of its ink is dark pixels, not soft grey ones
@@ -1635,6 +1707,24 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Expected output:** Nowhere.
 - **Latest result:** pass, 2026-12-25 (windows).
 
+#### [F-DESK-196] a Word page at fit width never makes the viewport scroll sideways at 1x, at any window width
+
+- **Spec:** `17-fractional-scale`
+- **Input:** `Quarterly report.docx` at fit width, in windows of 39 widths from 1260 to 480 points.
+- **Flow:** 1) At each width ask the viewport how far it goes sideways.
+- **Purpose:** Pages are rounded up to whole pixels, and must not get a scroll bar by that.
+- **Expected output:** Nowhere.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-196] a Word page at fit width never makes the viewport scroll sideways at 2x, at any window width
+
+- **Spec:** `17-fractional-scale`
+- **Input:** `Quarterly report.docx` at fit width, in windows of 39 widths from 1260 to 480 points.
+- **Flow:** 1) At each width ask the viewport how far it goes sideways.
+- **Purpose:** Pages are rounded up to whole pixels, and must not get a scroll bar by that.
+- **Expected output:** Nowhere.
+- **Latest result:** pass, 2026-12-25 (windows).
+
 #### [F-DESK-196] a page zoomed in beyond the width still scrolls sideways at 1.25x (the fix does not hide real overflow)
 
 - **Spec:** `17-fractional-scale`
@@ -1645,6 +1735,24 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Latest result:** pass, 2026-12-25 (windows).
 
 #### [F-DESK-196] a page zoomed in beyond the width still scrolls sideways at 1.5x (the fix does not hide real overflow)
+
+- **Spec:** `17-fractional-scale`
+- **Input:** The same report.
+- **Flow:** 1) Ctrl+= three times.
+- **Purpose:** What does not fit can still be reached.
+- **Expected output:** More than 50 points sideways.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-196] a page zoomed in beyond the width still scrolls sideways at 1x (the fix does not hide real overflow)
+
+- **Spec:** `17-fractional-scale`
+- **Input:** The same report.
+- **Flow:** 1) Ctrl+= three times.
+- **Purpose:** What does not fit can still be reached.
+- **Expected output:** More than 50 points sideways.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-196] a page zoomed in beyond the width still scrolls sideways at 2x (the fix does not hide real overflow)
 
 - **Spec:** `17-fractional-scale`
 - **Input:** The same report.
