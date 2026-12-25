@@ -111,6 +111,10 @@ fn harness(session: &mut Session<'_>) -> vd_e2e_client::Result {
             // On Windows and Linux the command key is the control key, and widgets may ask for either
             let ctrl = format!("ctrl: {}", cfg!(not(target_os = "macos")));
             check_received(app, &["Key { key: F", "pressed: true", &ctrl])?;
+            // The field takes the keys once it has the focus, a frame or two later
+            app.wait_until("the field", ENGINE_LIMIT, |app| {
+                Ok(app.count("palette-input")? > 0 && app.by_id("palette-input")?.is("focused"))
+            })?;
             // A key with a letter writes it as well
             app.press("a")?;
             check_received(app, &["Text(\"a\")"])?;
