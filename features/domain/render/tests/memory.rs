@@ -6,6 +6,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::io::pipe;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use vd_contracts::{
     EngineCapabilities, EngineError, KindCapabilities, OpenDocuments, Origin, PictureItem, PictureList,
@@ -27,6 +28,22 @@ use vd_test_support::kernel::{FakeEngine, TestKernelBuilder};
 /// Bytes held now, and the most since the last reset.
 static HELD: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
+
+/// Bytes held once no other thread gives any back. The threads of the engine still hold the 64 KiB of the last request for a
+/// moment after its answer; counted in, they would be missing from the page that is measured next.
+fn held_at_rest() -> usize {
+    let mut held = HELD.load(Ordering::SeqCst);
+    loop {
+        // Far longer than a thread needs to drop a buffer
+        std::thread::sleep(Duration::from_millis(50));
+        let now = HELD.load(Ordering::SeqCst);
+        // The same twice: nothing is on its way
+        if now == held {
+            return held;
+        }
+        held = now;
+    }
+}
 
 /// The system allocator with a tally.
 struct Counting;
@@ -113,7 +130,7 @@ fn a_page_costs_twice_its_bytes_on_the_way_and_nothing_after_the_upload() {
     // One page, from the request to the picture
     let item = PictureItem { index: 0, scale: 4.0, area: None, step: None, is_visible: true };
     let plan = PlanParams { doc: document.id, list: PictureList::Pages, items: vec![item] };
-    let before = HELD.load(Ordering::SeqCst);
+    let before = held_at_rest();
     PEAK.store(before, Ordering::SeqCst);
     k.run(CommandRequest::of::<Plan>(plan)).unwrap();
     // The body of the answer and the pixels taken out of it. The description beside the pixels is a few bytes, and
