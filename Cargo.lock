@@ -3448,6 +3448,7 @@ dependencies = [
  "png",
  "serde",
  "serde_json",
+ "sha2",
  "vd-contracts",
  "vd-engine",
  "vd-engine-base",

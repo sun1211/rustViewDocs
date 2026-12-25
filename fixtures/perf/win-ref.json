@@ -1,0 +1,123 @@
+{
+  "machine": "win-ref (Intel Core i7-12700H, Windows 11, Node 22.23.4)",
+  "date": "2026-12-25",
+  "source": "v1.0.0 (7ee47e8), apps/desktop/e2e/bench-engine.mjs 5, three times: the median of the three medians",
+  "engine (median of 5)": {
+    "boot: read font pack": {
+      "value": 16.8,
+      "unit": "ms"
+    },
+    "boot: createViewer (register fonts)": {
+      "value": 3.0,
+      "unit": "ms"
+    },
+    "docx 1 page: open": {
+      "value": 6.9,
+      "unit": "ms"
+    },
+    "docx 1 page: sizes": {
+      "value": 0.0,
+      "unit": "ms"
+    },
+    "docx 1 page: render": {
+      "value": 24.7,
+      "unit": "ms"
+    },
+    "docx 1 page: content": {
+      "value": 0.0,
+      "unit": "ms"
+    },
+    "docx 1 page: thumb": {
+      "value": 8.6,
+      "unit": "ms"
+    },
+    "docx 1 page: render2": {
+      "value": 19.3,
+      "unit": "ms"
+    },
+    "docx 12 pages: open": {
+      "value": 31.3,
+      "unit": "ms"
+    },
+    "docx 12 pages: sizes": {
+      "value": 0.0,
+      "unit": "ms"
+    },
+    "docx 12 pages: render": {
+      "value": 26.2,
+      "unit": "ms"
+    },
+    "docx 12 pages: content": {
+      "value": 0.0,
+      "unit": "ms"
+    },
+    "docx 12 pages: thumb": {
+      "value": 7.6,
+      "unit": "ms"
+    },
+    "docx 12 pages: render2": {
+      "value": 30.0,
+      "unit": "ms"
+    },
+    "docx 177 pages: open": {
+      "value": 129.6,
+      "unit": "ms"
+    },
+    "docx 177 pages: sizes": {
+      "value": 0.1,
+      "unit": "ms"
+    },
+    "docx 177 pages: render": {
+      "value": 20.8,
+      "unit": "ms"
+    },
+    "docx 177 pages: content": {
+      "value": 0.0,
+      "unit": "ms"
+    },
+    "docx 177 pages: thumb": {
+      "value": 6.1,
+      "unit": "ms"
+    },
+    "docx 177 pages: render2": {
+      "value": 25.1,
+      "unit": "ms"
+    },
+    "pptx 3 slides: open": {
+      "value": 4.6,
+      "unit": "ms"
+    },
+    "pptx 3 slides: sizes": {
+      "value": 0.0,
+      "unit": "ms"
+    },
+    "pptx 3 slides: render": {
+      "value": 13.8,
+      "unit": "ms"
+    },
+    "pptx 3 slides: content": {
+      "value": 0.0,
+      "unit": "ms"
+    },
+    "pptx 3 slides: thumb": {
+      "value": 0.4,
+      "unit": "ms"
+    },
+    "pptx 3 slides: render2": {
+      "value": 8.7,
+      "unit": "ms"
+    },
+    "xlsx small: open": {
+      "value": 5.3,
+      "unit": "ms"
+    },
+    "xlsx small: geometry": {
+      "value": 0.1,
+      "unit": "ms"
+    },
+    "xlsx small: window": {
+      "value": 0.4,
+      "unit": "ms"
+    }
+  }
+}

@@ -85,3 +85,45 @@ fn a_failure_never_names_the_file() {
         assert_eq!(output.status.code(), Some(1));
     }
 }
+
+// Ported: $SRC apps/desktop/e2e/bench-engine.mjs (the phases and their names)
+#[test]
+fn bench_times_each_phase_of_each_document() {
+    let folder = fixtures().join("perf/engine").to_string_lossy().into_owned();
+    let output = run(&["bench".to_owned(), folder, "1".to_owned()], None);
+    assert_eq!(output.status.code(), Some(0));
+    let printed = String::from_utf8(output.stdout).unwrap();
+    // One number for each line
+    let lines: Vec<(&str, f64)> = printed
+        .lines()
+        .map(|line| line.split_once('\t').map(|(name, time)| (name, time.parse().unwrap())).unwrap())
+        .collect();
+    // Four documents with pages and one sheet
+    assert_eq!(lines.len(), 4 * 6 + 3);
+    let names: Vec<&str> = lines.iter().map(|(name, _)| *name).filter(|name| name.starts_with("xlsx")).collect();
+    assert_eq!(names, ["xlsx small: open", "xlsx small: geometry", "xlsx small: window"]);
+    // Reading a file and drawing a page always takes some time
+    let slow = |name: &str| name.ends_with(": open") || name.ends_with(": render");
+    assert!(lines.iter().filter(|(name, _)| slow(name)).all(|(_, time)| *time > 0.0), "{printed}");
+}
+
+#[test]
+fn digest_stays_the_same_until_the_document_changes() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("digest");
+    // As new, whatever a run before has left
+    std::fs::remove_dir_all(&folder).ok();
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("a.txt"), "one line").unwrap();
+    std::fs::write(folder.join("b.docx"), "no document").unwrap();
+    let digest = || {
+        let output = run(&["digest".to_owned(), folder.to_string_lossy().into_owned()], None);
+        String::from_utf8(output.stdout).unwrap().lines().map(str::to_owned).collect::<Vec<_>>()
+    };
+    let first = digest();
+    // A damaged file has a line too, and nothing but the change counts
+    assert_eq!((first.len(), digest()), (2, first.clone()));
+    std::fs::write(folder.join("a.txt"), "one line.").unwrap();
+    let second = digest();
+    assert_ne!(first[0], second[0]);
+    assert_eq!(first[1], second[1]);
+}
