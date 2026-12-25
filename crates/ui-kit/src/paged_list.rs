@@ -24,7 +24,7 @@ use crate::style::app::{
 };
 use crate::widgets::css::Css;
 use crate::widgets::draw::{
-    announce, control, id_of, layout_line, note, paint_box, paint_focus_ring, paint_text, snap,
+    announce, control, describe, id_of, layout_line, note, paint_box, paint_focus_ring, paint_text, snap,
 };
 use crate::widgets::{Look, TestId};
 
@@ -223,6 +223,11 @@ pub fn render_paged_list(
     });
     ui.set_style(style);
     ui.spacing_mut().item_spacing = spacing;
+    // How far it goes sideways, for a screen reader and for the tests
+    describe(ui, viewport.id, |node| {
+        node.set_scroll_x(f64::from(shown.state.clamped_offset().x));
+        node.set_scroll_x_max(f64::from((shown.content_size.x - shown.inner_rect.width()).max(0.0)));
+    });
     let (state, mounted, view) = shown.inner;
     // What the pages are fitted to
     let view = RectCss { w: f64::from(room.x), h: f64::from(room.y), ..view };

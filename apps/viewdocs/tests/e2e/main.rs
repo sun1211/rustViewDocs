@@ -11,6 +11,7 @@ mod memory;
 mod pages;
 mod pdf;
 mod search;
+mod sharpness;
 mod sheet;
 mod shell;
 mod slides;
@@ -39,6 +40,7 @@ fn main() -> ExitCode {
             dialogs::suites(),
             layout::suites(),
             keyboard::suites(),
+            sharpness::suites(),
             tabs::suites(),
             search::suites(),
             memory::suites(),

@@ -181,6 +181,25 @@ fn painter_a_bitmap_of_another_zoom_is_stretched_over_the_page() {
     }
 }
 
+#[test]
+fn paged_a_bitmap_that_was_rounded_up_is_not_squeezed() {
+    // Places in pixels for a bitmap of 50 by 50. Its size was rounded up, so up to a pixel more than the place is right
+    let cases = [(50.0, true), (49.7, true), (49.29, true), (49.01, true), (49.0, false), (51.0, false)];
+    for scale in [1.0, 1.25, 2.0] {
+        let mut h = harness(Vec2::splat(200.0), scale, Vec::new(), move |ui, rects: &mut Vec<Vec2>| {
+            let texture = upload(ui.ctx(), "bitmap", &bitmap(50, 50, |_, _| BLACK)).unwrap();
+            let place = |pixels: f32| Rect::from_min_size(pos2(10.0, 10.0), vec2(50.0, pixels) / scale);
+            *rects = cases.map(|(pixels, _)| fit_rect(&texture, place(pixels), scale).size() * scale).to_vec();
+        });
+        h.step();
+        // As it is, or stretched over the place when it is that of another size
+        for ((pixels, is_exact), shown) in cases.iter().zip(h.state()) {
+            let expected = if *is_exact { 50.0 } else { *pixels };
+            assert!((shown.y - expected).abs() < 0.01, "{pixels} at {scale}: {shown}");
+        }
+    }
+}
+
 /// A list of A4 pages, what it was asked for and what it showed.
 struct Pages {
     layout: PagedLayout,
