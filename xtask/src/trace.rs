@@ -19,6 +19,8 @@ const SRC_TESTS: &[&str] = &[
     "packages/node/test",
     "apps/desktop/test",
     "apps/desktop/e2e",
+    // The shell inside VS Code, which is not the desktop app (README §6)
+    ":!packages/ui-dom/test/embedded.test.tsx",
 ];
 
 /// The ids written as `[F-AREA-n]` in a text; mobile and native ids are out of scope (README §6).

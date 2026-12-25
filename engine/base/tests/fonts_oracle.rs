@@ -202,6 +202,7 @@ fn fonts_damaged_copies_fail_or_read_as_v1() {
     );
 }
 
+// v1.0: [F-PERF-02]
 #[test]
 fn fonts_measurement_and_substitution_match_v1() {
     let mut full = FontDb::new();
@@ -267,6 +268,7 @@ fn classes_of(text: &str) -> Vec<Class> {
 }
 
 /// Ported: `bidi.test.ts` case 1.
+// v1.0: [F-WORD-26]
 #[test]
 fn fonts_bidi_classifies_characters_and_resolves_levels() {
     use Class::{Al, An, Cs, En, Et, L, Nsm, R, Ws};
@@ -284,6 +286,7 @@ fn fonts_bidi_classifies_characters_and_resolves_levels() {
 }
 
 /// Ported: `bidi.test.ts` case 2.
+// v1.0: [F-WORD-26]
 #[test]
 fn fonts_bidi_orders_lines_visually_and_mirrors_brackets() {
     let visual = |text: &str, para: u8| -> String {
@@ -335,6 +338,7 @@ fn fonts_bidi_matches_v1_on_every_code_point_and_random_runs() {
 }
 
 /// Ported: `fonts-embedded.test.ts` case 1.
+// v1.0: [F-WORD-25]
 #[test]
 fn fonts_embedded_key_takes_the_guid_bytes_in_reverse() {
     let key = font_key("{0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0}").unwrap();

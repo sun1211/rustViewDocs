@@ -29,6 +29,7 @@ fn closed(d: &str) -> bool {
     body.is_some_and(|b| b.split('L').count() >= 3 && b.chars().all(|c| c.is_ascii_digit() || " .-L".contains(c)))
 }
 
+// v1.0: [F-SLIDES-04]
 #[test]
 fn drawing_provides_a_broad_set_of_preset_shapes_as_closed_polygons() {
     // At least 60 presets
@@ -44,6 +45,7 @@ fn drawing_provides_a_broad_set_of_preset_shapes_as_closed_polygons() {
     }
 }
 
+// v1.0: [F-SLIDES-05]
 #[test]
 fn drawing_reads_linear_gradients_picture_fills_and_arrowheads() {
     let t = theme();

@@ -291,6 +291,7 @@ fn check(path: &Path, at_least: usize) {
     assert!(count >= at_least, "only {count} cases");
 }
 
+// v1.0: [F-PERF-10]
 #[test]
 fn image_sample_cases_equal_v1() {
     check(&data("images.jsonl"), 500);

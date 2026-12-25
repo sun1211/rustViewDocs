@@ -107,6 +107,7 @@ const BHVR: &str = "<p:cBhvr><p:cTn id=\"9\" dur=\"1000\"/><p:tgtEl><p:spTgt spi
 
 // ---- slides.test.ts -------------------------------------------------------------------------------------------------
 
+// v1.0: [F-SLIDES-01] [F-SLIDES-02]
 #[test]
 fn slides_render_with_inherited_master_background_fonts_and_decorations() {
     let h = sample();
@@ -122,6 +123,7 @@ fn slides_render_with_inherited_master_background_fonts_and_decorations() {
     assert!(title.rect.y < 120.0);
 }
 
+// v1.0: [F-SLIDES-03] [F-SLIDES-14]
 #[test]
 fn slides_text_layer_bullets_links_hit_test_find_and_outline() {
     let h = sample();
@@ -140,6 +142,7 @@ fn slides_text_layer_bullets_links_hit_test_find_and_outline() {
     assert_eq!(titles, ["Welcome to ViewDocs", "Hidden slide", "Slide 3"]);
 }
 
+// v1.0: [F-SLIDES-07] [F-SLIDES-08]
 #[test]
 fn slides_draw_tables_and_charts() {
     let h = sample();
@@ -160,6 +163,7 @@ fn slides_draw_tables_and_charts() {
     assert!(coloured > 50, "{coloured}");
 }
 
+// v1.0: [F-SLIDES-06] [F-SLIDES-13]
 #[test]
 fn slides_crop_pictures_and_expose_embedded_media() {
     // The third slide holds one video
@@ -169,6 +173,7 @@ fn slides_crop_pictures_and_expose_embedded_media() {
     assert!(media[0].rect.w > 100.0);
 }
 
+// v1.0: [F-SLIDES-09]
 #[test]
 fn slides_notes_comments_hidden_slides_transitions_and_click_steps() {
     let h = sample();
@@ -186,6 +191,7 @@ fn slides_notes_comments_hidden_slides_transitions_and_click_steps() {
     assert!(h.slide_info(1).unwrap().hidden);
 }
 
+// v1.0: [F-SLIDES-11]
 #[test]
 fn slides_animation_steps_hide_shapes_until_their_click() {
     let h = sample();
@@ -200,6 +206,7 @@ fn slides_animation_steps_hide_shapes_until_their_click() {
     assert!(shown(None));
 }
 
+// v1.0: [F-SLIDES-10] [F-SLIDES-12]
 #[test]
 fn slides_show_skips_hidden_slides_and_plays_clicks_transitions_and_auto_advance() {
     let mut h = sample();
@@ -220,6 +227,7 @@ fn slides_show_skips_hidden_slides_and_plays_clicks_transitions_and_auto_advance
 
 // ---- slides-effects.test.ts -----------------------------------------------------------------------------------------
 
+// v1.0: [F-SLIDES-11]
 #[test]
 fn slides_circle_entrance_opens_from_the_centre() {
     let filter = format!("<p:animEffect filter=\"circle(out)\">{BHVR}</p:animEffect>");
@@ -231,6 +239,7 @@ fn slides_circle_entrance_opens_from_the_centre() {
     assert!(is_red(&frame_at(&mut h, 5000.0), 105.0, 105.0));
 }
 
+// v1.0: [F-SLIDES-11]
 #[test]
 fn slides_blinds_reveal_every_slat_at_once() {
     let mut h = animated(&effect(7, "entr", 3, 5, 1000, ""), 200, 200);
@@ -241,6 +250,7 @@ fn slides_blinds_reveal_every_slat_at_once() {
     assert!(is_red(&b, 100.0 + 200.0 * (1.0 / 6.0 + 0.05), 200.0));
 }
 
+// v1.0: [F-SLIDES-11]
 #[test]
 fn slides_spin_and_grow_emphases_keep_their_end_state() {
     // A quarter turn stands the wide bar upright
@@ -255,6 +265,7 @@ fn slides_spin_and_grow_emphases_keep_their_end_state() {
     assert!(!is_red(&render(&grow, 0, 1.0, None), 310.0, 200.0));
 }
 
+// v1.0: [F-SLIDES-11]
 #[test]
 fn slides_peek_in_slides_the_shape_into_its_own_box() {
     let mut h = animated(&effect(7, "entr", 12, 4, 1000, ""), 200, 200);
@@ -265,6 +276,7 @@ fn slides_peek_in_slides_the_shape_into_its_own_box() {
     assert!(!is_red(&b, 200.0, 320.0));
 }
 
+// v1.0: [F-SLIDES-11]
 #[test]
 fn slides_colour_emphases_mix_the_fill_and_keep_it() {
     let clr = "<p:animClr clrSpc=\"rgb\"><p:cBhvr><p:cTn id=\"9\" dur=\"1000\"/><p:tgtEl><p:spTgt spid=\"7\"/>\
@@ -286,6 +298,7 @@ fn slides_colour_emphases_mix_the_fill_and_keep_it() {
     assert!(is_red(&render(&h, 0, 1.0, None), 200.0, 200.0));
 }
 
+// v1.0: [F-SLIDES-11]
 #[test]
 fn slides_motion_paths_move_the_shape_and_leave_it_there() {
     let path = format!(
@@ -300,6 +313,7 @@ fn slides_motion_paths_move_the_shape_and_leave_it_there() {
     assert!(!is_red(&mid, 150.0, 200.0) && is_red(&mid, 380.0, 200.0) && !is_red(&mid, 400.0, 200.0));
 }
 
+// v1.0: [F-SLIDES-11]
 #[test]
 fn slides_motion_path_syntax_is_followed_by_arc_length() {
     let at = |text: &str, p: f64| motion_at(&parse_motion_path(text), p);
@@ -322,6 +336,7 @@ fn solid(w: u32, h: u32, rgb: [u8; 3]) -> Bitmap {
 const RED: [u8; 3] = [255, 0, 0];
 const BLUE: [u8; 3] = [0, 0, 255];
 
+// v1.0: [F-SLIDES-12]
 #[test]
 fn slides_transitions_follow_their_direction_and_orientation() {
     let (red, blue) = (solid(40, 20, RED), solid(40, 20, BLUE));
@@ -341,6 +356,7 @@ fn slides_transitions_follow_their_direction_and_orientation() {
     assert_eq!((pixel(&cover, 5.0, 10.0), pixel(&cover, 35.0, 10.0)), (RED, BLUE));
 }
 
+// v1.0: [F-SLIDES-12]
 #[test]
 fn slides_3d_transitions_are_drawn_from_projected_layers() {
     let (red, blue) = (solid(160, 90, RED), solid(160, 90, BLUE));
@@ -393,6 +409,7 @@ fn filled(color: &str, transition: &str) -> Slide {
     Slide { transition: transition.to_owned(), ..slide(rect(2, 0, 0, 720, 540, color)) }
 }
 
+// v1.0: [F-SLIDES-12]
 #[test]
 fn slides_read_the_3d_transition_variants() {
     let p14 = "xmlns:p14=\"http://schemas.microsoft.com/office/powerpoint/2010/main\"";
@@ -414,6 +431,7 @@ fn slides_read_the_3d_transition_variants() {
     assert_eq!(of(1), ("fallOver".to_owned(), "invX".to_owned()));
 }
 
+// v1.0: [F-SLIDES-12]
 #[test]
 fn slides_morph_moves_matched_shapes_from_their_old_box_to_their_new_one() {
     let morph = "<p:transition spd=\"slow\"><p159:morph \
@@ -439,6 +457,7 @@ fn slides_morph_moves_matched_shapes_from_their_old_box_to_their_new_one() {
     assert!(pixel(&frame(&mut h, 999.0, 1.0), 500.0, 350.0)[2] > 240);
 }
 
+// v1.0: [F-SLIDES-12]
 #[test]
 fn slides_transition_options_are_read_and_played_in_the_show() {
     let split = "<p:transition spd=\"slow\"><p:split orient=\"vert\" dir=\"out\"/></p:transition>";
@@ -464,6 +483,7 @@ fn warns(h: &Deck, code: WarningCode) -> bool {
     h.warnings().iter().any(|w| w.code == code)
 }
 
+// v1.0: [F-SLIDES-16]
 #[test]
 fn slides_outer_shadows_are_offset_blurred_and_translucent() {
     let shadow = format!(
@@ -484,6 +504,7 @@ fn slides_outer_shadows_are_offset_blurred_and_translucent() {
     assert!(!warns(&h, WarningCode::EffectNotDrawn));
 }
 
+// v1.0: [F-SLIDES-16]
 #[test]
 fn slides_glow_soft_edges_and_reflections_are_drawn() {
     // Glow: colour just outside, gone further out
@@ -515,6 +536,7 @@ fn slides_glow_soft_edges_and_reflections_are_drawn() {
     assert!(!warns(&glow, WarningCode::EffectNotDrawn) && !warns(&reflected, WarningCode::EffectNotDrawn));
 }
 
+// v1.0: [F-SLIDES-17]
 #[test]
 fn slides_smartart_is_drawn_from_its_saved_drawing_as_one_shape() {
     // The frame on the slide names the data part
@@ -713,6 +735,7 @@ fn slides_every_transition_composites_the_bytes_of_v1() {
 
 // ---- Listed cases of other suites -----------------------------------------------------------------------------------
 
+// v1.0: [F-SLIDES-15]
 #[test]
 fn slides_theme_fonts_that_were_substituted_are_reported() {
     // Georgia and Verdana are not in the pack
@@ -724,6 +747,7 @@ fn slides_theme_fonts_that_were_substituted_are_reported() {
     }
 }
 
+// v1.0: [F-SLIDES-15]
 #[test]
 fn slides_embedded_faces_load_and_undecodable_ones_are_reported() {
     // One face is a font, the other is not
@@ -735,6 +759,7 @@ fn slides_embedded_faces_load_and_undecodable_ones_are_reported() {
     assert!(embedded_sfnt(&[0; 10]).is_none());
 }
 
+// v1.0: [F-SLIDES-18]
 #[test]
 fn slides_draw_emf_pictures() {
     // The picture part is a metafile
@@ -761,6 +786,7 @@ fn slides_master_photo_at_3_3_source_pixels_per_pixel_is_not_reduced() {
     assert!(*all.iter().max().unwrap() <= 8 && mean <= 1.0, "mean {mean}");
 }
 
+// v1.0: [F-PERF-05]
 #[test]
 fn slides_with_a_master_photo_share_one_decode_and_draw_as_a_fresh_deck_does() {
     let bytes = corpus("d-d76dc6e4.pptx");
@@ -777,6 +803,7 @@ fn slides_with_a_master_photo_share_one_decode_and_draw_as_a_fresh_deck_does() {
     }
 }
 
+// v1.0: [F-PERF-05]
 #[test]
 fn slides_rendering_never_writes_into_the_shared_picture_bytes() {
     let bytes = corpus("d-d76dc6e4.pptx");

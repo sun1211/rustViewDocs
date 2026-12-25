@@ -160,6 +160,7 @@ fn raster_canvas_operations_match_v1_byte_for_byte() {
     assert!(differences.is_empty(), "{} of {}: {shown:#?}", differences.len(), found.len());
 }
 
+// v1.0: [F-PERF-08]
 #[test]
 fn raster_draw_image_matches_v1_byte_for_byte() {
     let blends: [Option<BlendFn>; 3] = [None, Some(|b, s| b * s), Some(|b, s| b + s - b * s)];

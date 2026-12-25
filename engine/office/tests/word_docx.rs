@@ -261,6 +261,7 @@ fn close(found: f64, wanted: f64, tolerance: f64) {
     assert!((found - wanted).abs() <= tolerance, "{found} is not within {tolerance} of {wanted}");
 }
 
+// v1.0: [F-WORD-01] [F-WORD-09]
 #[test]
 fn word_opens_paginates_and_renders_at_the_requested_scale() {
     // US Letter pages
@@ -276,6 +277,7 @@ fn word_opens_paginates_and_renders_at_the_requested_scale() {
     assert_eq!(pixel(&b, 2.0, 2.0), WHITE);
 }
 
+// v1.0: [F-WORD-02] [F-WORD-03] [F-WORD-07]
 #[test]
 fn word_resolves_styles_alignment_and_list_labels() {
     // The centred run starts well right of the margin
@@ -286,6 +288,7 @@ fn word_resolves_styles_alignment_and_list_labels() {
     assert!(run_of(h.as_ref(), "Bold red centered").x > 150.0);
 }
 
+// v1.0: [F-WORD-11] [F-WORD-12]
 #[test]
 fn word_draws_headers_live_page_numbers_and_footnotes() {
     // Header on the first page, live numbers on the last
@@ -300,6 +303,7 @@ fn word_draws_headers_live_page_numbers_and_footnotes() {
     assert!(!texts(h.as_ref(), 1).contains(&note));
 }
 
+// v1.0: [F-WORD-15] [F-WORD-20]
 #[test]
 fn word_exposes_links_and_the_heading_outline() {
     // One web link and one link to the bookmark
@@ -314,6 +318,7 @@ fn word_exposes_links_and_the_heading_outline() {
     assert_eq!((outline[0].title.as_str(), outline[0].target.index), ("Quarterly Report", 0));
 }
 
+// v1.0: [F-WORD-21]
 #[test]
 fn word_hit_tests_selects_copies_and_finds() {
     // A point just past the third character
@@ -357,6 +362,7 @@ fn word_bounds_a_selection_that_starts_or_ends_past_the_last_page() {
     assert!(started.elapsed().as_secs() < 10, "{:?}", started.elapsed());
 }
 
+// v1.0: [F-WORD-17]
 #[test]
 fn word_shows_tracked_changes_and_comments_with_markup() {
     // With markup the deleted text shows
@@ -374,6 +380,7 @@ fn word_shows_tracked_changes_and_comments_with_markup() {
     assert!(line(h.as_ref()).contains("inserted"));
 }
 
+// v1.0: [F-WORD-18]
 #[test]
 fn word_toggles_field_codes() {
     // The stored result, then the instruction
@@ -398,6 +405,7 @@ fn word_web_read_and_dark_paper_views() {
     assert!(pixel(&render(h.as_ref(), 0, 0.25), 1.0, 1.0)[0] < 60);
 }
 
+// v1.0: [F-WORD-04] [F-WORD-05]
 #[test]
 fn word_draws_dot_leaders_and_paragraph_borders() {
     // A red rule sits just above the bordered paragraph
@@ -412,6 +420,7 @@ fn word_draws_dot_leaders_and_paragraph_borders() {
     assert!(red > 180 && green < 80 && blue < 80, "{red} {green} {blue}");
 }
 
+// v1.0: [F-WORD-08]
 #[test]
 fn word_repeats_table_header_rows_on_every_page() {
     // The pages that carry body rows
@@ -425,6 +434,7 @@ fn word_repeats_table_header_rows_on_every_page() {
     }
 }
 
+// v1.0: [F-WORD-10] [F-WORD-12] [F-WORD-14]
 #[test]
 fn word_lays_out_columns_endnotes_and_floating_pictures() {
     let h = open(features());
@@ -435,6 +445,7 @@ fn word_lays_out_columns_endnotes_and_floating_pictures() {
     assert_ne!(pixel(&render(h.as_ref(), 0, 1.0), 420.0, 70.0), WHITE);
 }
 
+// v1.0: [F-WORD-25]
 #[test]
 fn word_reports_substituted_fonts_and_renders_tiles() {
     // A 64 pt square at 4x is a 256 px tile
@@ -445,6 +456,7 @@ fn word_reports_substituted_fonts_and_renders_tiles() {
     assert_eq!((tile.width, tile.height), (256, 256));
 }
 
+// v1.0: [F-WORD-06]
 #[test]
 fn word_never_leaves_a_single_line_of_a_paragraph_alone() {
     // Lines of the long paragraph on each page
@@ -468,6 +480,7 @@ fn word_never_leaves_a_single_line_of_a_paragraph_alone() {
     }
 }
 
+// v1.0: [F-WORD-13]
 #[test]
 fn word_decodes_and_draws_inline_pictures() {
     // A bluish pixel stretched to 100 x 50 pt
@@ -478,6 +491,7 @@ fn word_decodes_and_draws_inline_pictures() {
     assert!(blue > 3000, "{blue}");
 }
 
+// v1.0: [F-WORD-16]
 #[test]
 fn word_shows_cached_field_results() {
     // A table of contents whose field ends in the next paragraph
@@ -512,6 +526,7 @@ fn grid(tbl_pr: &str, first: &str) -> String {
     )
 }
 
+// v1.0: [F-WORD-35]
 #[test]
 fn word_draws_each_border_edge_with_its_own_colour() {
     // Red on top and blue between the columns
@@ -526,6 +541,7 @@ fn word_draws_each_border_edge_with_its_own_colour() {
     assert_eq!(pixel(&b, 72.0, (c.y + 4.0).round()), WHITE);
 }
 
+// v1.0: [F-WORD-35]
 #[test]
 fn word_applies_a_table_style() {
     // A dark header row and light banding from the style
@@ -566,6 +582,7 @@ fn word_applies_a_table_style() {
     assert!(count(&b, 1.0, run_of(h.as_ref(), "row0"), |c| c[0] > 200) > 5);
 }
 
+// v1.0: [F-WORD-35]
 #[test]
 fn word_honours_cell_margins_alignment_and_row_heights() {
     // A centred table: exact first row, bottom-aligned first cell
@@ -589,6 +606,7 @@ fn word_honours_cell_margins_alignment_and_row_heights() {
     close(run_of(h.as_ref(), "next").y - high.y, 100.0, 0.5);
 }
 
+// v1.0: [F-WORD-37]
 #[test]
 fn word_draws_small_capitals_spacing_and_scale() {
     // Each formatted word beside a plain one
@@ -610,6 +628,7 @@ fn word_draws_small_capitals_spacing_and_scale() {
     close(wide[0] / wide[1], 2.0, 0.05);
 }
 
+// v1.0: [F-WORD-37]
 #[test]
 fn word_raises_text_by_its_position() {
     // The first row of ink, on the baseline and raised
@@ -621,6 +640,7 @@ fn word_raises_text_by_its_position() {
     assert!((11..=13).contains(&lift), "{lift}");
 }
 
+// v1.0: [F-WORD-37]
 #[test]
 fn word_uses_the_theme_fonts() {
     // A theme whose body font is named
@@ -657,6 +677,7 @@ fn numbering(level: &str) -> Vec<u8> {
 
 const LISTED: &str = "<w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr>";
 
+// v1.0: [F-WORD-37]
 #[test]
 fn word_shows_symbol_characters_as_unicode() {
     // Two symbol characters and a symbol-font bullet
@@ -677,6 +698,7 @@ fn word_shows_symbol_characters_as_unicode() {
     assert!(substituted.map_or(0, |w| w.count) <= 1);
 }
 
+// v1.0: [F-WORD-41]
 #[test]
 fn word_draws_missing_characters_from_another_face() {
     // Carlito has no black square
@@ -701,6 +723,7 @@ fn word_draws_missing_characters_from_another_face() {
     close(db.measure("■", &spec), advance, 0.001);
 }
 
+// v1.0: [F-WORD-38]
 #[test]
 fn word_links_the_entries_of_a_table_of_contents() {
     // A contents entry nests a link field and a page-reference field
@@ -745,6 +768,7 @@ fn word_links_the_entries_of_a_table_of_contents() {
 
 const BREAK: &str = "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>";
 
+// v1.0: [F-WORD-39]
 #[test]
 fn word_uses_even_headers_roman_numbers_and_the_page_colour() {
     // Two pages numbered from iv
@@ -784,6 +808,7 @@ fn word_uses_even_headers_roman_numbers_and_the_page_colour() {
     assert!(near(pixel(&render(h.as_ref(), 0, 1.0), 20.0, 20.0), [255, 255, 0x99], 8));
 }
 
+// v1.0: [F-WORD-39]
 #[test]
 fn word_shows_the_page_count_in_the_body() {
     // The count is known only after pagination
@@ -793,6 +818,7 @@ fn word_shows_the_page_count_in_the_body() {
     assert!(texts(h.as_ref(), 0).iter().any(|t| t == "of 2"), "{:?}", texts(h.as_ref(), 0));
 }
 
+// v1.0: [F-WORD-40]
 #[test]
 fn word_formats_list_labels_from_their_level() {
     // A red bold label followed by a space
@@ -811,6 +837,7 @@ fn word_formats_list_labels_from_their_level() {
     assert!(count(&b, 1.0, label, |c| near(c, [255, 0, 0], 90)) > 3);
 }
 
+// v1.0: [F-WORD-40]
 #[test]
 fn word_draws_consecutive_bordered_paragraphs_as_one_box() {
     // Two paragraphs with one box
@@ -840,6 +867,7 @@ fn floating(tbl_pr: &str, width: u32, row: &str, text: &str) -> String {
     )
 }
 
+// v1.0: [F-WORD-42]
 #[test]
 fn word_positions_a_floating_table() {
     // Placed on the page, so the body paragraph stays at the top
@@ -851,6 +879,7 @@ fn word_positions_a_floating_table() {
     assert!(run_of(h.as_ref(), "after").y < 90.0);
 }
 
+// v1.0: [F-WORD-42]
 #[test]
 fn word_wraps_text_around_a_floating_table() {
     // The first lines clear the table, the last one is under it
@@ -864,6 +893,7 @@ fn word_wraps_text_around_a_floating_table() {
     close(lines.last().unwrap().rect.x, 72.0, 0.5);
 }
 
+// v1.0: [F-WORD-42]
 #[test]
 fn word_draws_one_frame_for_paragraphs_with_the_same_frame() {
     // Two paragraphs with one frame, then a body paragraph
@@ -878,6 +908,7 @@ fn word_draws_one_frame_for_paragraphs_with_the_same_frame() {
     assert!(run_of(h.as_ref(), "body text").y < 90.0);
 }
 
+// v1.0: [F-WORD-43]
 #[test]
 fn word_draws_underline_styles_in_their_own_colour() {
     // Rows below a word that hold red ink
@@ -899,6 +930,7 @@ fn word_draws_underline_styles_in_their_own_colour() {
     assert!(red_rows("Waved").len() >= 2);
 }
 
+// v1.0: [F-WORD-44]
 #[test]
 fn word_hyphenates_automatically_and_at_soft_hyphens() {
     // A narrow column of long words, hyphenation on in the settings
@@ -928,6 +960,7 @@ fn word_hyphenates_automatically_and_at_soft_hyphens() {
     assert!(found.iter().any(|t| t == "unbroken"), "{found:?}");
 }
 
+// v1.0: [F-WORD-44]
 #[test]
 fn word_never_breaks_a_word_where_its_formatting_changes() {
     // Shorter fillers move the line end through the two-part word
@@ -947,6 +980,7 @@ fn word_never_breaks_a_word_where_its_formatting_changes() {
     }
 }
 
+// v1.0: [F-WORD-44]
 #[test]
 fn word_gives_automatic_paragraph_spacing() {
     // None above the first, 14 pt after and before between the two
@@ -957,6 +991,7 @@ fn word_gives_automatic_paragraph_spacing() {
     close(second.y - first.y - first.h, 28.0, 0.5);
 }
 
+// v1.0: [F-WORD-44]
 #[test]
 fn word_snaps_lines_to_the_document_grid() {
     // A 30 pt grid; the last two paragraphs opt out
@@ -967,6 +1002,7 @@ fn word_snaps_lines_to_the_document_grid() {
     assert!(run_of(h.as_ref(), "next").y - run_of(h.as_ref(), "free").y < 20.0);
 }
 
+// v1.0: [F-WORD-48]
 #[test]
 fn word_maps_symbol_fonts_and_text_set_in_them() {
     // Characters inserted as symbols and text typed in a symbol font
@@ -987,6 +1023,7 @@ fn word_maps_symbol_fonts_and_text_set_in_them() {
 }
 
 /// A turned text box is a drawing shape, so its text layer turns with it.
+// v1.0: [F-WORD-47]
 #[test]
 fn word_selects_turned_text_in_its_own_direction() {
     // A 40 × 200 pt box anchored at (100, 100), its text reading from bottom to top
@@ -1012,6 +1049,7 @@ fn is_red(b: &vd_contracts::Bitmap, x: f64, y: f64) -> bool {
     r > 180 && g < 90 && blue < 90
 }
 
+// v1.0: [F-WORD-28]
 #[test]
 fn word_draws_page_borders() {
     // Measured from the page edge: 24 pt in on every side
@@ -1038,6 +1076,7 @@ fn word_draws_page_borders() {
     assert!(!is_red(&t, 24.0, 400.0));
 }
 
+// v1.0: [F-WORD-29]
 #[test]
 fn word_numbers_lines_in_the_margin() {
     // Five one-line paragraphs, the third without a number
@@ -1070,6 +1109,7 @@ fn cap(frame: &str, size: u32, letter: &str) -> String {
     para(letter, &format!("<w:framePr {frame}/>"), &rpr)
 }
 
+// v1.0: [F-WORD-30]
 #[test]
 fn word_drops_a_capital_through_three_lines() {
     // The letter is its own framed paragraph in the file
@@ -1087,6 +1127,7 @@ fn word_drops_a_capital_through_three_lines() {
     assert!(count(&b, 2.0, area, |c| c[0] > 180 && c[1] < 90) > 200);
 }
 
+// v1.0: [F-WORD-30]
 #[test]
 fn word_hangs_a_margin_drop_cap_left_of_the_text() {
     // The text keeps the margin and the letter hangs left of it
@@ -1098,6 +1139,7 @@ fn word_hangs_a_margin_drop_cap_left_of_the_text() {
     assert!(count(&b, 2.0, margin, |c| c[0] > 180 && c[1] < 90) > 100);
 }
 
+// v1.0: [F-WORD-26]
 #[test]
 fn word_lays_out_right_to_left_paragraphs_from_the_right_margin() {
     // Right to left: the first word is rightmost and the line ends at the margin
@@ -1114,6 +1156,7 @@ fn word_lays_out_right_to_left_paragraphs_from_the_right_margin() {
     close(mixed.rect.x, 72.0, 0.5);
 }
 
+// v1.0: [F-WORD-25]
 #[test]
 fn word_uses_an_embedded_font_for_its_document_only() {
     // Carlito under another name, obfuscated as Word stores it
