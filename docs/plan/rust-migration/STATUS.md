@@ -91,7 +91,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P9-01 | Windows platform backends | win | L | P3-08, P4-08 | A7.4 A10 R:platform | CLOSED 65a8d54 |
 | P9-02 | Linux platform backends | linux | L | P3-08, P4-08 | A7.4 A10 R:platform | CLOSED 1a259ba6 |
 | P9-03 | Every E2E spec on Windows | win | M | P9-01, P8-02 | A17.4 | GAP every check passes; it depends on P8-02, which waits for P8-01 and P7-07 (Mac) |
-| P9-04 | Every E2E spec on Linux | linux | M | P9-02, P8-02 | A17.4 | TODO |
+| P9-04 | Every E2E spec on Linux | linux | M | P9-02, P8-02 | A17.4 | GAP all green on X11; on Wayland the app is not told that it is minimised (F-DESK-192); it depends on P8-02 (Mac) |
 | P9-05 | Visual check on Windows and Linux | win, linux | M | P9-03, P9-04 | A17.1 | GAP the look is approved (README L10); it depends on P9-03 and P9-04, and Linux is missing |
 | P10-01 | Performance budgets vs `$SRC` benches | mac, win, linux | M | P9-05 | A16 | GAP jump to a far row 2.8 ms slower than v1.0 (OpenGL, for the quick start); idle CPU over the limit of a Mac; Mac and Linux |
 | P10-02 | Soak and long soak | desktop | M | P8-05 | A16 | GAP after 2 h the app keeps 15.8 MB and the engine 7.7 MB, over the tenth allowed; Mac |
