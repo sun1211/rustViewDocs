@@ -78,7 +78,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P7-01 | Home, open, drops, routing, title, recents, menu, launch arguments, single instance | win | M | P6-08, P2-05 | A9.1 A9.2 B:documents,recents R:ui | CLOSED 893fa05 |
 | P7-02 | Errors, limits, file changed, full screen, engine crash recovery | win | L | P7-01 | A9.5 A10 A11 B:engine,documents R:ui | CLOSED 92695e5 |
 | P7-03 | Dialogs and notifications | win | M | P7-01 | A7.3 B:interaction,notifications R:ui | CLOSED 7b75070 |
-| P7-04 | Responsive layouts, design tokens, themes, reduced motion | win | M | P7-01 | A7.3 A14 R:ui | IN-PROGRESS |
+| P7-04 | Responsive layouts, design tokens, themes, reduced motion | win | M | P7-01 | A7.3 A14 R:ui | CLOSED a8556ee |
 | P7-05 | Keyboard and accessibility | win | M | P7-03, P7-04 | A7.3 A14 R:ui | TODO |
 | P7-06 | Pixel-exact display at 1×, 2× and fractional scales | win | M | P7-04 | A9.3 R:ui | TODO |
 | P7-07 | Memory release and time budgets in the app | mac | M | P7-02, P3-09 | A9.5 A16 B:render,engine R:ui | TODO |
