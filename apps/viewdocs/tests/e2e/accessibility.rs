@@ -263,7 +263,8 @@ fn round(session: &mut Session<'_>) {
     session.test(
         Case {
             name: "Tab comes to every control of every screen and round again",
-            input: "The home screen, a text with its search bar, a workbook, slides with notes, and the properties of a file.",
+            input: "A text with its search bar, the properties of a file, a workbook, slides with notes, and the home screen with \
+                    recent files.",
             flow: "On each screen: 1) Press Tab until the focus is where it began. 2) Compare the stops with the controls.",
             purpose: "No control is out of reach, and no place keeps the keyboard.",
             expected: "It comes round; every control that is not off was a stop.",
@@ -277,7 +278,6 @@ fn round(session: &mut Session<'_>) {
                 missed.extend(unreached(app, &stops)?.into_iter().map(|id| format!("{screen}: {id}")));
                 Ok(())
             };
-            look(app, "home")?;
             // A text, with everything that lies around it
             app.open_and_wait(&fixtures.path("report")?, "Quarterly report.docx", "page-canvas")?;
             look(app, "text")?;
@@ -301,8 +301,11 @@ fn round(session: &mut Session<'_>) {
             // Its thumbnails and its notes are stops as well
             app.click("notes-toggle")?;
             look(app, "slides")?;
-            check(missed.is_empty(), format!("not reached: {missed:?}"))?;
-            app.go_home()
+            // Home comes last, because only now it has recent files
+            app.go_home()?;
+            app.wait_for("clear-recents")?;
+            look(app, "home")?;
+            check(missed.is_empty(), format!("not reached: {missed:?}"))
         },
     );
 }
