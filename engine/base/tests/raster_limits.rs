@@ -517,7 +517,7 @@ fn raster_a_plain_fill_gives_the_bytes_of_the_general_one() {
     let one = |_: f64, _: f64| Rgba { r: 12.5, g: 99.4, b: 200.6, a: 1.0 };
     let changing = |x: f64, y: f64| Rgba { r: x * 7.0, g: y * 9.0, b: 255.0 - x, a: 1.0 };
     let every_third =
-        |x: f64, _: f64| Rgba { r: 200.0, g: 10.0, b: 30.0, a: if x as u32 % 3 == 0 { 0.4 } else { 1.0 } };
+        |x: f64, _: f64| Rgba { r: 200.0, g: 10.0, b: 30.0, a: if (x as u32).is_multiple_of(3) { 0.4 } else { 1.0 } };
     let odd = |x: f64, _: f64| Rgba { r: if x < 9.0 { f64::NAN } else { 300.0 }, g: -20.0, b: 1.0, a: 1.0 };
     let paints: [&Paint; 4] = [&one, &changing, &every_third, &odd];
     let triangle = [Polyline { pts: vec![1.0, 1.0, 18.3, 4.2, 6.7, 19.0], closed: true }];
