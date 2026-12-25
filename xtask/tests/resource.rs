@@ -9,8 +9,7 @@ use xtask::resource::{
 };
 
 /// Recorded on Windows 11: the app, its engine, another program with the same name, and a line that is none.
-const WINDOWS: &str =
-    "24676 2888 156672000 5468750\r\n30344 24676 24440832 156250\r\n1200 4 1048576 0\r\n\r\nGet-Cim : x\r\n";
+const WINDOWS: &str = "24676 2888 156672000 5468750 31 690\r\n30344 24676 24440832 156250 8 120\r\n1200 4 1048576 0 1 2\r\n\r\nGet-Cim : x\r\n";
 
 fn measured(hard: f64, values: &[f64]) -> Measured {
     Measured { budget: Budget { hard, ..R0 }, values: values.to_vec() }
@@ -20,7 +19,16 @@ fn measured(hard: f64, values: &[f64]) -> Measured {
 fn resource_windows_lists_private_memory_and_cpu_time() {
     let all = parse_windows(WINDOWS);
     assert_eq!(all.len(), 3);
-    assert_eq!(all[0], Process { pid: 24676, parent: 2888, memory: Some(156_672_000), cpu_seconds: 0.546_875 });
+    // Megabytes, a time in steps of 100 ns, and two counts
+    let app = Process {
+        pid: 24676,
+        parent: 2888,
+        memory: Some(156_672_000),
+        cpu_seconds: 0.546_875,
+        threads: 31,
+        handles: 690,
+    };
+    assert_eq!(all[0], app);
     // The engine belongs to the app, the third program does not
     let pids: Vec<u32> = family(&all, 24676).iter().map(|process| process.pid).collect();
     assert_eq!(pids, [24676, 30344]);
@@ -90,9 +98,11 @@ fn resource_takes_names_and_flags() {
 
 #[test]
 fn resource_reads_the_numbers_of_the_closed_runs() {
-    assert_eq!(closed("12.5\n-3\n").values, [12.5, -3.0]);
+    let states = closed("R2 210.5\nR3 400\nR4 12.5\nR2 211\nR4 -3\nR9 1\n");
+    let values: Vec<_> = states.iter().map(|state| state.values.clone()).collect();
+    assert_eq!(values, [vec![210.5, 211.0], vec![400.0], vec![12.5, -3.0]]);
     // A run that wrote nothing leaves nothing to pass with
-    assert!(closed("").is_over());
+    assert!(closed("").iter().all(Measured::is_over));
 }
 
 #[test]

@@ -8,7 +8,7 @@ use xtask::{
 };
 
 const USAGE: &str = "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | e2e | oracle | \
-                     fuzz | design | bench | perf | resource | visual | clean";
+                     fuzz | design | bench | perf | resource | soak | visual | clean";
 
 /// The workspace root: the parent of this crate's folder.
 fn root() -> PathBuf {
@@ -243,7 +243,7 @@ fn measure_resources(options: &resource::Options) -> Result<(Vec<resource::Measu
                 // The number is of interest above all when the suite has failed
                 let env = [("VIEWDOCS_RESOURCE_OUT", &*file.to_string_lossy())];
                 failed = measure("closed", &folder, &env, options.runs).err();
-                vec![resource::closed(&std::fs::read_to_string(&file).map_err(|e| e.to_string())?)]
+                resource::closed(&std::fs::read_to_string(&file).map_err(|e| e.to_string())?)
             }
             // The test build with the channel off: a build to ship would write into the settings of the user
             name => {
@@ -293,9 +293,29 @@ fn app_times(runs: usize) -> Result<Vec<perf::Phase>, String> {
     let file = new_folder("perf")?.join("app.txt");
     let env = [("VIEWDOCS_PERF_OUT", &*file.to_string_lossy())];
     // Each run starts the app anew
-    measure("perf", &file.with_file_name("work"), &env, runs)?;
+    measure("app_times", &file.with_file_name("work"), &env, runs)?;
     let printed = std::fs::read_to_string(&file).map_err(|error| error.to_string())?;
     beside(&perf::medians(&printed)?, perf::APP)
+}
+
+/// Hours of use, at the end of which nothing may have grown: `[--minutes n]`.
+fn run_soak() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let minutes = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        // What the plan asks for
+        [] => Some(120),
+        ["--minutes", minutes] => minutes.parse::<u32>().ok().filter(|minutes| *minutes > 0),
+        _ => None,
+    };
+    let minutes = minutes.ok_or("usage: cargo xtask soak [--minutes n]")?.to_string();
+    let folder = new_folder("soak")?;
+    let file = folder.join("samples.tsv");
+    // Of the app and of its engine: megabytes, threads, handles
+    let names = "minute\tphase\tapp MB\tthreads\thandles\tengine MB\tthreads\thandles\ttextures KB\tdocuments\n";
+    std::fs::write(&file, names).map_err(|error| error.to_string())?;
+    let env = [("VIEWDOCS_SOAK_MINUTES", &*minutes), ("VIEWDOCS_SOAK_OUT", &*file.to_string_lossy())];
+    println!("soak: {minutes} minutes, samples in {}", file.display());
+    measure("soak", &folder.join("work"), &env, 1)
 }
 
 /// The times beside v1.0: `[--engine | --app] [--repeat n]`; without a choice both.
@@ -425,6 +445,7 @@ fn main() -> ExitCode {
         "perf" => run_perf(),
         "fuzz" => run_fuzz(),
         "resource" => run_resource(),
+        "soak" => run_soak(),
         "visual" => run_visual(),
         "clean" => run_clean(),
         _ => Err(USAGE.to_owned()),

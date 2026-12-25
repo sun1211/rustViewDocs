@@ -19,7 +19,7 @@ const SETTLE: Duration = Duration::from_millis(1500);
 
 pub fn suites() -> Vec<Suite> {
     // Only when asked for: a busy computer would make it say nothing
-    vec![Suite { spec: "perf", name: "Times beside v1.0", launch: |_| Ok(Launch::default()), body: perf }]
+    vec![Suite { spec: "app_times", name: "Times beside v1.0", launch: |_| Ok(Launch::default()), body: perf }]
 }
 
 /// Adds one number in milliseconds, or a count.

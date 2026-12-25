@@ -5,8 +5,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 189 (189 pass, 0 fail)
-- v1.0 cases: 185 (163 ported, 22 not ported)
+- Cases in this app: 196 (196 pass, 0 fail)
+- v1.0 cases: 185 (170 ported, 15 not ported)
 
 ## Test cases
 
@@ -933,6 +933,53 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Expected output:** Each time the menu goes; only one is open; the status bar goes and comes back.
 - **Latest result:** pass, 2026-12-25 (windows).
 
+### `09-performance`
+
+#### [F-DESK-160] a long Word document (1,500 paragraphs) shows its first page within 2 seconds and says how many pages it has
+
+- **Spec:** `09-performance`
+- **Input:** `Long report.docx`.
+- **Flow:** 1) Open it. 2) Read the number of pages in the top bar and in the status bar.
+- **Purpose:** A long document is no reason to wait.
+- **Expected output:** The first page is drawn within 2 s; more than 60 pages, the same number in both bars.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-161] jumping to the end and back shows the target page within 2 seconds
+
+- **Spec:** `09-performance`
+- **Input:** `Long report.docx`, open.
+- **Flow:** 1) Press End. 2) Press Home.
+- **Purpose:** Every part of a document is as near as the first page.
+- **Expected output:** The last page is drawn, with dark letters on it, within 2 s; the first one as well.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-162] scrolling through the whole document never blocks a frame for long, and memory stays bounded
+
+- **Spec:** `09-performance`
+- **Input:** `Long report.docx`, open.
+- **Flow:** 1) Turn the wheel 60 times, from the first page to the last.
+- **Purpose:** Scrolling is smooth however long the document is.
+- **Expected output:** No step takes 200 ms, which includes the way of the test to the app and back. At most 12 pages and 24 thumbnails are elements at any time.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-163] search over the whole long document answers within 3 seconds
+
+- **Spec:** `09-performance`
+- **Input:** `Long report.docx`, open; the word "lorem", which is in each of its 1,500 paragraphs.
+- **Flow:** 1) Press Home and Ctrl+F. 2) Type the word.
+- **Purpose:** The worst case of a search is still quick.
+- **Expected output:** The bar says "1 of" the number of matches within 3 s.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-164] a normal Word document shows its first page within 1.5 seconds of the request, and before any thumbnail
+
+- **Spec:** `09-performance`
+- **Input:** `Quarterly report.docx`, 8 pages.
+- **Flow:** 1) Open it and look at the page and the thumbnails until both are drawn.
+- **Purpose:** What the reader wants to see comes first.
+- **Expected output:** The page is there within 1.5 s. No thumbnail is seen before it.
+- **Latest result:** pass, 2026-12-25 (windows).
+
 ### `10-pdf`
 
 #### [F-PDF-01] [F-PDF-07] opens a PDF with real page pixels, the pager, the status bar and the thumbnails
@@ -1532,6 +1579,24 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ### `16-memory`
 
+#### [F-DESK-192] a page scrolled to after the release is rendered again, and the engine decodes its picture again
+
+- **Spec:** `16-memory`
+- **Input:** `Photo long.docx`, which has more pages than are drawn at once.
+- **Flow:** 1) Minimise the window until the memory is given back, and bring it back. 2) Go to the end.
+- **Purpose:** What was given back comes again when it is needed.
+- **Expected output:** The engine has pictures again, and the last page is drawn.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### [F-DESK-192] hidden for a while, the app releases its caches and keeps the pages on screen; shown again, the page is intact and is not rendered again
+
+- **Spec:** `16-memory`
+- **Input:** `Photo report.docx`, in an app that gives memory back after 1 s instead of 30.
+- **Flow:** 1) Read the numbers of the app and the pixels of the page. 2) Minimise the window and wait. 3) Bring it back.
+- **Purpose:** An app in the background is no burden, and coming back costs nothing.
+- **Expected output:** The engine holds no pictures any more, the app only those on screen, and no more bytes than before. Afterwards the same pixels, and nothing was drawn again.
+- **Latest result:** pass, 2026-12-25 (windows).
+
 #### [F-DESK-194] an engine that dies at every start is tried three times and then given up on: the window says so and does not spin
 
 - **Spec:** `16-memory`
@@ -1864,11 +1929,11 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 111 | 08-visual | [F-DESK-149] the large-file question | not ported (P8-02) |
 | 112 | 08-visual | [F-DESK-150] tablet: Word with the sidebar drawer, a workbook, a deck | not ported (P8-02) |
 | 113 | 08-visual | [F-DESK-151] phone: home, Word, a workbook, a deck, the More menu | not ported (P8-02) |
-| 114 | 09-performance | [F-DESK-160] a long Word document (1,500 paragraphs) shows its first page within 2 seconds and says how many pages it has | not ported (P7-07) |
-| 115 | 09-performance | [F-DESK-161] jumping to the end and back shows the target page within 2 seconds | not ported (P7-07) |
-| 116 | 09-performance | [F-DESK-162] scrolling through the whole document never blocks a frame for long, and memory stays bounded | not ported (P7-07) |
-| 117 | 09-performance | [F-DESK-163] search over the whole long document answers within 3 seconds | not ported (P7-07) |
-| 118 | 09-performance | [F-DESK-164] a normal Word document shows its first page within 1.5 seconds of the request, and before any thumbnail | not ported (P7-07) |
+| 114 | 09-performance | [F-DESK-160] a long Word document (1,500 paragraphs) shows its first page within 2 seconds and says how many pages it has | pass, 2026-12-25 (windows) |
+| 115 | 09-performance | [F-DESK-161] jumping to the end and back shows the target page within 2 seconds | pass, 2026-12-25 (windows) |
+| 116 | 09-performance | [F-DESK-162] scrolling through the whole document never blocks a frame for long, and memory stays bounded | pass, 2026-12-25 (windows) |
+| 117 | 09-performance | [F-DESK-163] search over the whole long document answers within 3 seconds | pass, 2026-12-25 (windows) |
+| 118 | 09-performance | [F-DESK-164] a normal Word document shows its first page within 1.5 seconds of the request, and before any thumbnail | pass, 2026-12-25 (windows) |
 | 119 | 10-pdf | [F-PDF-01] [F-PDF-07] opens a PDF with real page pixels, the pager, the status bar and the thumbnails | pass, 2026-12-25 (windows) |
 | 120 | 10-pdf | [F-PDF-06] pages can differ in size: the landscape page is wide and so is its thumbnail | pass, 2026-12-25 (windows) |
 | 121 | 10-pdf | [F-PDF-19] thumbnails jump to their page; the pager, Go to and the keys navigate | pass, 2026-12-25 (windows) |
@@ -1930,8 +1995,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 177 | 15-search | [F-DESK-189] the home screen filters the remembered files by name, typos included, once more are remembered than listed | pass, 2026-12-25 (windows) |
 | 178 | 15-search | [F-DESK-190] the palette is a panel near the top with a field and grouped rows, in the light and the dark theme | pass, 2026-12-25 (windows) |
 | 179 | 15-search | [F-DESK-191] at phone width the palette fits the window and its rows stay readable | pass, 2026-12-25 (windows) |
-| 180 | 16-memory | [F-DESK-192] hidden for a while, the app releases its caches and keeps the pages on screen; shown again, the page is intact and is not rendered again | not ported (P7-07) |
-| 181 | 16-memory | [F-DESK-192] a page scrolled to after the release is rendered again, and the engine decodes its picture again | not ported (P7-07) |
+| 180 | 16-memory | [F-DESK-192] hidden for a while, the app releases its caches and keeps the pages on screen; shown again, the page is intact and is not rendered again | pass, 2026-12-25 (windows) |
+| 181 | 16-memory | [F-DESK-192] a page scrolled to after the release is rendered again, and the engine decodes its picture again | pass, 2026-12-25 (windows) |
 | 182 | 16-memory | [F-DESK-194] when the engine process dies the window reloads and says the viewer restarted, and documents open again | not ported (P7-02) |
 | 183 | 16-memory | [F-DESK-194] an engine that dies at every start is tried three times and then given up on: the window says so and does not spin | pass, 2026-12-25 (windows) |
 | 184 | 17-fractional-scale | [F-DESK-196] a Word page at fit width never makes the viewport scroll sideways at [1.25, 1.5]x, at any window width | pass, 2026-12-25 (windows) |

@@ -12,11 +12,13 @@ mod memory;
 mod pages;
 mod pdf;
 mod perf;
+mod performance;
 mod search;
 mod sharpness;
 mod sheet;
 mod shell;
 mod slides;
+mod soak;
 mod states;
 mod tabs;
 mod vector;
@@ -44,6 +46,7 @@ fn main() -> ExitCode {
             layout::suites(),
             keyboard::suites(),
             sharpness::suites(),
+            performance::suites(),
             tabs::suites(),
             search::suites(),
             memory::suites(),
@@ -52,9 +55,12 @@ fn main() -> ExitCode {
         .flatten()
         .collect::<Vec<_>>();
     // The measurements of `cargo xtask resource` and `visual`, and the pictures of a Mac, run only by their names
-    for measuring in [closed::suites(), states::suites(), visual::suites(), perf::suites()].into_iter().flatten() {
+    for measuring in
+        [closed::suites(), states::suites(), visual::suites(), perf::suites(), soak::suites()].into_iter().flatten()
+    {
         suites.extend(args.iter().any(|arg| arg == measuring.spec).then_some(measuring));
     }
+    // Built by cargo for this test
     let program = Path::new(env!("CARGO_BIN_EXE_viewdocs"));
     // The exit code is what `cargo xtask e2e` reads
     match Runner::new(program, &args).and_then(|runner| runner.run(&suites)) {

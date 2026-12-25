@@ -3,11 +3,12 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::{
     Color32, CornerRadius, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, Rect, TextureHandle, TouchPhase,
-    Ui, Vec2, pos2, vec2,
+    Ui, Vec2, ViewportId, pos2, vec2,
 };
 use egui_kittest::kittest::{NodeT, Queryable, by};
 use egui_kittest::{Harness, Node};
@@ -656,6 +657,49 @@ fn thumbs(noun: PageNoun, scale: f32, bitmap: Option<Bitmap>) -> Harness<'static
 
 fn wanted(h: &Harness<'_, Thumbs>) -> Vec<u32> {
     h.state().shown.wanted.iter().map(|thumb| thumb.index).collect()
+}
+
+/// Draws until nothing is due any more, as the window does it, and counts the frames.
+fn frames_until_rest(h: &mut Harness<'_, Thumbs>) -> u32 {
+    let mut frames = 0;
+    // Something that never rests would go on for ever
+    while frames < 100 {
+        h.step();
+        frames += 1;
+        // The next frame is not due soon: this was the last one
+        if h.output().viewport_output[&ViewportId::ROOT].repaint_delay > Duration::from_secs(1) {
+            break;
+        }
+    }
+    frames
+}
+
+// Ported: $SRC packages/ui-dom/test/render-counts.test.tsx "[F-UI-18] twenty scroll events within one frame render the
+// thumbnail list once, and it shows the last position" (counted in frames, README L9)
+#[test]
+fn f_ui_18_many_turns_of_the_wheel_in_one_frame_cost_as_much_as_one_long_turn() {
+    // As a touchpad reports them, all before the next frame; `egui` lets the list glide to its new place
+    let turned = |turns: usize, pixels: f32| {
+        let mut h = thumbs(PageNoun::Page, 1.0, None);
+        h.event(Event::PointerMoved(pos2(100.0, 300.0)));
+        h.run_steps(3);
+        let turn = Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            source: MouseWheelSource::Trackpad,
+            delta: vec2(0.0, -pixels),
+            phase: TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        };
+        h.input_mut().events.extend(vec![turn; turns]);
+        // How often the list is drawn, and what it shows in the end
+        (frames_until_rest(&mut h), wanted(&h))
+    };
+    // The same way in one turn and in twenty: only the way counts, not the number of events
+    let (one, twenty) = (turned(1, 8000.0), turned(20, 400.0));
+    assert_eq!(twenty, one);
+    // 8,000 px further down there are other pages, and the glide has an end
+    let (frames, shown) = twenty;
+    assert!(frames < 40 && shown.first().is_some_and(|first| (30..50).contains(first)), "{frames} {shown:?}");
 }
 
 #[test]
