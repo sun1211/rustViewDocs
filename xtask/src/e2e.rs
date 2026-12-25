@@ -141,11 +141,30 @@ fn runs_of(name: &str) -> Vec<String> {
         .collect()
 }
 
+/// The v1.0 cases whose name says something that is different here, each with its name in this app. The records of P7-01,
+/// P7-02 and P7-04 give the reasons.
+const RENAMED: [(&str, &str); 3] = [
+    (
+        "[F-DESK-01] the home screen has the drop zone, the three formats, an Open button and nothing else",
+        "[F-DESK-01] the home screen has the drop zone, the formats, an Open button and nothing else",
+    ),
+    (
+        "[F-DESK-101] both themes set every colour token of the design system as a CSS variable, and the spacing, radius and size tokens too",
+        "[F-DESK-101] both themes set every colour token of the design system, and the app shows the theme that was chosen",
+    ),
+    (
+        "[F-DESK-194] when the engine process dies the window reloads and says the viewer restarted, and documents open again",
+        "[F-DESK-194] when the engine process dies the window goes home and says the viewer restarted, and documents open again",
+    ),
+];
+
 /// How a v1.0 case stands here.
 fn state(case: &Ported, entries: &BTreeMap<String, String>) -> String {
+    let name = RENAMED.iter().find(|(old, _)| *old == case.name).map_or(&*case.name, |(_, new)| new);
     // Every run has to be there
-    let found: Vec<&String> = runs_of(&case.name).iter().filter_map(|name| entries.get(name)).collect();
-    if found.len() < runs_of(&case.name).len() {
+    let runs = runs_of(name);
+    let found: Vec<&String> = runs.iter().filter_map(|name| entries.get(name)).collect();
+    if found.len() < runs.len() {
         return format!("not ported ({})", case.owner);
     }
     // One failure is the state of the case

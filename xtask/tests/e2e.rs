@@ -85,3 +85,15 @@ fn a_day_has_its_date() {
     assert_eq!(date_of(20_088), "2024-12-31");
     assert_eq!(date_of(20_811), "2026-12-24");
 }
+
+#[test]
+fn only_the_pictures_of_v1_are_no_window_test() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let old = std::fs::read_to_string(root.join("apps/viewdocs/tests/e2e/E2E-REPORT.md")).unwrap();
+    // The report as it is, written again: a case under a new name counts as the one of v1.0
+    let written = report(&source_cases(root).unwrap(), &old, &[], "2026-12-25", "windows");
+    let open: Vec<&str> = written.lines().filter(|line| line.contains("| not ported (")).collect();
+    // `cargo xtask visual` compares those
+    assert_eq!(open.len(), 12, "{open:#?}");
+    assert!(open.iter().all(|line| line.contains("| 08-visual |")), "{open:#?}");
+}
