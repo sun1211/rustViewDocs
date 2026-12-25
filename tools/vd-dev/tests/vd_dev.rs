@@ -98,8 +98,8 @@ fn bench_times_each_phase_of_each_document() {
         .lines()
         .map(|line| line.split_once('\t').map(|(name, time)| (name, time.parse().unwrap())).unwrap())
         .collect();
-    // Four documents with pages and one sheet
-    assert_eq!(lines.len(), 4 * 6 + 3);
+    // The fonts, four documents with pages and one sheet
+    assert_eq!(lines.len(), 2 + 4 * 6 + 3);
     let names: Vec<&str> = lines.iter().map(|(name, _)| *name).filter(|name| name.starts_with("xlsx")).collect();
     assert_eq!(names, ["xlsx small: open", "xlsx small: geometry", "xlsx small: window"]);
     // Reading a file and drawing a page always takes some time

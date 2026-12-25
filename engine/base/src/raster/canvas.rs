@@ -113,6 +113,32 @@ pub struct Canvas {
     pub blend_fn: Option<BlendFn>,
 }
 
+/// The colour of the pixel before and its bytes. Most shapes have one colour, so it is rounded once and not for each pixel.
+#[derive(Default)]
+struct LastColour(Option<(Rgba, [u8; 4])>);
+
+impl LastColour {
+    /// The bytes of an opaque colour, as [`Canvas::blend_rgba`] stores them.
+    fn bytes(&mut self, c: Rgba) -> [u8; 4] {
+        match self.0 {
+            // A NaN is never the same, so it is worked out again
+            Some((last, bytes)) if last == c => bytes,
+            _ => {
+                // Kept for the pixels after it
+                let bytes = opaque(c.r, c.g, c.b);
+                self.0 = Some((c, bytes));
+                bytes
+            }
+        }
+    }
+}
+
+/// The bytes of an opaque pixel; `Uint8Array` wraps what is stored in it.
+fn opaque(r: f64, g: f64, b: f64) -> [u8; 4] {
+    let put = |v: f64| js::to_u8(js::round(v));
+    [put(r), put(g), put(b), 255]
+}
+
 /// Coverage of one integrated row value: non-zero clamps the area, even-odd folds it so a double cover cancels.
 fn coverage(sum: f64, even_odd: bool) -> f64 {
     if even_odd { (sum - 2.0 * js::round(sum / 2.0)).abs() } else { jmin(1.0, sum.abs()) }
@@ -136,6 +162,24 @@ impl Canvas {
             c.rgba.as_chunks_mut::<4>().0.fill(first);
         }
         c
+    }
+
+    /// No clip and no blend function: an opaque colour replaces the pixel.
+    fn is_plain(&self) -> bool {
+        self.clip_box.is_none() && self.clip_mask.is_none() && self.blend_fn.is_none()
+    }
+
+    /// [`Self::blend`] on a canvas that `is_plain` says something about, with the last colour at hand.
+    fn blend_next(&mut self, index: usize, c: Rgba, cov: f64, is_plain: bool, last: &mut LastColour) {
+        // Only what replaces the pixel; everything else is mixed with it
+        if is_plain && c.a * cov == 1.0 {
+            if let Some(d) = self.rgba.get_mut(index..).and_then(|rest| rest.first_chunk_mut::<4>()) {
+                *d = last.bytes(c);
+            }
+            return;
+        }
+        // Clips, translucent colours and the soft edge of a shape
+        self.blend(index, c, cov);
     }
 
     fn blend(&mut self, index: usize, c: Rgba, cov: f64) {
@@ -178,7 +222,7 @@ impl Canvas {
         let put = |v: f64| js::to_u8(js::round(v));
         // An opaque source replaces the backdrop: the general formula gives the same bytes
         if sa == 1.0 && blend_fn.is_none() {
-            *d = [put(r), put(g), put(b), 255];
+            *d = opaque(r, g, b);
             return;
         }
         let [dr, dg, db, da] = d.map(f64::from);
@@ -292,12 +336,14 @@ impl Canvas {
     /// Fills closed polylines. Overlapping coverage is clamped; `even_odd` makes overlaps cancel.
     pub fn fill_polylines(&mut self, polys: &[Polyline], paint: &Paint, even_odd: bool) {
         let Some(area) = self.accumulate(polys) else { return };
+        let (is_plain, mut last) = (self.is_plain(), LastColour::default());
         // Very faint coverage is not painted
         self.integrate(area, even_odd, |canvas, x, y, cov| {
             // The paint is asked at the pixel centre
             if cov > 0.002 {
                 let colour = paint((x + area.x) as f64 + 0.5, (y + area.y) as f64 + 0.5);
-                canvas.blend(((y + area.y) * canvas.width + x + area.x) * 4, colour, cov);
+                let at = ((y + area.y) * canvas.width + x + area.x) * 4;
+                canvas.blend_next(at, colour, cov, is_plain, &mut last);
             }
         });
     }
@@ -376,13 +422,15 @@ impl Canvas {
         if !(xb > xa && yb > ya) {
             return;
         }
+        let (is_plain, mut last) = (self.is_plain(), LastColour::default());
         // Every pixel the rectangle touches
         for y in ya.floor() as usize..yb.ceil() as usize {
             // How much of the pixel row the rectangle covers, times the same for the column
             let cy = yb.min(y as f64 + 1.0) - ya.max(y as f64);
             for x in xa.floor() as usize..xb.ceil() as usize {
                 let cx = xb.min(x as f64 + 1.0) - xa.max(x as f64);
-                self.blend((y * self.width + x) * 4, paint(x as f64 + 0.5, y as f64 + 0.5), cx * cy);
+                let colour = paint(x as f64 + 0.5, y as f64 + 0.5);
+                self.blend_next((y * self.width + x) * 4, colour, cx * cy, is_plain, &mut last);
             }
         }
     }
@@ -460,7 +508,7 @@ impl Canvas {
         // The sample position depends on the column alone or the row alone, so each is worked out once
         let columns = samples(x0 as usize..x1 as usize, (dx, dw), (sx, sw), to.flip_h, picture.width as usize);
         let rows = samples(y0 as usize..y1 as usize, (dy, dh), (sy, sh), to.flip_v, picture.height as usize);
-        let plain = to.opacity == 1.0 && self.clip_box.is_none() && self.clip_mask.is_none() && self.blend_fn.is_none();
+        let plain = to.opacity == 1.0 && self.is_plain();
         for (row, y) in rows.iter().zip(y0 as usize..) {
             // A row without a valid weight paints nothing
             if row.weight.is_nan() {
@@ -506,9 +554,8 @@ impl Canvas {
         let (r, g, b) = (mix(0), mix(1), mix(2));
         // An opaque sample on a plain canvas replaces the pixel
         if plain && a == 1.0 {
-            let put = |v: f64| js::to_u8(js::round(v));
             if let Some(d) = self.rgba.get_mut(i..).and_then(|rest| rest.first_chunk_mut::<4>()) {
-                *d = [put(r), put(g), put(b), 255];
+                *d = opaque(r, g, b);
             }
             return;
         }
