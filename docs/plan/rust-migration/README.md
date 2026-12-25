@@ -113,7 +113,7 @@ Work can start without the answers; the last column is what happens until then.
 | L7 | Slide audio and video play in the system player, not inside the slide (D9, P6-06) | owner, 2026-12-23 |
 | L8 | `[F-DESK-101]` "every colour token as a CSS variable" is "every token is in the theme" (P7-04) | owner, 2026-12-23 |
 | L9 | `render-counts.test.tsx` counts frames and repaints (P7-07) | owner, 2026-12-23 |
-| L10 | 38 states of the chrome are 3.1 to 27.3 % beside v1.0 on Windows, over the 3 % of D8; each with its % in `results/P8-02.md` | owner, 2026-12-25 (P8-02) |
+| L10 | 38 states of the chrome are 3.1 to 27.3 % beside v1.0 on Windows, 32 of them also on Linux, over the 3 % of D8; each % in `results/P8-02.md`, `P9-05.md` | owner, 2026-12-25 |
 
 Candidates waiting for the owner. Each blocks the step named: that step cannot close until the owner decides
 (WORKFLOW §1, "stop early").

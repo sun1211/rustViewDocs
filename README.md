@@ -296,7 +296,7 @@ virtual screen, not yet on a real Linux desktop.
 
 - **Tested:** 2,097 automatic tests pass on Linux (2,077 on Windows, before the Linux work), and so do all 211 cases that drive the real app, on
   both. 1,458 example files are read and drawn like in v1.0, within the agreed tolerance. Some states of the window look different from v1.0
-  by more than the limit: 38 on Windows, which the owner has approved, and 32 of the same ones on Linux, which still wait for approval.
+  by more than the limit: 38 on Windows and 32 of the same ones on Linux; the owner has approved them.
 - **Not tested yet:** a real Linux desktop, the full tests on macOS, and screen readers with a person.
 - **Known problems:** the app uses more CPU while idle than our limit, and keeps 23.5 MB more memory after two hours of use.
 - **Limits on Linux:** on Wayland the app frees memory only at sleep or when the screen is locked, not when it is minimised or idle; on X11 copied text is gone when the app closes, unless a
