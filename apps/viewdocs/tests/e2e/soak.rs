@@ -76,7 +76,15 @@ impl Watch {
         // A phase has a length, not a number of rounds
         let end = Instant::now() + Duration::from_secs_f64(minutes * 60.0);
         loop {
-            body(app)?;
+            if let Err(error) = body(app) {
+                // Whoever uses the computer has put the window away: it comes back, and the round is done again
+                if app.window()?["minimized"] != true {
+                    return Err(error);
+                }
+                app.minimize(false)?;
+                app.settle()?;
+                continue;
+            }
             // The question costs time of its own, so it is not asked in each round
             if self.last.is_none_or(|last| last.elapsed() >= SAMPLE) {
                 self.sample(app, phase)?;
@@ -107,7 +115,7 @@ fn rest(app: &mut App) -> Result {
         }
         // Without input nobody asked for them
         check(
-            after["received"] != before["received"],
+            after["realInput"] != before["realInput"],
             format!("{} after {}: drawn at rest", after["frame"], before["frame"]),
         )?;
     }
