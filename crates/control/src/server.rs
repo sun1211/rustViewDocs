@@ -251,6 +251,7 @@ impl Server {
         json!({
             "nodes": tree::nodes(&state),
             "frame": state.frames,
+            "dueInMs": state.due.map(|due| due.saturating_duration_since(Instant::now()).as_millis() as u64),
             "settled": self.is_settled(&state),
             // The window
             "title": state.title,

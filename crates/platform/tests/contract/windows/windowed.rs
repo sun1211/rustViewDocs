@@ -19,9 +19,8 @@ use windows::Win32::System::StationsAndDesktops::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, FindWindowExW, GWL_STYLE, GetMenu, GetMenuItemCount, GetMenuItemID, GetMenuStringW,
-    GetSubMenu, GetWindowTextLengthW, HMENU, IDCANCEL, IDOK, IsWindowVisible, MF_BYPOSITION, PostMessageW,
-    SendMessageW, SetWindowLongW, SetWindowTextW, WINDOW_EX_STYLE, WM_COMMAND, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW,
-    WS_POPUP,
+    GetSubMenu, HMENU, IDCANCEL, IDOK, IsWindowVisible, MF_BYPOSITION, PostMessageW, SendMessageW, SetWindowLongW,
+    SetWindowTextW, WINDOW_EX_STYLE, WM_COMMAND, WS_EX_TOOLWINDOW, WS_OVERLAPPEDWINDOW, WS_POPUP,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
@@ -326,21 +325,20 @@ fn the_dialog_answers_with_every_file_that_was_chosen() {
     for path in &paths {
         std::fs::write(path, "x").unwrap();
     }
-    let names = format!("\"{}\" \"{}\"", "Büro 年.docx", "b.pdf");
+    // The dialog knows no path with "/"
+    let paths = paths.map(|path| path.to_str().unwrap().replace('/', r"\"));
+    let names = format!("\"{}\" \"{}\"", paths[0], paths[1]);
     let picked = picked(true, |dialog| {
         // The field for the name is in a combo box in a combo box
         let field =
             wait_for("field for the name", || inside(dialog, &[w!("ComboBoxEx32"), w!("ComboBox"), w!("Edit")]));
-        // A folder goes there, and empties the field; the dialog knows no path with "/"
-        enter_name(dialog, field, &dir.path().display().to_string().replace('/', r"\"));
-        // SAFETY: a window of the open dialog
-        wait_for("folder", || (unsafe { GetWindowTextLengthW(field) } == 0).then_some(()));
+        // With their folder. A dialog that is sent to a folder first and closed at once crashes in Windows' own `DUI70.dll`
         enter_name(dialog, field, &names);
     });
     // In the order the dialog likes
     let mut picked = picked.unwrap();
     picked.sort();
-    let mut expected = paths.map(|path| PathBuf::from(path.to_str().unwrap().replace('/', r"\"))).to_vec();
+    let mut expected = paths.map(PathBuf::from).to_vec();
     expected.sort();
     assert_eq!(picked, expected);
 }
