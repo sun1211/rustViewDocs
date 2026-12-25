@@ -634,7 +634,7 @@ Same protocol shape as ShareX §7.13: localhost TCP, one JSON object per line, e
 | `engine.commands`, `engine.execute` | list and run commands (origin `Control`); menu items are driven this way |
 | `state.inspect` | read the store (filter by feature or document) |
 | `ui.inspect` | AccessKit tree: role, label, **id = `$SRC` `data-testid`**, bounds, enabled, value, plus frame number and settled flag |
-| `ui.clickId`, `ui.dblClickId`, `ui.drag`, `ui.key`, `ui.text`, `ui.wheel`, `ui.hover` | inject input |
+| `ui.clickId`, `ui.dblClickId`, `ui.drag`, `ui.key`, `ui.text`, `ui.wheel`, `ui.hover` | inject input; `ui.text` types: each letter is a key press and its text |
 | `ui.dropFiles`, `ui.dragOver`, `ui.dragLeave` | file drag and drop (replaces the Chrome DevTools drops of `$SRC`) |
 | `ui.screenshot`, `ui.pixelAt`, `ui.pictures`, `ui.resize`, `ui.setScale` | pixels (replaces `pixelAt` / `canvasColour`), the bitmaps on the screen with their size and place in device pixels, window size, device pixel ratio for 1×/2×/1.5× runs |
 | `platform.fake.*` | answer the file picker (`VIEWDOCS_E2E_PICK`), read the clipboard and launched URLs, the full-screen wishes of the show (`platform.fake.fullScreen`; recorded, not carried out), read the menu and choose an entry of it (`platform.fake.menu`, `platform.fake.menuClick`), trigger power events, set the system theme, switch animations off (`platform.fake.motion`) |

@@ -812,3 +812,18 @@ fn the_ring_shows_for_the_keyboard_and_not_for_the_pointer() {
     h.run_steps(2);
     assert!(get(&h, "one").is_focused() && !has_ring(&h, LIGHT, "one"));
 }
+
+#[test]
+fn a_dialog_tells_its_place_on_a_scaled_screen() {
+    let mut h = dialog(Confirm::link("https://example.com/x".into()));
+    for scale in [1.0, 2.0] {
+        // In this window without a screen, twice the scale leaves room for half as many points
+        h.set_pixels_per_point(scale);
+        h.run_steps(3);
+        let (place, button) = (get(&h, "link-modal").rect(), get(&h, "link-open").rect());
+        // In points it is as large as before, in the middle of the window, and its buttons lie in it
+        assert!((place.size() - vec2(380.0, 304.0)).length() < 2.0, "{scale}: {place}");
+        assert!((place.center() - h.ctx.content_rect().center()).length() < 2.0, "{scale}: {place}");
+        assert!(place.contains_rect(button), "{scale}: {place} {button}");
+    }
+}

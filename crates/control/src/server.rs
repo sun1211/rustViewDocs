@@ -83,7 +83,7 @@ impl Server {
             }
             "ui.drag" => self.drag(params),
             "ui.key" => self.send(input::key(text(params, "key")?)?),
-            "ui.text" => self.send(vec![Event::Text(text(params, "text")?.to_owned())]),
+            "ui.text" => self.send(input::typed(text(params, "text")?)),
             // Files over the window, let go or taken away
             "ui.dragOver" => self.files(params, |state, files| state.hovered = files),
             "ui.dragLeave" => self.with_state(|state| state.hovered.clear()),

@@ -95,8 +95,9 @@ pub(super) fn render_modal<R>(
         let panel = panel(ui, &frame.css, look, width, |ui| content(ui, opened));
         // The node of the whole dialog, so nothing behind it is read
         let node = ui.unique_id();
-        // `egui` gives no place to a node that is not a widget; a screen magnifier needs it, in device pixels
-        let place = panel.response.rect * ui.pixels_per_point();
+        // `egui` gives no place to a node that is not a widget; a screen magnifier needs it. In points, as `egui`
+        // writes the place of every widget: it scales the whole tree itself
+        let place = panel.response.rect;
         describe(ui, node, |node| {
             node.set_role(Role::Dialog);
             node.set_modal();
