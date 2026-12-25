@@ -243,7 +243,7 @@ fn measure_resources(options: &resource::Options) -> Result<(Vec<resource::Measu
                 // The number is of interest above all when the suite has failed
                 let env = [("VIEWDOCS_RESOURCE_OUT", &*file.to_string_lossy())];
                 failed = measure("closed", &folder, &env, options.runs).err();
-                vec![resource::closed(&std::fs::read_to_string(&file).map_err(|e| e.to_string())?)]
+                resource::closed(&std::fs::read_to_string(&file).map_err(|e| e.to_string())?)
             }
             // The test build with the channel off: a build to ship would write into the settings of the user
             name => {

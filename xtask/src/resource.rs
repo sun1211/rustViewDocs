@@ -32,6 +32,9 @@ pub const R0: Budget = Budget { name: "R0 home, idle: memory", unit: "MB", hard:
 pub const R0_CPU: Budget = Budget { name: "R0 home, idle: CPU", unit: "%", hard: 0.07 };
 pub const R1: Budget = Budget { name: "R1 one document, idle: memory", unit: "MB", hard: 234.0 };
 pub const R1_CPU: Budget = Budget { name: "R1 one document, idle: CPU", unit: "%", hard: 0.07 };
+/// Both in the steps of `long-soak.mjs`: at most two documents open, then up to four.
+pub const R2: Budget = Budget { name: "R2 reading, two documents: memory", unit: "MB", hard: 346.0 };
+pub const R3: Budget = Budget { name: "R3 load, four documents: memory", unit: "MB", hard: 964.0 };
 pub const R4: Budget = Budget { name: "R4 all closed, minus R0: memory", unit: "MB", hard: 60.0 };
 /// 269,184 KiB, `fixtures/perf/mac-primary.json`.
 pub const SIZE: Budget = Budget { name: "size on disk", unit: "MB", hard: 262.9 };
@@ -359,10 +362,15 @@ impl Bench<'_> {
     }
 }
 
-/// The numbers that the end-to-end client wrote for `closed`, one per line.
+/// The numbers that the end-to-end client wrote for `closed`: `R2 210.5` per line, one of each for each run.
 #[must_use]
-pub fn closed(text: &str) -> Measured {
-    Measured { budget: R4, values: text.lines().filter_map(|line| line.trim().parse().ok()).collect() }
+pub fn closed(text: &str) -> Vec<Measured> {
+    let numbers = |state: &str| {
+        let words = text.lines().filter_map(|line| line.split_once(' '));
+        words.filter(|(name, _)| *name == state).filter_map(|(_, number)| number.trim().parse().ok()).collect()
+    };
+    // A state without a number is over its limit: nothing was proven
+    [("R2", R2), ("R3", R3), ("R4", R4)].map(|(name, budget)| Measured { budget, values: numbers(name) }).to_vec()
 }
 
 /// The bytes of a file or of everything in a folder.

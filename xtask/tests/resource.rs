@@ -90,9 +90,11 @@ fn resource_takes_names_and_flags() {
 
 #[test]
 fn resource_reads_the_numbers_of_the_closed_runs() {
-    assert_eq!(closed("12.5\n-3\n").values, [12.5, -3.0]);
+    let states = closed("R2 210.5\nR3 400\nR4 12.5\nR2 211\nR4 -3\nR9 1\n");
+    let values: Vec<_> = states.iter().map(|state| state.values.clone()).collect();
+    assert_eq!(values, [vec![210.5, 211.0], vec![400.0], vec![12.5, -3.0]]);
     // A run that wrote nothing leaves nothing to pass with
-    assert!(closed("").is_over());
+    assert!(closed("").iter().all(Measured::is_over));
 }
 
 #[test]
