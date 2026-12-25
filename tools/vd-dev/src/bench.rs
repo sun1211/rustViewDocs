@@ -78,18 +78,22 @@ fn median(mut values: Vec<f64>) -> f64 {
 pub fn bench(folder: &Path, runs: usize) -> Result<String, EngineError> {
     let paths = files(folder)?;
     let mut all: Vec<(String, Vec<f64>)> = Vec::new();
+    // The first run makes the lines
+    let mut add = |name: String, time: f64| match all.iter_mut().find(|(known, _)| *known == name) {
+        Some((_, times)) => times.push(time),
+        None => all.push((name, vec![time])),
+    };
     for _ in 0..runs.max(1) {
         // A new engine each time: the first document after a start is what the user waits for
-        let engine = document::engine()?;
+        let (fonts, read) = timed(document::fonts)?;
+        let (engine, register) = timed(|| document::engine(&fonts))?;
+        // The names of v1.0
+        add("boot: read font pack".to_owned(), read);
+        add("boot: createViewer (register fonts)".to_owned(), register);
         for path in &paths {
             let name = path.file_stem().unwrap_or_default().to_string_lossy();
             for (phase, time) in phases(&engine, path)? {
-                let name = format!("{name}: {phase}");
-                // The first run makes the lines
-                match all.iter_mut().find(|(known, _)| *known == name) {
-                    Some((_, times)) => times.push(time),
-                    None => all.push((name, vec![time])),
-                }
+                add(format!("{name}: {phase}"), time);
             }
         }
     }
@@ -129,7 +133,7 @@ fn look(document: &Document) -> Result<Sha256, EngineError> {
 
 /// One line per file: its name, a tab, and the beginning of its hash, or how it was refused.
 pub fn digest(folder: &Path) -> Result<String, EngineError> {
-    let engine = document::engine()?;
+    let engine = document::engine(&document::fonts()?)?;
     let mut lines = Vec::new();
     for path in files(folder)? {
         // A damaged file has a digest too: the key of its error
