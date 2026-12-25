@@ -5,8 +5,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 196 (196 pass, 0 fail)
-- v1.0 cases: 185 (170 ported, 15 not ported)
+- Cases in this app: 199 (199 pass, 0 fail)
+- v1.0 cases: 185 (173 ported, 12 not ported)
 
 ## Test cases
 
@@ -1653,6 +1653,17 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Expected output:** More than 50 points sideways.
 - **Latest result:** pass, 2026-12-25 (windows).
 
+### `a11y_tree`
+
+#### every control has a name in every state that v1.0 has a picture of
+
+- **Spec:** `a11y_tree`
+- **Input:** The states of `fixtures/visual/states.toml`, in the light theme.
+- **Flow:** For each state: 1) Start the app. 2) Do the steps. 3) Look at every control.
+- **Purpose:** A screen reader can say what a control is, on every screen.
+- **Expected output:** None without a name.
+- **Latest result:** pass, 2026-12-25 (windows).
+
 ### `harness`
 
 #### answers the file picker and opens the file with a click
@@ -1772,6 +1783,26 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Expected output:** The saved theme is dark. The file is refused, and the home screen says so.
 - **Latest result:** pass, 2026-12-25 (windows).
 
+### `keyboard_paths`
+
+#### Tab comes to every control of every screen and round again
+
+- **Spec:** `keyboard_paths`
+- **Input:** A text with its search bar, the properties of a file, a workbook, slides with notes, and the home screen with recent files.
+- **Flow:** On each screen: 1) Press Tab until the focus is where it began. 2) Compare the stops with the controls.
+- **Purpose:** No control is out of reach, and no place keeps the keyboard.
+- **Expected output:** It comes round; every control that is not off was a stop.
+- **Latest result:** pass, 2026-12-25 (windows).
+
+#### from the home screen through Word, search, a workbook, a show and the dialogs without the mouse
+
+- **Spec:** `keyboard_paths`
+- **Input:** `Quarterly report.docx`, `Budget 2026.xlsx` and `Pitch deck.pptx`, which the picker answers with.
+- **Flow:** 1) Tab to Open, Enter. 2) Page Down, Ctrl+F, a word, Enter, Escape. 3) Ctrl+O: the workbook; arrows, Ctrl+G and a cell. 4) Ctrl+O: the slides; F5, right arrow, Escape. 5) Tab to the file, Enter, Escape; ? and Escape. 6) Close every document from its properties.
+- **Purpose:** Nobody is stuck without a mouse.
+- **Expected output:** Page 2; two matches at least; the cells that the arrows and Go to name; the next step of the show; each dialog opens and gives the keyboard back; at last the home screen, where Tab still works.
+- **Latest result:** pass, 2026-12-25 (windows).
+
 ### `single_instance`
 
 #### [P9-01] a second launch opens its file in the running app and ends
@@ -1816,7 +1847,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 | # | Spec | Case | State |
 |---|---|---|---|
-| 1 | 01-shell | [F-DESK-01] the home screen has the drop zone, the three formats, an Open button and nothing else | not ported (P7-01) |
+| 1 | 01-shell | [F-DESK-01] the home screen has the drop zone, the three formats, an Open button and nothing else | pass, 2026-12-25 (windows) |
 | 2 | 01-shell | [F-DESK-02] dragging files over the window highlights the drop zone and leaving removes it | pass, 2026-12-25 (windows) |
 | 3 | 01-shell | [F-DESK-03] dropping a file opens it, and a drop over an open document shows the veil first | pass, 2026-12-25 (windows) |
 | 4 | 01-shell | [F-DESK-04] every supported text and data format opens in the right viewer | pass, 2026-12-25 (windows) |
@@ -1902,7 +1933,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 84 | 06-layout | [F-DESK-98] the home screen fits every width: the drop zone is at most 520 px and 90% wide, nothing overflows | pass, 2026-12-25 (windows) |
 | 85 | 06-layout | [F-DESK-99] the window cannot be made smaller than 480 x 360 | pass, 2026-12-25 (windows) |
 | 86 | 06-layout | [F-DESK-100] resizing keeps the reader's place and recomputes the fit | pass, 2026-12-25 (windows) |
-| 87 | 06-layout | [F-DESK-101] both themes set every colour token of the design system as a CSS variable, and the spacing, radius and size tokens too | not ported (P7-04) |
+| 87 | 06-layout | [F-DESK-101] both themes set every colour token of the design system as a CSS variable, and the spacing, radius and size tokens too | pass, 2026-12-25 (windows) |
 | 88 | 06-layout | [F-DESK-102] the chrome is dark in the dark theme while pages stay white, and the topbar, canvas and sidebar use their own surfaces | pass, 2026-12-25 (windows) |
 | 89 | 06-layout | [F-DESK-103] a new install takes the system's theme once and saves it; after that only an explicit Light or Dark counts | pass, 2026-12-25 (windows) |
 | 90 | 06-layout | [F-DESK-104] bars, controls and panels have the sizes of the design system | pass, 2026-12-25 (windows) |
@@ -1997,7 +2028,7 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 179 | 15-search | [F-DESK-191] at phone width the palette fits the window and its rows stay readable | pass, 2026-12-25 (windows) |
 | 180 | 16-memory | [F-DESK-192] hidden for a while, the app releases its caches and keeps the pages on screen; shown again, the page is intact and is not rendered again | pass, 2026-12-25 (windows) |
 | 181 | 16-memory | [F-DESK-192] a page scrolled to after the release is rendered again, and the engine decodes its picture again | pass, 2026-12-25 (windows) |
-| 182 | 16-memory | [F-DESK-194] when the engine process dies the window reloads and says the viewer restarted, and documents open again | not ported (P7-02) |
+| 182 | 16-memory | [F-DESK-194] when the engine process dies the window reloads and says the viewer restarted, and documents open again | pass, 2026-12-25 (windows) |
 | 183 | 16-memory | [F-DESK-194] an engine that dies at every start is tried three times and then given up on: the window says so and does not spin | pass, 2026-12-25 (windows) |
 | 184 | 17-fractional-scale | [F-DESK-196] a Word page at fit width never makes the viewport scroll sideways at [1.25, 1.5]x, at any window width | pass, 2026-12-25 (windows) |
 | 185 | 17-fractional-scale | [F-DESK-196] a page zoomed in beyond the width still scrolls sideways at [1.25, 1.5]x (the fix does not hide real overflow) | pass, 2026-12-25 (windows) |
