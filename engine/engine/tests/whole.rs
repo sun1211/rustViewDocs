@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use vd_contracts::{
     Bitmap, CancelToken, CivilDateTime, DocumentEngine, EngineDocument, EngineError, EngineOpenRequest, FontFile,
-    FontStyle, PageRenderRequest, PagedHandle, Secret, SheetHandle, SlideRenderRequest,
+    FontStyle, PageRenderRequest, PagedHandle, Secret, SheetHandle, SheetPicture, SlideRenderRequest,
 };
 use vd_engine::RustEngine;
 use vd_formats::{LimitsProfile, limits_for};
@@ -147,6 +147,29 @@ fn f_perf_11_closing_a_document_gives_back_its_pictures_only() {
     assert_eq!(engine.picture_bytes(), of_word);
     drop(word);
     assert_eq!(engine.picture_bytes(), 0);
+}
+
+// $SRC has no case for these two; the soak of P10-02 found that they kept their pictures
+#[test]
+fn closing_slides_or_a_workbook_gives_back_its_pictures() {
+    let engine = RustEngine::new();
+    let path = "slides/p-dcbd1049.pptx";
+    // Opened again and again, as in a day of use
+    for _ in 0..2 {
+        let EngineDocument::Slides(deck) = open_as(&engine, path, &corpus(path), None).unwrap() else {
+            panic!("no deck")
+        };
+        deck.render(&SlideRenderRequest { slide: 0, scale: 0.2, step: None }, &CancelToken::default()).unwrap();
+        assert!(engine.picture_bytes() > 0);
+        drop(deck);
+        assert_eq!(engine.picture_bytes(), 0, "slides");
+    }
+    let book = sheet(&engine, "sheet/a-2efae2b8.xlsx", None).unwrap();
+    // Its first picture
+    book.picture(0, SheetPicture::Image(0), 1.0, &CancelToken::default()).unwrap();
+    assert!(engine.picture_bytes() > 0);
+    drop(book);
+    assert_eq!(engine.picture_bytes(), 0, "workbook");
 }
 
 #[test]

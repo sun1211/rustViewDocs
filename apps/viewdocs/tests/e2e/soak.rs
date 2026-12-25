@@ -5,6 +5,7 @@
 use std::io::Write;
 use std::time::{Duration, Instant};
 
+use serde_json::Value;
 use vd_e2e_client::{App, Case, Fixtures, Launch, Result, Session, Suite, check, check_eq};
 use xtask::resource::{Process, processes};
 
@@ -92,10 +93,12 @@ fn megabytes(process: &Process) -> f64 {
 /// Rests for a part of the phase, and checks that nothing is drawn meanwhile.
 fn rest(app: &mut App) -> Result {
     app.settle()?;
-    let before = app.metrics()?["frames"].as_u64();
+    // Not from the metrics: that question wakes the app, which draws two pictures for it
+    let frames = |app: &mut App| Ok::<_, String>(app.call("ui.inspect", &Value::Null)?["frame"].as_u64());
+    let before = frames(app)?;
+    check(before.is_some(), "no number of pictures")?;
     std::thread::sleep(STILL);
-    // The question itself draws nothing
-    check_eq(&app.metrics()?["frames"].as_u64(), &before, "pictures drawn at rest")
+    check_eq(&frames(app)?, &before, "pictures drawn at rest")
 }
 
 /// Opens the next document, reads it, and closes the oldest one when more than `most` are open.
