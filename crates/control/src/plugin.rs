@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Event, FullOutput, HoveredFile, OutputCommand, Pos2, RawInput, Rect, Shape, Theme, ViewportCommand,
@@ -36,6 +36,8 @@ pub(crate) struct State {
     pub title: String,
     /// The input that the last frames gave to the app, newest last: proof that it arrived.
     pub received: VecDeque<String>,
+    /// When a timer of the app wants the next frame. `None` when nothing is due.
+    pub due: Option<Instant>,
     /// How often the real mouse, keyboard or focus did something at the window. What it was is not kept.
     pub real_input: u64,
     /// Files held over the window, as the app sees them.
@@ -168,6 +170,8 @@ impl egui::Plugin for Plugin {
         }
         let root = output.viewport_output.get(&ViewportId::ROOT);
         state.repaint_delay = root.map_or(Duration::MAX, |viewport| viewport.repaint_delay);
+        // From now on, because it is asked for later
+        state.due = Instant::now().checked_add(state.repaint_delay);
         state.pixels_per_point = ctx.pixels_per_point();
         state.pictures.clear();
         output.shapes.iter().for_each(|clipped| find_pictures(ctx, &clipped.shape, &mut state.pictures));

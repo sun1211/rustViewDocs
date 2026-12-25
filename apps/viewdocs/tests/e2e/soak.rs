@@ -101,7 +101,8 @@ fn megabytes(process: &Process) -> f64 {
 }
 
 /// Rests for a part of the phase, and checks that nothing is drawn meanwhile. Someone who moves the mouse over the
-/// window or clicks on another one causes pictures, and rightly so: such a rest does not count and is taken again.
+/// window or clicks on another one causes pictures, and rightly so. So does the look at the idle time each minute, the one
+/// timer that may run (RS4). Such a rest does not count and is taken again; a timer that comes often leaves no rest.
 fn rest(app: &mut App) -> Result {
     for _ in 0..RESTS {
         app.settle()?;
@@ -113,13 +114,17 @@ fn rest(app: &mut App) -> Result {
         if after["frame"] == before["frame"] {
             return Ok(());
         }
+        // Said by the app before the rest
+        if before["dueInMs"].as_u64().is_some_and(|due| u128::from(due) < STILL.as_millis()) {
+            continue;
+        }
         // Without input nobody asked for them
         check(
             after["realInput"] != before["realInput"],
             format!("{} after {}: drawn at rest", after["frame"], before["frame"]),
         )?;
     }
-    Err("the window was never left alone".to_owned())
+    Err("the window never rested".to_owned())
 }
 
 /// Opens the next document, reads it, and closes the oldest one when more than `most` are open.
