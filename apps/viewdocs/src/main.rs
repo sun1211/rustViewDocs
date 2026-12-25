@@ -1,4 +1,6 @@
 //! ViewDocs desktop app. `--smoke-exit` closes the window after the first frame.
+// Without this Windows opens a console beside the window. A debug build keeps it: its messages are read there
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use std::process::ExitCode;
 

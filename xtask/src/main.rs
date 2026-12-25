@@ -4,11 +4,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use xtask::{
-    assets, bench, comments, design, e2e, files, fuzz, i18n, layers, oracle, perf, resource, trace, ui_rule, visual,
+    assets, bench, comments, design, dist, e2e, files, fuzz, i18n, layers, oracle, perf, resource, trace, ui_rule,
+    visual,
 };
 
 const USAGE: &str = "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | e2e | oracle | \
-                     fuzz | design | bench | perf | resource | soak | visual | clean";
+                     fuzz | design | bench | perf | resource | soak | visual | dist | clean";
 
 /// The workspace root: the parent of this crate's folder.
 fn root() -> PathBuf {
@@ -404,6 +405,46 @@ fn run_visual() -> Result<(), String> {
     if options.strict && !over.is_empty() { Err(format!("over the limit: {}", over.join(", "))) } else { Ok(()) }
 }
 
+/// The installer for this system, in `target/dist/`. It is not signed: the owner has the keys.
+fn run_dist() -> Result<(), String> {
+    if !cfg!(windows) {
+        return Err("only the Windows installer is made so far".to_owned());
+    }
+    // The app to ship has none of the test features
+    let program = built(&[])?;
+    let out = new_folder("dist")?;
+    // The licences of all that is in it
+    let platform = ["metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-msvc"];
+    let metadata = serde_json::from_str(&cargo_output(&platform)?).map_err(|error| error.to_string())?;
+    let licences = out.join("THIRD-PARTY-LICENSES.txt");
+    write(&licences, &dist::licences(&metadata, licence_files)?)?;
+    // The settings, then the packer
+    let folder = program.parent().unwrap_or(&program);
+    let config = dist::config(&root(), folder, &out, &licences, env!("CARGO_PKG_VERSION"));
+    let file = out.join("packager.json");
+    write(&file, &config.to_string())?;
+    cargo(&["packager", "--config", &file.to_string_lossy()])
+        .map_err(|error| format!("{error}. Is it there? cargo install cargo-packager --locked"))
+}
+
+fn write(file: &Path, text: &str) -> Result<(), String> {
+    std::fs::write(file, text).map_err(|error| format!("{}: {error}", file.display()))
+}
+
+/// The texts of the licence files in the folder of a package.
+fn licence_files(folder: &Path) -> Vec<String> {
+    let names = ["license", "licence", "copying", "notice"];
+    let mut files: Vec<PathBuf> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    // The order of a folder is that of the system
+    files.sort();
+    let is_licence = |file: &&PathBuf| {
+        let name = file.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        names.iter().any(|start| name.starts_with(start))
+    };
+    // One that is no text is left out
+    files.iter().filter(is_licence).filter_map(|file| std::fs::read_to_string(file).ok()).collect()
+}
+
 /// Removes build output (`target/`), which fills the small project disk.
 fn run_clean() -> Result<(), String> {
     cargo(&["clean"])
@@ -447,6 +488,7 @@ fn main() -> ExitCode {
         "resource" => run_resource(),
         "soak" => run_soak(),
         "visual" => run_visual(),
+        "dist" => run_dist(),
         "clean" => run_clean(),
         _ => Err(USAGE.to_owned()),
     };

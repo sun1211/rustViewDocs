@@ -4,6 +4,7 @@ pub mod assets;
 pub mod bench;
 pub mod comments;
 pub mod design;
+pub mod dist;
 pub mod e2e;
 pub mod files;
 pub mod fuzz;

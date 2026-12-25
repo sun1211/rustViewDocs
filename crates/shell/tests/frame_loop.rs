@@ -470,6 +470,8 @@ fn the_window_has_the_size_and_the_graphics_settings_of_the_plan() {
     assert_eq!(window.title.as_deref(), Some("ViewDocs"));
     assert_eq!(window.inner_size.map(Into::into), Some([1280.0_f32, 860.0]));
     assert_eq!(window.min_inner_size.map(Into::into), Some([480.0_f32, 360.0]));
+    // The icon of the app, not the one of the toolkit
+    assert!(window.icon.as_ref().is_some_and(|icon| (icon.width, icon.height) == (256, 256)));
     // RS7
     assert!(options.renderer == eframe::Renderer::Wgpu && !options.dithering);
     assert_eq!(options.wgpu_options.surface.desired_maximum_frame_latency, Some(1));
