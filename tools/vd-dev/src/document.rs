@@ -4,7 +4,7 @@ use std::path::Path;
 
 use vd_contracts::{
     Bitmap, CancelToken, CivilDateTime, DocumentEngine, EngineDocument, EngineError, EngineOpenRequest, FindHit,
-    FindOptions, HandleBase, LinkRegion, PageRenderRequest, PagedHandle, Secret, SheetHandle, SizePt,
+    FindOptions, FontFile, HandleBase, LinkRegion, PageRenderRequest, PagedHandle, Secret, SheetHandle, SizePt,
     SlideRenderRequest, SlidesHandle, TextRun,
 };
 use vd_engine::RustEngine;
@@ -159,18 +159,22 @@ impl Document {
     }
 }
 
-/// An engine that knows the bundled fonts, as each start of the app makes one.
-pub fn engine() -> Result<RustEngine, EngineError> {
-    let engine = RustEngine::new();
+/// The bundled fonts, read and checked. Without those of the system, so that every machine draws the same.
+pub fn fonts() -> Result<Vec<FontFile>, EngineError> {
     let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
-    // Without the fonts of the system, so that every machine draws the same
-    engine.register_fonts(&PackFontProvider::new(pack, Vec::new()).bundled_fonts()?)?;
+    PackFontProvider::new(pack, Vec::new()).bundled_fonts()
+}
+
+/// An engine that knows these fonts, as each start of the app makes one.
+pub fn engine(fonts: &[FontFile]) -> Result<RustEngine, EngineError> {
+    let engine = RustEngine::new();
+    engine.register_fonts(fonts)?;
     Ok(engine)
 }
 
 /// Opens `path` with the bundled fonts and the limits of the desktop app.
 pub fn open(path: &Path, password: Option<&str>) -> Result<Document, EngineError> {
-    open_with(&engine()?, path, password)
+    open_with(&engine(&fonts()?)?, path, password)
 }
 
 /// The same with an engine that is there already.

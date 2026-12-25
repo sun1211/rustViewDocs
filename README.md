@@ -78,6 +78,7 @@ What goes wrong most often is the PC, not the app:
 
 | Step | Meaning |
 |---|---|
+| `boot` | read the fonts, and make them known to the engine |
 | `open` | read the file, find out what it is, lay out all pages |
 | `sizes` | the size of every page |
 | `render`, `render2` | draw the first and the second page for a sharp screen at 150 % zoom |
