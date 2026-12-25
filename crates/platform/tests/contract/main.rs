@@ -11,6 +11,8 @@ mod file_source;
 mod font_provider;
 mod key_value_store;
 mod link_launcher;
+#[cfg(target_os = "linux")]
+mod linux;
 mod log_sink;
 mod media_player;
 mod memory;

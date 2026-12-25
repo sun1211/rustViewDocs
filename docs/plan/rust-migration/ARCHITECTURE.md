@@ -305,17 +305,17 @@ pushes an intent.
 | Trait | Operations | `$SRC` adapter |
 |---|---|---|
 | `FileSource` | `describe(path)`, `read(file) → bytes` (read-only, size-checked), `watch(file) → events` (`notify`, debounce); no write method (contract test) | `node/file-source.ts`, `main/file-gateway.ts` |
-| `Dialogs` | open-file picker (`rfd`, filters from the format table, multiple); **UI layer only** | `main/file-gateway.ts` `pickFiles` |
+| `Dialogs` | open-file picker (`rfd`, the desktop portal on Linux; filters from the format table, multiple); **UI layer only** | `main/file-gateway.ts` `pickFiles` |
 | `EngineHost` | spawn `viewdocs --engine-host`, the byte channel (pipe or shared memory, P0-02), kill, exit status | `main/engine-process.ts`, `engine/boot.ts` |
 | `FontProvider` | system font folders per OS (data), read font bytes; the bundled pack with SHA-256 check | `node/fonts.ts` |
 | `LinkLauncher` | open `http`, `https`, `mailto` in the default browser (only after core's policy) | `shell.openExternal` |
 | `MediaPlayer` | open a copy of an audio or video file of a slide in the player of the system (known media types only, in the data folder); delete the copies | inline `<video>`, `<audio>` (README D9) |
-| `Clipboard` | write text (`arboard`); read text in the e2e fake | Electron `clipboard` |
+| `Clipboard` | write text (`arboard`; X11 and Wayland themselves on Linux); read text in the e2e fake. Text fields use the clipboard of `eframe` | Electron `clipboard` |
 | `KeyValueStore` | one JSON file of string values (§13), atomic (temp + rename), unknown keys kept | `node/key-value-store.ts` |
 | `SingleInstance` | lock; forward argv to the running app → inbox. Files opened from Finder come through an application delegate (P4-07), also before start-up has finished | `main/main.ts` `requestSingleInstanceLock`, `open-file` |
 | `Power` | suspend, lock-screen, system idle seconds → `MemoryRelease` (5 min idle, polled every 60 s) | `main/main.ts` `watchPower` |
 | `SystemTheme` | dark or light, read once at first launch; animations on or off, asked in every frame | `nativeTheme`, `prefers-reduced-motion` |
-| `NativeMenu` | menu bar from the menu model (`muda`; macOS app menu; window menu bar on Windows/Linux); clicks → inbox | `main/menu.ts` |
+| `NativeMenu` | menu bar from the menu model (`muda`; macOS app menu; window menu bar on Windows). Where `install` fails, as on Linux, the shell draws the same model in the window; clicks → inbox | `main/menu.ts` |
 | `LogSink` | rotating file, redacted: `viewdocs.log`, `.1`, `.2` in the data folder, 1 MiB each | `node/log-sink.ts` |
 | `Clock`, `Paths` | now, monotonic; data folder, temp, executable path | Node, `app.getPath` |
 
@@ -684,7 +684,7 @@ settled or a condition; never for time, except where the behaviour is a delay (t
 | SD1 | `egui`/`eframe` (wgpu unless spike P0-08 measures otherwise), AccessKit; `egui_kittest` for UI tests | Tauri/webview (keeps a browser), iced, Slint |
 | SD2 | The engine is a **port of `$SRC` `engine-ts`**, including its own image decoders, TrueType parser and rasteriser, so pixels match the oracle | `image`, `ttf-parser`/`rustybuzz`, `tiny-skia`, `pdfium` (different pixels); depending on the `$REF` crates (they carry editors and UIs, and differ from what `$SRC` ships) |
 | SD3 | No async runtime; Io and Cpu pools with `CancelToken`; a blocking framed channel to the engine process | `tokio` |
-| SD4 | OS glue: `muda` (menu bar), `rfd`, `notify` + debouncer, `arboard`, `dirs`, `open`/`webbrowser` (links), an instance lock (P4-07 picks one), `objc2`/`windows`/`nix` only where a trait needs it | helper processes |
+| SD4 | OS glue: `muda` (menu bar), `rfd`, `notify` + debouncer, `arboard`, `dirs`, `open`/`webbrowser` (links), an instance lock (P4-07 picks one), `objc2`/`windows`/`nix` only where a trait needs it; on Linux `zbus` (portal, logind), `x11rb` and `wl-clipboard-rs`, as L1 may not use `muda`, `rfd` or `arboard` (§5.2) | helper processes |
 | SD5 | Pure crates the engine may use (same output by definition): `miniz_oxide` (inflate), `ruzstd` (`.fig` chunks), RustCrypto `sha1`, `sha2`, `md-5`, `aes`, `rc4`, `encoding_rs`, `indexmap`, and `libm` if P0-04 picks it | C libraries (`zstd`, OpenSSL) |
 | SD6 | Serialization `serde`, `serde_json` (`preserve_order`), `postcard` for IPC headers; errors `thiserror`; logs `tracing` | — |
 | SD7 | Tests: `cargo-nextest`, `pretty_assertions`, `proptest`, `cargo-fuzz`, `egui_kittest`, PNG compare (`png` crate) | — |

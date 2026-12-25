@@ -6,11 +6,13 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use eframe::egui::accesskit::Role;
 use eframe::egui::os::OperatingSystem;
 use eframe::egui::{
-    DroppedFile, Event, Id, Key, Modifiers, OutputCommand, TextEdit, Ui, ViewportCommand, ViewportId, vec2,
+    DroppedFile, Event, Id, Key, Modifiers, OutputCommand, PointerButton, Shape, TextEdit, Ui, ViewportCommand,
+    ViewportId, pos2, vec2,
 };
-use egui_kittest::kittest::{Queryable, by};
+use egui_kittest::kittest::{NodeT, Queryable, by};
 use egui_kittest::{Harness, Node};
 use serde_json::json;
 use vd_contracts::{EngineCapabilities, EngineError, EngineStatus, KindCapabilities, OpenDocuments, Origin};
@@ -337,6 +339,68 @@ impl App {
 
     fn notices(&self) -> usize {
         self.read().slice::<Notifications>().unwrap().items.len()
+    }
+
+    fn has(&self, id: &str) -> bool {
+        self.window.query_all(by().predicate(|node| node.author_id() == Some(id))).next().is_some()
+    }
+
+    fn click(&mut self, id: &str) {
+        let at = self.by_id(id).rect().center();
+        // Pressed and released in frames of their own, as by a hand
+        self.window.hover_at(at);
+        self.window.step();
+        // Down, then up
+        for pressed in [true, false] {
+            let modifiers = Modifiers::NONE;
+            self.window.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers });
+            self.window.step();
+        }
+        self.window.step();
+    }
+
+    /// Takes an entry of the drawn menu; the answer is what the window was told then.
+    fn choose(&mut self, menu: &str, entry: &str) -> Vec<ViewportCommand> {
+        self.click(&format!("menubar-{menu}"));
+        // The menu is open now
+        let at = self.by_id(&format!("menu-{entry}")).rect().center();
+        self.window.hover_at(at);
+        self.window.step();
+        // What is told in between belongs to the answer too
+        let mut told = Vec::new();
+        for pressed in [true, false] {
+            let modifiers = Modifiers::NONE;
+            self.window.input_mut().events.push(Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers,
+            });
+            self.window.step();
+            told.extend(self.told());
+        }
+        // The frame after the click answers it, and the next one shows it
+        for _ in 0..3 {
+            self.window.step();
+            told.extend(self.told());
+        }
+        told
+    }
+
+    /// Every text that the last frame drew.
+    fn drawn(&self) -> String {
+        fn collect(shape: &Shape, out: &mut String) {
+            // Shapes may hold others
+            match shape {
+                Shape::Text(text) => out.push_str(&format!("{}\n", text.galley.text())),
+                Shape::Vec(shapes) => shapes.iter().for_each(|shape| collect(shape, out)),
+                _ => {}
+            }
+        }
+        // One line for each text
+        let mut out = String::new();
+        self.window.output().shapes.iter().for_each(|clipped| collect(&clipped.shape, &mut out));
+        out
     }
 
     fn by_id<'a>(&'a self, id: &'a str) -> Node<'a> {
@@ -668,14 +732,123 @@ fn f11_toggles_full_screen_and_the_menu_bar_hides_meanwhile() {
     assert_eq!(app.platform.menu.installed()[2..], [shown]);
 }
 
+/// A window on Linux, where the system gives it no menu bar.
+fn without_a_bar() -> App {
+    App::with(OperatingSystem::Nix, |platform| Platform { menu: Arc::new(NoMenu), ..platform })
+}
+
 #[test]
 fn a_system_without_menu_bars_is_noted_once_and_the_keys_work() {
     let mut app = App::with(OperatingSystem::Windows, |platform| Platform { menu: Arc::new(NoMenu), ..platform });
     // The entry has a key too
     app.press(Modifiers::COMMAND, Key::O);
     assert_eq!(app.ran(), [Command::Open]);
+    // Also after full screen, which takes the bar away for a while
+    app.set_full_screen(true);
+    app.set_full_screen(false);
     let lines = app.platform.log.lines();
     assert_eq!(lines.iter().filter(|(_, line)| line.contains("no menu bar")).count(), 1, "{lines:?}");
+}
+
+#[test]
+fn a_window_without_a_system_bar_draws_the_same_menus_itself() {
+    // What a system with a bar is told, entry by entry
+    let native = App::with(OperatingSystem::Nix, |platform| platform);
+    assert!(!native.has("menu-bar"));
+    let model = native.platform.menu.installed()[0].clone();
+    let mut app = without_a_bar();
+    assert_eq!(app.by_id("menu-bar").accesskit_node().role(), Role::MenuBar);
+    for menu in &model.menus {
+        let id = format!("menubar-{}", menu.label.to_lowercase());
+        assert_eq!(app.by_id(&id).accesskit_node().label().as_deref(), Some(menu.label.as_str()));
+        app.click(&id);
+        // Every entry of this menu under its name, one below the other
+        let mut below = app.by_id(&id).rect().bottom();
+        for item in &menu.items {
+            let MenuItem::Command { id, label, .. } = item else { continue };
+            let entry = app.by_id(&format!("menu-{id}")).rect();
+            assert_eq!(app.by_id(&format!("menu-{id}")).accesskit_node().label().as_deref(), Some(label.as_str()));
+            assert!(entry.top() >= below, "{id}: {entry} under {below}");
+            below = entry.bottom();
+        }
+    }
+    // Only one is open at a time
+    assert!(app.has("menubar-window-menu") && !app.has("menubar-file-menu"));
+}
+
+#[test]
+fn a_line_and_the_keys_stand_in_the_drawn_menu() {
+    let mut app = without_a_bar();
+    app.click("menubar-edit");
+    // Undo and Redo are one group, Cut starts the next one
+    let top = |app: &App, id: &str| app.by_id(id).rect().top();
+    let bottom = |app: &App, id: &str| app.by_id(id).rect().bottom();
+    assert_eq!(top(&app, "menu-edit.redo"), bottom(&app, "menu-edit.undo"));
+    // 1 px of line with 6 px above and below it (`.vd-menu__div`)
+    assert_eq!(top(&app, "menu-edit.cut") - bottom(&app, "menu-edit.redo"), 13.0);
+    let drawn = app.drawn();
+    assert!(drawn.contains("Ctrl+X") && drawn.contains("Shift+Ctrl+Z") && !drawn.contains("CmdOrCtrl"), "{drawn}");
+}
+
+#[test]
+fn a_click_in_the_drawn_menu_does_what_the_entry_says() {
+    let mut app = without_a_bar();
+    assert_eq!(app.choose("file", "open"), []);
+    assert_eq!(app.ran(), [Command::Open]);
+    // The menu is gone after a choice
+    assert!(!app.has("menubar-file-menu"));
+    assert_eq!(app.choose("view", "fullscreen"), [ViewportCommand::Fullscreen(true)]);
+    assert_eq!(app.choose("window", "window.minimize"), [ViewportCommand::Minimized(true)]);
+    assert_eq!(app.choose("window", "window.zoom"), []);
+    assert_eq!(app.choose("edit", "edit.paste"), [ViewportCommand::RequestPaste]);
+    assert_eq!(app.choose("file", "window.close"), [ViewportCommand::Close]);
+    // Without a field it is the document that is copied
+    app.choose("edit", "edit.copy");
+    assert_eq!(app.ran(), [Command::Copy]);
+}
+
+#[test]
+fn the_drawn_edit_menu_works_in_the_field_that_had_the_focus() {
+    let mut app = without_a_bar();
+    app.focus_field();
+    app.window.event(Event::Text("some text".into()));
+    app.window.run_steps(100);
+    // Opening a menu takes the focus from the field; a choice gives it back
+    app.choose("edit", "edit.selectAll");
+    app.choose("edit", "edit.cut");
+    assert_eq!((app.text(), app.ran()), (String::new(), Vec::new()));
+    app.window.run_steps(100);
+    app.choose("edit", "edit.undo");
+    assert_eq!(app.text(), "some text");
+    // And the user can go on typing in it
+    app.press(Modifiers::NONE, Key::End);
+    app.window.event(Event::Text("!".into()));
+    app.window.run_steps(2);
+    assert_eq!(app.text(), "some text!");
+}
+
+#[test]
+fn the_drawn_bar_leaves_the_screen_its_room_and_hides_in_full_screen() {
+    let mut app = without_a_bar();
+    let bar = app.by_id("menubar-file").rect();
+    assert_eq!(bar.min, pos2(0.0, 0.0));
+    let field = |app: &App| app.window.get_by_label(FIELD).rect().top();
+    assert!(field(&app) >= bar.bottom());
+    // Full screen gives the screen everything
+    app.set_full_screen(true);
+    app.window.run_steps(2);
+    assert!(!app.has("menu-bar") && field(&app) < bar.bottom());
+    app.set_full_screen(false);
+    app.window.run_steps(2);
+    // And back, at the same place
+    assert_eq!(app.by_id("menubar-file").rect(), bar);
+}
+
+#[test]
+fn ctrl_q_quits_as_the_menu_of_linux_says() {
+    let mut app = without_a_bar();
+    app.frame_with(&[(Modifiers::COMMAND, Key::Q)]);
+    assert_eq!(app.told(), [ViewportCommand::Close]);
 }
 
 #[test]

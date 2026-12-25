@@ -41,7 +41,12 @@ impl EngineHost for ProcessEngineHost {
         command.args(&self.args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
         #[cfg(windows)]
         super::windows::without_console(&mut command);
-        let mut child = command.spawn().map_err(|_| unavailable())?;
+        // Linux ends it with the app; the other systems have their own way below
+        #[cfg(target_os = "linux")]
+        let started = super::linux::spawn_bound(command);
+        #[cfg(not(target_os = "linux"))]
+        let started = command.spawn();
+        let mut child = started.map_err(|_| unavailable())?;
         // Without a job the engine still ends when its input does, so a refusal is no reason to stop here
         #[cfg(windows)]
         let job = super::windows::Job::around(&child).ok();
@@ -91,7 +96,7 @@ fn wait_for_exit(child: &Mutex<Child>, id: u32) -> EngineExit {
 
 #[cfg(unix)]
 #[allow(unsafe_code)]
-fn wait_without_reaping(id: u32) {
+pub(super) fn wait_without_reaping(id: u32) {
     use nix::libc;
     loop {
         // SAFETY: `siginfo_t` is plain data for which all zero bytes are a valid value

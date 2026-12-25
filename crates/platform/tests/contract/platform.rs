@@ -26,7 +26,7 @@ fn the_native_bundle_stores_in_the_data_folder() {
     assert_eq!(std::fs::read_to_string(dir.path().join("data/viewdocs.log")).unwrap(), "w\n");
     assert_eq!(platform.fonts.bundled_fonts().unwrap().len(), 22);
     // Asked without a trace on this computer: a wrong link is refused, and the others only read
-    let is_there = cfg!(windows);
+    let is_there = cfg!(any(windows, target_os = "linux"));
     assert_eq!(platform.links.open("no-link"), refused_link(is_there));
     assert_eq!((platform.theme.theme().is_ok(), platform.power.idle_seconds().is_ok()), (is_there, is_there));
     assert_eq!(platform.theme.is_motion_reduced().is_ok(), is_there);

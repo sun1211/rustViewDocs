@@ -277,7 +277,7 @@ impl<R: Root> eframe::App for Shell<R> {
         let ctx = ui.ctx().clone();
         follow_input(&ctx);
         self.bar.follow(&ctx, &self.parts.platform);
-        let clicked = self.bar.clicked();
+        let clicked = self.bar.clicked(&ctx);
         // A click of the Edit menu is for the field that is about to be drawn
         clicked.iter().for_each(|entry| menu::edit_as_typed(&ctx, *entry));
         self.take_drops(&ctx);
@@ -291,6 +291,8 @@ impl<R: Root> eframe::App for Shell<R> {
         let canvas = Frame::new().fill(ColorToken::Canvas.color32(look.theme));
         canvas.show(ui, |ui| {
             ui.set_min_size(ui.available_size());
+            // The screens get what is left under it
+            self.bar.render_bar(ui, look);
             let size = Breakpoint::of(ui.available_width());
             self.parts.root.render_root(ui, look, size, &view, &mut asked.by_screen);
         });

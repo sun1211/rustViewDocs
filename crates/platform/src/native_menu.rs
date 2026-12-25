@@ -19,7 +19,7 @@ pub struct Menu {
     pub items: Vec<MenuItem>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MenuModel {
     pub menus: Vec<Menu>,
 }

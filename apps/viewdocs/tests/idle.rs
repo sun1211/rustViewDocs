@@ -96,6 +96,10 @@ fn watch(ctx: &Context, seen: &Mutex<Seen>, wants_page: bool) -> Result<usize, S
 
 /// Runs the app with these files open and counts the frames of ten quiet seconds.
 fn frames_when_idle(name: &str, files: Vec<String>) -> usize {
+    // The tests with a window take turns, also those of `vd-platform`: when another window opens, X11 has this one drawn
+    // again, and `egui` has no event for that
+    let screen = std::fs::File::create(std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("screen.lock")).unwrap();
+    screen.lock().unwrap();
     // A data folder of its own, never one that is in use
     let data = std::env::temp_dir().join(format!("viewdocs-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&data).unwrap();

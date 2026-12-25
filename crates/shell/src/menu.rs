@@ -4,9 +4,11 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use eframe::egui::os::OperatingSystem;
-use eframe::egui::{Context, Event, Key, Modifiers, ViewportCommand};
+use eframe::egui::text_edit::TextEditState;
+use eframe::egui::{Context, Event, Id, Key, Modifiers, Ui, ViewportCommand};
 use vd_platform::{LogLevel, Menu, MenuItem, MenuModel, Platform};
 use vd_ui_kit::repaint::{Reason, repaint};
+use vd_ui_kit::widgets::{BarItem, BarMenu, Look, menu_bar_is_open, render_menu_bar};
 
 /// An entry of the menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +65,10 @@ pub(crate) fn is_full_screen(ctx: &Context) -> bool {
 pub(crate) struct MenuBar {
     /// What it was last told; `None` before the first frame, when there may be no window yet.
     is_shown: Option<bool>,
+    /// What the window draws itself, because the system has no menu bar for it.
+    drawn: MenuModel,
+    /// The field that the Edit menu is for. Opening a menu takes focus and selection from it, so both are kept here.
+    field: Option<(Id, TextEditState)>,
     send: Sender<String>,
     clicks: Receiver<String>,
 }
@@ -70,7 +76,7 @@ pub(crate) struct MenuBar {
 impl MenuBar {
     pub(crate) fn new() -> Self {
         let (send, clicks) = channel();
-        Self { is_shown: None, send, clicks }
+        Self { is_shown: None, drawn: MenuModel::default(), field: None, send, clicks }
     }
 
     /// A window in full screen has no menu bar, as in Electron (`NativeWindowViews::SetFullScreen`).
@@ -79,13 +85,14 @@ impl MenuBar {
         if self.is_shown == Some(is_shown) {
             return;
         }
+        let is_first = self.is_shown.is_none();
         // Also when it fails: asking in every frame would not help
         self.is_shown = Some(is_shown);
         let os = ctx.os();
         let menu = if is_shown {
             model(os == OperatingSystem::Mac, os == OperatingSystem::Windows)
         } else {
-            MenuModel { menus: Vec::new() }
+            MenuModel::default()
         };
         let (send, waker) = (self.send.clone(), ctx.clone());
         // The window sleeps while the menu is open
@@ -93,16 +100,73 @@ impl MenuBar {
             send.send(id).ok();
             repaint(&waker, Reason::Message);
         };
-        if let Err(error) = platform.menu.install(&menu, Box::new(on_click)) {
-            // Every entry has a key or a button too
+        let installed = platform.menu.install(&menu, Box::new(on_click));
+        // Then the window draws it, below its title
+        self.drawn = if installed.is_err() { menu } else { MenuModel::default() };
+        // Noted once, and not each time that the bar comes back from full screen
+        if let (Err(error), true) = (installed, is_first) {
             platform.log.write(LogLevel::Info, &format!("no menu bar: {}", error.kind()));
         }
     }
 
-    /// What was clicked since the last frame.
-    pub(crate) fn clicked(&self) -> Vec<Entry> {
-        self.clicks.try_iter().filter_map(|id| Entry::of(&id)).collect()
+    /// The bar that the system does not have. A click in it goes the way of a click in a native one.
+    pub(crate) fn render_bar(&mut self, ui: &mut Ui, look: Look) {
+        let menus: Vec<BarMenu<'_>> = self.drawn.menus.iter().map(drawn_menu).collect();
+        self.field = field_of_the_edit_menu(ui.ctx(), &menus, self.field.take());
+        // Without menus the system has a bar, or the window is in full screen
+        let chosen = (!menus.is_empty()).then(|| render_menu_bar(ui, look, &menus)).flatten();
+        // The next frame answers it, as if the system had told it
+        chosen.into_iter().for_each(|id| {
+            self.send.send(id).ok();
+            repaint(ui.ctx(), Reason::Message);
+        });
     }
+
+    /// What was clicked since the last frame.
+    pub(crate) fn clicked(&mut self, ctx: &Context) -> Vec<Entry> {
+        let clicked: Vec<Entry> = self.clicks.try_iter().filter_map(|id| Entry::of(&id)).collect();
+        // Not in the frame of the click itself: there the field gives the focus up. A native bar never took it
+        if let (false, Some((field, state))) = (clicked.is_empty(), &self.field) {
+            ctx.memory_mut(|memory| memory.request_focus(*field));
+            state.clone().store(ctx, *field);
+        }
+        clicked
+    }
+}
+
+/// The field with the focus. Opening a menu takes the focus from it, so while one is open it is the one of `before`.
+fn field_of_the_edit_menu(
+    ctx: &Context,
+    menus: &[BarMenu<'_>],
+    before: Option<(Id, TextEditState)>,
+) -> Option<(Id, TextEditState)> {
+    // A native bar takes nothing from the field
+    if menus.is_empty() {
+        return None;
+    }
+    if menu_bar_is_open(ctx, menus) {
+        return before;
+    }
+    // Only a text field has such a state; a button with the focus is no field
+    let focused = ctx.memory(|memory| memory.focused())?;
+    TextEditState::load(ctx, focused).map(|state| (focused, state))
+}
+
+/// A menu as the window draws it: a line belongs to the entry under it.
+fn drawn_menu(menu: &Menu) -> BarMenu<'_> {
+    let before = std::iter::once(None).chain(menu.items.iter().map(Some));
+    // Each entry with what stands above it
+    let items = menu.items.iter().zip(before).filter_map(|(item, above)| match item {
+        MenuItem::Separator => None,
+        MenuItem::Command { id, label, accelerator } => Some(BarItem {
+            id,
+            label,
+            // The model names keys as Electron does
+            shortcut: accelerator.as_ref().map(|keys| keys.replace("CmdOrCtrl", "Ctrl")),
+            line_above: above == Some(&MenuItem::Separator),
+        }),
+    });
+    BarMenu { label: &menu.label, items: items.collect() }
 }
 
 /// The whole bar. macOS adds the menu of the app itself, which is part of its platform code.

@@ -21,6 +21,10 @@ fn main() -> ExitCode {
         [ENGINE_HOST_ARG, "--stay"] => host(0).inspect(|_| std::thread::sleep(STAY)),
         ["--parent"] => parent(&[ENGINE_HOST_ARG]),
         ["--parent-of-staying"] => parent(&[ENGINE_HOST_ARG, "--stay"]),
+        #[cfg(target_os = "linux")]
+        ["--watch", file] => watch(file),
+        #[cfg(target_os = "linux")]
+        ["--instance", folder] => instance(folder),
         ["--write-settings", file, bytes] => write_settings(file, bytes.parse().unwrap_or(0)),
         _ => Err(std::io::Error::other("unknown arguments")),
     };
@@ -69,5 +73,31 @@ fn write_settings(file: &str, bytes: usize) -> std::io::Result<ExitCode> {
         Ok(()) => println!("written"),
         Err(error) => println!("{error:?}"),
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Says how many watches there are for it, then each change of the file.
+#[cfg(target_os = "linux")]
+fn watch(file: &str) -> std::io::Result<ExitCode> {
+    use vd_platform::{FileSource, native::StdFileSource};
+    let limit = std::fs::read_to_string("/proc/sys/user/max_inotify_watches")?;
+    let file = StdFileSource.describe(file.as_ref()).map_err(std::io::Error::other)?;
+    // Each change is a line of its own
+    let _watch = StdFileSource.watch(&file, Box::new(|| println!("changed")));
+    println!("watching, limit {}", limit.trim());
+    // As long as a failed test may leave it behind
+    std::thread::sleep(STAY);
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Plays the first launch of an app with this data folder.
+#[cfg(target_os = "linux")]
+fn instance(folder: &str) -> std::io::Result<ExitCode> {
+    use vd_platform::{SingleInstance, native::SocketSingleInstance};
+    let instance = SocketSingleInstance::new(folder.as_ref());
+    instance.acquire(&[], Box::new(|_| {})).map_err(std::io::Error::other)?;
+    println!("first");
+    // As long as a failed test may leave it behind
+    std::thread::sleep(STAY);
     Ok(ExitCode::SUCCESS)
 }

@@ -406,12 +406,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// What the system is told about the smallest size, in device pixels; `null` where nobody can be asked.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn smallest_window() -> Value {
     json!(vd_platform::native::smallest_window())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn smallest_window() -> Value {
     Value::Null
 }
