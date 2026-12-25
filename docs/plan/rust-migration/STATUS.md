@@ -92,8 +92,8 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P9-03 | Every E2E spec on Windows | win | M | P9-01, P8-02 | A17.4 | GAP every check passes; it depends on P8-02, which waits for the owner |
 | P9-04 | Every E2E spec on Linux | linux | M | P9-02, P8-02 | A17.4 | TODO |
 | P9-05 | Visual check on Windows and Linux | win, linux | M | P9-03, P9-04 | A17.1 | GAP pictures of v1.0 on Windows are there; the 38 states of P8-02 wait for the owner; Linux is missing |
-| P10-01 | Performance budgets vs `$SRC` benches | mac, win, linux | M | P9-05 | A16 | TODO |
-| P10-02 | Soak and long soak | mac | M | P8-05 | A16 | TODO |
+| P10-01 | Performance budgets vs `$SRC` benches | mac, win, linux | M | P9-05 | A16 | GAP jump to a far row 2.8 ms slower than v1.0 (OpenGL, for the quick start); idle CPU over the limit of a Mac; Mac and Linux |
+| P10-02 | Soak and long soak | mac | M | P8-05 | A16 | GAP after 2 h the app keeps 15.8 MB and the engine 7.7 MB, over the tenth allowed; Mac |
 | P10-03 | Fuzz every reader | any | M | P3-08 | A12 | CLOSED 4b0398e |
 | P10-04 | Security and privacy review | any | L | P9-05 | A12 | GAP every check passes; it depends on P9-05, which waits for the owner |
 | P10-05 | Installers, signing, notarization, file associations | mac, win, linux | M | P9-05, P8-05 | A13 A18 A19 | GAP the company's virus protection blocks the tool that makes the installer; signing keys and other systems: the owner |
