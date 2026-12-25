@@ -139,6 +139,6 @@ Port from: `test/hostile.test.ts` · Target: `engine/base/tests/hostile.rs`
 
 ## Phase gate
 
-- [ ] `plan.py cases` of P1-01…P1-07 all ported and passing (54).
-- [ ] Corpus images byte-equal to the oracle; 13 scenes within the D5 bar; no panic under proptest.
+- [x] `plan.py cases` of P1-01…P1-07 all ported and passing (54).
+- [x] Corpus images byte-equal to the oracle; 13 scenes within the D5 bar; no panic under proptest.
 - [ ] CI on 3 OSes (README Q2), including the oracle tests.

@@ -204,6 +204,6 @@ Port from: `docs/design/viewdocs-design-system.html`, `apps/desktop/e2e/long-soa
 ## Phase gate
 
 - [ ] README Q2 answered; if yes, `rust.yml` green on 3 OSes (run URL in `results/P0-gate.md`).
-- [ ] 5 spike reports with numbers, each passed or decided by the owner. Pipe or shared memory, and the maths source,
+- [x] 5 spike reports with numbers, each passed or decided by the owner. Pipe or shared memory, and the maths source,
   are written in ARCHITECTURE §10 and §17.3.
-- [ ] `fixtures/{corpus,oracle,perf,data}` and the `$SRC` E2E baseline are committed.
+- [x] `fixtures/{corpus,oracle,perf,data}` and the `$SRC` E2E baseline are committed.
