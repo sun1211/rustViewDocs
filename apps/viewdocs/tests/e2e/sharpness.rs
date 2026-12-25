@@ -12,12 +12,16 @@ pub fn suites() -> Vec<Suite> {
     // The two specs of v1.0
     let sharp = |name, launch, body| Suite { spec: "14-sharpness", name, launch, body };
     let fractional = |name, launch, body| Suite { spec: "17-fractional-scale", name, launch, body };
-    // An app of its own for each scale
+    // An app of its own for each scale. v1.0 has the first two of each; the others are scales that Windows offers
     vec![
         sharp("Sharpness at 1x", |_| at(1.0), |session| sharpness(session, &SHARP[0])),
         sharp("Sharpness at 2x", |_| at(2.0), |session| sharpness(session, &SHARP[1])),
+        sharp("Sharpness at 1.25x", |_| at(1.25), |session| sharpness(session, &SHARP[2])),
+        sharp("Sharpness at 1.5x", |_| at(1.5), |session| sharpness(session, &SHARP[3])),
         fractional("Fractional scaling at 1.25x", |_| at(1.25), |session| fits(session, 1.25, &FITS[0])),
         fractional("Fractional scaling at 1.5x", |_| at(1.5), |session| fits(session, 1.5, &FITS[1])),
+        fractional("Width of a page at 1x", |_| at(1.0), |session| fits(session, 1.0, &FITS[2])),
+        fractional("Width of a page at 2x", |_| at(2.0), |session| fits(session, 2.0, &FITS[3])),
     ]
 }
 
@@ -26,7 +30,7 @@ fn at(scale: f64) -> Result<Launch> {
 }
 
 /// The names of the four cases at each scale.
-const SHARP: [[&str; 4]; 2] = [
+const SHARP: [[&str; 4]; 4] = [
     [
         "[F-DESK-180] pages are shown pixel for pixel at 1x, at every zoom and for every kind of document",
         "[F-DESK-181] thumbnails and the slide grid are shown pixel for pixel at 1x",
@@ -39,10 +43,22 @@ const SHARP: [[&str; 4]; 2] = [
         "[F-DESK-182] the sheet grid and the slide show are shown pixel for pixel at 2x",
         "[F-DESK-183] text on a page is crisp at 2x: most of its ink is dark pixels, not soft grey ones",
     ],
+    [
+        "[F-DESK-180] pages are shown pixel for pixel at 1.25x, at every zoom and for every kind of document",
+        "[F-DESK-181] thumbnails and the slide grid are shown pixel for pixel at 1.25x",
+        "[F-DESK-182] the sheet grid and the slide show are shown pixel for pixel at 1.25x",
+        "[F-DESK-183] text on a page is crisp at 1.25x: most of its ink is dark pixels, not soft grey ones",
+    ],
+    [
+        "[F-DESK-180] pages are shown pixel for pixel at 1.5x, at every zoom and for every kind of document",
+        "[F-DESK-181] thumbnails and the slide grid are shown pixel for pixel at 1.5x",
+        "[F-DESK-182] the sheet grid and the slide show are shown pixel for pixel at 1.5x",
+        "[F-DESK-183] text on a page is crisp at 1.5x: most of its ink is dark pixels, not soft grey ones",
+    ],
 ];
 
-/// The names of the two cases at each fractional scale.
-const FITS: [[&str; 2]; 2] = [
+/// The names of the two cases at each scale.
+const FITS: [[&str; 2]; 4] = [
     [
         "[F-DESK-196] a Word page at fit width never makes the viewport scroll sideways at 1.25x, at any window width",
         "[F-DESK-196] a page zoomed in beyond the width still scrolls sideways at 1.25x (the fix does not hide real overflow)",
@@ -50,6 +66,14 @@ const FITS: [[&str; 2]; 2] = [
     [
         "[F-DESK-196] a Word page at fit width never makes the viewport scroll sideways at 1.5x, at any window width",
         "[F-DESK-196] a page zoomed in beyond the width still scrolls sideways at 1.5x (the fix does not hide real overflow)",
+    ],
+    [
+        "[F-DESK-196] a Word page at fit width never makes the viewport scroll sideways at 1x, at any window width",
+        "[F-DESK-196] a page zoomed in beyond the width still scrolls sideways at 1x (the fix does not hide real overflow)",
+    ],
+    [
+        "[F-DESK-196] a Word page at fit width never makes the viewport scroll sideways at 2x, at any window width",
+        "[F-DESK-196] a page zoomed in beyond the width still scrolls sideways at 2x (the fix does not hide real overflow)",
     ],
 ];
 
