@@ -34,7 +34,8 @@ fn tree(session: &mut Session<'_>) -> Result {
                 // The theme changes no name
                 start_state(app, fixtures, &state, "light")?;
                 // All of them, so that one run says everything
-                found.extend(unnamed(app)?.into_iter().map(|control| format!("{}: {control}", state.id)));
+                let unnamed = unnamed(app).map_err(|error| format!("{}: {error}", state.id))?;
+                found.extend(unnamed.into_iter().map(|control| format!("{}: {control}", state.id)));
             }
             check_eq(&found, &Vec::new(), "controls without a name")
         },
@@ -97,7 +98,7 @@ fn travel(session: &mut Session<'_>) {
                    Ctrl+G and a cell. 4) Ctrl+O: the slides; F5, right arrow, Escape. 5) Tab to the file, Enter, Escape; \
                    ? and Escape. 6) Close every document from its properties.",
             purpose: "Nobody is stuck without a mouse.",
-            expected: "Page 2; two matches at least; the cells that the arrows and Go to name; slide 2; each dialog opens and \
+            expected: "Page 2; two matches at least; the cells that the arrows and Go to name; the next step of the show; each dialog opens and \
                        gives the keyboard back; at last the home screen, where Tab still works.",
         },
         |app, fixtures| {
@@ -169,9 +170,12 @@ fn walk_show(app: &mut App, fixtures: &Fixtures) -> Result {
     open_by_key(app, fixtures, "deck", "Pitch deck.pptx", "page-canvas")?;
     app.press("F5")?;
     app.wait_for("slideshow")?;
-    // The next slide that is not hidden
+    // The next step: an effect of this slide, or the next slide
     app.press("ArrowRight")?;
-    app.wait_until("another slide", LIMIT, |app| Ok(!app.text_of("show-count")?.starts_with("1 /")))?;
+    app.wait_until("the next step", LIMIT, |app| {
+        let show = app.state("show")?;
+        Ok(show["slide"].as_u64() > Some(0) || show["click"].as_u64() > Some(0))
+    })?;
     // Back to the slides
     app.press("Escape")?;
     app.wait_gone("slideshow")
@@ -211,32 +215,44 @@ fn walk_menu_to(app: &mut App, id: &str) -> Result {
     Err(format!("the arrows do not come to {id}"))
 }
 
+/// The id and the name of the element that has the keyboard: the entries of a list share one id.
+fn stop(app: &mut App) -> Result<Option<(String, String)>> {
+    let nodes = app.nodes()?;
+    let focused = nodes.iter().find(|node| node.is("focused"));
+    Ok(focused.map(|node| (node.id().unwrap_or("without an id").to_owned(), node.label().to_owned())))
+}
+
 /// Presses Tab until the focus is where it began, and answers the ids of the stops.
 fn stops(app: &mut App) -> Result<BTreeSet<String>> {
     // Somewhere on the screen, whatever had the keyboard before
     app.press("Tab")?;
-    let first = focused(app)?.ok_or("Tab goes nowhere")?;
-    let mut seen = BTreeSet::from([first.clone()]);
+    let first = stop(app)?.ok_or("Tab goes nowhere")?;
+    let mut seen = BTreeSet::from([first.0.clone()]);
     for _ in 0..120 {
         app.press("Tab")?;
         // Between the last stop and the first one nothing has it for a moment
-        let Some(now) = focused(app)? else { continue };
+        let Some(now) = stop(app)? else { continue };
         if now == first {
             return Ok(seen);
         }
-        seen.insert(now);
+        seen.insert(now.0);
     }
-    Err(format!("Tab never comes back to {first}: {seen:?}"))
+    Err(format!("Tab never comes back to {}: {seen:?}", first.0))
 }
 
 /// Controls that can be used and that Tab passed over. Of tabs, rows and entries one is a stop, the arrows do the rest.
+/// The cross on a tab is no stop in v1.0 either: Ctrl+W closes the document.
 fn unreached(app: &mut App, stops: &BTreeSet<String>) -> Result<Vec<String>> {
     const BY_ARROWS: [&str; 5] = ["Tab", "ListBoxOption", "MenuItem", "MenuItemRadio", "TreeItem"];
     // Everything that a screen reader would call a control
     let nodes = app.nodes()?;
     let is_missed = |node: &&Node| {
         let id = node.id().unwrap_or_default();
-        is_control(node) && !node.is("disabled") && !BY_ARROWS.contains(&node.role()) && !stops.contains(id)
+        is_control(node)
+            && !node.is("disabled")
+            && id != "doc-tab-close"
+            && !BY_ARROWS.contains(&node.role())
+            && !stops.contains(id)
     };
     // Once for all that share an id
     let missed: BTreeSet<_> = nodes.iter().filter(is_missed).map(|node| node.id().unwrap_or("without an id")).collect();
@@ -272,7 +288,11 @@ fn round(session: &mut Session<'_>) {
             app.press("Escape")?;
             app.click("file-chip")?;
             app.wait_for("info-modal")?;
-            look(app, "properties")?;
+            app.settle()?;
+            let inside = stops(app)?;
+            // What lies behind the dialog has to wait until it is closed
+            check(inside.contains("info-close-file"), format!("not in the dialog: {inside:?}"))?;
+            check(!inside.contains("more-button"), "Tab leaves the dialog")?;
             app.press("Escape")?;
             // The two other kinds
             app.open_and_wait(&fixtures.path("budget")?, "Budget 2026.xlsx", "sheet-scroll")?;
