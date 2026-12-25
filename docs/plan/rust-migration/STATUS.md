@@ -81,7 +81,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P7-04 | Responsive layouts, design tokens, themes, reduced motion | win | M | P7-01 | A7.3 A14 R:ui | CLOSED a8556ee |
 | P7-05 | Keyboard and accessibility | win | M | P7-03, P7-04 | A7.3 A14 R:ui | CLOSED bd972eb |
 | P7-06 | Pixel-exact display at 1×, 2× and fractional scales | win | M | P7-04 | A9.3 R:ui | CLOSED 3c7cfb4 |
-| P7-07 | Memory release and time budgets in the app | mac | M | P7-02, P3-09 | A9.5 A16 B:render,engine R:ui | IN-PROGRESS |
+| P7-07 | Memory release and time budgets in the app | mac | M | P7-02, P3-09 | A9.5 A16 B:render,engine R:ui | GAP row 2: start, memory at home and idle CPU are over limits measured on a Mac; no Mac here (owner), the start on Windows goes to P10-01 |
 | P8-01 | `$SRC` screenshots of every state (light, dark) | mac | S | P0-06 | A17.1 | GAP BLOCKED: needs a Mac, none is connected; its baselines come from P5-09, which is not done |
 | P8-02 | Visual parity: `08-visual` + every state | mac | M | P8-01, P7-05, P7-06, P7-07 | A14 A17.1 | TODO |
 | P8-03 | macOS integration: app menu, Finder open, document types, signing-ready bundle | mac | M | P7-07, P4-07 | A7.4 A13 | TODO |
