@@ -9,8 +9,10 @@ use crate::pages::{LIMIT, THUMBNAIL_WIDTH, bounds, open, pixels_of};
 use crate::states::wait_drawn;
 
 pub fn suites() -> Vec<Suite> {
+    // The two specs of v1.0
     let sharp = |name, launch, body| Suite { spec: "14-sharpness", name, launch, body };
     let fractional = |name, launch, body| Suite { spec: "17-fractional-scale", name, launch, body };
+    // An app of its own for each scale
     vec![
         sharp("Sharpness at 1x", |_| at(1.0), |session| sharpness(session, &SHARP[0])),
         sharp("Sharpness at 2x", |_| at(2.0), |session| sharpness(session, &SHARP[1])),
@@ -56,6 +58,7 @@ const BUDGET: &str = "Budget 2026.xlsx";
 const DECK: &str = "Pitch deck.pptx";
 
 fn sharpness(session: &mut Session<'_>, names: &[&'static str; 4]) -> Result {
+    // Each case leaves the home screen behind
     pages(session, names[0]);
     small(session, names[1]);
     large(session, names[2]);
@@ -68,6 +71,7 @@ fn check_exact(app: &mut App, id: &str, nth: usize, what: &str) -> Result {
     wait_drawn(app)?;
     let pictures = app.pictures_in(id, nth)?;
     check(!pictures.is_empty(), format!("{what}: no bitmap"))?;
+    // All of them: a page can have tiles over it
     for (size, [left, top, width, height]) in pictures {
         let wrong = (size[0] - width).abs().max((size[1] - height).abs());
         // From the nearest whole pixel
@@ -90,8 +94,10 @@ fn pages(session: &mut Session<'_>, name: &'static str) {
             expected: "Each bitmap covers as many pixels as it has, from a whole pixel on.",
         },
         |app, fixtures| {
+            // At fit width
             open(app, fixtures, "report", REPORT)?;
             check_exact(app, "page-canvas", 0, "the report as opened")?;
+            // In steps of the zoom, each with a new bitmap
             for key in ["ControlOrMeta+=", "ControlOrMeta+=", "ControlOrMeta+-", "ControlOrMeta+0"] {
                 app.press(key)?;
                 check_exact(app, "page-canvas", 0, &format!("the report after {key}"))?;
@@ -101,6 +107,7 @@ fn pages(session: &mut Session<'_>, name: &'static str) {
                 check_exact(app, "page-canvas", page, &format!("canvas {page} of the report"))?;
             }
             app.go_home()?;
+            // The other kinds with pages
             let others =
                 [("manual", "Field manual.pdf"), ("poster", "Field poster.vectorcraft"), ("design", "Trail app.figcraft")];
             for (key, name) in others {
@@ -123,8 +130,10 @@ fn small(session: &mut Session<'_>, name: &'static str) {
             expected: "Each bitmap covers its own pixels; a thumbnail of a page is 120 points wide.",
         },
         |app, fixtures| {
+            // In the sidebar: pages first, then slides
             open(app, fixtures, "report", REPORT)?;
             check_exact(app, "thumbnail", 0, "thumbnail of a page")?;
+            // As wide as the sidebar gives it, in pixels of this screen
             let scale = app.window()?["scale"].as_f64().ok_or("no scale")?;
             let (size, _) = app.pictures_in("thumbnail", 0)?[0];
             check_eq(&size[0], &(THUMBNAIL_WIDTH * scale), "width of a thumbnail")?;
@@ -136,6 +145,7 @@ fn small(session: &mut Session<'_>, name: &'static str) {
             // The grid gives its slides the width that it has
             app.wait_until("a slide in the grid", LIMIT, |app| Ok(!app.pictures_in("slide-grid-item", 0)?.is_empty()))?;
             check_exact(app, "slide-grid-item", 0, "slide of the grid")?;
+            // Out of the grid before the document is closed
             app.press("Escape")?;
             app.go_home()
         },
@@ -153,12 +163,15 @@ fn large(session: &mut Session<'_>, name: &'static str) {
                        in one colour with no half tone beside them. The bitmap of the show covers its own pixels.",
         },
         |app, fixtures| {
+            // Drawn by the app itself
             app.open_and_wait(&fixtures.path("budget")?, BUDGET, "sheet-scroll")?;
             check_grid(app)?;
             app.go_home()?;
             open(app, fixtures, "deck", DECK)?;
+            // The slide as large as the window
             app.click("present-button")?;
             app.wait_for("show-canvas")?;
+            // The first picture takes a moment
             app.wait_until("the slide", LIMIT, |app| Ok(!app.pictures_in("show-canvas", 0)?.is_empty()))?;
             check_exact(app, "show-canvas", 0, "slide of the show")?;
             app.press("Escape")?;
@@ -179,6 +192,7 @@ fn check_grid(app: &mut App) -> Result {
     let line = (width * scale).round() as usize;
     let columns = ((width - 230.0) * scale) as usize..((width - 30.0) * scale) as usize;
     let (from, rows) = (((height - 130.0) * scale) as usize, (100.0 * scale) as usize);
+    // As the screen shows them, row by row
     let pixels = pixels_of(app, "sheet-scroll")?;
     let mut colours: Vec<[u8; 4]> =
         pixels.chunks(line).skip(from).take(rows).flat_map(|row| row[columns.clone()].to_vec()).collect();
@@ -196,6 +210,7 @@ fn dark_share(app: &mut App) -> Result<f64> {
     let line = (width * scale).round() as usize;
     let rows = pixels.len() / line;
     let part = |from: f64, to: f64, of: usize| (of as f64 * from) as usize..(of as f64 * to) as usize;
+    // Between the title and the foot of the page, without its margins
     let (mut dark, mut soft) = (0.0, 0.0);
     let page_rows = part(0.42, 0.62, (width * scale * 297.0 / 210.0) as usize);
     for y in page_rows.filter(|y| *y < rows) {
@@ -223,8 +238,11 @@ fn crisp(session: &mut Session<'_>, name: &'static str) {
         },
         |app, fixtures| {
             open(app, fixtures, "report", REPORT)?;
+            // The last bitmap, not one of the zoom before
             wait_drawn(app)?;
+            // Pixels of the window, not of the bitmap
             let share = dark_share(app)?;
+            // The limit of v1.0
             check(share >= 0.4, format!("{share:.2} of the text is dark"))?;
             app.go_home()
         },
@@ -257,6 +275,7 @@ fn fits(session: &mut Session<'_>, scale: f64, names: &[&'static str; 2]) -> Res
             // At another scale it would say nothing
             let shown = app.window()?["scale"].as_f64().ok_or("no scale")?;
             check((shown - scale).abs() < 0.001, format!("the window runs at {shown}"))?;
+            // All widths first, so that a failure names each of them
             let mut bad = Vec::new();
             for width in widths() {
                 app.resize(width, 800.0)?;
@@ -266,6 +285,7 @@ fn fits(session: &mut Session<'_>, scale: f64, names: &[&'static str; 2]) -> Res
                 }
             }
             check(bad.is_empty(), format!("the page moves sideways: {}", bad.join(", ")))?;
+            // As the next case expects it
             app.resize(1280.0, 828.0)
         },
     );
@@ -278,9 +298,11 @@ fn fits(session: &mut Session<'_>, scale: f64, names: &[&'static str; 2]) -> Res
             expected: "More than 50 points sideways.",
         },
         |app, _| {
+            // Well beyond the width of the window
             for _ in 0..3 {
                 app.press("ControlOrMeta+=")?;
             }
+            // What could not be seen can be reached
             let room = sideways(app)?;
             check(room > 50.0, format!("{room} sideways"))?;
             app.go_home()

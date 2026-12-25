@@ -41,8 +41,8 @@ pub fn exact_rect(texture: &TextureHandle, corner: Pos2, pixels_per_point: f32) 
 /// During a zoom the bitmap of the scale before is shown that way until the new one is there.
 pub fn fit_rect(texture: &TextureHandle, area: Rect, pixels_per_point: f32) -> Rect {
     let missing = (area.size() * pixels_per_point - texture.size_vec2()).abs();
-    // Another scale differs by a pixel at least; less than that is only the arithmetic
-    if missing.max_elem().round() >= DEVICE_PIXEL { area } else { exact_rect(texture, area.min, pixels_per_point) }
+    // The engine rounds the size of a bitmap up, so it has less than a pixel more; another scale differs by a pixel at least
+    if missing.max_elem() >= DEVICE_PIXEL { area } else { exact_rect(texture, area.min, pixels_per_point) }
 }
 
 /// A texture and its place on the screen.
