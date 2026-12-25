@@ -55,6 +55,8 @@ const recents = await id("recent-item").allInnerTexts();
 await open(word, "page-canvas");
 const ofWord = await entries(OF_WORD);
 if (mode === "change") await id("sidebar-toggle").click();
+// As above: the button is drawn again a moment later
+await page.waitForTimeout(200);
 const sidebar = await id("sidebar-toggle").getAttribute("aria-pressed");
 await open(sheet, "sheet-canvas");
 const ofSheet = await entries(OF_SHEET);
