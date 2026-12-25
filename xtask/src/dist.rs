@@ -104,17 +104,12 @@ pub fn config(root: &Path, binaries: &Path, out: &Path, licences: &Path, version
 }
 
 /// What cargo needs so that no path of this computer gets into the program: messages about faults name source files, and
-/// those lie in the home folder of whoever builds.
+/// those lie in the home folder of whoever builds. Where two of `folders` fit, the later one counts.
 #[must_use]
-pub fn build_flags(home: &str, root: &Path) -> String {
-    let remap = |from: &str, to: &str| format!("'--remap-path-prefix={from}={to}'");
-    let flags = [
-        remap(home, "home"),
-        // The last one that fits counts, and the project may lie in the home folder
-        remap(&root.to_string_lossy(), "viewdocs"),
-        // The name of the file with the debug symbols, without its folder
-        "'-Clink-arg=/PDBALTPATH:%_PDB%'".to_owned(),
-    ];
+pub fn build_flags(folders: &[String]) -> String {
+    let remap = folders.iter().map(|from| format!("'--remap-path-prefix={from}=viewdocs'"));
+    // The name of the file with the debug symbols, without its folder
+    let flags: Vec<String> = remap.chain(["'-Clink-arg=/PDBALTPATH:%_PDB%'".to_owned()]).collect();
     format!("build.rustflags=[{}]", flags.join(", "))
 }
 
@@ -241,9 +236,10 @@ mod tests {
         assert!(!names_folder(br"home\.cargo\x.rs", home));
         // Without a home folder there is nothing to look for
         assert!(!names_folder(b"xx", ""));
-        // The project comes last, so it wins when it lies in the home folder
-        let flags = build_flags(home, Path::new(r"C:\Users\Someone\viewdocs"));
-        assert!(flags.find("=home'") < flags.find("=viewdocs'"), "{flags}");
+        // Each folder is replaced, and the symbols lose theirs
+        let flags = build_flags(&[home.to_owned(), "D:/build".to_owned()]);
+        assert!(flags.contains(r"C:\Users\Someone=viewdocs") && flags.contains("D:/build=viewdocs"), "{flags}");
+        assert!(flags.contains("PDBALTPATH"), "{flags}");
     }
 
     #[test]

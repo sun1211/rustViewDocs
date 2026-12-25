@@ -418,11 +418,14 @@ fn run_dist() -> Result<(), String> {
     };
     // The app to ship has none of the test features
     let home = std::env::var("USERPROFILE").map_err(|_| "no home folder")?;
+    let mut folders = vec![home, root().to_string_lossy().into_owned()];
+    // The build folder may lie elsewhere
+    folders.extend(std::env::var("CARGO_TARGET_DIR"));
+    let flags = dist::build_flags(&folders);
     // The second setting tells the app that it has no source folder
-    let flags = dist::build_flags(&home, &root());
     let program = built(&["--config", &flags, "--config", "env.VIEWDOCS_DIST='1'"])?;
     let bytes = std::fs::read(&program).map_err(|error| error.to_string())?;
-    if [&*home, &*root().to_string_lossy()].iter().any(|folder| dist::names_folder(&bytes, folder)) {
+    if folders.iter().any(|folder| dist::names_folder(&bytes, folder)) {
         return Err("the program names a folder of this computer".to_owned());
     }
     let out = new_folder("dist")?;
