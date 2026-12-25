@@ -386,6 +386,8 @@ impl Server {
         let of_screen = self.ctx.native_pixels_per_point().unwrap_or(1.0);
         self.ctx.set_zoom_factor(scale / of_screen);
         self.wait(LIMIT, "the new scale", |state| (state.pixels_per_point - scale).abs() < 0.01)?;
+        // The frame that takes the scale still has its size from before; `resize` would take that for the size it asks for
+        self.frame()?;
         self.resize(size[0], size[1])
     }
 }
