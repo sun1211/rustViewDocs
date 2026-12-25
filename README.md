@@ -291,12 +291,16 @@ The guide to the TypeScript apps is [`docs/README.md`](docs/README.md). Contribu
 
 ## Status
 
-**The Windows app works, but is not released**, and has been tested on one Windows 11 PC.
+**The app works on Windows and Linux, but is not released.** It has been tested on one Windows 11 PC, and on Linux in a container with a
+virtual screen, not yet on a real Linux desktop.
 
-- **Tested:** 2,077 automatic tests pass, and so do all 211 cases that drive the real app. 1,458 example files are read and drawn like in v1.0, within the
-  agreed tolerance. 38 states of the window look different from v1.0 by more than the limit; the owner has approved them.
-- **Not tested yet:** Linux, the full tests on macOS, and screen readers with a person.
+- **Tested:** 2,097 automatic tests pass on Linux (2,077 on Windows, before the Linux work), and so do all 211 cases that drive the real app, on
+  both. 1,458 example files are read and drawn like in v1.0, within the agreed tolerance. Some states of the window look different from v1.0
+  by more than the limit: 38 on Windows, which the owner has approved, and 32 of the same ones on Linux, which still wait for approval.
+- **Not tested yet:** a real Linux desktop, the full tests on macOS, and screen readers with a person.
 - **Known problems:** the app uses more CPU while idle than our limit, and keeps 23.5 MB more memory after two hours of use.
+- **Limits on Linux:** on Wayland the app frees memory only at sleep or when the screen is locked, not when it is minimised or idle; on X11 copied text is gone when the app closes, unless a
+  clipboard manager runs.
 - **Languages:** English only.
 - **Not there yet:** an installer and a signed download. On macOS also the file dialog, copying, opening links, sound and video, the menu bar, the look of
   the system, one window for all files, and opening files from Finder.
