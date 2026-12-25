@@ -32,6 +32,8 @@ pub struct Launch {
     pub keep_data: bool,
     /// The system is dark; light by default, whatever the computer is set to.
     pub is_dark: bool,
+    /// Pixels per point of a suite that is about one scale; the others run at the scale of the run.
+    pub scale: Option<f64>,
 }
 
 /// The running app.

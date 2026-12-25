@@ -35,7 +35,8 @@ struct Options {
     /// A test runs when its name has one of these in it; all run without any.
     grep: Vec<String>,
     repeat: usize,
-    scale: f64,
+    /// The usual scale without any.
+    scales: Vec<f64>,
     /// Where results and pictures of failures go.
     out: PathBuf,
 }
@@ -58,19 +59,19 @@ pub struct Session<'a> {
 }
 
 impl Runner {
-    /// `args` are `--spec`, `--grep`, `--repeat`, `--scale` and `--out`, each followed by its value. `--spec` may come
-    /// more than once.
+    /// `args` are `--spec`, `--grep`, `--repeat`, `--scale` and `--out`, each followed by its value. `--spec` and
+    /// `--scale` may come more than once.
     pub fn new(program: &Path, args: &[String]) -> Result<Self> {
         // One round of everything at the usual scale
         let mut options =
-            Options { specs: Vec::new(), grep: Vec::new(), repeat: 1, scale: 1.0, out: std::env::temp_dir() };
+            Options { specs: Vec::new(), grep: Vec::new(), repeat: 1, scales: Vec::new(), out: std::env::temp_dir() };
         for pair in args.chunks(2) {
             let [name, value] = pair else { return Err(format!("{} needs a value", pair.join(" "))) };
             match name.as_str() {
                 "--spec" => options.specs.push(value.clone()),
                 "--grep" => options.grep = texts_of(value),
                 "--repeat" => options.repeat = value.parse().map_err(|_| format!("--repeat {value}"))?,
-                "--scale" => options.scale = value.parse().map_err(|_| format!("--scale {value}"))?,
+                "--scale" => options.scales.push(value.parse().map_err(|_| format!("--scale {value}"))?),
                 "--out" => options.out = PathBuf::from(value),
                 _ => return Err(format!("unknown argument {name}")),
             }
@@ -97,7 +98,7 @@ impl Runner {
         for round in 1..=self.options.repeat {
             let before = self.failed();
             for suite in &chosen {
-                self.run_suite(suite, &work.join(format!("round-{round}")), &fixtures);
+                self.run_scales(suite, &work.join(format!("round-{round}")), &fixtures);
             }
             good += usize::from(self.failed() == before);
         }
@@ -125,10 +126,27 @@ impl Runner {
         Ok(failed == 0)
     }
 
+    /// A suite about one scale runs at that one, unless the run is about others; the rest runs at each scale of the run.
+    fn run_scales(&mut self, suite: &Suite, work: &Path, fixtures: &Fixtures) {
+        let own = (suite.launch)(fixtures).ok().and_then(|launch| launch.scale);
+        let asked = &self.options.scales;
+        // No scale asked for is a plain screen
+        let scales = match own {
+            Some(own) if asked.is_empty() || asked.contains(&own) => vec![own],
+            Some(_) => Vec::new(),
+            None if asked.is_empty() => vec![1.0],
+            None => asked.clone(),
+        };
+        // Each with a folder of its own
+        for scale in scales {
+            self.run_suite(suite, &work.join(format!("scale-{scale}")), fixtures, scale);
+        }
+    }
+
     /// One app for the whole suite. It is closed at the end whatever happened, and must not have logged an error.
-    fn run_suite(&mut self, suite: &Suite, work: &Path, fixtures: &Fixtures) {
+    fn run_suite(&mut self, suite: &Suite, work: &Path, fixtures: &Fixtures, scale: f64) {
         println!("\n{}", suite.name);
-        let app = App::new(&self.program, &work.join(suite.name.replace([' ', ':', '/'], "-")), self.options.scale);
+        let app = App::new(&self.program, &work.join(suite.name.replace([' ', ':', '/'], "-")), scale);
         let mut session = Session { app, fixtures, runner: self, spec: suite.spec };
         let run = (suite.launch)(fixtures).and_then(|launch| session.app.launch(&launch));
         let run = run.and_then(|()| (suite.body)(&mut session));

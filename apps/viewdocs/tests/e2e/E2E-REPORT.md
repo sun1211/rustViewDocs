@@ -5,8 +5,8 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 
 ## Summary
 
-- Cases in this app: 156 (156 pass, 0 fail)
-- v1.0 cases: 185 (137 ported, 48 not ported)
+- Cases in this app: 169 (169 pass, 0 fail)
+- v1.0 cases: 185 (149 ported, 36 not ported)
 
 ## Test cases
 
@@ -738,6 +738,125 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 - **Flow:** 1) Open it and look at the window meanwhile. 2) Wait for the cells.
 - **Purpose:** The app is seen to work.
 - **Expected output:** A progress bar 4 px high, drawn with the colours of the brand, and an empty page. Both are gone when the cells are there.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+### `06-layout`
+
+#### [F-DESK-100] resizing keeps the reader's place and recomputes the fit
+
+- **Spec:** `06-layout`
+- **Input:** `Quarterly report.docx`, page 4, at fit width.
+- **Flow:** 1) Make the window 900 by 700. 2) Make it 1280 by 860 again.
+- **Purpose:** Moving the window beside another one does not lose the page.
+- **Expected output:** A smaller zoom and page 4, then the zoom from before and page 4.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-101] both themes set every colour token of the design system, and the app shows the theme that was chosen
+
+- **Spec:** `06-layout`
+- **Input:** The 34 colours of the design in light and dark; `Notes.txt`.
+- **Flow:** 1) Compare the light colours. 2) Choose "Dark" in the More menu and compare the dark ones.
+- **Purpose:** The app and the design have one set of colours.
+- **Expected output:** Every colour has the value of the design file, and the top bar is drawn in it. (v1.0 read CSS variables; there are none here: README L8.)
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-102] the chrome is dark in the dark theme while pages stay white, and the topbar, canvas and sidebar use their own surfaces
+
+- **Spec:** `06-layout`
+- **Input:** `Notes.txt` in the dark theme.
+- **Flow:** 1) Read the colour of the top bar, the canvas, the sidebar, the status bar and the page.
+- **Purpose:** Dark around the page, and the page as it is printed.
+- **Expected output:** The colours of the design for dark; white paper; the yellow and the orange of the search in both themes.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-103] a new install takes the system's theme once and saves it; after that only an explicit Light or Dark counts
+
+- **Spec:** `06-layout`
+- **Input:** A new data folder on a dark system; `Notes.txt`.
+- **Flow:** 1) Start. 2) The system becomes light. 3) Start again on a light system. 4) Choose Light, and the system becomes dark.
+- **Purpose:** The app does not change its looks behind the reader's back.
+- **Expected output:** Dark, and the menu says so; still dark; still dark; light, whatever the system says.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-104] bars, controls and panels have the sizes of the design system
+
+- **Spec:** `06-layout`
+- **Input:** `Budget 2026.xlsx` and `Quarterly report.docx`.
+- **Flow:** 1) Measure the bars and buttons of the workbook, the search bar and the sidebar. 2) Measure the page box, the thumbnails and the space between two pages of the report.
+- **Purpose:** The app looks as it was designed.
+- **Expected output:** Top bar 52, status bar 28, cell bar and sheet tabs 32, buttons 40 by 40, tab strip 48 with tabs of 40, file 40, search bar 48, sidebar 240, page box 48 by 32, thumbnails 120, pages 16 apart.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-105] type follows the design system: Inter or the system font, 14/13/12 px sizes, weights and the mono face for cells
+
+- **Spec:** `06-layout`
+- **Input:** The styles that the file chip, status bar, sidebar tab, dialog title and cell address are drawn with.
+- **Flow:** 1) Read size, line height, weight and face of each. 2) Open the elements.
+- **Purpose:** One scale of type everywhere.
+- **Expected output:** 13 px of weight 500, 12 px on 16, 13 px of weight 500, 16 px of weight 500, and the mono face. Every one of the elements is there.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-106] keyboard focus shows a 2 px accent outline on every control
+
+- **Spec:** `06-layout`
+- **Input:** `Budget 2026.xlsx`, open.
+- **Flow:** 1) Press Tab until each control of the top bar has had the focus. 2) Click one.
+- **Purpose:** A reader without a mouse sees where they are.
+- **Expected output:** Left of the focused control the row of pixels crosses two pixels in the accent colour; none is there before it has the focus, and none after a click.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-107] with reduced motion requested, transitions and the shake animation are off
+
+- **Spec:** `06-layout`
+- **Input:** The search button.
+- **Flow:** 1) Move the pointer on it. 2) Switch animations off in the system and do it again. 3) Switch them on.
+- **Purpose:** Movement makes some people ill.
+- **Expected output:** The colour fades over several frames; without animations it is there at once; then it fades again.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-95] Word at every width: full layout from 1200 px, drawer sidebar and merged fit menu from 768 px, phone layout below
+
+- **Spec:** `06-layout`
+- **Input:** `Quarterly report.docx` at 1280, 1200, 1199, 900, 768, 767, 600 and 480 px.
+- **Flow:** 1) At each width look for the controls. 2) Below 1200 px open the zoom menu and the sidebar, and click beside it.
+- **Purpose:** Everything that fits is there, and nothing is cut off.
+- **Expected output:** From 1200 px: sidebar beside the page, fit menu, zoom, full screen and badge. From 768 px: the sidebar is a drawer 240 px wide and the zoom menu has the fits. Below: a floating "1 / 8" and no zoom.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-96] Excel at every width: the same layouts, with the cell bar, tabs and quick stats kept
+
+- **Spec:** `06-layout`
+- **Input:** `Budget 2026.xlsx` at the eight widths.
+- **Flow:** 1) At each width look for the controls. 2) Below 1200 px press F4 and click beside the drawer.
+- **Purpose:** A table can be read on a narrow window as well.
+- **Expected output:** Cell bar, sheet tabs and grid at every width; no page box and no fit menu. Below 768 px neither the "Read-only" of the cell bar nor zoom nor full screen. The list of sheets is a drawer below 1200 px.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-97] PowerPoint at every width: Present stays on tablet and desktop, goes on the phone; notes and thumbnails adapt
+
+- **Spec:** `06-layout`
+- **Input:** `Pitch deck.pptx` at the eight widths.
+- **Flow:** 1) At each width look for the controls.
+- **Purpose:** The show can be started wherever there is room for it.
+- **Expected output:** The notes and one slide at every width. Present from 768 px, the fit menu and the thumbnails from 1200 px, and the zoom on one line.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-98] the home screen fits every width: the drop zone is at most 520 px and 90% wide, nothing overflows
+
+- **Spec:** `06-layout`
+- **Input:** The home screen at the eight widths.
+- **Flow:** 1) At each width measure the drop zone.
+- **Purpose:** The first thing a new user sees is whole.
+- **Expected output:** At most 520 px and 90 % of the window, and inside it.
+- **Latest result:** pass, 2026-12-24 (windows).
+
+#### [F-DESK-99] the window cannot be made smaller than 480 x 360
+
+- **Spec:** `06-layout`
+- **Input:** The window.
+- **Flow:** 1) Ask the window what it tells the system about its smallest size.
+- **Purpose:** The controls never lie on top of each other.
+- **Expected output:** 480 by 360, and its frame around it. The system stops the hand of the user there.
 - **Latest result:** pass, 2026-12-24 (windows).
 
 ### `10-pdf`
@@ -1526,19 +1645,19 @@ its window through the control channel (ARCHITECTURE §17.4). Every suite also c
 | 78 | 05-dialogs | [F-DESK-88] a large file shows progress while it opens: the loading bar and the page-shaped skeleton | pass, 2026-12-24 (windows) |
 | 79 | 05-dialogs | [F-DESK-177] a notification card has its parts (tone badge, message, close, countdown), pauses under the pointer, closes on request, and Try again folds into the same card | pass, 2026-12-24 (windows) |
 | 80 | 05-dialogs | [F-DESK-176] the large-file and link questions follow the design: tone badge, one sentence, the subject in a box, a hint, the safe button focused | pass, 2026-12-24 (windows) |
-| 81 | 06-layout | [F-DESK-95] Word at every width: full layout from 1200 px, drawer sidebar and merged fit menu from 768 px, phone layout below | not ported (P7-04) |
-| 82 | 06-layout | [F-DESK-96] Excel at every width: the same layouts, with the cell bar, tabs and quick stats kept | not ported (P7-04) |
-| 83 | 06-layout | [F-DESK-97] PowerPoint at every width: Present stays on tablet and desktop, goes on the phone; notes and thumbnails adapt | not ported (P7-04) |
-| 84 | 06-layout | [F-DESK-98] the home screen fits every width: the drop zone is at most 520 px and 90% wide, nothing overflows | not ported (P7-04) |
-| 85 | 06-layout | [F-DESK-99] the window cannot be made smaller than 480 x 360 | not ported (P7-04) |
-| 86 | 06-layout | [F-DESK-100] resizing keeps the reader's place and recomputes the fit | not ported (P7-04) |
+| 81 | 06-layout | [F-DESK-95] Word at every width: full layout from 1200 px, drawer sidebar and merged fit menu from 768 px, phone layout below | pass, 2026-12-24 (windows) |
+| 82 | 06-layout | [F-DESK-96] Excel at every width: the same layouts, with the cell bar, tabs and quick stats kept | pass, 2026-12-24 (windows) |
+| 83 | 06-layout | [F-DESK-97] PowerPoint at every width: Present stays on tablet and desktop, goes on the phone; notes and thumbnails adapt | pass, 2026-12-24 (windows) |
+| 84 | 06-layout | [F-DESK-98] the home screen fits every width: the drop zone is at most 520 px and 90% wide, nothing overflows | pass, 2026-12-24 (windows) |
+| 85 | 06-layout | [F-DESK-99] the window cannot be made smaller than 480 x 360 | pass, 2026-12-24 (windows) |
+| 86 | 06-layout | [F-DESK-100] resizing keeps the reader's place and recomputes the fit | pass, 2026-12-24 (windows) |
 | 87 | 06-layout | [F-DESK-101] both themes set every colour token of the design system as a CSS variable, and the spacing, radius and size tokens too | not ported (P7-04) |
-| 88 | 06-layout | [F-DESK-102] the chrome is dark in the dark theme while pages stay white, and the topbar, canvas and sidebar use their own surfaces | not ported (P7-04) |
-| 89 | 06-layout | [F-DESK-103] a new install takes the system's theme once and saves it; after that only an explicit Light or Dark counts | not ported (P7-04) |
-| 90 | 06-layout | [F-DESK-104] bars, controls and panels have the sizes of the design system | not ported (P7-04) |
-| 91 | 06-layout | [F-DESK-105] type follows the design system: Inter or the system font, 14/13/12 px sizes, weights and the mono face for cells | not ported (P7-04) |
-| 92 | 06-layout | [F-DESK-106] keyboard focus shows a 2 px accent outline on every control | not ported (P7-04) |
-| 93 | 06-layout | [F-DESK-107] with reduced motion requested, transitions and the shake animation are off | not ported (P7-04) |
+| 88 | 06-layout | [F-DESK-102] the chrome is dark in the dark theme while pages stay white, and the topbar, canvas and sidebar use their own surfaces | pass, 2026-12-24 (windows) |
+| 89 | 06-layout | [F-DESK-103] a new install takes the system's theme once and saves it; after that only an explicit Light or Dark counts | pass, 2026-12-24 (windows) |
+| 90 | 06-layout | [F-DESK-104] bars, controls and panels have the sizes of the design system | pass, 2026-12-24 (windows) |
+| 91 | 06-layout | [F-DESK-105] type follows the design system: Inter or the system font, 14/13/12 px sizes, weights and the mono face for cells | pass, 2026-12-24 (windows) |
+| 92 | 06-layout | [F-DESK-106] keyboard focus shows a 2 px accent outline on every control | pass, 2026-12-24 (windows) |
+| 93 | 06-layout | [F-DESK-107] with reduced motion requested, transitions and the shake animation are off | pass, 2026-12-24 (windows) |
 | 94 | 07-keyboard | [F-DESK-110] every shortcut of the design system works in a Word document | not ported (P7-05) |
 | 95 | 07-keyboard | [F-DESK-111] shortcuts in Excel and PowerPoint: Find, Go to, zoom, sidebar; Present, notes, grid and arrows | not ported (P7-05) |
 | 96 | 07-keyboard | [F-DESK-112] typing in a field never triggers a viewer shortcut | not ported (P7-05) |

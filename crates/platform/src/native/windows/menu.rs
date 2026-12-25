@@ -8,8 +8,8 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateMenu, CreatePopupMenu, DestroyMenu, EnumThreadWindows, GWL_EXSTYLE, GWL_STYLE, GetMenu,
-    GetWindowLongW, HMENU, MF_POPUP, MF_SEPARATOR, MF_STRING, SetMenu, WM_COMMAND, WM_NCDESTROY, WS_CAPTION,
-    WS_EX_TOOLWINDOW,
+    GetWindowLongW, HMENU, MF_POPUP, MF_SEPARATOR, MF_STRING, MINMAXINFO, SendMessageW, SetMenu, WM_COMMAND,
+    WM_GETMINMAXINFO, WM_NCDESTROY, WS_CAPTION, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, Result as WinResult};
 
@@ -136,6 +136,17 @@ fn main_window() -> Option<HWND> {
         let _ = EnumThreadWindows(GetCurrentThreadId(), Some(look_at), target);
     }
     (!found.is_invalid()).then_some(found)
+}
+
+/// The smallest size, with its frame, that Windows lets the user drag the window of this thread to; in device pixels.
+#[must_use]
+pub fn smallest_window() -> Option<[i32; 2]> {
+    let window = main_window()?;
+    let mut limits = MINMAXINFO::default();
+    let target = LPARAM((&raw mut limits) as isize);
+    // SAFETY: this message is answered by writing into `limits`, before the call returns
+    unsafe { SendMessageW(window, WM_GETMINMAXINFO, None, Some(target)) };
+    Some([limits.ptMinTrackSize.x, limits.ptMinTrackSize.y])
 }
 
 unsafe extern "system" fn look_at(window: HWND, target: LPARAM) -> BOOL {

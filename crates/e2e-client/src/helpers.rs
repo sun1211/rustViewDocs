@@ -209,6 +209,27 @@ impl App {
         serde_json::from_value(colour).map_err(|error| error.to_string())
     }
 
+    /// The bitmaps inside an element, each with its size and the left, top, width and height that it covers, in pixels.
+    pub fn pictures_in(&mut self, id: &str, nth: usize) -> Result<Vec<([f64; 2], [f64; 4])>> {
+        let scale = self.window()?["scale"].as_f64().ok_or("no scale")?;
+        // Where the element is, in pixels
+        let element = self.all_by_id(id)?.get(nth).and_then(Node::bounds).ok_or_else(|| format!("no {id} {nth}"))?;
+        let [left, top, width, height] = element.map(|side| side * scale);
+        let pictures = self.call("ui.pictures", &Value::Null)?;
+        let mut found = Vec::new();
+        for picture in pictures.as_array().into_iter().flatten() {
+            let read = |key: &str| serde_json::from_value::<Vec<f64>>(picture[key].clone()).ok();
+            let size = read("size").and_then(|size| size.try_into().ok()).ok_or("no size")?;
+            let place: [f64; 4] = read("place").and_then(|place| place.try_into().ok()).ok_or("no place")?;
+            // By its middle: a tile may reach a pixel past the page
+            let (x, y) = (place[0] + place[2] / 2.0, place[1] + place[3] / 2.0);
+            if x > left && x < left + width && y > top && y < top + height {
+                found.push((size, place));
+            }
+        }
+        Ok(found)
+    }
+
     /// The window as a PNG file.
     pub fn screenshot(&mut self) -> Result<Vec<u8>> {
         let answer = self.call("ui.screenshot", &Value::Null)?;

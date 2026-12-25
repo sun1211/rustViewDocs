@@ -380,6 +380,22 @@ fn the_theme_is_the_chosen_one_and_without_a_choice_that_of_the_system() {
     assert_eq!(app.shown().1.theme, AppTheme::Light);
 }
 
+// From `$SRC` viewdocs.css: `@media (prefers-reduced-motion:reduce)` switches every transition off
+#[test]
+fn animations_go_and_come_with_the_wish_of_the_system() {
+    let mut app = App::new(Vec::new());
+    let usual = eframe::egui::Style::default().animation_time;
+    // The wish changes while the app runs, and back
+    for (is_reduced, time) in [(false, usual), (true, 0.0), (false, usual)] {
+        app.platform.theme.reduce_motion(is_reduced);
+        app.window.run_steps(2);
+        // What the screens draw with, and what `egui` fades by itself
+        assert_eq!(app.shown().1.reduced_motion, is_reduced);
+        let style = app.window.ctx.global_style().animation_time;
+        assert!((style - time).abs() < f32::EPSILON, "{style} for {is_reduced}");
+    }
+}
+
 #[test]
 fn the_keys_of_egui_do_not_enlarge_the_window() {
     let app = App::new(Vec::new());

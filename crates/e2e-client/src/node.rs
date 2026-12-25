@@ -60,6 +60,11 @@ impl Node {
         self.0["level"].as_u64()
     }
 
+    /// How far it can be moved sideways, in points.
+    pub fn sideways(&self) -> Option<f64> {
+        self.0["sideways"][1].as_f64()
+    }
+
     /// Left, top, width and height in points.
     #[must_use]
     pub fn bounds(&self) -> Option<[f64; 4]> {

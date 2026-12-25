@@ -40,6 +40,7 @@ pub use dialogs::{
     render_shortcuts_dialog, render_warnings_dialog, warning_lines,
 };
 pub use document_tabs::{DocumentTab, DocumentTabs, DocumentTabsEvent, render_document_tabs};
+pub use draw::follow_input;
 pub use field::{
     FieldEvent, GoTo, GoToEvent, GoToNoun, Pager, PagerEvent, PagerNoun, SearchField, render_checkbox, render_go_to,
     render_page_input, render_search_field,
@@ -66,7 +67,7 @@ pub use states::{
 pub use strips::{
     Banner, BannerEvent, NotesPanel, StatusBar, render_banner, render_notes, render_page_indicator, render_status_bar,
 };
-pub use top_bar::{TopBar, TopBarEvent, render_top_bar};
+pub use top_bar::{TopBar, TopBarEvent, render_home_bar, render_top_bar};
 pub use viewer_shell::{
     BodyShown, render_above_notes, render_above_sheet_tabs, render_go_to_over, render_page_indicator_over,
     render_viewer_body, render_viewer_shell,
@@ -102,6 +103,16 @@ pub fn prepare_context(ctx: &eframe::egui::Context) {
         options.zoom_with_keyboard = false;
         options.input_options.scroll_zoom_speed = WHEEL_ZOOM_SPEED;
     });
+}
+
+/// `egui` fades scroll bars, dialogs and tooltips by itself. Called with the look of each frame.
+pub fn follow_motion(ctx: &eframe::egui::Context, look: Look) {
+    let usual = eframe::egui::Style::default().animation_time;
+    let time = if look.reduced_motion { 0.0 } else { usual };
+    // Writing a style is work, so only a change is written
+    if ctx.global_style().animation_time.to_bits() != time.to_bits() {
+        ctx.all_styles_mut(|style| style.animation_time = time);
+    }
 }
 
 /// The messages of the app for the helpers of `vd-viewer-model`, which know no catalog.

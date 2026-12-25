@@ -153,7 +153,7 @@ fn run_fuzz() -> Result<(), String> {
     report("fuzz", runs.len(), "targets", &findings)
 }
 
-/// The end-to-end tests (`[--spec name] [--grep pattern] [--repeat n] [--scale factor]`), then their report.
+/// The end-to-end tests (`[--spec name] [--grep pattern] [--repeat n] [--scale factor]...`), then their report.
 fn run_e2e() -> Result<(), String> {
     let out = root().join("target/e2e");
     let folder = out.to_string_lossy().into_owned();

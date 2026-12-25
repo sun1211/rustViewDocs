@@ -8,8 +8,8 @@ use eframe::egui::epaint::Shadow;
 use eframe::egui::epaint::tessellator::path::rounded_rectangle;
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use eframe::egui::{
-    Align, Color32, CornerRadius, Frame, Galley, Id, InnerResponse, Layout, Painter, Pos2, Rect, Response, Sense,
-    Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
+    Align, Color32, Context, CornerRadius, Event, Frame, Galley, Id, InnerResponse, Layout, Painter, Pos2, Rect,
+    Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2,
 };
 
 use super::css::{Css, font_id};
@@ -89,10 +89,35 @@ pub(crate) fn paint_box(painter: &Painter, rect: Rect, css: &Css, look: Look) {
     painter.extend(box_shapes(rect, css, look, painter.pixels_per_point()));
 }
 
+fn by_keyboard_id() -> Id {
+    Id::unique("focus-by-keyboard")
+}
+
+/// Remembers whether the keyboard or the pointer was used last: `:focus-visible` shows the ring only to somebody who works
+/// with keys. Called once per frame, before anything is drawn.
+pub fn follow_input(ctx: &Context) {
+    // A key with a modifier is a command, not a way to move the focus
+    let by_keyboard = |event: &Event| match event {
+        Event::Key { pressed: true, modifiers, .. } => (!modifiers.command && !modifiers.alt).then_some(true),
+        Event::PointerButton { pressed: true, .. } => Some(false),
+        _ => None,
+    };
+    let last = ctx.input(|input| input.events.iter().rev().find_map(by_keyboard));
+    // Nobody has done anything when the window opens
+    ctx.data_mut(|data| {
+        let before = data.get_temp(by_keyboard_id()).unwrap_or(false);
+        data.insert_temp(by_keyboard_id(), last.unwrap_or(before));
+    });
+}
+
 /// The ring of the design's `:focus-visible`: outside the control, with a gap.
 pub(crate) fn paint_focus_ring(ui: &Ui, response: &Response, css: &Css, look: Look) {
     // Only the control that takes the keys has one
     if !response.has_focus() {
+        return;
+    }
+    // A window that does not follow the input shows it always
+    if !ui.data(|data| data.get_temp(by_keyboard_id())).unwrap_or(true) {
         return;
     }
     let rect = snap(response.rect.expand(FOCUS_RING_OFFSET), ui.pixels_per_point());

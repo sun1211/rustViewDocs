@@ -107,8 +107,15 @@ pub(super) fn render_field(ui: &mut Ui, look: Look, field: &Field<'_>, text: &mu
     if text.is_empty() {
         render_hint(ui, look, rect - css.inset(), &css, field.hint);
     }
-    // `egui` wrote role and text into the node; name and test id are added
+    // `egui` wrote role and text into the node; name and test id are added, and the place is that of the whole box
     describe(ui, id, |node| {
+        let (min, max) = (rect.min, rect.max);
+        node.set_bounds(eframe::egui::accesskit::Rect {
+            x0: min.x.into(),
+            y0: min.y.into(),
+            x1: max.x.into(),
+            y1: max.y.into(),
+        });
         node.set_author_id(field.test_id.as_str());
         node.set_label(field.name);
         // Said while the field is empty, like the hint that is seen

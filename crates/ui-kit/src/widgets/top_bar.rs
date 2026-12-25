@@ -10,7 +10,7 @@ use vd_viewer_model::more_items::{MoreAction, MoreItem};
 
 use super::button::render_button_as;
 use super::css::Css;
-use super::draw::paint_box;
+use super::draw::{paint_box, render_text};
 use super::layout::{BarNode, bar, split};
 use super::{
     Button, FileChip, IconButton, Look, Pager, PagerEvent, TestId, Zoom, ZoomEvent, close_popover, popover_is_open,
@@ -18,8 +18,9 @@ use super::{
     render_zoom,
 };
 use crate::icons::IconName;
-use crate::style::app::{VD_BAR_PHONE, VD_PRESENT, VD_TOPBAR_FILE};
+use crate::style::app::{VD_BAR_PHONE, VD_HOME_NAME, VD_PRESENT, VD_TOPBAR_FILE};
 use crate::style::{VD_SEP, VD_TOPBAR};
+use crate::theme::Breakpoint;
 
 /// The top bar of an open document.
 #[derive(Clone, Copy)]
@@ -84,6 +85,20 @@ pub fn render_top_bar(ui: &mut Ui, look: Look, top: &TopBar<'_>, out: &mut Vec<T
     // Left to right
     out.extend(left);
     out.extend(right);
+}
+
+/// The bar of the home screen: the name of the app. There is no document, so there are no tools.
+pub fn render_home_bar(ui: &mut Ui, look: Look) {
+    // Flat and over the full width on a phone
+    let is_phone = Breakpoint::of(ui.available_width()) == Breakpoint::Phone;
+    let css = Css::new(&[&VD_TOPBAR]).when(is_phone, &VD_BAR_PHONE);
+    let node = BarNode { test_id: "home-bar", role: Role::Banner, name: "" };
+    bar(ui, &css, look, &node, css.height(), |ui| {
+        let name = Css::new(&[&VD_HOME_NAME]);
+        // Its own space, after that of the bar
+        ui.add_space(name.inset().leftf());
+        render_text(ui, &name, look, &t("ui.app-name", &[]), &TestId::from("app-name"));
+    });
 }
 
 fn render_document(ui: &mut Ui, look: Look, top: &TopBar<'_>) -> Vec<TopBarEvent> {

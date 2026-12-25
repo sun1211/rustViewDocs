@@ -29,6 +29,7 @@ fn the_native_bundle_stores_in_the_data_folder() {
     let is_there = cfg!(windows);
     assert_eq!(platform.links.open("no-link"), refused_link(is_there));
     assert_eq!((platform.theme.theme().is_ok(), platform.power.idle_seconds().is_ok()), (is_there, is_there));
+    assert_eq!(platform.theme.is_motion_reduced().is_ok(), is_there);
 }
 
 /// The answer to a text that is no link; an OS without the service says so.

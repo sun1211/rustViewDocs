@@ -54,6 +54,7 @@ pub(crate) fn nodes(state: &State) -> Value {
             "busy": node.is_busy(),
             "toggled": node.toggled().map(|toggled| toggled == accesskit::Toggled::True),
             // How far it is scrolled, and how far it can go
+            "sideways": node.scroll_x().zip(node.scroll_x_max()).map(|(at, last)| [at, last]),
             "scroll": node.scroll_y().zip(node.scroll_y_max()).map(|(at, last)| [at, last]),
             // The fixed and the moving end of the selected text
             "textSelection": node.text_selection().map(|at| [&at.anchor, &at.focus].map(|end| letters_before(state, node, end))),
