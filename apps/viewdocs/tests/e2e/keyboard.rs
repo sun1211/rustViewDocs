@@ -293,10 +293,14 @@ const CONTROLS: [&str; 14] = [
     "TreeItem",
 ];
 
+pub fn is_control(node: &Node) -> bool {
+    CONTROLS.contains(&node.role())
+}
+
 /// Controls that a screen reader could not name.
-fn unnamed(app: &mut App) -> Result<Vec<String>> {
+pub fn unnamed(app: &mut App) -> Result<Vec<String>> {
     let nodes = app.nodes()?;
-    let controls: Vec<&Node> = nodes.iter().filter(|node| CONTROLS.contains(&node.role())).collect();
+    let controls: Vec<&Node> = nodes.iter().filter(|node| is_control(node)).collect();
     // A screen without any control would pass
     check(controls.len() > 1, format!("{} controls", controls.len()))?;
     let is_unnamed = |node: &&&Node| [node.label(), node.placeholder()].iter().all(|name| name.trim().is_empty());

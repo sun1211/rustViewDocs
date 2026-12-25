@@ -54,13 +54,18 @@ pub fn all_states() -> Result<Vec<State>> {
     states(&std::fs::read_to_string(file).map_err(|error| error.to_string())?)
 }
 
-/// Starts the app in one theme, does the steps and takes the picture, under the name that v1.0 gave it.
-pub fn draw_state(app: &mut App, fixtures: &Fixtures, state: &State, theme: &str, folder: &std::path::Path) -> Result {
+/// Starts the app in one theme and does the steps.
+pub fn start_state(app: &mut App, fixtures: &Fixtures, state: &State, theme: &str) -> Result {
     // v1.0 took the question about a large file with a small limit, not with a large file
     let limit = state.ask_above.map(|bytes| ("VIEWDOCS_E2E_LIMITS", json!({ "softFileBytes": bytes }).to_string()));
     // A new install takes the theme of the system
     app.launch(&Launch { is_dark: theme == "dark", env: limit.into_iter().collect(), ..Launch::default() })?;
-    reach(app, fixtures, state).map_err(|error| format!("{}.{theme}: {error}", state.id))?;
+    reach(app, fixtures, state).map_err(|error| format!("{}.{theme}: {error}", state.id))
+}
+
+/// Takes the picture of a state, under the name that v1.0 gave it.
+pub fn draw_state(app: &mut App, fixtures: &Fixtures, state: &State, theme: &str, folder: &std::path::Path) -> Result {
+    start_state(app, fixtures, state, theme)?;
     take(app, state, &folder.join(format!("{}.{theme}.png", state.id)))
 }
 

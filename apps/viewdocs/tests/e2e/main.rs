@@ -1,5 +1,6 @@
 //! The end-to-end tests: the real app in a real window with its real engine process. `cargo xtask e2e` runs them.
 
+mod accessibility;
 mod closed;
 mod design;
 mod dialogs;
@@ -45,6 +46,7 @@ fn main() -> ExitCode {
             tabs::suites(),
             search::suites(),
             memory::suites(),
+            accessibility::suites(),
         ])
         .flatten()
         .collect::<Vec<_>>();
