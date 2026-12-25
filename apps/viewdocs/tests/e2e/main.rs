@@ -2,6 +2,7 @@
 
 mod accessibility;
 mod closed;
+mod data_continuity;
 mod design;
 mod dialogs;
 mod harness;
@@ -55,8 +56,16 @@ fn main() -> ExitCode {
         .flatten()
         .collect::<Vec<_>>();
     // The measurements of `cargo xtask resource` and `visual`, and the pictures of a Mac, run only by their names
-    for measuring in
-        [closed::suites(), states::suites(), visual::suites(), perf::suites(), soak::suites()].into_iter().flatten()
+    for measuring in [
+        closed::suites(),
+        states::suites(),
+        visual::suites(),
+        perf::suites(),
+        soak::suites(),
+        data_continuity::suites(),
+    ]
+    .into_iter()
+    .flatten()
     {
         suites.extend(args.iter().any(|arg| arg == measuring.spec).then_some(measuring));
     }
