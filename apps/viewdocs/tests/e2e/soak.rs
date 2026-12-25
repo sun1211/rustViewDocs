@@ -21,6 +21,8 @@ const ROUND: Duration = Duration::from_secs(30);
 const SAMPLE: Duration = Duration::from_secs(60);
 /// No picture may be drawn for this long while nobody does anything.
 const STILL: Duration = Duration::from_secs(10);
+/// So often a rest is taken again when someone uses the computer.
+const RESTS: usize = 30;
 
 pub fn suites() -> Vec<Suite> {
     // Only when asked for: it takes hours
@@ -90,15 +92,26 @@ fn megabytes(process: &Process) -> f64 {
     process.memory.unwrap_or_default() as f64 / (1024.0 * 1024.0)
 }
 
-/// Rests for a part of the phase, and checks that nothing is drawn meanwhile.
+/// Rests for a part of the phase, and checks that nothing is drawn meanwhile. Someone who moves the mouse over the
+/// window or clicks on another one causes pictures, and rightly so: such a rest does not count and is taken again.
 fn rest(app: &mut App) -> Result {
-    app.settle()?;
-    // Not from the metrics: that question wakes the app, which draws two pictures for it
-    let frames = |app: &mut App| Ok::<_, String>(app.call("ui.inspect", &Value::Null)?["frame"].as_u64());
-    let before = frames(app)?;
-    check(before.is_some(), "no number of pictures")?;
-    std::thread::sleep(STILL);
-    check_eq(&frames(app)?, &before, "pictures drawn at rest")
+    for _ in 0..RESTS {
+        app.settle()?;
+        // Not from the metrics: that question wakes the app, which draws two pictures for it
+        let before = app.call("ui.inspect", &Value::Null)?;
+        std::thread::sleep(STILL);
+        let after = app.call("ui.inspect", &Value::Null)?;
+        check(before["frame"].is_u64(), "no number of pictures")?;
+        if after["frame"] == before["frame"] {
+            return Ok(());
+        }
+        // Without input nobody asked for them
+        check(
+            after["received"] != before["received"],
+            format!("{} after {}: drawn at rest", after["frame"], before["frame"]),
+        )?;
+    }
+    Err("the window was never left alone".to_owned())
 }
 
 /// Opens the next document, reads it, and closes the oldest one when more than `most` are open.

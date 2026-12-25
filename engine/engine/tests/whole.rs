@@ -160,6 +160,7 @@ fn closing_slides_or_a_workbook_gives_back_its_pictures() {
             panic!("no deck")
         };
         deck.render(&SlideRenderRequest { slide: 0, scale: 0.2, step: None }, &CancelToken::default()).unwrap();
+        // Kept while it is open, gone after it
         assert!(engine.picture_bytes() > 0);
         drop(deck);
         assert_eq!(engine.picture_bytes(), 0, "slides");
