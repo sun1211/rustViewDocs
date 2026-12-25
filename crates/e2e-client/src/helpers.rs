@@ -198,6 +198,11 @@ impl App {
         self.input("ui.resize", &json!({ "width": width, "height": height }))
     }
 
+    /// The window goes to the task bar, or comes back.
+    pub fn minimize(&mut self, is_minimized: bool) -> Result {
+        self.input("ui.minimize", &json!({ "minimized": is_minimized }))
+    }
+
     /// Pixels per point of the screen.
     pub fn set_scale(&mut self, scale: f64) -> Result {
         self.input("ui.setScale", &json!({ "scale": scale }))

@@ -10,6 +10,7 @@ mod layout;
 mod memory;
 mod pages;
 mod pdf;
+mod performance;
 mod search;
 mod sharpness;
 mod sheet;
@@ -41,6 +42,7 @@ fn main() -> ExitCode {
             layout::suites(),
             keyboard::suites(),
             sharpness::suites(),
+            performance::suites(),
             tabs::suites(),
             search::suites(),
             memory::suites(),

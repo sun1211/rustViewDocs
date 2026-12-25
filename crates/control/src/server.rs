@@ -97,6 +97,7 @@ impl Server {
             "ui.pictures" => Ok(self.pictures()),
             "ui.resize" => self.resize(number(params, "width")?, number(params, "height")?),
             "ui.setScale" => self.set_scale(number(params, "scale")?),
+            "ui.minimize" => self.minimize(params["minimized"] == json!(true)),
             // The app as a whole
             "app.metrics" => self.metrics(),
             "app.quit" => {
@@ -334,6 +335,13 @@ impl Server {
         let size = self.shared.lock().size;
         waited.map_err(|error| format!("{error}: the window is {} by {}", size[0], size[1]))?;
         self.frame()
+    }
+
+    /// To the task bar, as its button does, or back. No frame is waited for: a minimised window may draw none.
+    fn minimize(&self, is_minimized: bool) -> Reply {
+        self.ctx.send_viewport_cmd(ViewportCommand::Minimized(is_minimized));
+        self.ctx.request_repaint();
+        Ok(Value::Null)
     }
 
     /// Pixels per point, whatever the screen has; the content keeps its size in points.

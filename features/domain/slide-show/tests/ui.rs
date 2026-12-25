@@ -2,8 +2,9 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::sync::Arc;
+use std::time::Duration;
 
-use eframe::egui::{Color32, CursorIcon, Event, Key, Rect, Shape, TextureId, Ui, pos2, vec2};
+use eframe::egui::{Color32, CursorIcon, Event, Key, Rect, Shape, TextureId, Ui, ViewportId, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable, by};
 use vd_contracts::{DocId, EngineCapabilities, KindCapabilities, MediaItem, MediaKind, OpenDocuments, RectPt};
@@ -284,6 +285,55 @@ fn a_show_at_rest_asks_for_nothing() {
     // Hidden and still, there is no next frame
     let root = h.output().viewport_output[&eframe::egui::ViewportId::ROOT].repaint_delay;
     assert!(root > std::time::Duration::from_secs(60), "{root:?}");
+}
+
+/// How long the window may rest after the last frame.
+fn rest(h: &Window) -> Duration {
+    h.output().viewport_output[&ViewportId::ROOT].repaint_delay
+}
+
+/// Moves the pointer so often before the next frame, and counts the frames until none is due at once.
+fn frames_of_moves(h: &mut Window, moves: u16) -> u32 {
+    let to = |step| Event::PointerMoved(pos2(300.0 + f32::from(step), 300.0));
+    h.input_mut().events.extend((0..moves).map(to));
+    let mut frames = 0;
+    // Something that never rests would go on for ever
+    while frames < 100 {
+        h.step();
+        frames += 1;
+        // The next frame is not due soon: this was the last one
+        if rest(h) > Duration::from_millis(100) {
+            break;
+        }
+    }
+    frames
+}
+
+// Ported: $SRC packages/ui-dom/test/render-counts.test.tsx "[F-UI-18] pointer moves over a slide show whose controls are
+// showing do not re-render it, and the first move after it went idle does". `egui` draws a frame for any input and two
+// more to be sure, so what is counted is the frames after those (README L9)
+/// The frames that `egui` draws after any input.
+const AFTER_INPUT: u32 = 3;
+
+#[test]
+fn f_ui_18_a_moving_pointer_draws_nothing_of_its_own() {
+    let mut h = showing(0);
+    h.run_steps(10);
+    h.state_mut().asked.clear();
+    // The controls are there: many moves cost what one costs, and the next frame is only due when the controls hide
+    let shown = bar_colour(&h);
+    assert_eq!((frames_of_moves(&mut h, 1), frames_of_moves(&mut h, 30)), (AFTER_INPUT, AFTER_INPUT));
+    assert!(rest(&h) > Duration::from_secs(1), "{:?}", rest(&h));
+    // After the rest they are hidden, and nothing is due any more
+    h.run_steps(150);
+    assert_eq!(bar_colour(&h).a(), 0);
+    assert!(rest(&h) > Duration::from_secs(60), "{:?}", rest(&h));
+    // The first move wakes them: that takes the frames of the fade, and the one after it takes none again
+    let woken = frames_of_moves(&mut h, 1);
+    assert!((AFTER_INPUT + 1..20).contains(&woken), "{woken} frames");
+    assert_eq!((bar_colour(&h), frames_of_moves(&mut h, 10)), (shown, AFTER_INPUT));
+    // And none of it was a command
+    assert_eq!(h.state().asked, Vec::<String>::new());
 }
 
 // Ported: $SRC packages/ui-dom/test/slide-media.test.tsx "[F-UI-20] when the slide changes, the players drop their load first
