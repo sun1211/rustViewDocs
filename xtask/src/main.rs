@@ -405,19 +405,34 @@ fn run_visual() -> Result<(), String> {
     if options.strict && !over.is_empty() { Err(format!("over the limit: {}", over.join(", "))) } else { Ok(()) }
 }
 
-/// The installer for this system, in `target/dist/`. It is not signed: the owner has the keys.
+/// The installer for this system, in `target/dist/`. It is not signed: the owner has the keys. With `--dir`, as in v1.0,
+/// only the folder that it would install.
 fn run_dist() -> Result<(), String> {
     if !cfg!(windows) {
         return Err("only the Windows installer is made so far".to_owned());
     }
+    let is_folder = match std::env::args().skip(2).collect::<Vec<_>>().join(" ").as_str() {
+        "" => false,
+        "--dir" => true,
+        _ => return Err("usage: cargo xtask dist [--dir]".to_owned()),
+    };
     // The app to ship has none of the test features
-    let program = built(&[])?;
+    let home = std::env::var("USERPROFILE").map_err(|_| "no home folder")?;
+    let program = built(&["--config", &dist::build_flags(&home, &root())])?;
+    if dist::names_home(&std::fs::read(&program).map_err(|error| error.to_string())?, &home) {
+        return Err("the program names the home folder of this computer".to_owned());
+    }
     let out = new_folder("dist")?;
     // The licences of all that is in it
     let platform = ["metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-msvc"];
     let metadata = serde_json::from_str(&cargo_output(&platform)?).map_err(|error| error.to_string())?;
     let licences = out.join("THIRD-PARTY-LICENSES.txt");
     write(&licences, &dist::licences(&metadata, licence_files)?)?;
+    if is_folder {
+        std::fs::copy(&program, out.join("viewdocs.exe")).map_err(|error| error.to_string())?;
+        println!("dist: {}", out.display());
+        return Ok(());
+    }
     // The settings, then the packer
     let folder = program.parent().unwrap_or(&program);
     let config = dist::config(&root(), folder, &out, &licences, env!("CARGO_PKG_VERSION"));
@@ -433,16 +448,17 @@ fn write(file: &Path, text: &str) -> Result<(), String> {
 
 /// The texts of the licence files in the folder of a package.
 fn licence_files(folder: &Path) -> Vec<String> {
-    let names = ["license", "licence", "copying", "notice"];
-    let mut files: Vec<PathBuf> = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    let is_licence = |file: &PathBuf| {
+        let name = file.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+        ["license", "licence", "copying", "notice"].iter().any(|start| name.starts_with(start))
+    };
+    let list = |folder: &Path| std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path());
+    // Fonts have their licences beside them, under the names of the fonts
+    let fonts = list(&folder.join("fonts")).filter(|file| file.extension().is_some_and(|end| end == "txt"));
+    let mut files: Vec<PathBuf> = list(folder).filter(is_licence).chain(fonts).collect();
     // The order of a folder is that of the system
     files.sort();
-    let is_licence = |file: &&PathBuf| {
-        let name = file.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-        names.iter().any(|start| name.starts_with(start))
-    };
-    // One that is no text is left out
-    files.iter().filter(is_licence).filter_map(|file| std::fs::read_to_string(file).ok()).collect()
+    files.iter().filter_map(|file| std::fs::read_to_string(file).ok()).collect()
 }
 
 /// Removes build output (`target/`), which fills the small project disk.

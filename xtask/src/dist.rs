@@ -70,6 +70,8 @@ pub fn config(root: &Path, binaries: &Path, out: &Path, licences: &Path, version
     let icon = root.join("assets/icons/app.ico");
     json!({
         // Names as in v1.0, so that Windows takes it for the same app
+        // Without a name the packer looks for a package beside this file, and fails
+        "name": "viewdocs",
         "productName": "ViewDocs",
         "version": version,
         "identifier": APP_ID,
@@ -87,6 +89,29 @@ pub fn config(root: &Path, binaries: &Path, out: &Path, licences: &Path, version
         "fileAssociations": associations(),
         "nsis": { "installMode": "currentUser", "installerIcon": icon, "preinstallSection": removal_of_v1() },
     })
+}
+
+/// What cargo needs so that no path of this computer gets into the program: messages about faults name source files, and
+/// those lie in the home folder of whoever builds.
+#[must_use]
+pub fn build_flags(home: &str, root: &Path) -> String {
+    let remap = |from: &str, to: &str| format!("'--remap-path-prefix={from}={to}'");
+    let flags = [
+        remap(home, "home"),
+        // The last one that fits counts, and the project may lie in the home folder
+        remap(&root.to_string_lossy(), "viewdocs"),
+        // The name of the file with the debug symbols, without its folder
+        "'-Clink-arg=/PDBALTPATH:%_PDB%'".to_owned(),
+    ];
+    format!("build.rustflags=[{}]", flags.join(", "))
+}
+
+/// Whether the program names the home folder, written with either kind of slash.
+#[must_use]
+pub fn names_home(program: &[u8], home: &str) -> bool {
+    let forms = [home.replace('/', "\\"), home.replace('\\', "/")];
+    // Nothing is found where there is no home folder
+    forms.iter().any(|form| !form.is_empty() && program.windows(form.len()).any(|part| part == form.as_bytes()))
 }
 
 /// The packages of the shipped program that others wrote: everything `viewdocs` needs to run, by `cargo metadata`.
@@ -181,6 +206,20 @@ mod tests {
         // v1.0 goes first, and its settings stay
         let first = text(&config["nsis"]["preinstallSection"]);
         assert!(first.contains(V1_KEY) && first.contains("ExecWait") && !first.contains("delete-app-data"));
+    }
+
+    #[test]
+    fn a_program_that_names_the_home_folder_is_found() {
+        let home = r"C:\Users\Someone";
+        // Both slashes, anywhere in it
+        assert!(names_home(br"xx C:\Users\Someone\.cargo\x.rs", home));
+        assert!(names_home(b"xx C:/Users/Someone/.cargo", home));
+        assert!(!names_home(br"home\.cargo\x.rs", home));
+        // Without a home folder there is nothing to look for
+        assert!(!names_home(b"xx", ""));
+        // The project comes last, so it wins when it lies in the home folder
+        let flags = build_flags(home, Path::new(r"C:\Users\Someone\viewdocs"));
+        assert!(flags.find("=home'") < flags.find("=viewdocs'"), "{flags}");
     }
 
     #[test]
