@@ -509,6 +509,14 @@ fn f_ui_10_the_thin_parts_render() {
     assert_eq!(selected, [Some(false), Some(true)]);
 }
 
+// `.vd-notes` has a line on top of its heading of 32 px. Drawn inside it, the slide above was 2 px wider than in v1.0
+#[test]
+fn the_line_of_the_notes_is_above_their_heading() {
+    let h = still(|ui: &mut Ui| nothing(render_notes(ui, LIGHT, &NotesPanel { open: false, text: "x" })));
+    let (strip, heading) = (get(&h, "notes-panel").rect(), get(&h, "notes-toggle").rect());
+    assert_eq!((strip.height(), heading.height(), heading.top() - strip.top()), (33.0, 32.0, 1.0));
+}
+
 #[test]
 fn the_banner_and_the_notes_answer_to_their_buttons() {
     // A file that has changed on disk

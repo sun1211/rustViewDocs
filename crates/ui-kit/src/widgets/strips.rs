@@ -87,6 +87,8 @@ pub fn render_notes(ui: &mut Ui, look: Look, notes: &NotesPanel<'_>) -> bool {
     let css = Css::new(&[&VD_NOTES]);
     let width = ui.available_width();
     let shown = panel(ui, &css, look, width, |ui| {
+        // The line on top is not a part of the heading
+        ui.add_space(css.edges()[0].map_or(0.0, |line| line.width));
         let toggled = render_notes_head(ui, look, notes.open);
         // Closed, only the heading is left
         if notes.open {
