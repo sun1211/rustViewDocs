@@ -13,7 +13,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use vd_contracts::{Bitmap, CancelToken, PaperTheme};
 use vd_engine_base::image::{JpegScale, Owner, PictureCache, Scope, decode_image, reduction_for, reduction_of};
-use vd_engine_base::raster::canvas::{Canvas, MAX_CANVAS_PIXELS, Placement, Rgba, parse_color};
+use vd_engine_base::raster::canvas::{Canvas, ClipBox, MAX_CANVAS_PIXELS, Paint, Placement, Rgba, parse_color};
+use vd_engine_base::raster::path::Polyline;
 use vd_engine_base::scene::{BoxPt, FontSpec, ImageCache, RenderError, RenderOptions, Scene, rasterise_scene};
 
 fn render(value: &Value, options: &RenderOptions) -> Bitmap {
@@ -507,5 +508,29 @@ fn picture_reduced_copies_do_not_stand_in_for_each_other() {
         kept.draw_image(&picture, to, Some(&cache.copies(&owner, "64x64".to_owned())));
         fresh.draw_image(&picture, to, None);
         assert_eq!(kept.rgba, fresh.rgba, "{w}x{h}");
+    }
+}
+
+#[test]
+fn raster_a_plain_fill_gives_the_bytes_of_the_general_one() {
+    // One colour, colours that change with each pixel, translucent ones, and values no byte can hold
+    let one = |_: f64, _: f64| Rgba { r: 12.5, g: 99.4, b: 200.6, a: 1.0 };
+    let changing = |x: f64, y: f64| Rgba { r: x * 7.0, g: y * 9.0, b: 255.0 - x, a: 1.0 };
+    let every_third =
+        |x: f64, _: f64| Rgba { r: 200.0, g: 10.0, b: 30.0, a: if x as u32 % 3 == 0 { 0.4 } else { 1.0 } };
+    let odd = |x: f64, _: f64| Rgba { r: if x < 9.0 { f64::NAN } else { 300.0 }, g: -20.0, b: 1.0, a: 1.0 };
+    let paints: [&Paint; 4] = [&one, &changing, &every_third, &odd];
+    let triangle = [Polyline { pts: vec![1.0, 1.0, 18.3, 4.2, 6.7, 19.0], closed: true }];
+    for (index, paint) in paints.iter().enumerate() {
+        // A clip as large as the canvas changes nothing but the way there
+        let [plain, general] = [None, Some(ClipBox { x0: 0.0, y0: 0.0, x1: 20.0, y1: 20.0 })].map(|clip_box| {
+            let mut canvas = Canvas::new(20, 20, Some(Rgba { r: 255.0, g: 255.0, b: 255.0, a: 1.0 }));
+            canvas.clip_box = clip_box;
+            // Whole pixels inside, parts of a pixel at the edges
+            canvas.fill_rect(2.5, 3.0, 15.0, 12.25, *paint);
+            canvas.fill_polylines(&triangle, *paint, false);
+            canvas.rgba
+        });
+        assert_eq!(plain, general, "paint {index}");
     }
 }
