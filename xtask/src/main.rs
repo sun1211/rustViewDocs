@@ -268,29 +268,58 @@ fn engine_phases(runs: usize) -> Result<Vec<perf::Phase>, String> {
         .args(["run", "--release", "--quiet", "-p", "vd-dev", "--", "bench", perf::DOCUMENTS, &runs.to_string()])
         .output()
         .map_err(|error| error.to_string())?;
+    // Half a list would look like a quick engine
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).into_owned());
     }
-    // What v1.0 needed for the same documents
+    beside(&String::from_utf8_lossy(&output.stdout), perf::ENGINE)
+}
+
+/// Each number printed beside what v1.0 needed for the same documents.
+fn beside(printed: &str, group: &str) -> Result<Vec<perf::Phase>, String> {
     let baseline = std::fs::read_to_string(root().join(perf::BASELINE)).map_err(|error| error.to_string())?;
     let baseline = serde_json::from_str(&baseline).map_err(|error| error.to_string())?;
-    let phases = perf::compare(&String::from_utf8_lossy(&output.stdout), &baseline)?;
+    // The group says which of its measurements
+    let phases = perf::compare(printed, &baseline, group)?;
+    // All of them, then how many are the news
     phases.iter().for_each(|phase| println!("{}", phase.line()));
     let slower = phases.iter().filter(|phase| phase.is_slower()).count();
     println!("perf: {} phases, {slower} slower than v1.0", phases.len());
     Ok(phases)
 }
 
-/// The engine phases beside v1.0: `--engine [--repeat n]`.
+/// The times of the whole app, taken in its window.
+fn app_times(runs: usize) -> Result<Vec<perf::Phase>, String> {
+    let file = new_folder("perf")?.join("app.txt");
+    let env = [("VIEWDOCS_PERF_OUT", &*file.to_string_lossy())];
+    // Each run starts the app anew
+    measure("perf", &file.with_file_name("work"), &env, runs)?;
+    let printed = std::fs::read_to_string(&file).map_err(|error| error.to_string())?;
+    beside(&perf::medians(&printed)?, perf::APP)
+}
+
+/// The times beside v1.0: `[--engine | --app] [--repeat n]`; without a choice both.
 fn run_perf() -> Result<(), String> {
+    const USAGE: &str = "usage: cargo xtask perf [--engine | --app] [--repeat n]";
     let args: Vec<String> = std::env::args().skip(2).collect();
-    let runs = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        // As often as v1.0 did it
-        ["--engine"] => Some(5),
-        ["--engine", "--repeat", runs] => runs.parse().ok().filter(|runs| *runs > 0),
+    let mut args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let only = args.first().copied().filter(|first| ["--engine", "--app"].contains(first));
+    args.drain(..usize::from(only.is_some()));
+    // As often as v1.0 did it
+    let runs = match args[..] {
+        [] => Some(5),
+        ["--repeat", runs] => runs.parse().ok().filter(|runs| *runs > 0),
         _ => None,
     };
-    let phases = engine_phases(runs.ok_or("usage: cargo xtask perf --engine [--repeat n]")?)?;
+    let runs = runs.ok_or(USAGE)?;
+    let mut phases = Vec::new();
+    // One after the other: they would slow each other down
+    if only != Some("--app") {
+        phases.extend(engine_phases(runs)?);
+    }
+    if only != Some("--engine") {
+        phases.extend(app_times(runs)?);
+    }
     // This command is a gate: one slower phase is a failure
     let over = bench::over(&phases, &[]);
     if over.is_empty() { Ok(()) } else { Err(format!("slower than v1.0: {}", over.join("; "))) }

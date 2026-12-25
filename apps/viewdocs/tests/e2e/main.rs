@@ -11,6 +11,7 @@ mod layout;
 mod memory;
 mod pages;
 mod pdf;
+mod perf;
 mod search;
 mod sharpness;
 mod sheet;
@@ -51,7 +52,7 @@ fn main() -> ExitCode {
         .flatten()
         .collect::<Vec<_>>();
     // The measurements of `cargo xtask resource` and `visual`, and the pictures of a Mac, run only by their names
-    for measuring in [closed::suites(), states::suites(), visual::suites()].into_iter().flatten() {
+    for measuring in [closed::suites(), states::suites(), visual::suites(), perf::suites()].into_iter().flatten() {
         suites.extend(args.iter().any(|arg| arg == measuring.spec).then_some(measuring));
     }
     let program = Path::new(env!("CARGO_BIN_EXE_viewdocs"));
