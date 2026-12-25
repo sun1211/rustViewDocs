@@ -97,7 +97,8 @@ fn harness(session: &mut Session<'_>) -> vd_e2e_client::Result {
             flow: "1) Press Tab. 2) Press Ctrl/Cmd+Shift+F. 3) Press A. 4) Type `Hallo ß`.",
             purpose: "Keys and text take the way of a real keyboard through the app.",
             expected: "An element has the focus after Tab. The app got the F key with the command and shift keys, \
-                       the letter of the A key, and the text as one piece.",
+                       the letter of the A key, and each letter of the text; `H` with Shift, and `ß` without a \
+                       key.",
         },
         |app, _| {
             // The focus shows that a widget has used the key
@@ -113,9 +114,14 @@ fn harness(session: &mut Session<'_>) -> vd_e2e_client::Result {
             // A key with a letter writes it as well
             app.press("a")?;
             check_received(app, &["Text(\"a\")"])?;
-            // Text is no key press: it comes whole, also with letters no key has
+            // A typed letter is a key press that writes; a letter no key has is only written
             app.type_text("Hallo ß")?;
-            check_received(app, &["Text(\"Hallo ß\")"])?;
+            check_received(app, &["Key { key: H", "pressed: true", "shift: true"])?;
+            check_received(app, &["Key { key: Space", "pressed: true"])?;
+            check_received(app, &["Text(\"H\")"])?;
+            check_received(app, &["Text(\"ß\")"])?;
+            // All of it is in the field, in order
+            check_eq(&app.by_id("palette-input")?.value(), &"aHallo ß", "the field")?;
             // The next case starts at the home screen
             app.press("Escape")?;
             app.wait_gone("palette")
