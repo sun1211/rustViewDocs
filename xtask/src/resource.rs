@@ -192,14 +192,19 @@ impl Measured {
         (self.median() - self.budget.hard).abs() <= self.budget.hard * NEAR
     }
 
+    /// The lowest and the highest of all runs.
+    #[must_use]
+    pub fn range(&self) -> (f64, f64) {
+        let start = (f64::INFINITY, f64::NEG_INFINITY);
+        self.values.iter().fold(start, |(min, max), value| (min.min(*value), max.max(*value)))
+    }
+
     /// One line of the output.
     #[must_use]
     pub fn line(&self) -> String {
         let Budget { name, unit, hard } = self.budget;
-        let (min, max) = self.values.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), value| {
-            // Of all runs
-            (min.min(*value), max.max(*value))
-        });
+        let (min, max) = self.range();
+        // The word at the end is what the eye looks for
         let (median, runs, state) = (self.median(), self.values.len(), if self.is_over() { "OVER" } else { "ok" });
         format!("{name}: {median:.3} {unit} (min {min:.3}, max {max:.3}, {runs} runs); hard {hard} {unit}: {state}")
     }
@@ -223,13 +228,20 @@ pub struct Options {
     pub idle: Duration,
     /// Over a hard limit is a failure. Without it, only on macOS: elsewhere the numbers are recorded.
     pub strict: bool,
+    /// More runs near a limit. Without them it is quicker and proves less.
+    pub may_repeat: bool,
 }
 
 impl Options {
     pub fn parse(args: &[String]) -> Result<Self, String> {
         // The defaults of ARCHITECTURE §16.3
-        let mut options =
-            Self { scenarios: Vec::new(), runs: 3, idle: Duration::from_secs(30), strict: cfg!(target_os = "macos") };
+        let mut options = Self {
+            scenarios: Vec::new(),
+            runs: 3,
+            idle: Duration::from_secs(30),
+            strict: cfg!(target_os = "macos"),
+            may_repeat: true,
+        };
         let mut args = args.iter();
         // Names and flags in any order
         while let Some(arg) = args.next() {
@@ -326,7 +338,7 @@ impl Bench<'_> {
             }
             run += 1;
             // Once: too near to tell with so few
-            if run == runs && all.iter().any(Measured::is_near) {
+            if run == runs && self.options.may_repeat && all.iter().any(Measured::is_near) {
                 wanted += MORE_RUNS;
             }
         }

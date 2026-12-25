@@ -1,11 +1,12 @@
 //! Developer CLI: what the engine reads and draws, without the app. It is never shipped.
 //!
 //!     vd-dev info <file> | text <file> | png <file> <index> <out.png> [scale] | sheet <file> [sheet] [rows]
-//!            | find <file> <query>
+//!            | find <file> <query> | bench <folder> [runs] | digest <folder>
 //!
 //! A password is read from `VIEWDOCS_PASSWORD`.
 // Ported: $SRC tools/viewdocs-dev/{cli,png}.mjs
 
+mod bench;
 mod document;
 mod output;
 
@@ -52,6 +53,12 @@ fn main() -> ExitCode {
 fn run(args: &[String]) -> Outcome {
     let arg = |index: usize| args.get(index).map(String::as_str).filter(|text| !text.is_empty());
     let (Some(command), Some(file)) = (arg(0), arg(1)) else { return Ok(End::Misused(USAGE.into())) };
+    // These two take a folder of documents
+    match command {
+        "bench" => return bench::bench(Path::new(file), number(arg(2), bench::RUNS, "runs")?).map(End::Done),
+        "digest" => return bench::digest(Path::new(file)).map(End::Done),
+        _ => {}
+    }
     // The file is opened first, so a damaged one is reported whatever the command is
     let document = document::open(Path::new(file), std::env::var("VIEWDOCS_PASSWORD").ok().as_deref())?;
     // The rest of the arguments depends on it

@@ -4,7 +4,8 @@ use std::path::Path;
 
 use vd_contracts::{
     Bitmap, CancelToken, CivilDateTime, DocumentEngine, EngineDocument, EngineError, EngineOpenRequest, FindHit,
-    FindOptions, HandleBase, PageRenderRequest, PagedHandle, Secret, SheetHandle, SlideRenderRequest, SlidesHandle,
+    FindOptions, HandleBase, LinkRegion, PageRenderRequest, PagedHandle, Secret, SheetHandle, SizePt,
+    SlideRenderRequest, SlidesHandle, TextRun,
 };
 use vd_engine::RustEngine;
 use vd_formats::{LimitsProfile, format_for_extension, limits_for};
@@ -22,6 +23,8 @@ pub enum Document {
 pub trait Paged: HandleBase {
     fn page_count(&self) -> u32;
     fn text(&self) -> String;
+    fn page_size(&self, index: u32) -> Result<SizePt, EngineError>;
+    fn content(&self, index: u32) -> (Vec<TextRun>, Vec<LinkRegion>);
     fn render(&self, request: &PageRenderRequest) -> Result<Bitmap, EngineError>;
     fn find(&self, query: &str) -> Result<Vec<FindHit>, EngineError>;
 }
@@ -54,6 +57,14 @@ impl<H: PagedHandle + ?Sized> Paged for Pages<H> {
 
     fn text(&self) -> String {
         self.0.text(None)
+    }
+
+    fn page_size(&self, index: u32) -> Result<SizePt, EngineError> {
+        self.0.page_size(index)
+    }
+
+    fn content(&self, index: u32) -> (Vec<TextRun>, Vec<LinkRegion>) {
+        (self.0.text_runs(index), self.0.links(index))
     }
 
     fn render(&self, request: &PageRenderRequest) -> Result<Bitmap, EngineError> {
@@ -107,6 +118,36 @@ impl Document {
         }
     }
 
+    /// Pages or slides; a sheet has none.
+    pub fn count(&self) -> u32 {
+        match self {
+            // Counting lays out a Word document
+            Self::Paged(handle) => handle.page_count(),
+            Self::Slides(handle) => handle.slide_count(),
+            Self::Sheet(_) => 0,
+        }
+    }
+
+    /// Width and height in points; all slides of a file share one size.
+    pub fn size(&self, index: u32) -> Result<SizePt, EngineError> {
+        match self {
+            Self::Paged(handle) => handle.page_size(index),
+            // No slide has a size of its own
+            Self::Slides(handle) => Ok(handle.slide_size()),
+            Self::Sheet(_) => Ok(SizePt { w: 0.0, h: 0.0 }),
+        }
+    }
+
+    /// The text of one page with its places, and its links.
+    pub fn content(&self, index: u32) -> (Vec<TextRun>, Vec<LinkRegion>) {
+        match self {
+            Self::Paged(handle) => handle.content(index),
+            // The same two questions, asked of another handle
+            Self::Slides(handle) => (handle.text_runs(index), handle.links(index)),
+            Self::Sheet(_) => (Vec::new(), Vec::new()),
+        }
+    }
+
     pub fn find(&self, query: &str) -> Result<Vec<FindHit>, EngineError> {
         let (options, cancel) = (FindOptions::default(), CancelToken::default());
         // Any case, parts of words too
@@ -118,8 +159,22 @@ impl Document {
     }
 }
 
+/// An engine that knows the bundled fonts, as each start of the app makes one.
+pub fn engine() -> Result<RustEngine, EngineError> {
+    let engine = RustEngine::new();
+    let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    // Without the fonts of the system, so that every machine draws the same
+    engine.register_fonts(&PackFontProvider::new(pack, Vec::new()).bundled_fonts()?)?;
+    Ok(engine)
+}
+
 /// Opens `path` with the bundled fonts and the limits of the desktop app.
 pub fn open(path: &Path, password: Option<&str>) -> Result<Document, EngineError> {
+    open_with(&engine()?, path, password)
+}
+
+/// The same with an engine that is there already.
+pub fn open_with(engine: &RustEngine, path: &Path, password: Option<&str>) -> Result<Document, EngineError> {
     let (limits, cancel) = (limits_for(LimitsProfile::Desktop), CancelToken::default());
     let file = StdFileSource.describe(path)?;
     // The app asks before it opens a large file; here nobody says yes
@@ -127,9 +182,6 @@ pub fn open(path: &Path, password: Option<&str>) -> Result<Document, EngineError
         return Err(EngineError::Cancelled);
     }
     let bytes = StdFileSource.read(&file, limits.max_file_bytes, &cancel)?.into();
-    let engine = RustEngine::new();
-    let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
-    engine.register_fonts(&PackFontProvider::new(pack, Vec::new()).bundled_fonts()?)?;
     // Only a recalculation asks for the day, and this tool has none
     let today = CivilDateTime { year: 2026, month: 1, day: 1, hour: 0, minute: 0, second: 0 };
     let password = password.map(Secret::new);

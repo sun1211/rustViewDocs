@@ -3,10 +3,12 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use xtask::{assets, comments, design, e2e, files, fuzz, i18n, layers, oracle, resource, trace, ui_rule, visual};
+use xtask::{
+    assets, bench, comments, design, e2e, files, fuzz, i18n, layers, oracle, perf, resource, trace, ui_rule, visual,
+};
 
 const USAGE: &str = "usage: cargo xtask ci | layers | comments | ui-rule | i18n | assets | trace | e2e | oracle | \
-                     fuzz | design | resource | visual | clean";
+                     fuzz | design | bench | perf | resource | visual | clean";
 
 /// The workspace root: the parent of this crate's folder.
 fn root() -> PathBuf {
@@ -213,6 +215,21 @@ fn built(features: &[&str]) -> Result<PathBuf, String> {
 /// Start, memory, CPU and size next to their budgets: `[scenario…] [--runs n] [--idle seconds] [--strict]`.
 fn run_resource() -> Result<(), String> {
     let options = resource::Options::parse(&std::env::args().skip(2).collect::<Vec<_>>())?;
+    // Each number is printed as soon as it is there
+    let (all, failed) = measure_resources(&options)?;
+    // Textures that stay are a fault on every system
+    if let Some(error) = failed {
+        return Err(error);
+    }
+    let over = resource::over(&all);
+    if options.strict && !over.is_empty() {
+        return Err(format!("over the hard limit: {}", over.join("; ")));
+    }
+    Ok(())
+}
+
+/// Runs the scenarios and prints each number. The second part is what went wrong in `closed`, after its numbers.
+fn measure_resources(options: &resource::Options) -> Result<(Vec<resource::Measured>, Option<String>), String> {
     let folder = new_folder("resource")?;
     let mut all = Vec::new();
     let mut failed = None;
@@ -232,8 +249,7 @@ fn run_resource() -> Result<(), String> {
             name => {
                 let program = built(&["--features", "e2e"])?;
                 let document = root().join(resource::DOCUMENT);
-                let bench =
-                    resource::Bench { program: &program, work: &folder, document: &document, options: &options };
+                let bench = resource::Bench { program: &program, work: &folder, document: &document, options };
                 bench.measure(name)?
             }
         };
@@ -241,15 +257,76 @@ fn run_resource() -> Result<(), String> {
         measured.iter().for_each(|measured| println!("{}", measured.line()));
         all.extend(measured);
     }
-    // Textures that stay are a fault on every system
+    Ok((all, failed))
+}
+
+/// The time of each engine phase, printed beside v1.0.
+fn engine_phases(runs: usize) -> Result<Vec<perf::Phase>, String> {
+    // Optimised, as the app is shipped
+    let output = Command::new(env!("CARGO"))
+        .current_dir(root())
+        .args(["run", "--release", "--quiet", "-p", "vd-dev", "--", "bench", perf::DOCUMENTS, &runs.to_string()])
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+    }
+    // What v1.0 needed for the same documents
+    let baseline = std::fs::read_to_string(root().join(perf::BASELINE)).map_err(|error| error.to_string())?;
+    let baseline = serde_json::from_str(&baseline).map_err(|error| error.to_string())?;
+    let phases = perf::compare(&String::from_utf8_lossy(&output.stdout), &baseline)?;
+    phases.iter().for_each(|phase| println!("{}", phase.line()));
+    let slower = phases.iter().filter(|phase| phase.is_slower()).count();
+    println!("perf: {} phases, {slower} slower than v1.0", phases.len());
+    Ok(phases)
+}
+
+/// The engine phases beside v1.0: `--engine [--repeat n]`.
+fn run_perf() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let runs = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        // As often as v1.0 did it
+        ["--engine"] => Some(5),
+        ["--engine", "--repeat", runs] => runs.parse().ok().filter(|runs| *runs > 0),
+        _ => None,
+    };
+    let phases = engine_phases(runs.ok_or("usage: cargo xtask perf --engine [--repeat n]")?)?;
+    // This command is a gate: one slower phase is a failure
+    let over = bench::over(&phases, &[]);
+    if over.is_empty() { Ok(()) } else { Err(format!("slower than v1.0: {}", over.join("; "))) }
+}
+
+/// Engine speed and what the app uses, in one report: `[--quick] [--strict]`.
+fn run_bench() -> Result<(), String> {
+    let options = bench::Options::parse(&std::env::args().skip(2).collect::<Vec<_>>())?;
+    // One after the other: they would slow each other down
+    let phases = engine_phases(options.engine_runs)?;
+    let (measured, failed) = measure_resources(&options.resources)?;
+    // What the numbers belong to
+    let machine = format!(
+        "{} {}, {} threads, commit `{}`.",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        std::thread::available_parallelism().map_or(0, usize::from),
+        commit()
+    );
+    let file = root().join("target").join("bench").join("report.md");
+    std::fs::create_dir_all(root().join("target/bench")).map_err(|error| error.to_string())?;
+    std::fs::write(&file, bench::report(&machine, &phases, &measured)).map_err(|error| error.to_string())?;
+    // The report is there even when a run has failed
+    let over = bench::over(&phases, &measured);
+    println!("bench: {} numbers, {} over a limit: {}", phases.len() + measured.len(), over.len(), file.display());
     if let Some(error) = failed {
         return Err(error);
     }
-    let over = resource::over(&all);
-    if options.strict && !over.is_empty() {
-        return Err(format!("over the hard limit: {}", over.join("; ")));
-    }
-    Ok(())
+    let is_failure = options.resources.strict && !over.is_empty();
+    if is_failure { Err(format!("over a limit: {}", over.join("; "))) } else { Ok(()) }
+}
+
+/// The commit that is checked out; a copy without git has none.
+fn commit() -> String {
+    let output = Command::new("git").current_dir(root()).args(["rev-parse", "--short", "HEAD"]).output();
+    output.map_or_else(|_| "unknown".to_owned(), |output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 /// The states of `fixtures/visual` next to v1.0: `[--state id] [--strict]`.
@@ -315,6 +392,8 @@ fn main() -> ExitCode {
         "design" => run_design(),
         "e2e" => run_e2e(),
         "oracle" => run_oracle(),
+        "bench" => run_bench(),
+        "perf" => run_perf(),
         "fuzz" => run_fuzz(),
         "resource" => run_resource(),
         "visual" => run_visual(),
