@@ -85,11 +85,11 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P8-01 | `$SRC` screenshots of every state (light, dark) | mac | S | P0-06 | A17.1 | GAP BLOCKED: needs a Mac, none is connected; its baselines come from P5-09, which is not done |
 | P8-02 | Visual parity: `08-visual` + every state | mac | M | P8-01, P7-05, P7-06, P7-07 | A14 A17.1 | GAP 38 states of the chrome are over 3 % beside v1.0: the owner approves them or says what to change |
 | P8-03 | macOS integration: app menu, Finder open, document types, signing-ready bundle | mac | M | P7-07, P4-07 | A7.4 A13 | TODO |
-| P8-04 | VoiceOver and keyboard-only pass | mac | M | P8-02 | A14 | TODO |
+| P8-04 | VoiceOver and keyboard-only pass | mac | M | P8-02 | A14 | GAP names and keyboard pass; VoiceOver has to be tried by a person on a Mac |
 | P8-05 | Owner visual sign-off | owner | S | P8-03, P8-04 | — | TODO |
 | P9-01 | Windows platform backends | win | L | P3-08, P4-08 | A7.4 A10 R:platform | CLOSED 65a8d54 |
 | P9-02 | Linux platform backends | linux | L | P3-08, P4-08 | A7.4 A10 R:platform | TODO |
-| P9-03 | Every E2E spec on Windows | win | M | P9-01, P8-02 | A17.4 | TODO |
+| P9-03 | Every E2E spec on Windows | win | M | P9-01, P8-02 | A17.4 | GAP every check passes; it depends on P8-02, which waits for the owner |
 | P9-04 | Every E2E spec on Linux | linux | M | P9-02, P8-02 | A17.4 | TODO |
 | P9-05 | Visual check on Windows and Linux | win, linux | M | P9-03, P9-04 | A17.1 | GAP pictures of v1.0 on Windows are there; the 38 states of P8-02 wait for the owner; Linux is missing |
 | P10-01 | Performance budgets vs `$SRC` benches | mac, win, linux | M | P9-05 | A16 | TODO |
@@ -97,5 +97,5 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P10-03 | Fuzz every reader | any | M | P3-08 | A12 | CLOSED 4b0398e |
 | P10-04 | Security and privacy review | any | L | P9-05 | A12 | GAP every check passes; it depends on P9-05, which waits for the owner |
 | P10-05 | Installers, signing, notarization, file associations | mac, win, linux | M | P9-05, P8-05 | A13 A18 A19 | GAP the company's virus protection blocks the tool that makes the installer; signing keys and other systems: the owner |
-| P10-06 | Data continuity with a real v1.0 on 3 OSes | mac, win, linux | L | P10-05 | A13 | TODO |
+| P10-06 | Data continuity with a real v1.0 on 3 OSes | mac, win, linux | L | P10-05 | A13 | GAP passes with v1.0 from source on Windows; with installed programs, macOS and Linux: the owner |
 | P10-07 | Release candidate, merge, tag v2.0.0 | owner | L | P10-01, P10-02, P10-03, P10-04, P10-06 | — | TODO |
