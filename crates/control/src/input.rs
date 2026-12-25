@@ -61,6 +61,23 @@ pub(crate) fn key(spec: &str) -> Result<Vec<Event>, String> {
     Ok(events)
 }
 
+/// A text as a hand types it: each letter is a key press that also writes. Without the presses no test could tell that a
+/// shortcut listens while somebody types.
+pub(crate) fn typed(text: &str) -> Vec<Event> {
+    let one = |letter: char| {
+        let written = Event::Text(letter.to_string());
+        // The space bar has a name; what no key writes arrives as text only, as from an input method
+        let key = if letter == ' ' { Some(Key::Space) } else { chord(&letter.to_string()).ok().map(|(key, ..)| key) };
+        let Some(key) = key else { return vec![written] };
+        // A capital needs Shift
+        let modifiers = if letter.is_uppercase() { Modifiers::SHIFT } else { Modifiers::NONE };
+        let press = |pressed| Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+        vec![press(true), written, press(false)]
+    };
+    // One after the other, all in one frame
+    text.chars().flat_map(one).collect()
+}
+
 /// Modifiers alone, for a click while they are held.
 pub(crate) fn held(spec: Option<&str>) -> Result<Modifiers, String> {
     // Any key will do to read them
