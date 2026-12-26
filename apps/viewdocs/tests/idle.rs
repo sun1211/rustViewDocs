@@ -108,15 +108,21 @@ fn frames_when_idle(name: &str, files: Vec<String>) -> usize {
     let (seen, wants_page) = (Arc::new(Mutex::new(Seen::default())), !files.is_empty());
     let (to_app, answer) = (seen.clone(), Arc::new(Mutex::new(None)));
     let result = answer.clone();
-    let create = move |cc: &eframe::CreationContext<'_>| -> Result<Box<dyn eframe::App>, viewdocs::Error> {
-        let app = viewdocs::build(&cc.egui_ctx, platform, files, false)?;
-        // Another thread, because the window must be free to sleep
-        let (ctx, seen) = (cc.egui_ctx.clone(), to_app.clone());
-        std::thread::spawn(move || *result.lock().unwrap() = Some(watch(&ctx, &seen, wants_page)));
-        Ok(Box::new(Watched { app, seen: to_app }))
-    };
-    // Returns when the watcher has closed the window
-    eframe::run_native("ViewDocs", vd_shell::window_options(viewdocs::GRAPHICS[0]), Box::new(create)).unwrap();
+    // With the graphics that the app itself would take: a virtual machine may have no OpenGL
+    let parts = (platform, files, to_app, result);
+    viewdocs::with_first_that_works(viewdocs::GRAPHICS, parts, |graphics, parts| {
+        let create = |cc: &eframe::CreationContext<'_>| -> Result<Box<dyn eframe::App>, viewdocs::Error> {
+            let (platform, files, to_app, result) = parts.take().ok_or("the app was built already")?;
+            let app = viewdocs::build(&cc.egui_ctx, platform, files, false)?;
+            // Another thread, because the window must be free to sleep
+            let (ctx, seen) = (cc.egui_ctx.clone(), to_app.clone());
+            std::thread::spawn(move || *result.lock().unwrap() = Some(watch(&ctx, &seen, wants_page)));
+            Ok(Box::new(Watched { app, seen: to_app }))
+        };
+        // Returns when the watcher has closed the window
+        Ok(eframe::run_native("ViewDocs", vd_shell::window_options(graphics), Box::new(create))?)
+    })
+    .unwrap();
     std::fs::remove_dir_all(&data).ok();
     let drawn = answer.lock().unwrap().take().expect("the window was closed by hand");
     println!("{name}: {} frames in all, {drawn:?} while idle", seen.lock().unwrap().all.len());
