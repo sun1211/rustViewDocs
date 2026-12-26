@@ -26,7 +26,7 @@ fn rust_draws_each_scene_at_least_as_fast_as_src() {
         .unwrap_or_else(|| panic!("no timing: {}", String::from_utf8_lossy(&out.stderr)));
     let node: serde_json::Value = serde_json::from_str(line).expect("json");
 
-    let fonts = FontDb::from_pack(&repo.join("packages/fonts")).expect("font pack");
+    let fonts = FontDb::from_pack(&repo.join("assets/fonts")).expect("font pack");
     let mut slower = Vec::new();
     println!("{:<10} {:>9} {:>13} {:>13}", "scene", "rust ms", "node cold ms", "node warm ms");
     for name in ["text", "path", "shadow"] {

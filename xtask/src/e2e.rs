@@ -3,15 +3,16 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 
 use serde_json::Value;
 
-use crate::trace::SRC;
+use crate::trace::{SRC, at_pin, source_file};
 
 const SPECS: &str = "apps/desktop/e2e/specs/";
 const REPORT: &str = "apps/viewdocs/tests/e2e/E2E-REPORT.md";
 const OWNERS: &str = "docs/plan/rust-migration/tools/test-map.json";
+/// What stands before a result; every system has a line of its own.
+const RESULT: &str = "- **Latest result:** ";
 /// A case of this app starts with this in the report.
 const CASE: &str = "#### ";
 
@@ -22,17 +23,6 @@ pub struct Ported {
     /// The test's name; `${dpr}` is written as the ratios it runs at.
     pub name: String,
     pub owner: String,
-}
-
-/// The text of `git show` at the pin.
-fn at_pin(root: &Path, args: &[&str]) -> Result<String, String> {
-    let output =
-        Command::new("git").current_dir(root).args(args).output().map_err(|e| format!("cannot run git: {e}"))?;
-    // An empty answer would make a report without cases
-    if !output.status.success() {
-        return Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&output.stderr).trim()));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// The names of the tests in a spec: the first string of every `await test(`.
@@ -74,7 +64,7 @@ pub fn source_cases(root: &Path) -> Result<Vec<Ported>, String> {
     // The specs in the order of their names
     for path in at_pin(root, &["ls-tree", "--name-only", SRC, SPECS])?.lines() {
         let Some(spec) = path.strip_prefix(SPECS).and_then(|name| name.strip_suffix(".spec.mjs")) else { continue };
-        let text = at_pin(root, &["show", &format!("{SRC}:{path}")])?;
+        let text = source_file(root, path)?;
         for (index, name) in names_in(&text).into_iter().enumerate() {
             // A case nobody owns would be forgotten
             let owner =
@@ -99,12 +89,28 @@ pub fn entries(report: &str) -> BTreeMap<String, String> {
     entries
 }
 
-/// The entry of one case after a run, in the form of v1.0.
-fn entry(case: &Value, date: &str) -> String {
+/// The system and the result in a line; the system stands in the brackets at the end, and an error may have brackets too.
+fn result_of(line: &str) -> Option<(&str, &str)> {
+    let result = line.strip_prefix(RESULT)?.trim_end_matches('.');
+    Some((result.strip_suffix(')')?.rsplit_once('(')?.1, result))
+}
+
+/// The results in an entry: system → `pass, 2026-12-24 (linux)`.
+fn results_of(entry: &str) -> BTreeMap<&str, &str> {
+    entry.lines().filter_map(result_of).collect()
+}
+
+/// The entry of one case after a run on `machine`, in the form of v1.0. What `old` says about other systems stays.
+fn entry(case: &Value, old: &str, date: &str, machine: &str) -> String {
     let text = |name: &str| case[name].as_str().unwrap_or_default().to_owned();
     // One line, or the list would break
     let result =
         case["error"].as_str().map_or("pass".to_owned(), |error| format!("FAIL: {}", error.replace('\n', " ")));
+    let result = format!("{result}, {date} ({machine})");
+    // Only this system has a new one
+    let mut results = results_of(old);
+    results.insert(machine, &result);
+    let results: Vec<String> = results.values().map(|result| format!("{RESULT}{result}.")).collect();
     // The order of v1.0
     [
         format!("- **Spec:** `{}`", text("spec")),
@@ -112,7 +118,7 @@ fn entry(case: &Value, date: &str) -> String {
         format!("- **Flow:** {}", text("flow")),
         format!("- **Purpose:** {}", text("purpose")),
         format!("- **Expected output:** {}", text("expected")),
-        format!("- **Latest result:** {result}, {date}."),
+        results.join("\n"),
     ]
     .join("\n")
 }
@@ -158,8 +164,8 @@ const RENAMED: [(&str, &str); 3] = [
     ),
 ];
 
-/// How a v1.0 case stands here.
-fn state(case: &Ported, entries: &BTreeMap<String, String>) -> String {
+/// How a v1.0 case stands on `machine`.
+fn state(case: &Ported, entries: &BTreeMap<String, String>, machine: &str) -> String {
     let name = RENAMED.iter().find(|(old, _)| *old == case.name).map_or(&*case.name, |(_, new)| new);
     // Every run has to be there
     let runs = runs_of(name);
@@ -167,10 +173,14 @@ fn state(case: &Ported, entries: &BTreeMap<String, String>) -> String {
     if found.len() < runs.len() {
         return format!("not ported ({})", case.owner);
     }
+    // Written, but perhaps never run on this system, or not at every scale
+    let Some(results) = found.iter().map(|entry| results_of(entry).get(machine).copied()).collect::<Option<Vec<_>>>()
+    else {
+        return "not run".to_owned();
+    };
     // One failure is the state of the case
-    let results = found.iter().filter_map(|entry| entry.split("**Latest result:** ").nth(1));
-    let worst = results.max_by_key(|result| result.starts_with("FAIL")).unwrap_or_default();
-    if worst.starts_with("FAIL") { "FAIL".to_owned() } else { worst.trim_end_matches('.').to_owned() }
+    let worst = results.into_iter().max_by_key(|result| result.starts_with("FAIL")).unwrap_or_default();
+    if worst.starts_with("FAIL") { "FAIL".to_owned() } else { worst.to_owned() }
 }
 
 /// The whole report: the entries that were there, renewed by this run.
@@ -180,12 +190,20 @@ pub fn report(cases: &[Ported], old: &str, results: &[Value], date: &str, machin
     // The check at the end of a suite is no case of its own
     for case in results.iter().filter(|case| case["suiteCheck"].is_null()) {
         let name = case["name"].as_str().unwrap_or_default();
-        entries.insert(name.to_owned(), entry(case, &format!("{date} ({machine})")));
+        let old = entries.get(name).cloned().unwrap_or_default();
+        entries.insert(name.to_owned(), entry(case, &old, date, machine));
     }
     // Counted from the entries, so old results count too
-    let failed = entries.values().filter(|entry| entry.contains("**Latest result:** FAIL")).count();
-    let states: Vec<String> = cases.iter().map(|case| state(case, &entries)).collect();
-    let open = states.iter().filter(|state| state.starts_with("not ported")).count();
+    let is_failed = |entry: &&String| results_of(entry).values().any(|result| result.starts_with("FAIL"));
+    let failed = entries.values().filter(is_failed).count();
+    // The systems that have ever run it; before the first run one column says that nothing is ported
+    let mut machines: Vec<&str> = entries.values().flat_map(|entry| results_of(entry).into_keys()).collect();
+    machines.sort_unstable();
+    machines.dedup();
+    let columns = if machines.is_empty() { vec!["State"] } else { machines.clone() };
+    let states: Vec<Vec<String>> =
+        cases.iter().map(|case| columns.iter().map(|machine| state(case, &entries, machine)).collect()).collect();
+    let open = states.iter().filter(|states| states.iter().any(|state| state.starts_with("not ported"))).count();
     // The head
     let mut lines = vec![
         "# ViewDocs E2E Test Report (Rust app)".to_owned(),
@@ -197,9 +215,14 @@ pub fn report(cases: &[Ported], old: &str, results: &[Value], date: &str, machin
         String::new(),
         format!("- Cases in this app: {} ({} pass, {failed} fail)", entries.len(), entries.len() - failed),
         format!("- v1.0 cases: {} ({} ported, {open} not ported)", cases.len(), cases.len() - open),
-        String::new(),
-        "## Test cases".to_owned(),
     ];
+    // Then each system by itself: a pass on one says nothing about another
+    for machine in &machines {
+        let results: Vec<&str> = entries.values().filter_map(|entry| results_of(entry).get(machine).copied()).collect();
+        let failed = results.iter().filter(|result| result.starts_with("FAIL")).count();
+        lines.push(format!("- On {machine}: {} run, {} pass, {failed} fail", results.len(), results.len() - failed));
+    }
+    lines.extend([String::new(), "## Test cases".to_owned()]);
     // By spec, then by name
     let mut by_spec: BTreeMap<&str, Vec<(&String, &String)>> = BTreeMap::new();
     for (name, entry) in &entries {
@@ -212,9 +235,11 @@ pub fn report(cases: &[Ported], old: &str, results: &[Value], date: &str, machin
         }
     }
     // One row per v1.0 case, so that none is forgotten
-    lines.push("\n## The cases of v1.0\n\n| # | Spec | Case | State |\n|---|---|---|---|".to_owned());
-    for (index, (case, state)) in cases.iter().zip(states).enumerate() {
-        lines.push(format!("| {} | {} | {} | {state} |", index + 1, case.spec, case.name.replace('|', "\\|")));
+    let rule = "|---".repeat(columns.len());
+    lines.push(format!("\n## The cases of v1.0\n\n| # | Spec | Case | {} |\n|---|---|---{rule}|", columns.join(" | ")));
+    for (index, (case, states)) in cases.iter().zip(states).enumerate() {
+        let (name, states) = (case.name.replace('|', "\\|"), states.join(" | "));
+        lines.push(format!("| {} | {} | {name} | {states} |", index + 1, case.spec));
     }
     lines.push(String::new());
     lines.join("\n")

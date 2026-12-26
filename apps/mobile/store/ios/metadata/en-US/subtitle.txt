@@ -1,1 +1,0 @@
-Read DOCX, XLSX, PPTX, PDF

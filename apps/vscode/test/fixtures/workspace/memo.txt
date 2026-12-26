@@ -1,4 +1,0 @@
-First line of a plain text file.
-Second line.
-
-A new paragraph after a blank line.

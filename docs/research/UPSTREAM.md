@@ -1,6 +1,6 @@
 # Reference engine revisions (ADR 0018)
 
-The Rust engines are the **behaviour reference** for `@viewdocs/engine-ts`. They are read-only copies: nothing is
+The Rust engines were the **behaviour reference** for `$SRC` `packages/engine-ts`, which `engine/` was ported from. They are read-only copies: nothing is
 built or vendored from them. Ported code cites the engine and a crate, type or function (`// Engine: $WORDCRAFT
 layout::para`), and this file records the revision those citations refer to.
 

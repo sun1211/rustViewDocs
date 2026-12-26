@@ -373,7 +373,7 @@ mod theme {
 
         /// `$SRC` packages/tokens/src/icons.ts: every name with its path.
         fn source() -> Vec<(String, String)> {
-            let text = include_str!("../../../packages/tokens/src/icons.ts");
+            let text = vd_test_support::v1_file("packages/tokens/src/icons.ts").unwrap();
             let body = text.split_once("ICON_PATHS: Readonly").unwrap().1.split_once("\n};").unwrap().0;
             let lines = body.lines().skip(1).filter(|l| !l.trim_start().starts_with("//"));
             // Several entries may share a line: `left: "…", right: "…",`

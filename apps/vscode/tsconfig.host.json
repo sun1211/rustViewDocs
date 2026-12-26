@@ -1,8 +1,0 @@
-{
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "outDir": ".tsbuild/host", "rootDir": ".", "lib": ["ES2022"], "types": ["node"], "emitDeclarationOnly": true, "noEmit": false, "noUncheckedSideEffectImports": false
-  },
-  "include": ["src/extension.ts", "src/host", "src/engine", "src/shared", "test/support", "test/unit"],
-  "references": [{ "path": "../../packages/core" }, { "path": "../../packages/engine-ts" }, { "path": "../../packages/node" }, { "path": "../../packages/protocol" }]
-}

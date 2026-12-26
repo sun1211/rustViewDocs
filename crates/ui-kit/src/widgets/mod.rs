@@ -45,7 +45,10 @@ pub use field::{
     FieldEvent, GoTo, GoToEvent, GoToNoun, Pager, PagerEvent, PagerNoun, SearchField, render_checkbox, render_go_to,
     render_page_input, render_search_field,
 };
-pub use menu::{Choice, close_popover, popover_is_open, render_choice_menu, render_more_menu, render_popover};
+pub use menu::{
+    BarItem, BarMenu, Choice, close_popover, menu_bar_is_open, popover_is_open, render_choice_menu, render_menu_bar,
+    render_more_menu, render_popover,
+};
 pub use modal::give_focus_back;
 pub use notification::{NotificationEvent, render_notifications};
 pub use palette::{Palette, PaletteEvent, render_palette};

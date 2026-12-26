@@ -74,7 +74,7 @@ impl Server {
             "ui.clickId" | "ui.dblClickId" => self.click(params, if method == "ui.clickId" { 1 } else { 2 }),
             // Mouse and keyboard
             "ui.hover" => {
-                let pos = self.place(params)?;
+                let pos = self.still_place(params)?;
                 self.send(vec![Event::PointerMoved(pos)])
             }
             "ui.wheel" => {
@@ -208,6 +208,27 @@ impl Server {
         Ok(offset.map_or(rect.center(), |offset| rect.min + offset))
     }
 
+    /// The same, once the element stands still: the first frame of a dialog lays it out somewhere else, and nobody can click
+    /// that. Playwright, which drove v1.0, waits in the same way.
+    fn still_place(&self, params: &Value) -> Result<Pos2, String> {
+        let start = Instant::now();
+        let mut before = self.place(params)?;
+        // A place in the window has no element that could move
+        while params["id"].is_string() {
+            self.frame()?;
+            let now = self.place(params)?;
+            // Two frames alike: it stands
+            if now == before {
+                break;
+            }
+            if start.elapsed() > LIMIT {
+                return Err("timeout: the element does not stand still".to_owned());
+            }
+            before = now;
+        }
+        Ok(before)
+    }
+
     fn click(&self, params: &Value, count: u64) -> Reply {
         let button = match params["button"].as_str() {
             None => PointerButton::Primary,
@@ -216,7 +237,7 @@ impl Server {
             Some(other) => return Err(format!("unknown button {other}")),
         };
         // Where, and with which modifiers
-        let (pos, held) = (self.place(params)?, input::held(params["held"].as_str())?);
+        let (pos, held) = (self.still_place(params)?, input::held(params["held"].as_str())?);
         // The pointer first: what is under it is known one frame later
         self.send(vec![Event::PointerMoved(pos)])?;
         self.send(input::clicks(pos, button, count, held))
@@ -365,6 +386,8 @@ impl Server {
         let of_screen = self.ctx.native_pixels_per_point().unwrap_or(1.0);
         self.ctx.set_zoom_factor(scale / of_screen);
         self.wait(LIMIT, "the new scale", |state| (state.pixels_per_point - scale).abs() < 0.01)?;
+        // The frame that takes the scale still has its size from before; `resize` would take that for the size it asks for
+        self.frame()?;
         self.resize(size[0], size[1])
     }
 }

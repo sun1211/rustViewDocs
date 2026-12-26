@@ -1,3 +1,0 @@
-#!/bin/sh
-# Convention §7.1: refuse a commit whose staged source files lack step comments
-exec node tools/comment-hook.mjs --staged

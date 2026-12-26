@@ -81,11 +81,11 @@ P4-12..14 ─► P5-08 full shell ─► P6 viewer screens ─► P7 shell and b
 | D4 | The engine runs in a child process `viewdocs --engine-host`, supervised with the `$SRC` restart policy (0 / 500 / 2000 ms, give up at the 4th exit within 60 s). Tests and `vd-dev` use it in process | `[F-DESK-12]`, `[F-DESK-194]`; a thread cannot be killed on a hang or OOM |
 | D5 | Oracle bar: strings, counts, indices and kinds equal; numbers within 1e-6; per image ≤ 0.1 % of pixels differ by more than 2 levels in a channel | V8 and Rust `std` already disagree in the last bit on up to 9 % of `sin`/`cos`/`exp` calls (measured, ARCHITECTURE §17.3) |
 | D6 | v2 reads and writes v1's `settings.json` in `dirs::config_dir()/ViewDocs`. Same app id `app.viewdocs.desktop`, product name `ViewDocs`, same file associations | no import step; downgrade possible |
-| D7 | Build on Windows 10+ x64 first, then macOS (arm64, x64) and Linux x64 (X11; Wayland best-effort). macOS APIs, look and P5–P8 gates stay `mac` | owner, 2026-12-23 |
+| D7 | Build on Windows 10+ x64 first, then macOS (arm64, x64) and Linux x64 (X11; Wayland best-effort). macOS APIs stay `mac`; other checks run on the system at hand (`desktop`) | owner, 2026-12-23, 2026-12-25 |
 | D8 | Look = the design file (ARCHITECTURE §21). Visual bar: same window sizes. The **document area** is ≤ 0.4 % changed pixels vs `$SRC` (the `$SRC` baseline threshold). The **chrome** is ≤ 3 % at threshold 16. The owner looks at a side-by-side sheet | engine pixels must match; UI text rendering differs from Chromium |
 | D9 | Slide audio and video: the first version shows the poster frame and a play button that opens the media in the system player (from a temp copy that is deleted on close) | egui has no media player; `$SRC` has no desktop E2E for media, only `[F-UI-20]` |
-| D10 | Mobile and VS Code stay TypeScript on `main` and are later work (§6). `packages/*` and `apps/desktop` stay in the repo, because those apps import them | your scope |
-| D11 | Machines: `mac-primary` = this Mac (arm64). The owner names `win-ref` and `linux-ref` before P9 | E2E needs real displays |
+| D10 | Mobile and VS Code are later work (§6). The repo is Rust only: all TypeScript is in the history (`7ee47e8`) | owner, 2026-12-26 |
+| D11 | Machines: `mac-primary` (arm64), `win-ref`, `linux-ref` (a container so far) | E2E needs real displays |
 | D12 | No agents. One session does each step directly in the main thread: Implement → Test → Evaluate → Close. A failed evaluation goes back to Implement once (round 2); if round 2 cannot close either, the session stops and asks the owner what the gap is (WORKFLOW §1). Decided 2026-12-14 | independent, step-by-step work that any session can resume from the record |
 | D13 | Owner, 2026-12-22, amends D12: up to 3 sub-agents, one independent ready step each, own branch and worktree, Implement and Test only; the main session runs Evaluate and Close itself, one step at a time | speed, with every step still checked by the session that did not write it |
 
@@ -96,7 +96,7 @@ Work can start without the answers; the last column is what happens until then.
 | Id | Question | Until answered |
 |---|---|---|
 | Q1 | May code be copied from `$SX`? It is GPL-3.0-only, and this repo has no licence yet (`$SRC` ADR 0001 is still open). Either ViewDocs v2 becomes GPL-3.0, or you, as author, allow the parts you wrote yourself (kernel, control channel, `xtask`) to be reused here under another licence | `$SX` is read for its design only. That costs most in P0-01, P4-05, P5-02 and P5-06 |
-| Q2 | Push `rust_migrate` after each step: yes. Open: GitHub starts no CI job until billing is fixed | "CI on 3 OSes" stays a gap |
+| Q2 | CI on 3 OSes: green on Windows and Linux (2026-12-26). Open: macOS, which the owner looks at | "CI on 3 OSes" stays a gap |
 | Q3 | UI font: as v1.0 (Inter if installed, else system; recommended) or always bundled Inter? | as v1.0 (SD9) |
 | Q4 | Confirm the resource gates of ARCHITECTURE §16.3 | they apply as written |
 
@@ -113,7 +113,7 @@ Work can start without the answers; the last column is what happens until then.
 | L7 | Slide audio and video play in the system player, not inside the slide (D9, P6-06) | owner, 2026-12-23 |
 | L8 | `[F-DESK-101]` "every colour token as a CSS variable" is "every token is in the theme" (P7-04) | owner, 2026-12-23 |
 | L9 | `render-counts.test.tsx` counts frames and repaints (P7-07) | owner, 2026-12-23 |
-| L10 | 38 states of the chrome are 3.1 to 27.3 % beside v1.0 on Windows, over the 3 % of D8; each with its % in `results/P8-02.md` | owner, 2026-12-25 (P8-02) |
+| L10 | 38 states of the chrome are 3.1 to 27.3 % beside v1.0 on Windows, 32 of them also on Linux, over the 3 % of D8; each % in `results/P8-02.md`, `P9-05.md` | owner, 2026-12-25 |
 
 Candidates waiting for the owner. Each blocks the step named: that step cannot close until the owner decides
 (WORKFLOW §1, "stop early").
@@ -135,7 +135,7 @@ A fix that changes engine output also re-exports the affected oracle files (P0-0
 
 After v2.0.0, each in its own plan. Nothing here may block them: core crates stay headless, engine crates pure.
 
-| Later work | What stays TypeScript until then | What a later plan must decide | `$SRC` tests it will port |
+| Later work | TypeScript at `7ee47e8` | What a later plan must decide | `$SRC` tests it will port |
 |---|---|---|---|
 | **Mobile** (iOS, Android) | `apps/mobile`, `packages/ui-native` | egui, or React Native over a native module; engine runtime and limits | `packages/ui-native/test`, `apps/mobile/{test,e2e}`, `[F-MOB-…]`, `[F-NATIVE-…]` ids |
 | **VS Code** (Doc View) | `apps/vscode`, ui-dom embedded shell | engine as `wasm32` in the extension worker, or `viewdocs --engine-host` as a sidecar; webview UI stays DOM or not | `apps/vscode/test`, `packages/ui-dom/test/embedded.test.tsx` (10) |

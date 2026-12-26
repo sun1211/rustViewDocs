@@ -5,6 +5,8 @@ mod engine_host;
 mod file_log_sink;
 mod fonts;
 mod json_key_value_store;
+#[cfg(target_os = "linux")]
+mod linux;
 mod log_sink;
 mod media_player;
 mod memory;
@@ -22,6 +24,10 @@ pub use engine_host::{ENGINE_HOST_ARG, ProcessEngineHost};
 pub use file_log_sink::FileLogSink;
 pub use fonts::{PackFontProvider, system_font_dirs};
 pub use json_key_value_store::JsonKeyValueStore;
+#[cfg(target_os = "linux")]
+pub use linux::{
+    LinuxClipboard, LogindPower, PortalDialogs, PortalTheme, SocketSingleInstance, XdgLinkLauncher, smallest_window,
+};
 pub use log_sink::TracingLogSink;
 pub use media_player::{Launch, TempMediaPlayer};
 pub use memory::resident_bytes;
@@ -80,11 +86,13 @@ impl Platform {
     }
 }
 
+#[cfg(target_os = "linux")]
+use linux::open_file;
 #[cfg(windows)]
 use windows::open_file;
 
-/// macOS comes with P4-07, Linux with P9-02.
-#[cfg(not(windows))]
+/// macOS comes with P4-07.
+#[cfg(not(any(windows, target_os = "linux")))]
 fn open_file(_path: &std::path::Path) -> Result<()> {
     Err(vd_contracts::EngineError::UnsupportedOnPlatform { feature: "media".into() })
 }
@@ -106,8 +114,23 @@ fn with_os_services(platform: Platform, data_dir: &std::path::Path) -> Platform 
     }
 }
 
-/// macOS comes with P4-07, Linux with P9-02.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn with_os_services(platform: Platform, data_dir: &std::path::Path) -> Platform {
+    // The menu stays unsupported: no Linux desktop has one for every app, so the shell draws it
+    Platform {
+        dialogs: Arc::new(PortalDialogs),
+        links: Arc::new(XdgLinkLauncher),
+        clipboard: Arc::new(LinuxClipboard),
+        single_instance: Arc::new(SocketSingleInstance::new(data_dir)),
+        // The files, the settings and the log stay those of every OS
+        power: Arc::new(LogindPower),
+        theme: Arc::new(PortalTheme::default()),
+        ..platform
+    }
+}
+
+/// macOS comes with P4-07.
+#[cfg(not(any(windows, target_os = "linux")))]
 fn with_os_services(platform: Platform, _data_dir: &std::path::Path) -> Platform {
     platform
 }

@@ -10,6 +10,7 @@
   <img alt="Version: 2.0.0, in development" src="https://img.shields.io/badge/version-2.0.0%20in%20development-orange">
   <img alt="Rust 1.100" src="https://img.shields.io/badge/rust-1.100-b7410e">
   <img alt="Windows: tested" src="https://img.shields.io/badge/Windows-tested-2ea44f">
+  <img alt="Linux: tested in a container" src="https://img.shields.io/badge/Linux-tested%20in%20a%20container-yellowgreen">
   <img alt="macOS: partly working" src="https://img.shields.io/badge/macOS-partly%20working-yellow">
 </p>
 
@@ -21,8 +22,9 @@ ViewDocs is a desktop app that opens documents to **read** them. It draws the pa
 branch rebuilds the earlier Electron version (v1.0) as one native Rust program of 35 MB with its fonts, without a built-in browser.
 
 > [!IMPORTANT]
-> **There is no release yet, and it is tested on Windows only.** You build it yourself. On macOS it runs, but the **Open file** button, copying, opening
-> links and the menu bar do not work yet: open files [from the command line](#clone-and-build) there. Linux is not tested.
+> **There is no release yet.** You build it yourself. It is tested on Windows, and on Linux in a container with a virtual screen, not yet on a
+> real Linux desktop. On macOS it runs, but the **Open file** button, copying, opening
+> links and the menu bar do not work yet: open files [from the command line](#clone-and-build) there.
 
 <p align="center">
   <img src="docs/images/flow.png" alt="1. Open a file. 2. Read the pages. 3. Find a word. 4. Show the slides." width="900">
@@ -174,18 +176,19 @@ The results are in `target/bench/report.md`. Before you compare numbers, read [h
 
 | Needed for | What | How to get it |
 |---|---|---|
-| Running | Windows 10 or newer, 64 bit; or macOS with the limits above (tried on macOS 27.3, Apple silicon) | |
+| Running | Windows 10 or newer, 64 bit; or macOS with the limits above (tried on macOS 27.3, Apple silicon); or 64-bit Linux with X11 or Wayland (tried on Ubuntu 24.04). **Open file** and the dark theme of the system need the desktop portal, links need `xdg-open`; most desktops have both | |
 | Building | Rust through rustup; the right version (1.100) is installed by itself | [rustup.rs](https://rustup.rs) |
 | Building on Windows | "Desktop development with C++" of the Visual Studio Build Tools | [visualstudio.microsoft.com](https://visualstudio.microsoft.com/downloads/) |
 | Building on macOS | Xcode command line tools | `xcode-select --install` |
+| Building on Linux | A C compiler and the headers of the window system | `sudo apt-get install build-essential pkg-config libxkbcommon-dev libwayland-dev libx11-dev` |
 
 The first build downloads its libraries, so it needs an internet connection and several gigabytes of free disk space.
 
 ## Clone and build
 
 ```sh
-git clone -b rust_migrate https://github.com/sun1211/viewdocs.git
-cd viewdocs
+git clone https://github.com/sun1211/rustViewDocs.git
+cd rustViewDocs
 cargo build --release -p viewdocs
 ./target/release/viewdocs
 ```
@@ -209,7 +212,8 @@ cargo xtask ci                         # format, lint, rules and all code tests;
 cargo xtask e2e --spec 07-keyboard     # one group of window tests, drives the real app
 ```
 
-`ci` needs [`cargo-nextest`](https://nexte.st): `cargo install cargo-nextest --locked`. **Leave mouse, keyboard and screen lock alone while window tests run.**
+`ci` needs [`cargo-nextest`](https://nexte.st): `cargo install cargo-nextest --locked`. **Leave mouse, keyboard and screen lock alone while window tests run.** On Linux both need a screen with a window manager;
+without one, use a virtual one: `xvfb-run -s "-screen 0 1920x1200x24" sh -c 'openbox & exec cargo xtask ci'`.
 
 <details>
 <summary><b>All test, benchmark and check commands</b></summary>
@@ -263,7 +267,7 @@ The results of the window tests are in [`E2E-REPORT.md`](apps/viewdocs/tests/e2e
 2. Each file opens in its own tab. Press <kbd>Ctrl</kbd> <kbd>K</kbd> to search commands, documents and text.
 3. Change the look, the page layout and the paper in the **⋯** menu.
 
-A release build keeps its settings in `%APPDATA%\ViewDocs` on Windows and `~/Library/Application Support/ViewDocs` on macOS, the same folder the Electron
+A release build keeps its settings in `%APPDATA%\ViewDocs` on Windows, `~/Library/Application Support/ViewDocs` on macOS and `~/.config/ViewDocs` on Linux, the same folder the Electron
 version uses. A debug build uses `ViewDocs-dev` beside it; set `VIEWDOCS_DATA_DIR` to give a debug build another one.
 
 ## Where things are
@@ -278,21 +282,26 @@ version uses. A debug build uses `ViewDocs-dev` beside it; set `VIEWDOCS_DATA_DI
 | `tools/vd-dev` | Reads a document on the command line: `info`, `text`, `png`, `sheet`, `find`, `bench`, `digest` |
 | `xtask/` | The project's own check and measuring commands |
 | `fixtures/` | Example documents, results of v1.0, limits |
-| `apps/desktop`, `packages` | The Electron version that this one replaces |
-| `apps/mobile`, `apps/vscode` | [The mobile app](apps/mobile/README.md) and [the VS Code extension](apps/vscode/README.md), both in TypeScript |
 | `docs/plan/rust-migration` | [The plan](docs/plan/rust-migration/README.md), [the design](docs/plan/rust-migration/ARCHITECTURE.md) and the record of each step |
 
-The guide to the TypeScript apps is [`docs/README.md`](docs/README.md). Contributing: [`CLAUDE.md`](CLAUDE.md) has the rules,
+The TypeScript apps (Electron, mobile and the VS Code extension) are not in the tree any more, only in the history: `git show 7ee47e8:<path>`.
+Tests compare with them, so clone the whole history, not `--depth 1`. Contributing: [`CLAUDE.md`](CLAUDE.md) has the rules,
 [`WORKFLOW.md`](docs/plan/rust-migration/WORKFLOW.md) the steps.
 
 ## Status
 
-**The Windows app works, but is not released**, and has been tested on one Windows 11 PC.
+**The app works on Windows and Linux, but is not released.** It has been tested on one Windows 11 PC, and on Linux in a container with a
+virtual screen, not yet on a real Linux desktop.
 
-- **Tested:** 2,077 automatic tests pass, and so do all 211 cases that drive the real app. 1,458 example files are read and drawn like in v1.0, within the
-  agreed tolerance. 38 states of the window look different from v1.0 by more than the limit; the owner has approved them.
-- **Not tested yet:** Linux, the full tests on macOS, and screen readers with a person.
+- **Tested:** 2,097 automatic tests pass on Linux and 2,086 on Windows, also [on GitHub](https://github.com/sun1211/rustViewDocs/actions).
+  All 211 cases that drive the real app pass on both; on Windows they were last run before the Linux work. 1,458 example files are read and
+  drawn like in v1.0, within the agreed tolerance. Some states of the window look different from v1.0 by more than the limit: 38 on Windows
+  and 32 of the same ones on Linux; the owner has approved them.
+- **Not tested yet:** a real Linux desktop, this version on macOS (a test of file watching failed there on GitHub before), and screen readers
+  with a person.
 - **Known problems:** the app uses more CPU while idle than our limit, and keeps 23.5 MB more memory after two hours of use.
+- **Limits on Linux:** on Wayland the app frees memory only at sleep or when the screen is locked, not when it is minimised or idle; on X11 copied text is gone when the app closes, unless a
+  clipboard manager runs.
 - **Languages:** English only.
 - **Not there yet:** an installer and a signed download. On macOS also the file dialog, copying, opening links, sound and video, the menu bar, the look of
   the system, one window for all files, and opening files from Finder.

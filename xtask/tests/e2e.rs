@@ -57,6 +57,28 @@ fn the_report_lists_every_v1_case_and_keeps_the_results_of_other_runs() {
 }
 
 #[test]
+fn every_system_keeps_its_own_result() {
+    let cases = [case("[F-DESK-1] opens", "P7-01"), case("[F-DESK-3] closes", "P7-01"), case("[F-DESK-4] no", "P7-02")];
+    let both = [result("[F-DESK-1] opens", None), result("[F-DESK-3] closes", None)];
+    let first = report(&cases, "", &both, "2026-12-24", "windows");
+    // A run on another system, of one test, which fails there
+    let second = report(&cases, &first, &[result("[F-DESK-1] opens", Some("dark (blue)"))], "2026-12-25", "linux");
+    let results = "- **Latest result:** FAIL: dark (blue), 2026-12-25 (linux).\n\
+                   - **Latest result:** pass, 2026-12-24 (windows).";
+    assert!(entries(&second)["[F-DESK-1] opens"].ends_with(results), "{second}");
+    // A column for each of them, and nothing taken for proven that did not run there
+    assert!(second.contains("| # | Spec | Case | linux | windows |\n|---|---|---|---|---|"), "{second}");
+    assert!(second.contains("| [F-DESK-1] opens | FAIL | pass, 2026-12-24 (windows) |"), "{second}");
+    assert!(second.contains("| [F-DESK-3] closes | not run | pass, 2026-12-24 (windows) |"), "{second}");
+    assert!(second.contains("| [F-DESK-4] no | not ported (P7-02) | not ported (P7-02) |"), "{second}");
+    assert!(second.contains("- On linux: 1 run, 0 pass, 1 fail\n- On windows: 2 run, 2 pass, 0 fail\n"), "{second}");
+    // The next run there renews only its own line
+    let third = report(&cases, &second, &[result("[F-DESK-1] opens", None)], "2026-12-26", "linux");
+    assert!(third.contains("| pass, 2026-12-26 (linux) | pass, 2026-12-24 (windows) |"), "{third}");
+    assert_eq!(report(&cases, &third, &[], "", ""), third);
+}
+
+#[test]
 fn a_case_at_two_scales_is_ported_when_both_ran_and_failed_when_one_failed() {
     let cases = [case("[F-DESK-2] sharp at [1, 2]x", "P7-06")];
     // The row of the case after a run

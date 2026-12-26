@@ -1,9 +1,0 @@
-{
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "outDir": "dist", "rootDir": "src", "lib": ["ES2022"], "types": [], "jsx": "react-jsx", "resolveJsonModule": true,
-    "customConditions": ["react-native"]
-  },
-  "include": ["src"],
-  "references": [{ "path": "../core" }, { "path": "../react" }, { "path": "../tokens" }]
-}

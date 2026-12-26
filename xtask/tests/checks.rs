@@ -148,20 +148,25 @@ fn only_widget_and_screen_files_are_held_to_the_tokens() {
 
 #[test]
 fn a_key_removed_from_a_rust_catalog_is_reported_by_i18n() {
-    // A throwaway workspace with the five catalogs on both sides
+    // A throwaway workspace with the five catalogs, and a source that has the same
     let root = std::env::temp_dir().join(format!("vd-i18n-{}", std::process::id()));
-    for folder in [xtask::i18n::SOURCE_DIR, xtask::i18n::RUST_DIR] {
-        std::fs::create_dir_all(root.join(folder)).unwrap();
-        for name in xtask::i18n::CATALOGS {
-            std::fs::write(root.join(folder).join(format!("{name}.json")), r#"{"a": "A", "b": "B"}"#).unwrap();
-        }
+    let catalog = r#"{"a": "A", "b": "B"}"#;
+    std::fs::create_dir_all(root.join(xtask::i18n::RUST_DIR)).unwrap();
+    for name in xtask::i18n::CATALOGS {
+        std::fs::write(root.join(xtask::i18n::RUST_DIR).join(format!("{name}.json")), catalog).unwrap();
     }
-    assert_eq!(xtask::i18n::check(&root).unwrap(), Some((10, Vec::new())));
+    let source = |path: &str| {
+        assert!(path.starts_with(xtask::i18n::SOURCE_DIR), "{path}");
+        Ok(catalog.to_owned())
+    };
+    assert_eq!(xtask::i18n::check(&root, source).unwrap(), (10, Vec::new()));
     std::fs::write(root.join(xtask::i18n::RUST_DIR).join("viewer.json"), r#"{"a": "A"}"#).unwrap();
-    assert_eq!(xtask::i18n::check(&root).unwrap(), Some((10, vec!["viewer.b".to_owned()])));
+    assert_eq!(xtask::i18n::check(&root, source).unwrap(), (10, vec!["viewer.b".to_owned()]));
+    // So is a source that cannot be read, such as a clone without the history
+    assert_eq!(xtask::i18n::check(&root, |_| Err("no history".to_owned())), Err("no history".to_owned()));
     // A catalog that is gone is an error, never an empty list
     std::fs::remove_file(root.join(xtask::i18n::RUST_DIR).join("ui.json")).unwrap();
-    assert!(xtask::i18n::check(&root).unwrap_err().contains("ui.json"));
+    assert!(xtask::i18n::check(&root, source).unwrap_err().contains("ui.json"));
     std::fs::remove_dir_all(root).unwrap();
 }
 

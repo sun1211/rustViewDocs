@@ -4,7 +4,8 @@ Edit only with `python3 docs/plan/rust-migration/tools/plan.py start|set`. `plan
 step is done: [`WORKFLOW.md`](WORKFLOW.md).
 
 - **Status:** `TODO` · `IN-PROGRESS` · `CLOSED <commit>` · `GAP <first failing row>` (stopped; waiting for the owner).
-- **Runs on:** `any` = no display needed · `mac` / `win` / `linux` = that OS with a display · `owner` = a person.
+- **Runs on:** `any` = no display needed · `desktop` = Windows, macOS or Linux, whichever is there, with a display ·
+  `mac` / `win` / `linux` = only that OS, with a display · `owner` = a person. `plan.py next` lists first what this OS can do.
 - **Risk:** S / M / L. Sets the Evaluate red-check scope (WORKFLOW E5): S and M ≥ 5 new tests; L every new test plus
   `cargo mutants`.
 - **Reads:** what `plan.py brief` prints. `A7.4` = ARCHITECTURE §7.4 · `B:view` = its Appendix B row · `R:ui` =
@@ -43,7 +44,7 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P3-06 | Design (FigCraft) | any | M | P3-05 | A5.4 A17.3 R:engine | CLOSED 30ebd1e |
 | P3-07 | Figma `.fig`: container, kiwi, scene | any | M | P3-06 | A5.4 A12 A17.3 R:engine | CLOSED 613fb95 |
 | P3-08 | Whole engine: every kind, contract suite (in process and engine process), full oracle, `vd-dev` | any | M | P1-07, P2-04, P2-05, P2-06, P2-08, P3-04, P3-07, P4-08 | A5.4 A7.1 A17.3 | CLOSED b9d0645 |
-| P3-09 | Engine performance vs `$SRC` | mac | M | P3-08, P0-06 | A16 | GAP row 1: every phase is at least as fast as v1.0 on Windows, a Mac was not measured (owner) |
+| P3-09 | Engine performance vs `$SRC` | desktop | M | P3-08, P0-06 | A16 | GAP row 1: every phase is at least as fast as v1.0 on Windows, a Mac was not measured (owner) |
 | P4-01 | `doc-rules`, `formats`, `redact` | any | S | P1-01 | A5.3 A13 | CLOSED f5c0c09 |
 | P4-02 | `paged-view` + `grid-view` | any | S | P4-01 | A5.3 A9.3 A9.4 | CLOSED b430ed0 |
 | P4-03 | `search` library | any | S | P4-01 | A5.3 | CLOSED c647791 |
@@ -81,19 +82,19 @@ step is done: [`WORKFLOW.md`](WORKFLOW.md).
 | P7-04 | Responsive layouts, design tokens, themes, reduced motion | win | M | P7-01 | A7.3 A14 R:ui | CLOSED a8556ee |
 | P7-05 | Keyboard and accessibility | win | M | P7-03, P7-04 | A7.3 A14 R:ui | CLOSED bd972eb |
 | P7-06 | Pixel-exact display at 1×, 2× and fractional scales | win | M | P7-04 | A9.3 R:ui | CLOSED 3c7cfb4 |
-| P7-07 | Memory release and time budgets in the app | mac | M | P7-02, P3-09 | A9.5 A16 B:render,engine R:ui | GAP row 2: start, memory at home and idle CPU are over limits measured on a Mac; no Mac here (owner), the start on Windows goes to P10-01 |
-| P8-01 | `$SRC` screenshots of every state (light, dark) | mac | S | P0-06 | A17.1 | GAP BLOCKED: needs a Mac, none is connected; its baselines come from P5-09, which is not done |
-| P8-02 | Visual parity: `08-visual` + every state | mac | M | P8-01, P7-05, P7-06, P7-07 | A14 A17.1 | GAP the owner approved the 38 states (README L10); P8-01 and P7-07 come first and need a Mac |
+| P7-07 | Memory release and time budgets in the app | desktop | M | P7-02, P3-09 | A9.5 A16 B:render,engine R:ui | GAP row 2: start, memory at home and idle CPU are over limits measured on a Mac; no Mac here (owner), the start on Windows goes to P10-01 |
+| P8-01 | `$SRC` screenshots of every state (light, dark) | desktop | S | P0-06 | A17.1 | GAP BLOCKED: needs a Mac, none is connected; its baselines come from P5-09, which is not done |
+| P8-02 | Visual parity: `08-visual` + every state | desktop | M | P8-01, P7-05, P7-06, P7-07 | A14 A17.1 | GAP the owner approved the 38 states (README L10); P8-01 and P7-07 come first and need a Mac |
 | P8-03 | macOS integration: app menu, Finder open, document types, signing-ready bundle | mac | M | P7-07, P4-07 | A7.4 A13 | TODO |
 | P8-04 | VoiceOver and keyboard-only pass | mac | M | P8-02 | A14 | GAP names and keyboard pass; VoiceOver has to be tried by a person on a Mac |
 | P8-05 | Owner visual sign-off | owner | S | P8-03, P8-04 | — | TODO |
 | P9-01 | Windows platform backends | win | L | P3-08, P4-08 | A7.4 A10 R:platform | CLOSED 65a8d54 |
-| P9-02 | Linux platform backends | linux | L | P3-08, P4-08 | A7.4 A10 R:platform | TODO |
+| P9-02 | Linux platform backends | linux | L | P3-08, P4-08 | A7.4 A10 R:platform | CLOSED 1a259ba6 |
 | P9-03 | Every E2E spec on Windows | win | M | P9-01, P8-02 | A17.4 | GAP every check passes; it depends on P8-02, which waits for P8-01 and P7-07 (Mac) |
-| P9-04 | Every E2E spec on Linux | linux | M | P9-02, P8-02 | A17.4 | TODO |
-| P9-05 | Visual check on Windows and Linux | win, linux | M | P9-03, P9-04 | A17.1 | GAP the look is approved (README L10); it depends on P9-03 and P9-04, and Linux is missing |
+| P9-04 | Every E2E spec on Linux | linux | M | P9-02, P8-02 | A17.4 | GAP all green on X11; on Wayland the app is not told that it is minimised (F-DESK-192); it depends on P8-02 (Mac) |
+| P9-05 | Visual check on Windows and Linux | win, linux | M | P9-03, P9-04 | A17.1 | GAP every state passes or is approved (README L10); it depends on P9-03 and P9-04 |
 | P10-01 | Performance budgets vs `$SRC` benches | mac, win, linux | M | P9-05 | A16 | GAP jump to a far row 2.8 ms slower than v1.0 (OpenGL, for the quick start); idle CPU over the limit of a Mac; Mac and Linux |
-| P10-02 | Soak and long soak | mac | M | P8-05 | A16 | GAP after 2 h the app keeps 15.8 MB and the engine 7.7 MB, over the tenth allowed; Mac |
+| P10-02 | Soak and long soak | desktop | M | P8-05 | A16 | GAP after 2 h the app keeps 15.8 MB and the engine 7.7 MB, over the tenth allowed; Mac |
 | P10-03 | Fuzz every reader | any | M | P3-08 | A12 | CLOSED 4b0398e |
 | P10-04 | Security and privacy review | any | L | P9-05 | A12 | GAP every check passes; it depends on P9-05, which waits for a Mac and Linux |
 | P10-05 | Installers, signing, notarization, file associations | mac, win, linux | M | P9-05, P8-05 | A13 A18 A19 | GAP the company's virus protection blocks the tool that makes the installer; signing keys and other systems: the owner |

@@ -162,8 +162,7 @@ mod i18n {
         let mut total = 0;
         // Entries per catalog at 7ee47e8
         for (name, count) in [("errors", 17), ("search", 77), ("ui", 188), ("viewer", 15), ("warnings", 11)] {
-            let path = root().join(format!("packages/i18n/catalogs/en/{name}.json"));
-            let text = std::fs::read_to_string(path).unwrap();
+            let text = vd_test_support::v1_file(&format!("packages/i18n/catalogs/en/{name}.json")).unwrap();
             let catalog: std::collections::BTreeMap<String, String> = serde_json::from_str(&text).unwrap();
             assert_eq!(catalog.len(), count, "{name}");
             for (key, value) in &catalog {

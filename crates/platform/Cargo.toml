@@ -23,6 +23,14 @@ tracing.workspace = true
 # For `libc::waitid`: the exit watcher waits without reaping, so a kill can never hit a reused pid
 nix.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The clipboard, the idle time and the window that a dialog belongs to; `winit` has it already
+x11rb.workspace = true
+# The clipboard of Wayland
+wl-clipboard-rs.workspace = true
+# The portal of the desktop and logind; `accesskit` has it already
+zbus.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 # The local time, and the services of `src/native/windows`
 windows.workspace = true
@@ -34,6 +42,10 @@ workspace = true
 # The contract suites need the fakes, which no release build has
 vd-platform = { path = ".", features = ["fake"] }
 syn.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# The stand-ins of the portal and of logind
+zbus.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
 # Tests of the clipboard and the dialog run away from those of the user

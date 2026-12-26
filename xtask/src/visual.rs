@@ -4,9 +4,15 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-/// The states, and the pictures of v1.0 below `src/<os>/`.
+/// The states, and the pictures of v1.0 below `src/<os>/`: each system has its own letters, so its own pictures.
 pub const STATES: &str = "fixtures/visual/states.toml";
-pub const BASELINES: &str = if cfg!(windows) { "fixtures/visual/src/windows" } else { "fixtures/visual/src/darwin" };
+pub const BASELINES: &str = if cfg!(windows) {
+    "fixtures/visual/src/windows"
+} else if cfg!(target_os = "linux") {
+    "fixtures/visual/src/linux"
+} else {
+    "fixtures/visual/src/darwin"
+};
 pub const THEMES: [&str; 2] = ["light", "dark"];
 
 /// Colour distance from which a pixel of the document counts as changed (v1.0 `PIXEL_THRESHOLD`).

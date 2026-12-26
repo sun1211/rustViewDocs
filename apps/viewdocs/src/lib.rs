@@ -50,7 +50,7 @@ pub const GRAPHICS: &[Graphics] = if cfg!(windows) { &[Graphics::OpenGl, Graphic
 
 /// Runs the app with the first choice that works. `run` gets the parts to take when its window is there: once they are
 /// taken the app has run, and how it ended is the answer.
-fn with_first_that_works<P, C: Copy>(
+pub fn with_first_that_works<P, C: Copy>(
     choices: &[C],
     parts: P,
     mut run: impl FnMut(C, &Cell<Option<P>>) -> Result<(), Error>,

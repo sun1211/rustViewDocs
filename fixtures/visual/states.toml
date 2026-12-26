@@ -1,4 +1,4 @@
-# The states that `cargo xtask visual` compares with v1.0 (README D8). Each has a light and a dark picture in `src/darwin`.
+# The states that `cargo xtask visual` compares with v1.0 (README D8). Each has a light and a dark picture in `src/<system>`.
 # id: name of the pictures · size: of the window's content · steps: `open <fixture>`, `notice <fixture>` (open, and
 # leave the notice about it), `drag <fixture>` (last), `home`, `press <key>`,
 # `type <text>` or `click <test id>`, with a number for one of several or two for a place in it · document: left, top,
@@ -249,9 +249,10 @@ steps = ["open deck"]
 
 # The three documents of v1.0's picture, with the deck in front
 [[state]]
+# The first four are remembered from the test before it in v1.0: they make its list longer and so its field lower
 id = "palette-default"
 size = [1280, 800]
-steps = ["open report", "open budget", "open deck", "press ControlOrMeta+k"]
+steps = ["open guide", "open features", "open tall", "open manual", "home", "open report", "open budget", "open deck", "press ControlOrMeta+k"]
 
 [[state]]
 id = "palette-hits"

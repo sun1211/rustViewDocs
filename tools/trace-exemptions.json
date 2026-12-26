@@ -1,9 +1,0 @@
-{
-  "exempt": [
-    {
-      "id": "F-SHEET-15",
-      "reason": "Pivot rendering, slicers and form controls are not drawn by the reference engine either (GridCraft §12.4).",
-      "owner": "owner"
-    }
-  ]
-}

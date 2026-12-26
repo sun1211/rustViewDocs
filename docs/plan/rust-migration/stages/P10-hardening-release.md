@@ -105,11 +105,11 @@ Port from: — · Target: `rust_migrate` → `main`
 
 **Implement**
 1. On one commit: `cargo xtask ci`, `oracle`, full E2E on 3 OSes, `perf`, `soak`, data continuity.
-2. Delete `spikes/`; merge to `main`; tag `v2.0.0` (owner approval first). `apps/desktop`, `apps/mobile`, `apps/vscode`
-   and `packages/` stay (README D10).
+2. Delete `spikes/`; merge to `main`; tag `v2.0.0` (owner approval first). The TypeScript apps
+   are gone already (README D10).
 
 **Test** · everything above, on the tagged commit
-1. `pnpm check && pnpm test` on the merged `main`.
+1. `cargo xtask ci` on the merged `main`.
 
 **Evaluate**
 1. `STATUS.md` all `CLOSED`; every README §5 row ported; every §4 difference approved.

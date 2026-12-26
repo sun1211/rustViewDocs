@@ -1,12 +1,13 @@
 //! `FileSource` over the file system (`$SRC` `node/file-source.ts`). Files are only ever opened read-only.
 
+use std::ffi::{OsStr, OsString};
 use std::fs::{File, Metadata};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::{Duration, SystemTime};
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use vd_contracts::{CancelToken, EngineError};
@@ -86,20 +87,87 @@ impl FileSource for StdFileSource {
     fn watch(&self, file: &OpenedFile, listener: ChangeListener) -> WatchHandle {
         let is_stopped = Arc::new(AtomicBool::new(false));
         let (send, receive) = channel();
+        let Target { path, name } = Target::of(Path::new(&file.id));
+        let events = send.clone();
         // Reading the file raises access events on Linux; only changes count
         let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            if event.is_ok_and(|e| !matches!(e.kind, EventKind::Access(_))) {
+            if event.is_ok_and(|e| !matches!(e.kind, EventKind::Access(_)) && is_about(&e.paths, name.as_deref())) {
                 // A closed channel means the watch was dropped
-                send.send(()).ok();
+                events.send(()).ok();
             }
         });
-        let path = watchable(Path::new(&file.id));
         // `$SRC`: a file that cannot be watched is quietly silent
         let watcher = watcher.ok().and_then(|mut w| w.watch(&path, RecursiveMode::NonRecursive).ok().map(|()| w));
+        if cfg!(target_os = "linux") && watcher.is_none() {
+            // The number of watches is limited there, and other programs can have used them all
+            let (path, is_stopped) = (PathBuf::from(&file.id), Arc::clone(&is_stopped));
+            // Looked at here: the thread may start late, and what changed by then would count as seen
+            let before = look(&path);
+            std::thread::spawn(move || poll(&path, before, &is_stopped, &send));
+        }
         let flag = Arc::clone(&is_stopped);
         std::thread::spawn(move || debounce(&receive, &flag, &listener));
         WatchHandle::new(Watch { _watcher: watcher, is_stopped })
     }
+}
+
+/// What is watched for a document.
+struct Target {
+    path: PathBuf,
+    /// The document in it, when `path` is its folder.
+    name: Option<OsString>,
+}
+
+impl Target {
+    fn of(file: &Path) -> Self {
+        // On Linux a watch belongs to the file and not to its name: after a save by a rename it would be about the file that
+        // is gone. The other systems look at the folder by themselves
+        let real = if cfg!(target_os = "linux") { file.canonicalize().ok() } else { None };
+        let in_folder = real.as_deref().and_then(|real| Some((real.parent()?, real.file_name()?)));
+        match in_folder {
+            Some((folder, name)) => Self { path: folder.to_path_buf(), name: Some(name.to_owned()) },
+            None => Self { path: watchable(file), name: None },
+        }
+    }
+}
+
+/// Whether an event is about the document; `name` is `None` when nothing else is watched.
+fn is_about(paths: &[PathBuf], name: Option<&OsStr>) -> bool {
+    name.is_none_or(|name| paths.iter().any(|path| path.file_name() == Some(name)))
+}
+
+/// What tells one version of a file from the next: its time, its size and its number.
+type Look = Option<(Option<SystemTime>, u64, u64)>;
+
+/// A file that is away for a moment is `None`, which is a change too. A new file under the same name has another number,
+/// whatever its time says.
+fn look(path: &Path) -> Look {
+    std::fs::metadata(path).ok().map(|now| (now.modified().ok(), now.len(), number_of(&now)))
+}
+
+/// Looks at the file again and again.
+fn poll(path: &Path, mut before: Look, is_stopped: &AtomicBool, changes: &Sender<()>) {
+    const PAUSE: Duration = Duration::from_secs(2);
+    // Ends within one pause after the watch was dropped
+    while !is_stopped.load(Ordering::SeqCst) {
+        std::thread::sleep(PAUSE);
+        let now = look(path);
+        // Nobody listens any more once the watch is dropped
+        if now != before {
+            changes.send(()).ok();
+        }
+        before = now;
+    }
+}
+
+#[cfg(unix)]
+fn number_of(metadata: &Metadata) -> u64 {
+    std::os::unix::fs::MetadataExt::ino(metadata)
+}
+
+#[cfg(not(unix))]
+fn number_of(_metadata: &Metadata) -> u64 {
+    0
 }
 
 /// `notify` opens the folder itself, without the help that `std::fs` gives long paths on Windows.
