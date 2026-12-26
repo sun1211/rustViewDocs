@@ -96,7 +96,7 @@ Work can start without the answers; the last column is what happens until then.
 | Id | Question | Until answered |
 |---|---|---|
 | Q1 | May code be copied from `$SX`? It is GPL-3.0-only, and this repo has no licence yet (`$SRC` ADR 0001 is still open). Either ViewDocs v2 becomes GPL-3.0, or you, as author, allow the parts you wrote yourself (kernel, control channel, `xtask`) to be reused here under another licence | `$SX` is read for its design only. That costs most in P0-01, P4-05, P5-02 and P5-06 |
-| Q2 | Push `rust_migrate` after each step: yes. Open: GitHub starts no CI job until billing is fixed | "CI on 3 OSes" stays a gap |
+| Q2 | CI on 3 OSes: green on Windows and Linux (2026-12-26). Open: macOS, which the owner looks at | "CI on 3 OSes" stays a gap |
 | Q3 | UI font: as v1.0 (Inter if installed, else system; recommended) or always bundled Inter? | as v1.0 (SD9) |
 | Q4 | Confirm the resource gates of ARCHITECTURE §16.3 | they apply as written |
 

@@ -187,8 +187,8 @@ The first build downloads its libraries, so it needs an internet connection and 
 ## Clone and build
 
 ```sh
-git clone -b rust_migrate https://github.com/sun1211/viewdocs.git
-cd viewdocs
+git clone https://github.com/sun1211/rustViewDocs.git
+cd rustViewDocs
 cargo build --release -p viewdocs
 ./target/release/viewdocs
 ```
@@ -293,10 +293,12 @@ Tests compare with them, so clone the whole history, not `--depth 1`. Contributi
 **The app works on Windows and Linux, but is not released.** It has been tested on one Windows 11 PC, and on Linux in a container with a
 virtual screen, not yet on a real Linux desktop.
 
-- **Tested:** 2,097 automatic tests pass on Linux (2,077 on Windows, before the Linux work), and so do all 211 cases that drive the real app, on
-  both. 1,458 example files are read and drawn like in v1.0, within the agreed tolerance. Some states of the window look different from v1.0
-  by more than the limit: 38 on Windows and 32 of the same ones on Linux; the owner has approved them.
-- **Not tested yet:** a real Linux desktop, the full tests on macOS, and screen readers with a person.
+- **Tested:** 2,097 automatic tests pass on Linux and 2,086 on Windows, also [on GitHub](https://github.com/sun1211/rustViewDocs/actions).
+  All 211 cases that drive the real app pass on both; on Windows they were last run before the Linux work. 1,458 example files are read and
+  drawn like in v1.0, within the agreed tolerance. Some states of the window look different from v1.0 by more than the limit: 38 on Windows
+  and 32 of the same ones on Linux; the owner has approved them.
+- **Not tested yet:** a real Linux desktop, this version on macOS (a test of file watching failed there on GitHub before), and screen readers
+  with a person.
 - **Known problems:** the app uses more CPU while idle than our limit, and keeps 23.5 MB more memory after two hours of use.
 - **Limits on Linux:** on Wayland the app frees memory only at sleep or when the screen is locked, not when it is minimised or idle; on X11 copied text is gone when the app closes, unless a
   clipboard manager runs.
