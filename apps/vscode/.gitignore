@@ -1,6 +1,0 @@
-dist
-.tsbuild
-*.vsix
-.vscode-test
-test/e2e/screenshots
-test/e2e/.runs

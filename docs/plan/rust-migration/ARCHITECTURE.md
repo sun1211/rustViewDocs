@@ -15,10 +15,10 @@ How to run the plan is in [`README.md`](README.md) and [`WORKFLOW.md`](WORKFLOW.
 
 | Name | What | Where |
 |---|---|---|
-| **`$SRC`** | The Electron/TypeScript app being ported, release v1.0.0. Read-only. Its tests and its engine output hold the expected values | branch `main` @ `7ee47e8` (`git show 7ee47e8:<path>`; this branch also keeps `apps/` and `packages/` frozen) |
+| **`$SRC`** | The Electron/TypeScript app being ported, release v1.0.0. Read-only. Its tests and its engine output hold the expected values | only in the history: `git show 7ee47e8:<path>`. Its `convention`, `architect` and ADRs are there too |
 | **`$REF`** | The Rust reference engines that `$SRC` `engine-ts` was ported from (WordCraft, DeckCraft, GridCraft, PdfCraft, VectorCraft, FigCraft). Read-only | `docs/research/<engine>/` in the main checkout (git-ignored) at the revisions in `docs/research/UPSTREAM.md` |
 | Target | One binary `viewdocs` built from a Cargo workspace on branch `rust_migrate` | macOS (arm64, x64), Windows 10+ (x64), Linux (x64; X11, Wayland best-effort) |
-| **Later (TODO, not in this plan)** | `apps/mobile` + `packages/ui-native` (iOS, Android) and `apps/vscode` (Doc View) stay TypeScript on `main`, and so do the `packages/*` they import | README §6 |
+| **Later (TODO, not in this plan)** | `apps/mobile` + `packages/ui-native` (iOS, Android) and `apps/vscode` (Doc View) are TypeScript of v1.0, only in the history (`7ee47e8`) | README §6 |
 
 **Markers:**
 
@@ -784,11 +784,7 @@ viewDocs/  (branch rust_migrate)
 │   ├─ core/    settings/  recents/  interaction/  notifications/
 │   └─ domain/  engine/  documents/  render/  view/  sheet/  selection/  find/  search/  outline/  links/  slide-show/
 ├─ apps/
-│   ├─ viewdocs/       L5: src/{main.rs,engine_host.rs}, tests/e2e/ (+ E2E-REPORT.md), tests/perf/
-│   ├─ desktop/        $SRC (TypeScript), frozen; it stays after v2.0.0 because apps/mobile and apps/vscode import
-│   │                  its files (gen-fixtures, engine host, restart policy, masked viewer, e2e helpers)
-│   ├─ mobile/  vscode/   TypeScript, untouched (later plans)
-├─ packages/           TypeScript, untouched (mobile and VS Code still use them)
+│   └─ viewdocs/       L5: src/{main.rs,engine_host.rs}, tests/e2e/ (+ E2E-REPORT.md), tests/perf/
 ├─ tools/vd-dev/       L5: developer CLI (port of tools/viewdocs-dev)
 ├─ fixtures/
 │   ├─ corpus/  oracle/ (+ export.ts)  data/v1.0/  perf/  visual/src/

@@ -1,8 +1,0 @@
-{
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "outDir": ".tsbuild/renderer", "rootDir": "src", "lib": ["ES2022", "DOM", "DOM.Iterable"], "types": [], "jsx": "react-jsx", "emitDeclarationOnly": true, "noEmit": false
-  },
-  "include": ["src/renderer", "src/shared"],
-  "references": [{ "path": "../../packages/core" }, { "path": "../../packages/protocol" }, { "path": "../../packages/react" }, { "path": "../../packages/ui-dom" }]
-}

@@ -1,5 +1,4 @@
 # Workspace of the Rust desktop app (docs/plan/rust-migration, ARCHITECTURE Appendix A).
-# The TypeScript apps and packages live beside it and are built with pnpm.
 [workspace]
 resolver = "3"
 members = [

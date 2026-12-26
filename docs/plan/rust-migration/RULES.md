@@ -1,7 +1,7 @@
 # Rules · ViewDocs Rust migration
 
-Read once per session. The text of §1, §4 and §5 is the owner's. §2 is ViewDocs' `CLAUDE.md` + `docs/convention.md`
-in Rust form. How a step is done (Implement → Test → Evaluate, one fix round, then stop and ask) is in
+Read once per session. The text of §1, §4 and §5 is the owner's. §2 is `CLAUDE.md` + `docs/convention.md` of
+`$SRC` in Rust form. How a step is done (Implement → Test → Evaluate, one fix round, then stop and ask) is in
 [`WORKFLOW.md`](WORKFLOW.md).
 
 ## 1. Master common rules
@@ -43,7 +43,7 @@ in Rust form. How a step is done (Implement → Test → Evaluate, one fix round
 
 ---
 
-## 2. Project rules (inherited from ViewDocs `CLAUDE.md` + `docs/convention.md`, in Rust form)
+## 2. Project rules (inherited from `$SRC` `CLAUDE.md` + `docs/convention.md`, in Rust form)
 
 ### 2.1 Core rules
 

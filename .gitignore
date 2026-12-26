@@ -1,10 +1,4 @@
-node_modules
-dist
-*.tsbuildinfo
 .DS_Store
-apps/desktop/dist
-apps/desktop/.tsbuild
-apps/desktop/e2e/screenshots
 
 # Reference engine clones (read-only; revisions recorded in docs/research/UPSTREAM.md)
 docs/research/wordcraft/
@@ -13,11 +7,6 @@ docs/research/gridcraft/
 docs/research/pdfcraft/
 docs/research/vectorcraft/
 docs/research/figcraft/
-docs/research/cadcraft/
-apps/desktop/release
-# Long-run soak output (apps/desktop/e2e/long-soak.mjs)
-apps/desktop/perf-results/
-apps/vscode/perf-results/
 
 # Rust build output
 /target

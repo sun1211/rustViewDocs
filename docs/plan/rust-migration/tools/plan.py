@@ -349,7 +349,7 @@ def cmd_check():
         if size > BRIEF_BUDGET:
             err(f"brief {sid} is {size} bytes, budget {BRIEF_BUDGET}: split the step or name fewer Reads")
     # 5. Docs: relative links work and prompt files stay inside their budget
-    for p in [*PLAN.rglob("*.md"), ROOT / "docs" / "README.md"]:
+    for p in PLAN.rglob("*.md"):
         for link in re.findall(r"\]\(([^)#:]+?)(?:#[^)]*)?\)", p.read_text(encoding="utf8")):
             if not (p.parent / link).exists():
                 err(f"{p.relative_to(ROOT)}: broken link {link}")

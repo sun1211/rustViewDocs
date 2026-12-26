@@ -84,7 +84,7 @@ P4-12..14 ─► P5-08 full shell ─► P6 viewer screens ─► P7 shell and b
 | D7 | Build on Windows 10+ x64 first, then macOS (arm64, x64) and Linux x64 (X11; Wayland best-effort). macOS APIs stay `mac`; other checks run on the system at hand (`desktop`) | owner, 2026-12-23, 2026-12-25 |
 | D8 | Look = the design file (ARCHITECTURE §21). Visual bar: same window sizes. The **document area** is ≤ 0.4 % changed pixels vs `$SRC` (the `$SRC` baseline threshold). The **chrome** is ≤ 3 % at threshold 16. The owner looks at a side-by-side sheet | engine pixels must match; UI text rendering differs from Chromium |
 | D9 | Slide audio and video: the first version shows the poster frame and a play button that opens the media in the system player (from a temp copy that is deleted on close) | egui has no media player; `$SRC` has no desktop E2E for media, only `[F-UI-20]` |
-| D10 | Mobile and VS Code stay TypeScript on `main` and are later work (§6). `packages/*` and `apps/desktop` stay in the repo, because those apps import them | your scope |
+| D10 | Mobile and VS Code are later work (§6). The repo is Rust only: all TypeScript is in the history (`7ee47e8`) | owner, 2026-12-26 |
 | D11 | Machines: `mac-primary` (arm64), `win-ref`, `linux-ref` (a container so far) | E2E needs real displays |
 | D12 | No agents. One session does each step directly in the main thread: Implement → Test → Evaluate → Close. A failed evaluation goes back to Implement once (round 2); if round 2 cannot close either, the session stops and asks the owner what the gap is (WORKFLOW §1). Decided 2026-12-14 | independent, step-by-step work that any session can resume from the record |
 | D13 | Owner, 2026-12-22, amends D12: up to 3 sub-agents, one independent ready step each, own branch and worktree, Implement and Test only; the main session runs Evaluate and Close itself, one step at a time | speed, with every step still checked by the session that did not write it |
@@ -135,7 +135,7 @@ A fix that changes engine output also re-exports the affected oracle files (P0-0
 
 After v2.0.0, each in its own plan. Nothing here may block them: core crates stay headless, engine crates pure.
 
-| Later work | What stays TypeScript until then | What a later plan must decide | `$SRC` tests it will port |
+| Later work | TypeScript at `7ee47e8` | What a later plan must decide | `$SRC` tests it will port |
 |---|---|---|---|
 | **Mobile** (iOS, Android) | `apps/mobile`, `packages/ui-native` | egui, or React Native over a native module; engine runtime and limits | `packages/ui-native/test`, `apps/mobile/{test,e2e}`, `[F-MOB-…]`, `[F-NATIVE-…]` ids |
 | **VS Code** (Doc View) | `apps/vscode`, ui-dom embedded shell | engine as `wasm32` in the extension worker, or `viewdocs --engine-host` as a sidecar; webview UI stays DOM or not | `apps/vscode/test`, `packages/ui-dom/test/embedded.test.tsx` (10) |

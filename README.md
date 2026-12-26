@@ -282,11 +282,10 @@ version uses. A debug build uses `ViewDocs-dev` beside it; set `VIEWDOCS_DATA_DI
 | `tools/vd-dev` | Reads a document on the command line: `info`, `text`, `png`, `sheet`, `find`, `bench`, `digest` |
 | `xtask/` | The project's own check and measuring commands |
 | `fixtures/` | Example documents, results of v1.0, limits |
-| `apps/desktop`, `packages` | The Electron version that this one replaces |
-| `apps/mobile`, `apps/vscode` | [The mobile app](apps/mobile/README.md) and [the VS Code extension](apps/vscode/README.md), both in TypeScript |
 | `docs/plan/rust-migration` | [The plan](docs/plan/rust-migration/README.md), [the design](docs/plan/rust-migration/ARCHITECTURE.md) and the record of each step |
 
-The guide to the TypeScript apps is [`docs/README.md`](docs/README.md). Contributing: [`CLAUDE.md`](CLAUDE.md) has the rules,
+The TypeScript apps (Electron, mobile and the VS Code extension) are not in the tree any more, only in the history: `git show 7ee47e8:<path>`.
+Tests compare with them, so clone the whole history, not `--depth 1`. Contributing: [`CLAUDE.md`](CLAUDE.md) has the rules,
 [`WORKFLOW.md`](docs/plan/rust-migration/WORKFLOW.md) the steps.
 
 ## Status
