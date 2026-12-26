@@ -4102,6 +4102,7 @@ dependencies = [
  "vd-grid-view",
  "vd-kernel",
  "vd-paged-view",
+ "vd-test-support",
  "vd-viewer-model",
 ]
 

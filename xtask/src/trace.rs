@@ -23,6 +23,22 @@ const SRC_TESTS: &[&str] = &[
     ":!packages/ui-dom/test/embedded.test.tsx",
 ];
 
+/// The text of `git show` at the pin.
+pub fn at_pin(root: &Path, args: &[&str]) -> Result<String, String> {
+    let output =
+        Command::new("git").current_dir(root).args(args).output().map_err(|e| format!("cannot run git: {e}"))?;
+    // An empty answer would make a report without cases
+    if !output.status.success() {
+        return Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&output.stderr).trim()));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The text of a `$SRC` file. The TypeScript apps are not in the tree any more, only in the history.
+pub fn source_file(root: &Path, path: &str) -> Result<String, String> {
+    at_pin(root, &["show", &format!("{SRC}:{path}")])
+}
+
 /// The ids written as `[F-AREA-n]` in a text; mobile and native ids are out of scope (README §6).
 pub fn ids_in(text: &str) -> BTreeSet<String> {
     let mut ids = BTreeSet::new();

@@ -17,6 +17,7 @@ serde_json = { workspace = true }
 [dev-dependencies]
 # Drives the widgets without a window (ARCHITECTURE SD1); `wgpu` reads the drawn pixels back
 egui_kittest = { workspace = true, features = ["wgpu"] }
+vd-test-support = { path = "../test-support" }
 
 [lints]
 workspace = true

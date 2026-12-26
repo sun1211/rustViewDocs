@@ -579,7 +579,7 @@ pub fn run() -> Result<(), String> {
 /// v1.0's picture on the left, the spike on the right.
 fn side_by_side(theme: &str) -> Result<(), String> {
     let base = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../../apps/desktop/e2e/visual/baselines/darwin/word-single.{theme}.png"));
+        .join(format!("../../fixtures/visual/src/darwin/word-single.{theme}.png"));
     let (a, b) = (load(&base)?, load(&out_dir().join(format!("screen.{theme}.png")))?);
     let (w, h) = (a.0 + 16 + b.0, a.1.max(b.1));
     let mut data = vec![128u8; w * h * 4];

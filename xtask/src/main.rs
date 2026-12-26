@@ -63,14 +63,8 @@ fn run_layers() -> Result<(), String> {
 
 fn run_i18n() -> Result<(), String> {
     // The count is printed, so a check of nothing is visible
-    match i18n::check(&root())? {
-        Some((count, missing)) => report("i18n", count, "keys", &missing),
-        // Said out loud, so an empty check is never mistaken for a pass
-        None => {
-            println!("i18n: no Rust catalog in {} yet (step P5-01); 0 keys checked", i18n::RUST_DIR);
-            Ok(())
-        }
-    }
+    let (count, missing) = i18n::check(&root(), |path| trace::source_file(&root(), path))?;
+    report("i18n", count, "keys", &missing)
 }
 
 fn run_assets() -> Result<(), String> {

@@ -14,7 +14,7 @@ fn repo() -> PathBuf {
 }
 
 fn fonts() -> FontDb {
-    FontDb::from_pack(&repo().join("packages/fonts")).expect("font pack")
+    FontDb::from_pack(&repo().join("assets/fonts")).expect("font pack")
 }
 
 fn scene(name: &str) -> serde_json::Value {

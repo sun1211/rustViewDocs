@@ -3,11 +3,10 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::process::Command;
 
 use serde_json::Value;
 
-use crate::trace::SRC;
+use crate::trace::{SRC, at_pin, source_file};
 
 const SPECS: &str = "apps/desktop/e2e/specs/";
 const REPORT: &str = "apps/viewdocs/tests/e2e/E2E-REPORT.md";
@@ -24,17 +23,6 @@ pub struct Ported {
     /// The test's name; `${dpr}` is written as the ratios it runs at.
     pub name: String,
     pub owner: String,
-}
-
-/// The text of `git show` at the pin.
-fn at_pin(root: &Path, args: &[&str]) -> Result<String, String> {
-    let output =
-        Command::new("git").current_dir(root).args(args).output().map_err(|e| format!("cannot run git: {e}"))?;
-    // An empty answer would make a report without cases
-    if !output.status.success() {
-        return Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&output.stderr).trim()));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// The names of the tests in a spec: the first string of every `await test(`.
@@ -76,7 +64,7 @@ pub fn source_cases(root: &Path) -> Result<Vec<Ported>, String> {
     // The specs in the order of their names
     for path in at_pin(root, &["ls-tree", "--name-only", SRC, SPECS])?.lines() {
         let Some(spec) = path.strip_prefix(SPECS).and_then(|name| name.strip_suffix(".spec.mjs")) else { continue };
-        let text = at_pin(root, &["show", &format!("{SRC}:{path}")])?;
+        let text = source_file(root, path)?;
         for (index, name) in names_in(&text).into_iter().enumerate() {
             // A case nobody owns would be forgotten
             let owner =
